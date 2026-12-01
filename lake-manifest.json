@@ -1,0 +1,15 @@
+{"version": "1.1.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/hatter6822/seLe4n",
+   "type": "git",
+   "subDir": null,
+   "scope": "",
+   "rev": "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70",
+   "name": "seLe4n",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
+ "name": "odo",
+ "lakeDir": ".lake"}

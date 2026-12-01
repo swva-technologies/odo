@@ -1,0 +1,15 @@
+[package]
+name = "odo-rt"
+description = "Odo's bare-metal runtime on seLe4n: entry, panic policy and the kernel ABI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sele4n-sys.workspace = true
+sele4n-types.workspace = true
+
+[lints]
+workspace = true

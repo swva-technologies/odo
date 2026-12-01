@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Odo pre-commit hook (installed by scripts/install_git_hooks.sh).
+#
+# - Builds every staged Lean module by name (`lake build Odo.X`): the
+#   default target only builds what its roots import.  warningAsError makes a
+#   `sorry` fail that build.
+# - Runs the version-sync and dependency-policy gates when a file they read
+#   is staged, and rustfmt when Rust is staged.
+# Do not bypass it with --no-verify.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+cd "${root}"
+if [[ -f "${HOME}/.elan/env" ]]; then
+  # shellcheck disable=SC1091
+  source "${HOME}/.elan/env"
+fi
+
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
+lean_modules=()
+rust_changed=0
+version_changed=0
+deps_changed=0
+for f in "${staged[@]}"; do
+  case "${f}" in
+    Odo/*.lean|Odo.lean|tests/*.lean)
+      m="${f%.lean}"
+      lean_modules+=("${m//\//.}") ;;
+  esac
+  case "${f}" in
+    rust/*.rs) rust_changed=1 ;;
+  esac
+  case "${f}" in
+    lakefile.toml|rust/Cargo.toml|CLAUDE.md|README.md|docs/spec/ODO_SPEC.md) version_changed=1 ;;
+  esac
+  case "${f}" in
+    lakefile.toml|lake-manifest.json|rust/Cargo.toml|rust/Cargo.lock|rust/*/Cargo.toml) deps_changed=1 ;;
+  esac
+done
+
+if [[ ${#lean_modules[@]} -gt 0 ]]; then
+  echo "[pre-commit] lake build ${lean_modules[*]}"
+  lake build "${lean_modules[@]}"
+fi
+if [[ ${version_changed} -eq 1 ]]; then
+  python3 scripts/version_sync.py check
+fi
+if [[ ${deps_changed} -eq 1 ]]; then
+  python3 scripts/check_dependency_policy.py
+fi
+if [[ ${rust_changed} -eq 1 ]]; then
+  (cd rust && cargo fmt --all --check)
+fi

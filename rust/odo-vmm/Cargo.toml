@@ -1,0 +1,22 @@
+[package]
+name = "odo-vmm"
+description = "The Odo virtual machine monitor: a seLe4n userspace component"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "odo-vmm"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+odo-rt.workspace = true
+odo-types.workspace = true
+odo-core-guestmem.workspace = true
+
+[lints]
+workspace = true

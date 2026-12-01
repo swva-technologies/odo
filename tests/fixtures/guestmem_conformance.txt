@@ -1,0 +1,32 @@
+# Guest memory map conformance vectors.
+#
+# Read by both implementations of the guest memory map:
+#   - Rust: rust/odo-core-guestmem/tests/conformance.rs
+#   - Lean: tests/GuestMemConformance.lean (the `guestmem_conformance` exe)
+# Each run starts from an empty map of the stated capacity and applies the
+# operations in order.  Numbers are hexadecimal.
+#
+#   capacity <n>
+#   insert <base> <len> ok <index>     | insert <base> <len> <error>
+#   lookup <ipa> <index>               | lookup <ipa> none
+#
+# <error> is one of: misaligned invalid_range overlap capacity_exhausted
+capacity 3
+insert 0x0 0x0 invalid_range
+insert 0x1 0x1000 misaligned
+insert 0x1000 0x1001 misaligned
+insert 0xfffffffffffff000 0x2000 invalid_range
+insert 0x40000000 0x10000 ok 0
+insert 0x40008000 0x1000 overlap
+insert 0x3ffff000 0x2000 overlap
+insert 0x3ffff000 0x1000 ok 1
+insert 0x40010000 0x1000 ok 2
+insert 0x80000000 0x1000 capacity_exhausted
+insert 0x40000000 0x1000 overlap
+lookup 0x3ffff000 1
+lookup 0x3fffffff 1
+lookup 0x40000000 0
+lookup 0x4000ffff 0
+lookup 0x40010fff 2
+lookup 0x40011000 none
+lookup 0x0 none

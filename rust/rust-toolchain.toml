@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Pin the Rust toolchain for Odo; `rustup` reads this for every command run
+# from `rust/` or below.  Matches seLe4n's pin (`rust/rust-toolchain.toml`
+# there) so both repositories build with the same compiler and `clippy`.
+#
+# When bumping, update in lockstep:
+#   1. `channel` below
+#   2. `[workspace.package].rust-version` in `Cargo.toml`
+#   3. every `toolchain:` input in `.github/workflows/ci.yml`
+#
+# The **softfloat** target, as in seLe4n: Odo's code never needs FP/SIMD
+# registers, and the softfloat target makes that a property of code
+# generation rather than of review.  A guest's FP/SIMD state is the
+# kernel's to save and restore, never the VMM's to clobber.
+#
+# Always `cd rust/` before running cargo: a `--manifest-path` invocation
+# from the repository root ignores this file.
+
+[toolchain]
+channel = "1.94.1"
+components = ["clippy", "rustfmt", "llvm-tools"]
+targets = ["aarch64-unknown-none-softfloat"]
+profile = "minimal"
