@@ -161,7 +161,7 @@ Each fact is stated once here and cited by its letter.
 Each decision has a **default**, which the rows are written against, and the
 rows that change if the owner answers differently.
 
-- **D1. Where the kernel runs.** *Default:* at **EL2 with `HCR_EL2.E2H = 1`**
+- **D1. Where the kernel runs.** *Decided by the owner (2026-11-30):* at **EL2 with `HCR_EL2.E2H = 1`**
   (VHE). Native threads run at EL0 in the EL2&0 regime (`TGE = 1`) with the
   one-stage translation, ASIDs and W^X rules they have today; the EL1 system
   register names the HAL already uses are redirected by the architecture, so
