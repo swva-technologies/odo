@@ -212,7 +212,7 @@ rows that change if the owner answers differently.
   in a guest space is **guest memory**, and the new invariant is that guest
   memory is never executable in a native address space and never mapped in two
   guest spaces unless a shared-region capability says so.
-- **D6. Guest physical address width.** *Default:* **39 bits**, a three-level
+- **D6. Guest physical address width.** *Decided by the owner (2026-11-30):* **39 bits**, a three-level
   second stage starting at level 1 with one root table. A guest sees at most
   512 GiB, and a second-stage walk is one level shorter than a 40-bit layout
   needs.
