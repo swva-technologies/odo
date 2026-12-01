@@ -216,7 +216,8 @@ rows that change if the owner answers differently.
   second stage starting at level 1 with one root table. A guest sees at most
   512 GiB, and a second-stage walk is one level shorter than a 40-bit layout
   needs.
-- **D7. What the kernel handles without the monitor.** *Default:* only what
+- **D7. What the kernel handles without the monitor.** *Decided by the owner
+  (2026-11-30):* only what
   is cheap, bounded and needs no policy: saving and restoring the virtual
   timer and delivering its interrupt; blocking a VCPU that executes `WFI`
   until a virtual interrupt is pending; refilling list registers from the
