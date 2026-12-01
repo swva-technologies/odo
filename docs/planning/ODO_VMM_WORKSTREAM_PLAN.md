@@ -230,7 +230,7 @@ rows that change if the owner answers differently.
   the register the syndrome names; the reply may carry one register value and
   a program-counter advance. An emulated register access is one IPC round
   trip.
-- **D9. Threads in a monitor.** *Default:* one handler thread per VCPU, each
+- **D9. Threads in a monitor.** *Decided by the owner (2026-11-30):* one handler thread per VCPU, each
   waiting on that VCPU's fault endpoint, so the exit path takes no lock.
   State shared by a VM's VCPUs (the distributor, the device bus) lives in
   proved sequential cores owned by one **passive server thread per VM**,
