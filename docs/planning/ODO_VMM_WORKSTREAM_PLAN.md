@@ -1,0 +1,868 @@
+# WS-VM — The Odo virtual machine monitor
+
+> **Workstream**: WS-VM (a verified virtual machine monitor on the seLe4n
+> microkernel).
+> **Status**: **PLANNED**. Nothing in this plan has landed.
+> **Baseline**: seLe4n `v0.37.75` (`e7aa16e`), rpi5_machine at `7128b02`, and an
+> empty Odo repository. Every statement about those trees was read against
+> those commits.
+> **Homes**: three repositories. Each phase names the one it lands in:
+> `seLe4n` (the kernel's hypervisor support), `Odo` (the monitor, its
+> components and their proofs) and `rpi5_machine` (the emulated board the
+> gates run on).
+> **Rows**: phases VM1–VM21, numbered in the order they are implemented. A row
+> consumes only lower-numbered rows. A row that makes a transition live either
+> carries the proofs that cover it or names the lower row that does. Rows run
+> in sequence unless §6 names them as parallel.
+> **Decisions**: D1–D17 (§4), **all decided by the owner** on 2026-11-30.
+> D3 and D11 were decided against the plan's first default, and the rows were
+> reworked to match.
+> **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
+> proofs rest on is a field of a boundary contract (a hypothesis with a name),
+> never a Lean `axiom`.
+
+## 1. What is being built, and the shape of the answer
+
+Odo runs unmodified arm64 guests (Linux first) on seLe4n, on the Raspberry
+Pi 5. The goals, in the order they win when they conflict:
+
+1. **Secure.** A guest, and the monitor that serves it, can reach nothing the
+   system description did not give them. This is a theorem, not a test result.
+2. **Fast.** A guest's common exits never leave the kernel, and its I/O
+   crosses one protection boundary, on a path that copies as little as the
+   chosen trust level allows.
+3. **Feature complete.** §2 lists the features a release must have.
+
+One constraint sits beside the goals and is never traded: **the project has
+no dependency it can do without** (D17). Nothing third-party is linked into
+any Odo binary. The build needs only the tools seLe4n already needs.
+
+The design rests on five choices. Each is argued where its decision is
+recorded (§4), and summarised here.
+
+- **The kernel grows a small hypervisor surface; the monitor stays in user
+  space.** seLe4n today has no virtualisation at all (§3, F1). The kernel
+  gains exactly what only the kernel can do: second-stage address spaces,
+  a VCPU object, the world switch, the virtual interrupt interface and the
+  delivery of guest exits. Everything a guest can talk to at length (device
+  models, the interrupt distributor, the firmware interface) is user-level
+  code with no more authority than its capabilities.
+- **The kernel runs at EL2 with the Virtualization Host Extensions (D1).**
+  Native threads keep their one-stage translation and every existing proof
+  about it. Only guests pay for a second stage.
+- **One monitor per virtual machine, and device backends in their own
+  protection domains.** A monitor is in its guest's trust domain: compromising
+  it yields that guest and nothing else. A backend serves several guests and
+  is trusted by each only for what that guest sends it.
+- **Every decision on guest-controlled input is made by proved code (D2).**
+  The decision logic of the monitor and the backends lives in small cores
+  with Lean theorems over them. Rust carries everything else: the runtime,
+  the drivers, the memory and register access, the run loops. Rust's type
+  system keeps the two apart: guest-controlled data has a type a shell cannot
+  branch on (§5.3).
+- **The system is built from a description that is checked before it runs.**
+  A manifest names every virtual machine, component, memory region, interrupt
+  and channel. A proved validator accepts it, a small initialiser distributes
+  capabilities from it, and a Lean theorem says the resulting distribution
+  confines every subject to its row of the manifest.
+
+## 2. What "feature complete" means
+
+A release has every item in this list. Each names the phase that delivers it.
+Items marked *(stretch)* are planned rows but do not gate the first release.
+
+| Area | Feature | Phase |
+|------|---------|-------|
+| Guests | Unmodified arm64 Linux (Raspberry Pi OS kernel and mainline), booted from `Image`, initramfs and a generated device tree | VM12 |
+| Guests | seLe4n itself as a guest (its `virt` image already boots at EL1), and the rpi5_machine bare-metal suite as conformance guests | VM12 |
+| Processors | 1 to 4 virtual processors, PSCI 1.1 `CPU_ON`/`CPU_OFF`/`CPU_SUSPEND`/`SYSTEM_OFF`/`SYSTEM_RESET`, SMCCC 1.1 discovery | VM12, VM14 |
+| Processors | Per-VCPU scheduling contexts (budget and period), pinning to a core, priorities | VM14 |
+| Memory | Static guest RAM, 4 KiB pages and 2 MiB / 1 GiB blocks, no overcommit | VM6, VM19 |
+| Memory | Declared shared regions between named parties; free-page reporting *(stretch)* | VM15, VM18 |
+| Interrupts | A GICv2 virtual interrupt controller: SGIs, PPIs, SPIs, level and edge, priorities, hardware-linked interrupts for passthrough | VM8, VM13, VM17 |
+| Time | Virtual timer run directly; physical timer emulated; per-VM counter offset; stolen-time reporting *(stretch)* | VM8, VM13 |
+| Devices | virtio-mmio (modern): console, block, network, entropy, socket (`vsock`) | VM15, VM16 |
+| Devices | Real-time clock and watchdog | VM16 |
+| Devices | Passthrough of a platform device (its registers and interrupts) to one guest, with DMA confined (D12) | VM17 |
+| Lifecycle | Create, start, pause, resume, reset, shut down, destroy with revocation and scrubbing; restart policy on a crash | VM18 |
+| Integrity | Guest images measured against the manifest before they run; the manifest covered by the board's signed boot | VM11, VM18 |
+| Operation | Per-VM console multiplexing, exit and I/O counters, a trace buffer; a debugger stub in development builds *(stretch)* | VM16, VM19 |
+| Platforms | Raspberry Pi 5 hardware, rpi5_machine's `raspi5b`, QEMU `virt` | VM5, VM21 |
+
+Deliberately absent, with the reason:
+
+- **Nested virtualisation.** The Cortex-A76 has no `FEAT_NV`.
+- **Memory overcommit, swapping, live migration.** Each trades the isolation
+  or timing guarantees this project exists for. Snapshots are not planned.
+- **Emulated legacy hardware** (IDE, e1000, VGA). Every emulated device is
+  attack surface in the monitor. Guests get virtio or a real device.
+- **Guests other than AArch64 at EL1.** AArch32 guests are refused
+  (`HCR_EL2.RW` is fixed at 1).
+
+## 3. Facts the rows rest on
+
+Each fact is stated once here and cited by its letter.
+
+- **F1. seLe4n leaves EL2 at boot and has no hypervisor object.** The Pi 5's
+  firmware enters the kernel at EL2. `rust/sele4n-hal/src/boot.S`
+  (`.L_enter_el1`, `:462-528`) writes `HCR_EL2 := RW` alone and returns to
+  EL1. `SeLe4n/Kernel/Architecture/ExceptionModel.lean:190` models EL0 and
+  EL1 only, and `exceptionLevelFromSpsr` collapses EL2 into EL1
+  (`InterruptDispatch.lean:442`). `KernelObject`
+  (`SeLe4n/Model/Object/Structures.lean:3826`) has ten kinds, none a VCPU.
+  The seL4 conformance table records VCPU capabilities as a type seLe4n does
+  not have (`SeLe4n/Testing/Sel4ConformanceTable.lean:128`).
+- **F2. seLe4n follows seL4-MCS's ABI.** Eleven syscalls, invocation labels
+  numbered as seL4's generator numbers them for aarch64 with MCS and SMP and
+  **without** the hypervisor option (`SyscallId.label?`,
+  `SeLe4n/Model/Object/Types.lean:5527`); seLe4n's own operations take labels
+  57 and up. Fault tags are the MCS layout, with 7, 8 and 9 reserved by seL4
+  for `VGICMaintenance`, `VCPUFault` and `VPPIEvent`
+  (`SeLe4n/Kernel/Architecture/Fault.lean:344`).
+- **F3. The kernel's standing rules bind the new kernel code.** A kernel
+  entry allocates nothing; every transition is a deterministic executable
+  function; each subsystem splits Operations from Invariant; every invariant
+  joins `proofLayerInvariantBundle`; every step has a non-interference
+  theorem; gates read code, not prose (seLe4n `CLAUDE.md`).
+- **F4. The board.** Four Cortex-A76 cores (ARMv8.2-A: VHE, 16-bit VMIDs,
+  40-bit physical addresses; no nested virtualisation, no fine-grained
+  traps, no MPAM). A GIC-400: GICv2 with the virtualisation extensions,
+  maintenance interrupt on PPI 9 (INTID 25), EL2 physical timer on INTID 26,
+  EL1 virtual timer on INTID 27; the EL2 virtual timer is not connected
+  (rpi5_machine `docs/hardware/bcm2712.md`). The number of list registers is
+  read from `GICH_VTR` at boot; a GIC-400 has four.
+- **F5. There is no SMMU in front of PCIe or RP1.** The downstream device
+  tree has Broadcom IOMMUs for some SoC blocks, and none for the PCIe root
+  complexes. RP1 (Ethernet, USB, the 40-pin header) is a PCIe endpoint that
+  masters the bus. Each root complex translates inbound PCI addresses to DRAM
+  through programmable windows (rpi5_machine `bcm2712.md`, *PCIe windows*).
+  **Unverified on hardware**: that an inbound window narrower than all of
+  DRAM is honoured for every RP1 master. VM4.9 decides it.
+- **F6. The kernel's user side is thin today.** `sele4n-sys` wraps the
+  syscalls with phantom-typed capability handles and no `unsafe`. There is no
+  user-level runtime, loader or root task beyond the boot's in-image
+  exercisers; seLe4n's register carries the missing user program as SM10's
+  (`docs/REGISTERED_DEBT.md`, section B). Odo needs a root task that loads
+  separately built programs (§7, X2).
+- **F7. Device memory is already separate.** An untyped can be a device
+  untyped (`UntypedObject.isDevice`), a device untyped backs no kernel object,
+  and the mapping check refuses an uncached alias of RAM. Passthrough builds
+  on this.
+- **F8. seLe4n already links Lean into a bare-metal Rust image.** The kernel
+  is Lean compiled to C and linked with a Rust implementation of the Lean
+  runtime (`rust/sele4n-hal/src/lean_runtime/`). That path is D2's fallback.
+- **F9. rpi5_machine models what the kernel phases need.** `raspi5b` enters
+  at EL2, has the GIC-400's virtual interface and maintenance PPI, and passes
+  a bare-metal suite at EL2. Its RP1 model (its milestone M5) is not done,
+  which bounds what VM16 and VM17 can test under emulation (§7, X4).
+
+## 4. Owner decisions
+
+Every decision below is the owner's, and the rows are written against it.
+Reopening one changes the rows that cite it.
+
+- **D1. Where the kernel runs.** *Decided by the owner (2026-11-30):* at **EL2 with `HCR_EL2.E2H = 1`**
+  (VHE). Native threads run at EL0 in the EL2&0 regime (`TGE = 1`) with the
+  one-stage translation, ASIDs and W^X rules they have today; the EL1 system
+  register names the HAL already uses are redirected by the architecture, so
+  most HAL code is unchanged. Guests run in the EL1&0 regime under a second
+  stage. *Alternative:* seL4's shape, the kernel at EL2 without VHE, where
+  every native address space becomes a second-stage table. It would restate
+  every VSpace proof over the stage-2 descriptor format and make every native
+  thread pay for it. *Changes:* VM5, VM6. When the kernel is entered at EL1
+  (QEMU `virt` without `virtualization=on`) it runs as today and refuses to
+  create hypervisor objects.
+- **D2. How the proved cores are built.** Two forms give a machine-checked
+  link between the running code and its Lean specification, and VM2 builds
+  one core and measures it before any other core is written.
+  *Decided by the owner (2026-11-30):* **cores are written in Lean and linked
+  into the Rust components**, the way seLe4n builds its kernel: Lean compiled to native
+  code, called from Rust across a narrow C ABI, with the Lean runtime seLe4n
+  already implements in Rust (F8) and seLe4n's allocation-free discipline
+  (a fast in-place form joined to the specification by an `_eq` or `@[csimp]`
+  proof). It adds no tool and no trusted translator beyond what the kernel
+  under Odo already trusts, which is what D17 asks for.
+  *Alternative:* cores are written in safe Rust in the subset **Aeneas** (with
+  Charon) translates to Lean, and Lean theorems state that the translation
+  refines the specification. The cores stay Rust and inline into their
+  callers. The cost is three verification-time tools (a pinned nightly
+  compiler for Charon, an OCaml tool, and its Lean support library), none of
+  them linked into a binary. It is taken only if VM2's measurements show the
+  default cannot meet the performance budgets and the owner accepts the tools.
+  *Changes:* the form of the core rows in VM11–VM16; their specifications
+  and theorems are the same either way.
+- **D3. The kernel's hypervisor interface.** *Decided by the owner
+  (2026-11-30):* a **seLe4n-native interface**, designed for this kernel's
+  proofs and for speed, and not seL4's ARM hypervisor API. It is designed
+  whole, once, in VM5.10, before any operation is modelled: the operations on
+  guest spaces and VCPUs, their labels (after seLe4n's current last, so no
+  existing label moves, F2), the exit and interrupt fault tags, and every
+  message layout. D7 and D8 are part of it. The seL4 conformance table
+  records these operations as seLe4n's own, as it does the service registry,
+  and seL4's hypervisor labels stay absent. seL4's API remains the reference
+  the design is compared against, so that each difference is a stated choice.
+- **D4. The guest address space object.** *Decided by the owner (2026-11-30):* a **new object kind**,
+  the guest space, beside `vspaceRoot`, sharing the page-table object and the
+  table-walk code but with its own descriptor encoding, its own identifier
+  space (VMIDs) and its own invariants. A flag on `vspaceRoot` would put a
+  case split in every existing VSpace proof.
+- **D5. W^X and guest memory.** A guest manages its own first stage, so its
+  second stage must be able to map RAM read-write-execute. *Decided by the
+  owner (2026-11-30):* the per-frame W^X invariant stays as it is for native mappings; a frame mapped
+  in a guest space is **guest memory**, and the new invariant is that guest
+  memory is never executable in a native address space and never mapped in two
+  guest spaces unless a shared-region capability says so.
+- **D6. Guest physical address width.** *Decided by the owner (2026-11-30):* **39 bits**, a three-level
+  second stage starting at level 1 with one root table. A guest sees at most
+  512 GiB, and a second-stage walk is one level shorter than a 40-bit layout
+  needs.
+- **D7. What the kernel handles without the monitor.** *Decided by the owner
+  (2026-11-30):* only what
+  is cheap, bounded and needs no policy: saving and restoring the virtual
+  timer and delivering its interrupt; blocking a VCPU that executes `WFI`
+  until a virtual interrupt is pending; refilling list registers from the
+  VCPU's own pending set; lazy FP/SIMD switching. Every other exit goes to
+  the monitor.
+- **D8. The exit message.** seL4 delivers a syndrome and leaves the monitor to
+  read and write registers with further calls. *Decided by the owner (2026-11-30),
+  within D3's design:* one fault message
+  carries the syndrome, the faulting guest physical address and the value of
+  the register the syndrome names; the reply may carry one register value and
+  a program-counter advance. An emulated register access is one IPC round
+  trip.
+- **D9. Threads in a monitor.** *Decided by the owner (2026-11-30):* one handler thread per VCPU, each
+  waiting on that VCPU's fault endpoint, so the exit path takes no lock.
+  State shared by a VM's VCPUs (the distributor, the device bus) lives in
+  proved sequential cores owned by one **passive server thread per VM**,
+  called over IPC with scheduling-context donation. Mutual exclusion and
+  bounded priority inversion then come from the kernel's own theorems
+  (`donationChainAcyclic`, `pip_bounded_inversion`) and not from a lock
+  written in the monitor.
+- **D10. How much of a guest a backend can see.** *Decided by the owner
+  (2026-11-30):* a **restricted
+  pool**. The guest's device tree marks virtio devices with a restricted DMA
+  pool, the guest bounces I/O buffers through it, and only the pool is mapped
+  in the backend. *Opt-in per VM in the manifest:* the backend maps all guest
+  RAM (no bounce copy, and the backend joins that guest's trust domain).
+- **D11. Kernel shortcuts for I/O.** *Decided by the owner (2026-11-30):*
+  **both are built up front**, as part of the kernel's hypervisor surface. A
+  **doorbell** (VM8.5): a guest write to a registered address signals a
+  notification without waking the monitor. A **virtual interrupt line
+  capability** (VM9.8): a backend raises one named guest interrupt, and no
+  other, without the monitor. The virtio data path therefore never enters the
+  monitor after a device is configured, and VM15 is written against that.
+- **D12. Devices that master the bus.** *Decided by the owner (2026-11-30):* no guest is given such a
+  device until VM4.9 confirms on hardware that the root complex's inbound
+  window confines it. If it does, the device goes to one **driver domain**
+  whose RAM is exactly the window. If it does not, such devices are served
+  only by native drivers the system trusts for memory integrity, and the
+  manifest validator refuses the passthrough.
+- **D13. Cryptography.** *Decided by the owner (2026-11-30):* Odo contains **one** cryptographic
+  function, SHA-256, as a proved core checked against a Lean specification,
+  used to measure guest images against the manifest. Odo contains no
+  signature code: the manifest is part of the boot image, and the
+  authenticity of the boot image is the board's signed boot. A signature
+  check inside Odo would be either a third-party crate or hand-written
+  public-key cryptography, and D17 and prudence refuse both.
+- **D14. Speculation.** *Decided by the owner (2026-11-30):* the kernel hardens the branch predictor on
+  every switch between VCPUs of different domains and offers guests the
+  SMCCC workaround calls; the manifest may also dedicate cores to a domain.
+  Cache timing between domains that share a core or the L3 stays a documented
+  channel, as it is in seLe4n's covert-channel registry.
+- **D15. The guest's board.** *Decided by the owner (2026-11-30):* a small fixed **Odo virtual board**
+  (RAM, a GICv2, the generic timer, PSCI, virtio-mmio slots, optional
+  passthrough windows), described to the guest only by a generated device
+  tree. It is not shaped like a Pi 5.
+- **D16. Repository rules.** *Decided by the owner (2026-11-30):* Odo adopts seLe4n's contributor rules
+  unchanged where they apply (no `sorry`/`axiom`, module build before commit,
+  internal-first naming, registered deferrals, gates read code, one patch
+  version per PR, numbering is the schedule), stated in Odo's own `CLAUDE.md`.
+  The `sorry`/`axiom` rule is enforced by an axiom audit in Lean over every
+  `Odo.*` declaration, not by a text search.
+- **D17. Dependencies.** *Decided by the owner:* as few as possible, none
+  where possible. This plan reads that as four rules.
+  1. **Nothing third-party is linked.** The Rust workspace depends only on
+     its own crates and on seLe4n's (`sele4n-types`, `sele4n-abi`,
+     `sele4n-sys`), pinned by commit. The Lean project depends only on Lean's
+     core and standard library and, in `Odo.System` alone, on seLe4n. No
+     Mathlib.
+  2. **Formats and protocols are written in tree**: ELF, the device tree,
+     virtio, the GIC, PSCI, SHA-256, the manifest's encoding. Each is small
+     when restricted to what Odo uses, and each is a proved core.
+  3. **Tools are seLe4n's tools**: Lean and Lake, the pinned Rust toolchain,
+     a C compiler for Lean's output, Python and shell for gates, QEMU through
+     rpi5_machine. A new tool needs a decision record. That is why D2's
+     default is the form that needs none, and why this plan uses no external
+     fuzzing engine, model checker or lint framework.
+  4. **A gate enforces it**, reading `cargo metadata` and Lake's manifest:
+     any dependency that is not an in-tree path or the pinned seLe4n commit
+     fails the hygiene tier.
+
+## 5. Architecture
+
+### 5.1 Subjects and what each is trusted for
+
+```
+ EL0  ┌────────────┐ ┌────────────┐   ┌───────────┐ ┌───────────┐ ┌──────────┐
+      │ monitor A  │ │ monitor B  │   │ block     │ │ network   │ │ console  │
+      │ (VM A only)│ │ (VM B only)│   │ backend   │ │ backend   │ │ mux      │
+      └─────┬──────┘ └─────┬──────┘   └────┬──────┘ └────┬──────┘ └────┬─────┘
+            │ exits        │               │ rings + notifications     │
+      ┌─────┴──────┐ ┌─────┴──────┐   ┌────┴──────┐ ┌────┴──────┐ ┌────┴─────┐
+ EL1  │  guest A   │ │  guest B   │   │ SD driver │ │ Ethernet  │ │ UART     │
+ /EL0 │ (stage 2)  │ │ (stage 2)  │   │           │ │ driver    │ │ driver   │
+      └────────────┘ └────────────┘   └───────────┘ └───────────┘ └──────────┘
+      ┌──────────────────────────────────────────────────────────────────────┐
+ EL0  │ initialiser (runs once, from the manifest) · VM manager (lifecycle)  │
+      └──────────────────────────────────────────────────────────────────────┘
+ EL2  ┌──────────────────────────────────────────────────────────────────────┐
+      │ seLe4n: capabilities, IPC, scheduling contexts, native address       │
+      │ spaces, and (new) guest spaces, VCPUs, virtual interrupt interface   │
+      └──────────────────────────────────────────────────────────────────────┘
+```
+
+| Subject | Holds | Trusted by | Trusted for |
+|---------|-------|------------|-------------|
+| seLe4n | everything | all | everything; its proofs are the base of every claim |
+| Initialiser | all initial capabilities, until it exits | all | distributing them as the validated manifest says, then dropping its own |
+| VM manager | lifecycle authority over the VMs the manifest lets it manage | those VMs | availability only: it can stop and restart a VM, and cannot read its memory |
+| Monitor of VM *v* | *v*'s VCPUs, guest space, fault endpoints, device channels | guest *v* only | *v*'s correct execution. A compromised monitor is a compromised *v* |
+| Backend | its device driver's channel and one channel per client VM | its clients | the data they send it (D10), and availability of the device |
+| Driver | one device's registers and interrupts | its backend | the device's data. A driver of a bus-mastering device: see D12 |
+| Guest | nothing but its second stage | nobody | nothing |
+
+### 5.2 The claims, as theorems
+
+These are the statements the plan exists to prove. Each names the phase that
+closes it. All are zero-`sorry`, zero-`axiom`.
+
+- **T1. Kernel invariants (seLe4n).** The hypervisor objects' invariants
+  (VMID uniqueness, guest-space well-formedness, guest memory exclusivity
+  under D5, VCPU and thread binding symmetry, list-register well-formedness,
+  fixed trap configuration) are conjuncts of `proofLayerInvariantBundle` and
+  are preserved by every kernel step. *VM6–VM9.*
+- **T2. Kernel non-interference (seLe4n).** Every new step has a
+  non-interference theorem, and a **guest step** (the guest running between
+  two exits) is a step of the model confined, under the platform's stage-2
+  contract, to the guest's own mapped memory and its own VCPU. *VM9.*
+- **T3. Core refinement (Odo).** Each proved core refines its Lean
+  specification, is total on every input, and performs every guest-memory
+  access inside the regions it was given. *VM11–VM16, one theorem per core.*
+- **T4. Bounded work (Odo).** Each core's step count is bounded by a function
+  of configuration alone, never of guest-supplied data: a guest cannot make a
+  monitor or a backend loop. *With T3.*
+- **T5. Authority confinement (Odo over seLe4n).** For every manifest the
+  validator accepts, the capability distribution the initialiser produces
+  gives each subject no authority outside its row, and no sequence of kernel
+  operations by any subjects enlarges it beyond the manifest's declared
+  channels. *VM11.*
+- **T6. VM isolation (Odo over seLe4n).** For two VMs in domains with no
+  declared flow, the observations of one are independent of the other's
+  behaviour, assuming each shared backend meets its specification. Composed
+  from T2, T5 and the backend specifications. *VM20.*
+- **T7. Temporal isolation (Odo over seLe4n).** Each VCPU receives its
+  configured budget in every period regardless of what other VMs do,
+  inherited from seLe4n's `refill_window_bound`. *VM20.*
+- **T8. Measured start (Odo).** A VM's first instruction runs only after the
+  hash of every image loaded into it equals the manifest's. *VM18.*
+
+### 5.3 What is proved, what is checked, what is trusted
+
+| Tier | What | How it is assured |
+|------|------|-------------------|
+| **Proved** | The kernel. The proved cores: syndrome and instruction decode, the device bus's address decode, the guest-memory range translator, the distributor, the PSCI state machine, the system-register emulation table, the virtio-mmio transport, the virtqueue walker, each device's configuration-space machine, the ELF and device-tree codecs, the manifest validator, SHA-256 | Lean theorems (T1–T8). A core allocates nothing and has no `unsafe` |
+| **Checked** | The shells: volatile guest-memory copies, register access, syscall stubs, ring memory shared with another domain, the run loops that call cores in order | Small and decision-free by construction (below); one `unsafe` idiom per module with its safety argument; differential tests against the specifications' executable forms; in-tree generators that drive shells and cores with adversarial inputs, with the Lean specification as the oracle (VM20) |
+| **Trusted** | `rustc` and LLVM; Lean's compiler and the C compiler behind it (or, under D2's alternative, the Rust-to-Lean translator); the Lean kernel; the hardware meeting the stage-2 and GIC contracts; the Pi 5 firmware and its signed boot | Stated in `docs/CLAIM_EVIDENCE_INDEX.md`, each with what would falsify it |
+
+**Shells cannot decide, by type.** A rule that "shells take no decision on
+guest data" would be a convention if a scanner enforced it, so the type
+system enforces it instead (VM2.7). Every value read from memory a guest or
+another domain can write has the type `Untrusted<T>`. The type implements no
+comparison, no arithmetic, no conversion and no formatting, and its content
+can be taken out only by a core, through a sealed interface. A shell can move
+an `Untrusted<T>` and hand it to a core; it cannot write an `if` over one,
+index with one or copy a length from one. What a core returns is an ordinary
+value, already validated, and its Lean theorem says what "validated" means.
+
+### 5.4 Layout
+
+```
+Odo/
+├── lakefile.toml, lean-toolchain     Lean pinned to seLe4n's toolchain
+├── Odo/
+│   ├── Spec/          Specifications: Arm syndromes, GICv2, timer, PSCI,
+│   │                  virtio, the manifest and its policy
+│   ├── Core/          The cores' implementations (under D2's alternative:
+│   │                  Lean generated from the Rust, never edited)
+│   ├── Refinement/    T3 and T4: each core against its specification
+│   └── System/        T5–T8; the only part that imports SeLe4n
+├── rust/
+│   ├── odo-rt              runtime for a seLe4n user program
+│   ├── odo-manifest        manifest types and the proved validator
+│   ├── odo-init            the initialiser
+│   ├── odo-types           typed identifiers, `Untrusted<T>`
+│   ├── odo-core-*          the cores' Rust faces (decode, guestmem, vgic,
+│   │                       psci, sysreg, virtio-mmio, virtqueue, sha256, …)
+│   ├── odo-vmm             the monitor: shells and the run loop
+│   ├── odo-virtio-*        device backends
+│   ├── odo-driver-*        native drivers
+│   └── odo-manager         VM lifecycle
+├── docs/                   spec, planning, debt register, claim index
+├── scripts/                tiered gates, mirroring seLe4n's
+└── tests/                  suites, fixtures, guest images
+```
+
+`Odo/Spec`, `Odo/Core` and `Odo/Refinement` do not import seLe4n, so a core's
+proof builds without the kernel's 700,000 lines. `Odo/System` pins seLe4n by commit.
+
+### 5.5 Where the time goes, and the design's answer
+
+| Cost | Answer | Phase |
+|------|--------|-------|
+| Second-stage TLB misses | 2 MiB and 1 GiB block mappings; three-level walk (D6); VMID-tagged entries so a world switch flushes nothing | VM6, VM19 |
+| World switch | Save and restore only what the incoming context can observe; lazy FP/SIMD; the list registers and timer in the kernel (D7) | VM7, VM8 |
+| Exits to the monitor | A minimal trap set, so a booted Linux exits mainly for I/O; `WFI` and the virtual timer never leave the kernel (D7) | VM7–VM9 |
+| Cost of one exit | One IPC round trip (D8) on the kernel's composed `ReplyRecv` path; no lock in the monitor (D9) | VM9, VM12 |
+| Interrupt injection | Hardware-linked list registers for passthrough interrupts, so the guest's end-of-interrupt does not trap | VM8, VM17 |
+| virtio notifications | Doorbells and interrupt line capabilities, so neither direction wakes the monitor (D11); event suppression (`EVENT_IDX`), batching, packed queues; backends poll while busy | VM8, VM9, VM15, VM19 |
+| Copies on the I/O path | At most the guest's own bounce copy (D10); none when the manifest opts a VM in to a mapped backend | VM15 |
+| Scheduling | A scheduling context per VCPU; pinning; an idle guest's VCPU is blocked in the kernel, not spinning | VM14 |
+
+Every row of this table has a measurement in VM19 with a budget that becomes
+a gate, taken first under rpi5_machine with deterministic instruction
+counting and then on the board.
+
+## 6. Schedule and stated parallelism
+
+Phase numbers are the order of execution. The only work that may overlap is
+what this section names; everything else is sequential.
+
+```
+VM1 ─ VM2 ─┬─ VM3 (specifications) ────────────────────────┐
+           ├─ VM10 ─ VM11 (runtime, manifest, initialiser) ─┤
+VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────────────┴─ VM12 ─ VM13 ─ VM14
+   ─ VM15 ─ VM16 ─ VM17 ─ VM18 ─ VM19 ─ VM20 ─ VM21
+```
+
+- **Three tracks may run side by side until VM12**, because they are in
+  different repositories and share no file: the emulator and kernel track
+  (VM4–VM9), the specification track (VM3), and the user-level track (VM10,
+  VM11). Within a track the order is strict. VM1 and VM2 come before all of
+  them in Odo; VM4 does not depend on VM1.
+- **Within VM16**, the device groups (console, entropy, block, network,
+  socket, clock and watchdog) may run in parallel once VM15 is closed. Rows
+  inside a group are sequential.
+- **VM4.9** is a hardware experiment. It may run at any time before VM17
+  and does not hold up VM5.
+- **Stretch rows** may be deferred past VM21 as registered debt, each with an
+  owner and a closure target.
+
+The milestones:
+
+| Milestone | Reached at | Evidence |
+|-----------|-----------|----------|
+| **M1** Kernel resident at EL2 | VM5 | every existing seLe4n gate passes with the kernel at EL2 on `raspi5b` |
+| **M2** First guest instruction | VM8 | a guest's `HVC` and a trapped access reach a user-level handler and return, under QEMU, allocation-free |
+| **M3** Linux to a shell, one VCPU | VM13 | Raspberry Pi OS kernel boots to an initramfs shell on the development console |
+| **M4** A useful guest | VM16 | four VCPUs, root file system on virtio-blk, two VMs exchanging packets |
+| **M5** Isolation proved | VM20 | T1–T8 closed; the claim index has no open row |
+| **M6** On the board | VM21 | the full gate set passes on a Raspberry Pi 5 |
+
+## 7. What the plan needs from outside itself
+
+| ID | Need | Needed by | State at baseline |
+|----|------|-----------|-------------------|
+| X1 | A slot in seLe4n's queue for the kernel phases, and their registration in seLe4n's `docs/REGISTERED_DEBT.md` and `WORKSTREAM_CONTEXT.md` under these row IDs | VM5 | not registered; seLe4n's queue after WS-SX is WS-KI, WS-PK, WS-CK, WS-CV's closure, WS-CB, WS-FZ, with WS-SM and WS-BP in flight |
+| X2 | A seLe4n root task that starts separately built user programs | VM10.8 | absent (F6); owned by seLe4n's SM10 |
+| X3 | seLe4n's SMP closure, for guests on more than one core | VM14 | in flight (WS-SM) |
+| X4 | rpi5_machine's RP1 model (its M5) | VM17.5–VM17.8 under emulation | not done (F9) |
+| X5 | A Raspberry Pi 5 with a serial console, for the rows marked *track H* | VM4.7, VM4.9, VM21 | owner's |
+| X6 | seLe4n's Rust Lean runtime as a crate a user program can link (today it is a module of the kernel's HAL crate) | VM2.3 | not factored out (F8) |
+
+The kernel phases change seLe4n's ABI surface. They should open after WS-SX
+closes, so that the hypervisor labels are added to a settled table once.
+
+## 8. The phases
+
+Row columns: **Needs** lists the lower-numbered rows a row consumes beyond the
+row directly above it. **Done when** is the acceptance check; where it names a
+theorem, the theorem is stated and proved in that row. Sizes: **S** is a
+single small change, **M** a few days of focused work, **L** a week or more.
+An **L** row is split when it opens if its first measurement says so, and the
+split renumbers the rows after it.
+
+### VM1 — Foundations (`Odo`)
+
+The repository's first boilerplate delivers much of this phase. A row is
+closed when its *Done when* holds, whoever wrote the files.
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM1.1 | Repository rules: `CLAUDE.md` (D16), the §5.4 layout, licence headers, contribution guide | — | the files exist and the layout matches §5.4 | S |
+| VM1.2 | Toolchain pins: Lean at seLe4n's version, Rust pinned with the bare-metal target, a setup script that verifies every installer's checksum | VM1.1 | a fresh clone builds with one command | S |
+| VM1.3 | Lake project whose libraries are `Odo.Spec`, `Odo.Core`, `Odo.Refinement` and `Odo.System`, seLe4n pinned by commit and imported only by `Odo.System`; the axiom audit of D16 | VM1.2 | a gate derived from Lake's own import graph fails when anything but `Odo.System` reaches a `SeLe4n` module; a planted `sorry` fails the audit | M |
+| VM1.4 | Cargo workspace: `panic = "abort"`, overflow checks in release, `odo-types` with the typed identifiers, and the dependency gate of D17 over `cargo metadata` and Lake's manifest | VM1.2 | adding any crate or Lake package that is not in tree or the pinned seLe4n fails the hygiene tier | S |
+| VM1.5 | Tiered gates as in seLe4n: hygiene (no `sorry`/`axiom` over the code view, identifier naming, version sync), build, tests, invariant surface; pre-commit hook | VM1.3, VM1.4 | each gate is shown failing on a change that breaks its relation while keeping its token | M |
+| VM1.6 | CI: pinned actions, Lean lane, host Rust lane, cross-build lane, a cached seLe4n build keyed by its commit | VM1.5 | a pull request runs all lanes; the seLe4n dependency does not rebuild when its pin is unchanged | M |
+| VM1.7 | `docs/THREAT_MODEL.md`: the adversaries (a malicious guest, a compromised monitor, a compromised backend or driver, a hostile peer VM, a malformed manifest) and what is out of scope (physical access, firmware, the hardware) | VM1.1 | each adversary maps to the theorem or gate of §5 that answers it, or to a registered gap | M |
+| VM1.8 | `docs/CLAIM_EVIDENCE_INDEX.md`, `docs/REGISTERED_DEBT.md`, a specification skeleton, and one decision record per D1–D17 with its default | VM1.7 | every decision has a record; the debt register has its first rows (X1–X6) | S |
+
+### VM2 — The verification pipeline (`Odo`)
+
+This phase builds the path from a Lean theorem to running code once, on one
+small core, and measures it before any other core is written.
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM2.1 | Pilot specification: the data-abort syndrome (`ESR_EL2` exception class, `ISV`, access size, sign extension, register, direction, fault status) in Lean, written from the architecture manual | VM1 | the specification has an executable decoder and vectors generated from it | M |
+| VM2.2 | Pilot core in Lean (`Odo.Core.Decode`): the decoder in its fast form, on machine words, building no heap cell, with its `_eq` proof to VM2.1 | VM2.1 | `decode_eq_spec`, and the function is total | M |
+| VM2.3 | Link it: the compiled core in a `no_std` Rust program through the Lean runtime (X6), with `odo-core-decode` as its safe Rust face. The export's C signature is checked against the Rust declaration by a layout test, as seLe4n's `sele4n-lean-boundary` does | VM2.2 | the linked pilot passes VM2.1's vectors on the host and on the bare-metal target | L |
+| VM2.4 | Allocation gate: a counter in the runtime's allocator, read around each core call in a test image | VM2.3 | the pilot reads 0; a planted allocation fails | S |
+| VM2.5 | Differential harness: every specification's executable form emits fixture vectors; tests replay them against the linked code; an in-tree deterministic generator produces adversarial inputs for the same pairing | VM2.3 | the pilot runs under it; a deliberately wrong decoder is caught | M |
+| VM2.6 | Measure the pilot: instructions per call across the boundary under rpi5_machine's instruction counting, against the same decoder written directly in Rust | VM2.4 | a number, recorded, with the budget a core call may cost | S |
+| VM2.7 | `Untrusted<T>` in `odo-types` and the sealed interface cores receive it through (§5.3) | VM1.4 | compile-fail tests: a shell that compares, indexes with, or converts an `Untrusted` value does not build | M |
+| VM2.8 | **Confirm or change D2.** The default stands if VM2.6 is within budget. If it is not, the Aeneas form is piloted on the same core: translation pinned and reproducible, the generated Lean building beside seLe4n's toolchain without Mathlib, refinement proved; the owner then decides with both measurements and the tool cost in front of them | VM2.6 | a decision record; the core rows of later phases take the decided form | S, or L if the alternative is piloted |
+
+### VM3 — Guest architecture specifications (`Odo`, Lean only)
+
+Specifications are written from primary sources and reviewed against them.
+Each has an executable form and feeds VM2.5's harness.
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM3.1 | Exit classes: every `ESR_EL2` exception class a guest can raise under the fixed trap configuration, each mapped to an exit kind, with the remainder mapped to one "unknown" kind | VM2.1 | the classification is total and `decide`-checked over all 64 classes | M |
+| VM3.2 | Guest physical memory: a map of typed regions, and an access (address, width, direction) resolved to a region or refused | — | `resolve_in_bounds`: an accepted access lies wholly in one region; no arithmetic wraps | S |
+| VM3.3 | GICv2 distributor: the register map and state (enable, pending, active, priority, target, configuration, software-generated interrupts) | — | the register machine is total; reserved registers read zero and ignore writes | L |
+| VM3.4 | GICv2 delivery: which interrupt a virtual CPU interface should see next, given distributor state and the list registers | VM3.3 | `selected_is_highest_pending_enabled` | M |
+| VM3.5 | Generic timer: the virtual and physical timer conditions, the counter offset, the deadline of an enabled timer | — | `deadline_correct`: the timer condition first holds at the computed deadline | S |
+| VM3.6 | PSCI 1.1 and SMCCC 1.1: function identifier decode, the per-VCPU power state machine, the return codes | — | the machine is total; every state has a defined answer to every call | M |
+| VM3.7 | System register emulation: for each trapped encoding, its class (identification register view, read-as-zero, write-ignored, undefined) and the feature fields hidden from guests | VM3.1 | every trapped encoding has exactly one class; hidden features are a stated list | M |
+| VM3.8 | virtio-mmio transport: device status, feature negotiation, queue configuration | — | the status machine refuses every out-of-order transition the virtio specification forbids | M |
+| VM3.9 | Split virtqueue: the available and used rings and descriptor chains, over guest memory that **may change between any two reads** | VM3.2 | a chain is accepted only if it is in bounds, acyclic and no longer than the queue; the statement holds for adversarial memory | L |
+| VM3.10 | Device formats: console, block, network, entropy and socket configuration spaces and request headers | VM3.8 | each request format has a total parser specification | M |
+
+### VM4 — Virtualisation fidelity of the emulated board (`rpi5_machine`)
+
+The kernel phases are gated under emulation, so the emulated board must first
+be shown to behave as the architecture says where they depend on it. Each row
+is a bare-metal test in rpi5_machine's suite, run at EL2 on one to four cores.
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM4.1 | Host extensions: with `E2H` and `TGE` set, an EL0 payload runs under the EL2&0 regime; the redirected register names reach the EL2 registers; the timer the redirected names program raises INTID 26 | — | the test passes on `raspi5b` and on `virt` | M |
+| VM4.2 | Second stage: a payload at EL1 under a stage-2 table; a stage-2 data abort arrives with a valid syndrome and the faulting guest physical address | — | reads and writes of each width decode to the expected syndrome | M |
+| VM4.3 | VMID-tagged translation: two stage-2 tables with different VMIDs do not see each other's cached translations; invalidation by address and by VMID | VM4.2 | the test fails if either invalidation is skipped | S |
+| VM4.4 | Virtual interrupt interface: an interrupt placed in a list register is acknowledged and completed by the payload through the virtual CPU interface; the maintenance interrupt fires on the conditions the kernel will enable; a hardware-linked entry deactivates its physical interrupt | — | each condition has a test | M |
+| VM4.5 | Timers under a guest: the virtual timer with a counter offset; trapping of the physical timer and counter | VM4.2 | the payload observes the offset; a trapped access reaches EL2 with the right syndrome | S |
+| VM4.6 | Trap controls: each `HCR_EL2`, `MDCR_EL2` and `CPTR_EL2` bit the kernel will fix for guests, listed in this row, traps what the manual says and nothing the kernel relies on running free | VM4.2 | one test per bit | M |
+| VM4.7 | Identification registers a guest will be shown, compared with a probe of a real board (*track H*, X5) | — | differences are fixed in the model or recorded as provisional values in rpi5_machine's plan | S |
+| VM4.8 | Fix whatever VM4.1–VM4.7 find; move seLe4n's pinned rpi5_machine commit | VM4.1–VM4.7 | seLe4n's QEMU lanes pass on the new pin | M |
+| VM4.9 | **Decide F5** (*track H*, X5): on a real board, narrow a root complex's inbound window and attempt transfers from each RP1 master to addresses outside it; make the model behave as the board does | — | the result is recorded in the claim index and D12 takes one branch | M |
+
+### VM5 — The kernel resident at EL2 (`seLe4n`)
+
+No virtualisation yet: this phase moves the kernel and proves nothing was
+lost. It is the smallest change that makes every later kernel row possible.
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM5.1 | Model: the exception-level type gains the hypervisor level as a level the kernel can occupy; `exceptionLevelFromSpsr` stops collapsing it; the boot contract records the level the kernel was entered at and whether the host extensions are present | VM4.8, X1 | every theorem over the exception model is restated and proved; no behaviour changes on an EL1 entry | M |
+| VM5.2 | Boot: when entered at EL2 on a core with the host extensions, stay there (`HCR_EL2 = RW, E2H, TGE`; `CPTR_EL2` and `CNTHCTL_EL2` in their host-extension layouts); secondaries the same; the EL1 entry path is untouched | VM5.1 | `raspi5b` reports the kernel at EL2 on all four cores | M |
+| VM5.3 | Vectors and trap decode re-read at EL2: the syndrome classes of native EL0 exceptions under `TGE`; each redirected register the HAL uses is listed with the register it reaches | VM5.2 | the list is a table in the HAL the cross-build gate checks against the disassembly | M |
+| VM5.4 | Timer: the kernel's timer interrupt is INTID 26 at EL2 and INTID 30 at EL1, a boot fact read by the Lean platform binding and the HAL from one owner | VM5.2 | the timer gates pass at both levels; neither side holds a second copy of the number | S |
+| VM5.5 | Translation: `TCR`, both table bases, ASIDs and every TLB invalidation the HAL issues, re-read for the EL2&0 regime; the shootdown path the same | VM5.2 | the TLB and shootdown gates pass at EL2 | M |
+| VM5.6 | PSCI conduit: a boot fact (SMC at EL2), closing seLe4n's registered row that the conduit is inferred | VM5.2 | the row is closed; secondaries start by the recorded conduit | S |
+| VM5.7 | FP/SIMD trapping and the lazy switch at EL2; the speculation barriers re-read | VM5.2 | the FP gates and the FP-free object check pass | S |
+| VM5.8 | Gates: every QEMU lane runs with the kernel at EL2 on `raspi5b`, and on `virt` both with and without the virtualisation option; the heap gate reads 0 on every entry | VM5.3–VM5.7 | **M1**; fixtures updated with rationale | M |
+| VM5.9 | Documentation and registers: specification, claim index, workstream context, debt register | VM5.8 | the documentation rules' list is satisfied in the same change | S |
+| VM5.10 | The hypervisor interface (D3), designed whole and landed as types only: every operation, label, fault tag and message layout as Lean definitions that `sele4n-abi` mirrors, with a table comparing each to seL4's nearest operation and saying why it differs. Nothing is dispatched | VM5.9 | the definitions build; the Lean and Rust encodings agree by the existing boundary test; the owner has reviewed the table | L |
+
+### VM6 — Guest address spaces (`seLe4n`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM6.1 | Model: the stage-2 descriptor (access permissions, execute-never, memory attributes, access flag; table, block and page forms), its encoding and decoding | VM5.10 | `stage2Descriptor_roundTrip` | M |
+| VM6.2 | Model: the guest space object (D4): root table, VMID as a code word, its lock kind in the kernel's lock hierarchy; object type tag; carve size (D6) | VM6.1 | the object is carved from an untyped; the carve's cell pin is recorded | M |
+| VM6.3 | VMIDs: a fixed pool sized from the identification register, assigned when a guest space is created and released when it is deleted; no rollover | VM6.2 | `vmidUnique`: no two live guest spaces share a VMID | M |
+| VM6.4 | Operations (not yet dispatched): map and unmap a 4 KiB frame at a guest physical address, and map and unmap intermediate tables, with `guestMappingAdmissible` (D5; device frames only with device attributes) | VM6.3 | each operation is a total function with explicit refusals in seL4's error terms | L |
+| VM6.5 | Invariants and their preservation: guest space well-formed; guest memory exclusivity (D5); no kernel memory reachable through any guest space; every teardown path (delete, revoke, untyped reset) leaves no stale mapping record | VM6.4 | each is a conjunct with a preservation theorem for every operation that can touch it | L |
+| VM6.6 | TLB model: entries tagged by VMID; the coherence invariant extended; invalidation of one guest address and of one VMID, across cores through the existing shootdown | VM6.5 | the TLB coherence theorems hold with the new entries | L |
+| VM6.7 | Information flow: a guest space is observable to its domain only; a non-interference theorem for each operation of VM6.4 | VM6.5 | one `NonInterferenceStep` constructor per operation, each proved | L |
+| VM6.8 | Decode and dispatch go live: the labels of VM5.10; the conformance table's rows; `sele4n-sys` wrappers with typed handles | VM6.5–VM6.7 | the negative-state suite refuses every inadmissible mapping; the enforcement-boundary count pins move with rationale | M |
+| VM6.9 | HAL: `VTCR_EL2` for D6, stage-2 table writes through the existing physical-write ledger, the invalidation sequences of VM6.6 | VM6.8 | the cross-build gate passes; the sequences match the model's by a derived check | M |
+| VM6.10 | QEMU gate: an exerciser builds a guest space and reads its translations back with the processor's own address-translation instruction; the heap gate reads 0, and the carve reads its object's cells | VM6.9 | the gate runs on `raspi5b` and `virt` | M |
+
+### VM7 — The VCPU and the world switch (`seLe4n`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM7.1 | Model: the VCPU object. The guest's EL1 register file as an enumerated type, the virtual processor identity, the bound thread and guest space as code words; every field held by value; its lock kind | VM6 | the object is carved; reading a field allocates nothing | L |
+| VM7.2 | Binding: a VCPU binds to one thread and one guest space, in one operation; binding is symmetric; unbinding and every teardown path | VM7.1 | `vcpuBindingSymmetric` preserved by bind, unbind, delete, suspend and revoke | M |
+| VM7.3 | The fixed trap configuration: the guest values of `HCR_EL2`, `MDCR_EL2`, `CPTR_EL2` and `CNTHCTL_EL2` are constants of the model, chosen so a guest reaches no debug, performance-monitor, implementation-defined or EL2 state | VM7.1 | `guestTrapConfigurationFixed`: no operation changes them; the rationale for each bit is beside its definition | M |
+| VM7.4 | Where a thread may return: a thread with a bound VCPU may be resumed at EL1 or EL0 in AArch64; no thread may ever be resumed at EL2, and none in AArch32 | VM7.2 | `noReturnToHypervisorLevel` is a conjunct of the bundle, preserved by every register write an invocation or a fault reply can make | M |
+| VM7.5 | Reading and writing a VCPU's registers, in batches named by a mask so a monitor sets up or inspects a VCPU in one call, with field validation, under VM7.4 | VM7.4 | each is total; a write that would break VM7.4 is refused | M |
+| VM7.6 | The world switch in the model: which hardware state each core holds for which VCPU; saving, loading and the lazy case where a VCPU stays loaded across a native kernel path | VM7.2 | `worldSwitch_restores`: what a VCPU observes after being switched out and in is what it had | L |
+| VM7.7 | Scheduling: a VCPU's thread is an ordinary thread with a scheduling context; migration between cores saves the VCPU first; the per-core invariant suite extended | VM7.6 | the per-core preservation theorems hold; a VCPU is loaded on at most one core | L |
+| VM7.8 | FP/SIMD: the guest uses the thread's existing FP context and the existing lazy switch | VM7.6 | no second FP mechanism exists | S |
+| VM7.9 | Information flow: VCPU state carries its thread's label and is erased by projection for other observers; non-interference for VM7.2 and VM7.5 | VM7.5 | the theorems, one per operation | L |
+| VM7.10 | Dispatch goes live; HAL world switch (register save and restore, entry to the guest), which checks VM7.4 again before every return | VM7.6–VM7.9 | the cross-build and FP-free gates pass; the heap gate reads 0 on a switch in each direction | L |
+
+### VM8 — Guest exits (`seLe4n`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM8.1 | Model: the classification of an exception taken from a guest, total over every syndrome, with one arm for what the kernel does not recognise | VM7 | `guestExitClass_total`; the unrecognised arm carries the raw syndrome | M |
+| VM8.2 | A stage-2 abort as a guest-memory exit with the guest physical address, in the message layout of D8 | VM8.1 | the layout is one definition both the model and `sele4n-abi` read | M |
+| VM8.3 | A trapped instruction (system register, `HVC`, `SMC`, unrecognised) as a guest-instruction exit, in the layout of D8 | VM8.1 | as VM8.2 | M |
+| VM8.4 | The reply: at most one general register, named by the fault's own syndrome and not by the reply, and a program-counter advance of zero or one instruction | VM8.2, VM8.3 | a reply cannot write a register the exit did not name, nor break VM7.4 | M |
+| VM8.5 | The doorbell (D11): a guest space holds a fixed-capacity table of guest address ranges, each bound to a notification and a badge by a capability-checked operation. A guest write to a registered range signals the notification, advances the guest past the instruction and resumes it, with no exit to the monitor | VM8.1 | the lookup's step count is bounded by the table's capacity; registration over a mapped range, or by a caller without the notification's send right, is refused | L |
+| VM8.6 | Proofs: preservation of the bundle and non-interference for exit delivery, reply and the doorbell (a doorbell is a signal from the guest's domain to the notification's, admitted only where the flow policy permits it), reusing the fault and notification IPC theorems; all in place | VM8.5 | the theorems; the state-hold and allocation gates pass on the compiled forms | L |
+| VM8.7 | The guest step in the model: a guest running between two exits is an adapter step that can change only memory its guest space maps writable and its own VCPU, under a named stage-2 contract of the platform binding | VM8.1 | `guestStep_confined`, and its non-interference theorem (T2) | L |
+| VM8.8 | The entry goes live: the HAL distinguishes an exception from a guest from one from a native thread by the state the core has loaded; the fault entry in Lean is extended | VM8.6, VM8.7 | the cross-build gate passes | M |
+| VM8.9 | QEMU gate: an exerciser guest issues `HVC` and touches an unmapped address; an exerciser handler receives each exit, replies, and the guest observes the reply; a guest write to a doorbell wakes a waiting thread without the handler running | VM8.8 | **M2**; the heap gate reads 0 on every new entry | M |
+| VM8.10 | `sele4n-sys` types for exits and replies; the conformance table's rows | VM8.9 | host and cross tests | S |
+
+### VM9 — Virtual interrupts and time (`seLe4n`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM9.1 | Model: the virtual interface state in the VCPU (list registers, sized by the platform; priority mask; active priorities), with the list-register encoding | VM8 | `listRegister_roundTrip` | M |
+| VM9.2 | Interrupt injection (identifier, priority, group), with explicit refusals; injection into a VCPU loaded on another core uses the existing cross-core seam | VM9.1 | `listRegistersWellFormed`: no virtual interrupt is present twice | L |
+| VM9.3 | A bounded overflow set in the VCPU, ordered by priority, refilled into free list registers on entry (D7) | VM9.2 | the refill's step count is bounded by the set's fixed capacity; injection past capacity is an explicit refusal | M |
+| VM9.4 | The maintenance interrupt as an exit to the VCPU's handler, only for the conditions VM9.3 cannot serve | VM9.3 | the conditions are enumerated; each has a negative test | M |
+| VM9.5 | The virtual timer: its control, compare value and counter offset are VCPU state, switched with it; its interrupt is delivered to the loaded VCPU in the kernel (D7); an acknowledged event exit for the private interrupts a monitor asked to see | VM9.2 | `virtualTimer_delivered`: an enabled, unmasked timer whose deadline passed has its interrupt pending | L |
+| VM9.6 | `WFI`: a guest that waits is blocked in the kernel until a virtual interrupt is deliverable or a deadline passes; one settable deadline per VCPU serves the virtual timer and a monitor's emulated timer | VM9.5 | `waitingVcpu_wakes`: a blocked VCPU with a deliverable interrupt is runnable; the core's idle counter advances while a guest is idle | L |
+| VM9.7 | Hardware-linked interrupts: a physical line whose handler capability the monitor holds is injected linked, so the guest's completion deactivates it without a trap | VM9.2 | the link is an invariant between the IRQ node and the list register; unlinking on every teardown path | L |
+| VM9.8 | The virtual interrupt line capability (D11): a capability naming one VM and one virtual interrupt, minted only by the holder of that VM's VCPUs, whose single operation raises or lowers that interrupt. A backend holding it can raise no other interrupt and touch no other VM | VM9.3 | `interruptLine_confined`: invoking the capability changes only the pending state of its own interrupt in its own VM; routing to a VCPU is the VM's recorded target | L |
+| VM9.9 | The SMCCC architecture workarounds answered in the kernel; branch-predictor hardening on a switch between VCPUs of different domains (D14) | VM9.2 | a guest's discovery call reports them; the hardening sequence is on the path the model marks | M |
+| VM9.10 | Information flow for VM9.2–VM9.9. The per-VCPU counter offset gives each domain its own virtual time, which seLe4n's partition plan names as the closure of its machine-timer channel for guests | VM9.9 | one theorem per step; the covert-channel registry updated | L |
+| VM9.11 | Closure: every hypervisor invariant is a conjunct of `proofLayerInvariantBundle`, established by boot and preserved by every step; T1 and T2 stated as named theorems | VM9.10 | the bundle's count pins move with rationale; `test_full.sh` passes | M |
+| VM9.12 | Decode and dispatch of VM9.2–VM9.8 go live; HAL: the virtual interface driver, the maintenance and virtual-timer interrupts | VM9.11 | the cross-build gate passes | M |
+| VM9.13 | QEMU gates: injection, the timer, an idle guest, VCPUs on four cores; rpi5_machine's interrupt and timer tests run as guests | VM9.12 | every gate on `raspi5b` and `virt`; the heap gate reads 0 | L |
+| VM9.14 | Documentation, registers, version; seLe4n's README and specification describe the hypervisor surface | VM9.13 | the documentation rules' list is satisfied | S |
+
+### VM10 — A runtime for seLe4n programs (`Odo`)
+
+May run beside VM4–VM9 (§6). Needs only the kernel as it is, plus X2.
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM10.1 | `odo-rt`: entry, stack, a panic handler that reports and stops the component, no allocator | VM2 | a component with an empty main builds for the bare-metal target and links nothing third-party | S |
+| VM10.2 | Capability slots: a fixed-capacity typed slot table over `sele4n-sys`'s handles; a slot's type is fixed at compile time | VM10.1 | compile-fail tests for a handle of the wrong type; exhaustion is an explicit error | M |
+| VM10.3 | Message codecs: typed encode and decode of IPC messages, as a core with a round-trip theorem | VM10.1 | `message_roundTrip` for every message type | M |
+| VM10.4 | The event loop: wait on a notification and an endpoint, dispatch by badge; the passive-server pattern of D9 | VM10.3 | two test components exchange calls with scheduling-context donation | M |
+| VM10.5 | Shared regions: the one type through which memory shared with another domain or a guest is read and written, volatile, yielding `Untrusted<T>` | VM2.7, VM10.1 | this module is the only place the shared-memory `unsafe` idiom appears, by a census gate derived from the compiler's output | M |
+| VM10.6 | ELF: a core that parses the subset Odo's own programs use into a list of segments | VM10.1 | accepted segments are in bounds and disjoint; the parser is total on arbitrary bytes | M |
+| VM10.7 | The boot bundle: a fixed-layout archive of component images, guest images and the manifest, built by an in-tree host tool, and a core that indexes it | VM10.6 | the index core is total; a truncated or overlapping bundle is refused | M |
+| VM10.8 | The test lane: components run on seLe4n under QEMU in CI, fetched at the pinned commits (X2) | VM10.4, VM10.7 | a two-component test passes on `raspi5b` and `virt` | M |
+| VM10.9 | A diagnostic channel: fixed-format trace records to a console capability, with no formatting machinery in release builds | VM10.4 | a component's trace appears on the serial console | S |
+
+### VM11 — The system description and the initialiser (`Odo`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM11.1 | The manifest: subjects, domains and permitted flows, memory regions, virtual machines and their VCPUs with budgets and cores, interrupts, channels, devices, images with their hashes. A fixed binary layout; a readable source form compiled by an in-tree host tool | VM10 | the layout is specified in Lean and the host tool is not trusted: only the binary form is ever validated | M |
+| VM11.2 | Specification: `Manifest.wellFormed` (regions disjoint; each interrupt and device has one owner; budgets admissible per core; D5 and D12 respected; channels consistent with the flows) and `policyOf`, the authority each subject is meant to have | VM11.1 | `wellFormed` is decidable; each conjunct has a named refusal | L |
+| VM11.3 | The validator core | VM11.2 | `validate_iff_wellFormed`; total on arbitrary bytes | L |
+| VM11.4 | The plan core: from a valid manifest, the finite sequence of kernel calls that builds the system | VM11.3 | the plan's length is bounded by the manifest's size | L |
+| VM11.5 | T5, first half: running the plan on seLe4n's boot state yields a state where each subject's capabilities are exactly `policyOf` | VM11.4 | `initialDistribution_eq_policy`, over seLe4n's API model | L |
+| VM11.6 | T5, second half: from that state, no sequence of kernel steps gives a subject authority outside the closure of `policyOf` under the declared channels | VM11.5 | `authorityConfined`, built on seLe4n's capability authority theorems; cross-subject endpoints carry no grant right unless the manifest says so | L |
+| VM11.7 | The initialiser: a shell that issues the plan's calls in order and stops the system on any refusal | VM11.4 | a manifest whose plan the kernel refuses boots nothing | M |
+| VM11.8 | The initialiser gives up its authority and stops | VM11.7 | `initialiserHoldsNothing` in the final state | M |
+| VM11.9 | SHA-256 as a core (D13) | VM2 | `sha256_eq_spec`; the published test vectors | M |
+| VM11.10 | Negative manifests: for each conjunct of `wellFormed`, a manifest that breaks that relation and no other | VM11.3 | each is refused with that conjunct's refusal | M |
+
+### VM12 — The monitor core (`Odo`)
+
+From here the tracks have joined: this phase needs VM3, VM9 and VM11.
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM12.1 | Exit decode: the pilot core extended to every exit kind of VM3.1 | VM3.1, VM9 | `exitDecode_eq_spec` | M |
+| VM12.2 | Guest memory: the region table core of VM3.2, and the shell that copies in and out through VM10.5 | VM3.2 | `resolve_in_bounds` holds of the linked core; the shell cannot be called with an unresolved range, by type | M |
+| VM12.3 | The device bus: a static sorted table from guest address to device slot | VM12.2 | lookup is total and logarithmic; overlapping devices are refused when the table is built | S |
+| VM12.4 | The run loop: receive an exit, decode, dispatch, reply (D8); what happens to an exit nothing claims is manifest policy (inject a fault into the guest, or stop the VM) | VM12.1, VM12.3 | a guest touching an unclaimed address gets the configured outcome and the monitor keeps running | M |
+| VM12.5 | Exception injection: the guest-visible state of a synchronous exception delivered to the guest's EL1, as a core | VM12.4 | the state matches the architecture's exception-entry rules, by theorem over a specification of them | M |
+| VM12.6 | System register emulation (VM3.7) | VM12.4 | `sysregEmulation_eq_spec`; a guest reads the identification values the specification lists | M |
+| VM12.7 | PSCI and SMCCC for one VCPU: version, features, system off and reset | VM3.6, VM12.4 | a guest's `SYSTEM_OFF` stops the VM cleanly | M |
+| VM12.8 | The guest image loader: the arm64 `Image` header as a core; placement of kernel, initramfs and device tree | VM12.2 | placements are in guest RAM, aligned and disjoint, by theorem | M |
+| VM12.9 | The device tree builder: a core that emits the guest's tree from its manifest row | VM12.8 | the output is structurally well formed by theorem, and passes rpi5_machine's schema check in CI | L |
+| VM12.10 | A development console: transmit-only emulation of one UART data register, enabled per VM in the manifest and absent from release manifests | VM12.4 | a bare-metal guest prints through it | S |
+| VM12.11 | Counters: exits by kind, per VCPU, readable by the manager; the measurement harness (instruction counts under rpi5_machine) | VM12.4 | a baseline is recorded for the conformance guests | M |
+| VM12.12 | Gate: rpi5_machine's bare-metal tests that need no interrupt controller run as guests | VM12.10 | the tests pass under Odo on `raspi5b` and `virt` | M |
+
+### VM13 — The virtual interrupt controller and timers (`Odo`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM13.1 | The distributor core (VM3.3), with state in fixed arrays sized by the manifest's interrupt count | VM12 | `distributor_eq_spec` | L |
+| VM13.2 | Delivery: choose what each VCPU should see (VM3.4) and inject it; the kernel's overflow set and maintenance fault (VM9.3, VM9.4) | VM13.1 | `delivery_eq_spec`; a level interrupt lowered before acknowledgement is withdrawn | L |
+| VM13.3 | Software-generated interrupts | VM13.2 | a guest's SGI to itself arrives | S |
+| VM13.4 | The emulated physical timer, on the per-VCPU deadline of VM9.6 | VM3.5, VM13.2 | `deadline_correct` holds of the linked core | M |
+| VM13.5 | The interrupt controller and timer in the generated device tree | VM12.9 | Linux probes both | S |
+| VM13.6 | Gate: rpi5_machine's interrupt and timer tests as guests; the Raspberry Pi OS kernel and a mainline kernel boot to an initramfs shell with one VCPU | VM13.5 | **M3** | M |
+
+### VM14 — Multiprocessor guests (`Odo`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM14.1 | One handler thread and fault endpoint per VCPU; the per-VM passive server owning the shared cores (D9) | VM13, X3 | no state is shared between handler threads except through the server | M |
+| VM14.2 | Scheduling: each VCPU's budget, period, priority and core from the manifest | VM14.1 | a VCPU's consumed time, read from its scheduling context, never exceeds its budget per period under load from another VM | M |
+| VM14.3 | PSCI processor power states: on, off, suspend, affinity information, with the races the specification defines | VM3.6, VM14.1 | `psci_eq_spec`; turning on a processor that is on returns the specified code | M |
+| VM14.4 | Interrupts between VCPUs, and injection into a VCPU running on another core | VM14.1 | a guest's inter-processor interrupts arrive under stress | M |
+| VM14.5 | Processor identity and topology shown to the guest | VM14.1 | Linux brings up every configured processor | S |
+| VM14.6 | Serialisation, stated: because the server takes one call at a time, a VM's trace is a sequential trace of core steps | VM14.1 | the statement is a Lean theorem over the server loop's model | M |
+| VM14.7 | Gate: Linux with four VCPUs; a processor off-and-on loop; an inter-processor interrupt stress | VM14.6 | the gates pass on `raspi5b` with four cores | M |
+
+### VM15 — The virtio framework (`Odo`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM15.1 | The virtio-mmio transport core (VM3.8), in the monitor | VM14 | `transport_eq_spec` | M |
+| VM15.2 | The split virtqueue core (VM3.9): each field of guest memory is read once, into a value the core then validates | VM3.9 | `walk_eq_spec` and `walk_bounded` under adversarial memory (T3, T4) | L |
+| VM15.3 | Event suppression (`EVENT_IDX`) | VM15.2 | notifications are sent exactly when the specification requires | M |
+| VM15.4 | The restricted pool (D10): the manifest's pool region, the device tree's marking, and a region table for the backend that holds the pool alone | VM15.2 | `backendAccess_in_pool`: a backend's every guest access lies in the pool | M |
+| VM15.5 | The control channel: the monitor passes negotiated features and queue addresses to the backend, which validates them against its own region table | VM15.4 | a monitor that lies about a queue address cannot make the backend read outside the pool | M |
+| VM15.6 | Notifications without the monitor (D11): when a queue is enabled the monitor registers its notify address as a doorbell bound to the backend's notification, and mints the device's interrupt line capability to the backend; the transport's interrupt status is a word in the control region the backend sets and the guest's read observes | VM15.5 | a buffer round trip runs with zero monitor exits, counted by VM12.11's harness; a backend cannot raise another device's interrupt | M |
+| VM15.7 | The backend skeleton: event loop, queue set, a device interface each device core implements | VM15.6 | a test device that echoes buffers | M |
+| VM15.8 | Adversarial tests: generators that mutate ring memory between the core's reads, against the specification | VM15.2 | a deliberately double-fetching walker is caught | M |
+| VM15.9 | Gate: Linux probes the test device over virtio-mmio and exchanges buffers | VM15.7 | the gate passes with the restricted pool on | S |
+
+### VM16 — Devices (`Odo`)
+
+The groups below may run in parallel (§6). Every device has a core with a
+refinement theorem to VM3.10, a backend, a driver where there is hardware, and
+a gate with Linux as the guest.
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM16.1 | Console: the board's debug UART driver | VM15 | characters in and out under interrupt | M |
+| VM16.2 | Console: the multiplexer, one stream per VM and one for diagnostics, with input routed only to the selected VM | VM16.1 | no VM receives another's input, by the multiplexer core's theorem | M |
+| VM16.3 | Console: virtio-console | VM16.2 | Linux logs in on it | M |
+| VM16.4 | Entropy: the SoC generator's driver and virtio-rng, rate-limited per VM | VM15 | a guest's entropy pool is seeded at boot; one VM cannot starve another | M |
+| VM16.5 | Block: the SD host driver, with the addresses it hands the controller computed by a core | VM15 | `transferAddresses_in_driverRegion`: every address written to the controller lies in the driver's own region | L |
+| VM16.6 | Block: the disk service. Each client VM is given extents by the manifest | VM16.5 | `clientSector_in_extent`: no request reaches outside its client's extents | M |
+| VM16.7 | Block: virtio-blk (read, write, flush, capacity; discard as *stretch*) | VM16.6 | Linux mounts its root file system | M |
+| VM16.8 | Network: the virtual switch core. A bounded address table, ports and the flows the manifest permits between them | VM15 | `forward_respects_flows`; table growth is bounded | L |
+| VM16.9 | Network: virtio-net without offloads | VM16.8 | two VMs exchange packets | M |
+| VM16.10 | Socket: virtio-vsock between VMs and to native services, limited to the manifest's flows | VM15 | a connection the manifest does not permit is refused | L |
+| VM16.11 | Clock: a time service over the firmware's real-time clock, and a real-time clock device for guests | VM15 | a guest's wall clock is correct at boot | M |
+| VM16.12 | Watchdog: an emulated generic watchdog per VM whose expiry is reported to the manager | VM15 | a guest that stops petting it is reported | M |
+| VM16.13 | Gate: a guest with four VCPUs, its root on virtio-blk, a console, entropy and a second VM on the switch | VM16.3, VM16.4, VM16.7, VM16.9 | **M4** | M |
+
+### VM17 — Passthrough and bus-mastering devices (`Odo`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM17.1 | Manifest and validator: a device's registers and interrupts given to one guest; the D12 rule in `wellFormed`, in the branch VM4.9 decided | VM4.9, VM16 | a manifest giving a bus-mastering device to a guest outside the rule is refused | M |
+| VM17.2 | The monitor maps device frames into the guest space and binds each interrupt hardware-linked (VM9.7); the device's node is copied into the guest's tree from the manifest | VM17.1 | a guest drives a device that does not master the bus (a UART or an I2C controller) with no exit per interrupt completion | M |
+| VM17.3 | Boundary contract: a named DMA contract of the platform (which devices can write which physical ranges), a hypothesis of T6 and never an axiom | VM17.1 | T6's statement names it; the claim index says what would falsify it | M |
+| VM17.4 | Native drivers of mastering devices: each computes the addresses it hands its device in a core, as VM16.5 does | VM17.3 | the same theorem shape for each such driver | M |
+| VM17.5 | The root complex guard *(only if VM4.9 confirmed confinement)*: a guest's writes to the root complex's window registers are trapped and filtered by a core that accepts only the manifest's window | VM17.3, X4 | `inboundWindow_fixed`: no guest write changes the window | L |
+| VM17.6 | The driver domain *(same condition)*: a Linux guest whose RAM is exactly the window owns PCIe2 and RP1, with the message-signalled interrupts routed to it | VM17.5 | the driver domain brings up RP1's Ethernet; a deliberate out-of-window transfer does not land | L |
+| VM17.7 | The network uplink: the switch's uplink port served by the driver domain over a declared channel, or, in the other branch of D12, by a native RP1 Ethernet driver under VM17.4 | VM17.4 or VM17.6 | a guest reaches the wire | L |
+| VM17.8 | USB and the 40-pin header through the same branch *(stretch)* | VM17.7 | registered as debt if deferred | L |
+
+### VM18 — Lifecycle (`Odo`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM18.1 | The manager and its protocol: start, pause, resume, reset, shut down, destroy, each authorised by a capability naming one VM | VM17 | a manager capability for VM *a* cannot affect VM *b* | M |
+| VM18.2 | Pause and resume, by suspending and resuming the VCPUs' threads | VM18.1 | a paused guest's virtual time does not advance | S |
+| VM18.3 | The architectural reset state of a VCPU and of each device core, as specifications the cores' reset functions are proved against | VM18.1 | `reset_eq_spec` for each | M |
+| VM18.4 | Measured start (T8): images are hashed in place in guest memory after loading, compared with the manifest, and only then is the VCPU made runnable | VM11.9, VM18.3 | `firstStep_after_measurement`; an image altered in the bundle does not run | M |
+| VM18.5 | Reset: stop, scrub, reload, measure, start | VM18.4 | a guest's `SYSTEM_RESET` returns it to its boot state with no memory surviving | M |
+| VM18.6 | Destroy: revoke the VM's untyped subtree | VM18.1 | `destroyedVm_unreachable`, from seLe4n's revocation theorems: no capability to the VM's memory remains, and it is zeroed before reuse | M |
+| VM18.7 | Crash containment: a monitor's own fault, or a guest's watchdog, reaches the manager, which applies the manifest's restart policy with a bounded rate | VM18.5 | killing a monitor affects its VM alone; the restart count is bounded per interval | M |
+| VM18.8 | Templates: VMs created at run time from templates and resource pools the manifest declares, with T5 extended by induction over the manager's operations | VM18.6 | `managerPreservesConfinement` | L |
+| VM18.9 | Free-page reporting *(stretch)*: pages a guest returns are unmapped and scrubbed | VM18.6 | registered as debt if deferred | L |
+| VM18.10 | Gate: a soak of create, run and destroy cycles under QEMU with the kernel's object counts equal before and after; the kill-a-monitor test | VM18.7 | no slot, object or page leaks over the soak | M |
+
+### VM19 — Performance (`Odo`, with kernel rows)
+
+Nothing here is built on a guess. VM19.1 measures, and each later row names
+the measurement that justifies it.
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM19.1 | The benchmark set and its first profile: exits by kind during boot, idle and load; network and block throughput; interrupt and inter-processor latency; the same workloads on Linux run natively, as the reference. Budgets are set from it | VM18 | a recorded profile and a budget per row of §5.5 | L |
+| VM19.2 | Kernel: 2 MiB and 1 GiB stage-2 block mappings (model, admissibility, preservation, TLB, non-interference, then dispatch), and the loader's use of them | VM19.1 | stage-2 TLB misses under the memory benchmark fall to budget | L |
+| VM19.3 | Kernel: the world switch trimmed to what the profile shows is hot, each trim with its `worldSwitch_restores` proof | VM19.1 | the switch meets its budget; the heap gate still reads 0 | M |
+| VM19.4 | Kernel: exit delivery and reply on the composed in-place path end to end | VM19.1 | one exit round trip meets its budget in instructions | M |
+| VM19.5 | Packed virtqueues: specification, core, theorem | VM19.1 | `packedWalk_eq_spec`, `packedWalk_bounded` | L |
+| VM19.6 | Network offloads between VMs (checksum, segmentation, mergeable buffers) and multiple queues | VM19.5 | throughput meets budget | L |
+| VM19.7 | Backends poll while busy, within their own scheduling budget | VM19.1 | notifications per packet under load fall to budget; an idle backend consumes nothing | M |
+| VM19.8 | The opt-in mapped backend of D10 | VM19.1 | the manifest flag is honoured and the validator records the widened trust in the VM's row | M |
+| VM19.9 | Budgets become gates: instruction-count budgets in CI under rpi5_machine; board numbers recorded beside them | VM19.2–VM19.8 | a change that exceeds a budget fails CI | M |
+
+### VM20 — System proofs and hardening (`Odo`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM20.1 | The backend assumptions T6 needs, each stated as a specification the backend's core is already proved against | VM19 | no assumption of T6 is unproved except the named hardware contracts | M |
+| VM20.2 | T6: VM isolation, composed from T2, T5 and VM20.1 | VM20.1 | `vmIsolation`, no `sorry`, no `axiom` | L |
+| VM20.3 | T7: temporal isolation, from `refill_window_bound` and the manifest's admissibility | VM20.1 | `vcpuReceivesBudget` | M |
+| VM20.4 | Adversarial campaign: the in-tree generators of VM2.5 and VM15.8 extended to every core and to a whole monitor driven by a hostile guest model, run nightly | VM20.1 | each core has run a stated number of cases with the specification as oracle | L |
+| VM20.5 | Fault injection: each component of §5.1 is killed and corrupted in turn | VM20.1 | the observed damage is within that component's row of the trust table | M |
+| VM20.6 | Speculation review of the exit path and every guest-indexed table, with barriers where a bounds check precedes a guest-controlled index | VM20.1 | each site is listed with its barrier | M |
+| VM20.7 | The covert-channel register for Odo: shared backends, the shared cache level, interrupt timing; a mitigation or a manifest control for each, or an accepted-residual entry | VM20.2 | every channel has an owner and a status | M |
+| VM20.8 | The `unsafe` census: every block listed with its idiom and argument; the count pinned and derived from the compiler's output | VM20.1 | the census matches the tree | S |
+| VM20.9 | The claim index closed: every sentence of the README that claims something links a theorem or a gate | VM20.2, VM20.3 | **M5** | M |
+
+### VM21 — The board and the release (`Odo`, `seLe4n`)
+
+| Row | Work | Needs | Done when | Size |
+|-----|------|-------|-----------|------|
+| VM21.1 | Bring-up on a Raspberry Pi 5 (*track H*): the kernel at EL2, then one guest on the debug UART | VM20 | a guest boots on the board | M |
+| VM21.2 | The board test procedure, scripted, in the manner of seLe4n's hardware testing guide | VM21.1 | one command runs the gate set over the serial console | M |
+| VM21.3 | The full gate set on the board; both silicon revisions where available | VM21.2 | **M6**; differences from emulation are fixed or recorded in rpi5_machine | L |
+| VM21.4 | Board performance, with the processor's own counters, against VM19's budgets | VM21.3 | the numbers are recorded; a miss reopens the VM19 row that owns the budget | M |
+| VM21.5 | Documentation: the user guide, the manifest reference, the deployment guide and its security checklist | VM21.3 | a new user builds and boots the reference system from the guide alone | M |
+| VM21.6 | The release: version 1.0.0, a reproducible build, the list of everything built into the image with its source | VM21.5 | two clean builds produce identical images | M |
+
+## 9. Risks
+
+| Risk | Effect | Answer in this plan |
+|------|--------|---------------------|
+| The kernel phases wait behind seLe4n's own queue (X1) | VM12 onward stalls | the three tracks of §6: specifications, the runtime, the manifest and the initialiser need no hypervisor support and proceed meanwhile |
+| Lean-built cores are too slow on the I/O path (D2) | performance budgets missed | VM2.6 measures on the first core, before any other is written; the hot loops run in the backends, not across the boundary per byte; D2's alternative is kept ready |
+| Moving the kernel to EL2 disturbs its proofs more than expected | VM5 grows | the host extensions keep the register names and the one-stage model; VM5 changes no behaviour on an EL1 entry, so every existing gate is its regression test |
+| A guest step is hard to state in a model of deterministic transitions | T2 slips | VM8.7 states it as an adapter step under a named contract, the form seLe4n already uses for the platform boundary |
+| No SMMU (F5) | passthrough of mastering devices is unsafe or impossible | decided early by VM4.9; both branches of D12 are planned; nothing before VM17 depends on the answer |
+| The emulator differs from the board | gates pass and the board fails | VM4 tests the emulator against the architecture first; VM21 runs every gate on the board |
+| RP1 emulation arrives late (X4) | no emulated uplink or RP1 passthrough | **M4** does not need it; the rows that do are marked and may be registered as debt |
+| Composing T6 over shared backends proves harder than its parts | **M5** slips | T5 is closed early (VM11), backends are specified from VM15, and VM20.1 collects the assumptions before the composition starts |
+| Zero dependencies means writing ELF, device-tree, virtio and SHA-256 code in tree | more code to own | each is restricted to what Odo uses and is a proved core; this is the cost D17 chooses knowingly |
+
+## 10. How a row is worked
+
+These apply to every row, in whichever repository it lands.
+
+1. **One row, one pull request, one patch version.** A row that cannot land
+   whole is split before it starts, and the rows after it renumbered.
+2. **Measure before splitting or building.** An **L** row begins with a
+   measurement or a statement of its theorem; if that shows two rows, it is
+   two rows.
+3. **Proof before live.** A kernel operation is defined and proved in rows
+   that do not dispatch it; the row that makes it reachable from user space
+   comes after and says which rows covered it.
+4. **Specification before core, core before shell.** No shell is written
+   against a core whose theorem is not closed.
+5. **A gate is tested by breaking the relation it checks.**
+6. **Nothing is deferred silently.** A row's unfinished remainder is a row in
+   the repository's debt register with an owner and a closure target.
+7. **The documentation moves with the code**, in the same pull request, by
+   each repository's documentation rules.
+
+## 11. Size of the plan
+
+| Home | Phases | Rows |
+|------|--------|------|
+| `rpi5_machine` | VM4 | 9 |
+| `seLe4n` | VM5–VM9 | 54 |
+| `Odo` | VM1–VM3, VM10–VM21 | 134 |
+| **Total** | 21 | 197 |
+
+Kernel rows inside Odo-homed phases (VM19.2–VM19.4) land in seLe4n and are
+counted with their phase. The counts are those of this revision; a split
+changes them, and this table with them.
