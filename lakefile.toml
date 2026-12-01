@@ -33,11 +33,11 @@ rev = "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70"
 name = "Odo"
 
 # Odo composed with the seLe4n kernel model: the authority the VMM holds and
-# the kernel-level properties its proofs rely on.  Builds seLe4n.
+# the kernel-level properties its proofs rely on.  Builds seLe4n.  Its
+# modules are `Odo.System` and whatever that root imports.
 [[lean_lib]]
 name = "OdoSystem"
 roots = ["Odo.System"]
-globs = ["Odo.System", "Odo.System.+"]
 
 # Building this library *is* the axiom audit (see its module docstring).
 [[lean_lib]]
