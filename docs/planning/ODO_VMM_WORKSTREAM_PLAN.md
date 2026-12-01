@@ -201,7 +201,7 @@ rows that change if the owner answers differently.
   records these operations as seLe4n's own, as it does the service registry,
   and seL4's hypervisor labels stay absent. seL4's API remains the reference
   the design is compared against, so that each difference is a stated choice.
-- **D4. The guest address space object.** *Default:* a **new object kind**,
+- **D4. The guest address space object.** *Decided by the owner (2026-11-30):* a **new object kind**,
   the guest space, beside `vspaceRoot`, sharing the page-table object and the
   table-walk code but with its own descriptor encoding, its own identifier
   space (VMIDs) and its own invariants. A flag on `vspaceRoot` would put a
