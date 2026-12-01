@@ -224,7 +224,8 @@ rows that change if the owner answers differently.
   VCPU's own pending set; lazy FP/SIMD switching. Every other exit goes to
   the monitor.
 - **D8. The exit message.** seL4 delivers a syndrome and leaves the monitor to
-  read and write registers with further calls. *Default, within D3's design:* one fault message
+  read and write registers with further calls. *Decided by the owner (2026-11-30),
+  within D3's design:* one fault message
   carries the syndrome, the faulting guest physical address and the value of
   the register the syndrome names; the reply may carry one register value and
   a program-counter advance. An emulated register access is one IPC round
