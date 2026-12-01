@@ -207,8 +207,8 @@ rows that change if the owner answers differently.
   space (VMIDs) and its own invariants. A flag on `vspaceRoot` would put a
   case split in every existing VSpace proof.
 - **D5. W^X and guest memory.** A guest manages its own first stage, so its
-  second stage must be able to map RAM read-write-execute. *Default:* the
-  per-frame W^X invariant stays as it is for native mappings; a frame mapped
+  second stage must be able to map RAM read-write-execute. *Decided by the
+  owner (2026-11-30):* the per-frame W^X invariant stays as it is for native mappings; a frame mapped
   in a guest space is **guest memory**, and the new invariant is that guest
   memory is never executable in a native address space and never mapped in two
   guest spaces unless a shared-region capability says so.
