@@ -1,0 +1,13 @@
+# Odo has no third-party Cargo or Lake dependencies; the only external
+# inputs Dependabot can track are the SHA-pinned GitHub Actions.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
+      - ci
+    commit-message:
+      prefix: "ci"

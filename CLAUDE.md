@@ -1,0 +1,136 @@
+# CLAUDE.md — Odo project rules
+
+> `AGENTS.md` points here; rules live only in this file.  These rules bind
+> every contributor, human or agent.  `docs/DEVELOPMENT.md` is the how-to.
+
+## What this project is
+
+Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
+and formalized in Lean 4, focused on security and performance.  It runs as a
+seLe4n userspace component.  First hardware target: Raspberry Pi 5.
+Lean 4.28.0 toolchain, Lake build system, version 0.1.0.
+
+> The line above is a version site (`scripts/version_sync.py`); keep the
+> phrase `Lake build system, version <x.y.z>` intact on one line.
+
+## This file holds durable rules only
+
+No workstream status, history or measurements here.  Status and debt go in
+`docs/REGISTERED_DEBT.md`; the per-version narrative in `CHANGELOG.md`;
+plans in `docs/planning/`.
+
+## Dependencies: none
+
+- **No third-party code.**  The Rust workspace depends only on in-tree crates
+  and seLe4n's `sele4n-types` / `sele4n-abi` / `sele4n-sys`; Lean depends
+  only on core, `Std` and seLe4n.  Write the small thing yourself (prefer
+  `core::*`).  `scripts/check_dependency_policy.py` enforces this from
+  `cargo metadata` and `lake-manifest.json`.
+- **seLe4n is pinned to one commit** in both `rust/Cargo.toml` and
+  `lakefile.toml`; the gate fails if they differ.  Bump both in one PR.
+- Build-time tooling (Python 3 standard library, shellcheck) never links into
+  Odo.
+
+## Versioning (every PR bumps the patch version)
+
+- Canonical source: `version` in `lakefile.toml`.
+- Bump: `scripts/version_sync.py bump <x.y.z>`, then add a
+  `## v<x.y.z> — <summary>` entry at the top of `CHANGELOG.md`.
+- Gate: `scripts/version_sync.py check` (Tier 0, pre-commit).  Sites are the
+  `SITES` table in that script; add a site there.
+
+## Build and validate
+
+```bash
+./scripts/setup_env.sh          # toolchains + git hooks
+source ~/.elan/env && lake build                  # Lean default targets
+(cd rust && cargo build --workspace)              # Rust, host
+./scripts/test_fast.sh          # Tier 0+1: hygiene + build + axiom audit
+./scripts/test_smoke.sh         # Tier 0-2: + tests and conformance
+./scripts/test_full.sh          # Tier 0-3: + aarch64 target build
+```
+
+- Run at least `test_smoke.sh` before any PR; `test_full.sh` after any change
+  under `rust/` or to a proof.  A tier stops at its first failure;
+  `--continue` collects all of them.
+- **Always `cd rust/` before cargo.**  `rust-toolchain.toml` applies only
+  there.  Host builds strip every `#[cfg(target_os = "none")]` item, so Tier
+  3 (the real target) is not optional for `rust/` changes.
+- **Before committing a `.lean` file, build its module by name**
+  (`lake build Odo.Spec.GuestMem`); the default target builds only what its
+  roots import.  The pre-commit hook does this; never bypass it with
+  `--no-verify`.
+
+## Proofs
+
+- **No `sorry`, no `axiom`, no `native_decide`.**  `warningAsError` fails a
+  `sorry`; `tests/AxiomAudit.lean` fails the build if any `Odo` declaration
+  depends on anything beyond `propext`, `Classical.choice`, `Quot.sound`.
+- **Every proved core has spec, extracted model, refinement and a shared
+  fixture.**  `rust/odo-core-<x>` ↔ `Odo/Spec/<X>.lean`,
+  `Odo/Extracted/<X>.lean`, `Odo/Refinement/<X>.lean`, and
+  `tests/fixtures/<x>_conformance.txt` run by both a Rust integration test
+  and a Lean executable.  The extracted model follows the Rust control flow
+  step for step; when the Rust changes, the model changes in the same PR.
+- **Only `Odo.System` imports seLe4n.**  Keep `Odo` kernel-independent.
+- `autoImplicit` is off and every public declaration has a docstring.
+
+## Rust
+
+- **`unsafe` lives only in `odo-rt`.**  The workspace denies `unsafe_code`;
+  every `unsafe` block in `odo-rt` has a `// SAFETY:` comment.  Proved cores
+  and `odo-types` add `#![forbid(unsafe_code)]`.
+- **No panics on guest-controlled data.**  Return `Result<_, OdoError>`;
+  use `checked_*` arithmetic and `TryFrom`; `unwrap` is denied outside tests.
+  Release builds keep overflow checks on.
+- **No allocation in the VMM.**  Crates are `no_std` without `alloc`;
+  capacities are const generics.
+- Clippy runs with `-D warnings` on the host and on the target.
+
+## Key conventions
+
+- **Typed identifiers**: `VmId`, `VcpuId`, `Ipa` are wrappers in both
+  languages, never bare integers.
+- **Deterministic semantics**: every transition returns an explicit success
+  or error; no hidden failure paths.
+- **Internal-first naming**: identifiers and file names describe semantics.
+  Workstream and phase IDs (`WS-VM`, `VM3.2`) appear only in docs, commit
+  messages and CHANGELOG, never in an identifier or path.
+- **Deferrals are registered**: no aging in-source TODO.  Every deferred
+  item is a row in `docs/REGISTERED_DEBT.md`; the source comment cites it.
+- **Retired code is removed** in the same change that supersedes it.
+- **Implement the improvement**: when code and its documentation disagree and
+  the documentation describes the better state, fix the code; never weaken
+  the documentation to match.
+
+## Writing gates
+
+- Gates read code or tool output (`cargo metadata`, Lake's manifest, the Lean
+  environment), never comments, docstrings or Markdown.
+- Use the real tool; do not hand-parse a format that has one.
+- A gate that cannot classify something fails closed.
+- Test a gate by breaking the relation it checks and confirming it fails.
+
+## Documentation rules
+
+When behaviour, theorems or status change, update in the same PR:
+`README.md`, `docs/spec/ODO_SPEC.md`, `docs/CLAIM_EVIDENCE_INDEX.md` (if a
+claim changes), `docs/THREAT_MODEL.md` (if a trust boundary changes),
+`docs/REGISTERED_DEBT.md`, and `docs/DEVELOPMENT.md` (if a command changes).
+
+## Plans
+
+Under `docs/planning/`, phase and sub-task numbers are execution order, with
+no backward dependencies; a transition goes live only with (or after) the
+proofs that cover it.
+
+## Session URL hygiene
+
+Never put a `https://claude.ai/code/session_*` URL in a commit, PR, issue,
+document or source file.  Cite a document, PR number or commit SHA instead.
+
+## Vulnerability reporting
+
+If you find a possible vulnerability (guest escape, cross-VM leak, a spec gap
+creating false assurance, a CI weakness), stop and report it to the
+maintainer immediately; see `SECURITY.md`.  Do not silently fix it.

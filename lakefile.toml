@@ -1,0 +1,49 @@
+# Odo - a verified virtual machine monitor for the seLe4n microkernel.
+# Copyright (C) 2026  Adam Hall
+# This program comes with ABSOLUTELY NO WARRANTY.
+# This is free software, and you are welcome to redistribute it
+# under certain conditions. See: https://github.com/hatter6822/Odo/blob/main/LICENSE
+
+name = "odo"
+version = "0.1.0"
+defaultTargets = ["Odo", "guestmem_conformance"]
+
+# Proof hygiene: no auto-bound implicits, and every warning (including
+# "declaration uses 'sorry'") fails the build.  `OdoAxiomAudit` below is the
+# second half: it fails the build if any `Odo` declaration depends on an
+# axiom beyond Lean's three standard ones.
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warningAsError = true
+linter.missingDocs = true
+
+# seLe4n is Odo's only Lean dependency (no Mathlib, no Batteries), pinned to
+# the same commit as the seLe4n crates in `rust/Cargo.toml`.  Only the
+# `OdoSystem` library imports it, so `lake build` of the default targets
+# never compiles the kernel.
+[[require]]
+name = "seLe4n"
+git = "https://github.com/hatter6822/seLe4n"
+rev = "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70"
+
+# The VMM's specifications, the models extracted from its Rust cores, and
+# the refinement proofs between them.  Kernel-independent.
+[[lean_lib]]
+name = "Odo"
+
+# Odo composed with the seLe4n kernel model: the authority the VMM holds and
+# the kernel-level properties its proofs rely on.  Builds seLe4n.
+[[lean_lib]]
+name = "OdoSystem"
+roots = ["Odo.System"]
+globs = ["Odo.System", "Odo.System.+"]
+
+# Building this library *is* the axiom audit (see its module docstring).
+[[lean_lib]]
+name = "OdoAxiomAudit"
+roots = ["tests.AxiomAudit"]
+
+[[lean_exe]]
+name = "guestmem_conformance"
+root = "tests.GuestMemConformance"
