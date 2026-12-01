@@ -14,9 +14,9 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D17 (§4). Each has a default this plan is written against
-> and is the owner's to change. A different answer changes only the rows that
-> cite it.
+> **Decisions**: D1–D17 (§4), **all decided by the owner** on 2026-11-30.
+> D3 and D11 were decided against the plan's first default, and the rows were
+> reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
 > proofs rest on is a field of a boundary contract (a hypothesis with a name),
 > never a Lean `axiom`.
@@ -158,8 +158,8 @@ Each fact is stated once here and cited by its letter.
 
 ## 4. Owner decisions
 
-Each decision has a **default**, which the rows are written against, and the
-rows that change if the owner answers differently.
+Every decision below is the owner's, and the rows are written against it.
+Reopening one changes the rows that cite it.
 
 - **D1. Where the kernel runs.** *Decided by the owner (2026-11-30):* at **EL2 with `HCR_EL2.E2H = 1`**
   (VHE). Native threads run at EL0 in the EL2&0 regime (`TGE = 1`) with the
@@ -264,7 +264,7 @@ rows that change if the owner answers differently.
   authenticity of the boot image is the board's signed boot. A signature
   check inside Odo would be either a third-party crate or hand-written
   public-key cryptography, and D17 and prudence refuse both.
-- **D14. Speculation.** *Default:* the kernel hardens the branch predictor on
+- **D14. Speculation.** *Decided by the owner (2026-11-30):* the kernel hardens the branch predictor on
   every switch between VCPUs of different domains and offers guests the
   SMCCC workaround calls; the manifest may also dedicate cores to a domain.
   Cache timing between domains that share a core or the L3 stays a documented
