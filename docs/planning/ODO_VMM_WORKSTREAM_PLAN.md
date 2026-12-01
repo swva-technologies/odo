@@ -175,8 +175,8 @@ rows that change if the owner answers differently.
 - **D2. How the proved cores are built.** Two forms give a machine-checked
   link between the running code and its Lean specification, and VM2 builds
   one core and measures it before any other core is written.
-  *Default:* **cores are written in Lean and linked into the Rust
-  components**, the way seLe4n builds its kernel: Lean compiled to native
+  *Decided by the owner (2026-11-30):* **cores are written in Lean and linked
+  into the Rust components**, the way seLe4n builds its kernel: Lean compiled to native
   code, called from Rust across a narrow C ABI, with the Lean runtime seLe4n
   already implements in Rust (F8) and seLe4n's allocation-free discipline
   (a fast in-place form joined to the specification by an `_eq` or `@[csimp]`
@@ -191,14 +191,16 @@ rows that change if the owner answers differently.
   default cannot meet the performance budgets and the owner accepts the tools.
   *Changes:* the form of the core rows in VM11–VM16; their specifications
   and theorems are the same either way.
-- **D3. The kernel's hypervisor interface.** *Default:* seL4's ARM hypervisor
-  API by name and meaning (`VCPU` object; `SetTCB`, `InjectIRQ`, `ReadRegs`,
-  `WriteRegs`, `AckVPPI`; faults `VGICMaintenance` 7, `VCPUFault` 8,
-  `VPPIEvent` 9), with labels numbered **after seLe4n's current last** rather
-  than in seL4's hypervisor-build order, because seL4's generator renumbers
-  every later label when the option is on and seLe4n's ABI is the non-
-  hypervisor numbering (F2). seLe4n's additions (D7, D8, D11) are model-only
-  operations, as its service registry is.
+- **D3. The kernel's hypervisor interface.** *Decided by the owner
+  (2026-11-30):* a **seLe4n-native interface**, designed for this kernel's
+  proofs and for speed, and not seL4's ARM hypervisor API. It is designed
+  whole, once, in VM5.10, before any operation is modelled: the operations on
+  guest spaces and VCPUs, their labels (after seLe4n's current last, so no
+  existing label moves, F2), the exit and interrupt fault tags, and every
+  message layout. D7 and D8 are part of it. The seL4 conformance table
+  records these operations as seLe4n's own, as it does the service registry,
+  and seL4's hypervisor labels stay absent. seL4's API remains the reference
+  the design is compared against, so that each difference is a stated choice.
 - **D4. The guest address space object.** *Default:* a **new object kind**,
   the guest space, beside `vspaceRoot`, sharing the page-table object and the
   table-walk code but with its own descriptor encoding, its own identifier
@@ -221,7 +223,7 @@ rows that change if the owner answers differently.
   VCPU's own pending set; lazy FP/SIMD switching. Every other exit goes to
   the monitor.
 - **D8. The exit message.** seL4 delivers a syndrome and leaves the monitor to
-  read and write registers with further calls. *Default:* one fault message
+  read and write registers with further calls. *Default, within D3's design:* one fault message
   carries the syndrome, the faulting guest physical address and the value of
   the register the syndrome names; the reply may carry one register value and
   a program-counter advance. An emulated register access is one IPC round
@@ -234,18 +236,20 @@ rows that change if the owner answers differently.
   bounded priority inversion then come from the kernel's own theorems
   (`donationChainAcyclic`, `pip_bounded_inversion`) and not from a lock
   written in the monitor.
-- **D10. How much of a guest a backend can see.** *Default:* a **restricted
+- **D10. How much of a guest a backend can see.** *Decided by the owner
+  (2026-11-30):* a **restricted
   pool**. The guest's device tree marks virtio devices with a restricted DMA
   pool, the guest bounces I/O buffers through it, and only the pool is mapped
   in the backend. *Opt-in per VM in the manifest:* the backend maps all guest
   RAM (no bounce copy, and the backend joins that guest's trust domain).
-- **D11. Kernel shortcuts for I/O.** Two candidates: a **doorbell** (a guest
-  write to a registered address signals a notification without waking the
-  monitor) and a **virtual interrupt line capability** (a backend raises one
-  named guest interrupt without the monitor). *Default:* neither is built
-  until VM19.1's measurements show the monitor hop on the profile; each then
-  lands with its proofs.
-- **D12. Devices that master the bus.** *Default:* no guest is given such a
+- **D11. Kernel shortcuts for I/O.** *Decided by the owner (2026-11-30):*
+  **both are built up front**, as part of the kernel's hypervisor surface. A
+  **doorbell** (VM8.5): a guest write to a registered address signals a
+  notification without waking the monitor. A **virtual interrupt line
+  capability** (VM9.8): a backend raises one named guest interrupt, and no
+  other, without the monitor. The virtio data path therefore never enters the
+  monitor after a device is configured, and VM15 is written against that.
+- **D12. Devices that master the bus.** *Decided by the owner (2026-11-30):* no guest is given such a
   device until VM4.9 confirms on hardware that the root complex's inbound
   window confines it. If it does, the device goes to one **driver domain**
   whose RAM is exactly the window. If it does not, such devices are served
@@ -263,11 +267,11 @@ rows that change if the owner answers differently.
   SMCCC workaround calls; the manifest may also dedicate cores to a domain.
   Cache timing between domains that share a core or the L3 stays a documented
   channel, as it is in seLe4n's covert-channel registry.
-- **D15. The guest's board.** *Default:* a small fixed **Odo virtual board**
+- **D15. The guest's board.** *Decided by the owner (2026-11-30):* a small fixed **Odo virtual board**
   (RAM, a GICv2, the generic timer, PSCI, virtio-mmio slots, optional
   passthrough windows), described to the guest only by a generated device
   tree. It is not shaped like a Pi 5.
-- **D16. Repository rules.** *Default:* Odo adopts seLe4n's contributor rules
+- **D16. Repository rules.** *Decided by the owner (2026-11-30):* Odo adopts seLe4n's contributor rules
   unchanged where they apply (no `sorry`/`axiom`, module build before commit,
   internal-first naming, registered deferrals, gates read code, one patch
   version per PR, numbering is the schedule), stated in Odo's own `CLAUDE.md`.
@@ -418,7 +422,7 @@ proof builds without the kernel's 700,000 lines. `Odo/System` pins seLe4n by com
 | Exits to the monitor | A minimal trap set, so a booted Linux exits mainly for I/O; `WFI` and the virtual timer never leave the kernel (D7) | VM7–VM9 |
 | Cost of one exit | One IPC round trip (D8) on the kernel's composed `ReplyRecv` path; no lock in the monitor (D9) | VM9, VM12 |
 | Interrupt injection | Hardware-linked list registers for passthrough interrupts, so the guest's end-of-interrupt does not trap | VM8, VM17 |
-| virtio notifications | Event suppression (`EVENT_IDX`), batching, packed queues; backends poll while busy; the D11 shortcuts if measured | VM15, VM19 |
+| virtio notifications | Doorbells and interrupt line capabilities, so neither direction wakes the monitor (D11); event suppression (`EVENT_IDX`), batching, packed queues; backends poll while busy | VM8, VM9, VM15, VM19 |
 | Copies on the I/O path | At most the guest's own bounce copy (D10); none when the manifest opts a VM in to a mapped backend | VM15 |
 | Scheduling | A scheduling context per VCPU; pinning; an idle guest's VCPU is blocked in the kernel, not spinning | VM14 |
 
@@ -569,19 +573,20 @@ lost. It is the smallest change that makes every later kernel row possible.
 | VM5.7 | FP/SIMD trapping and the lazy switch at EL2; the speculation barriers re-read | VM5.2 | the FP gates and the FP-free object check pass | S |
 | VM5.8 | Gates: every QEMU lane runs with the kernel at EL2 on `raspi5b`, and on `virt` both with and without the virtualisation option; the heap gate reads 0 on every entry | VM5.3–VM5.7 | **M1**; fixtures updated with rationale | M |
 | VM5.9 | Documentation and registers: specification, claim index, workstream context, debt register | VM5.8 | the documentation rules' list is satisfied in the same change | S |
+| VM5.10 | The hypervisor interface (D3), designed whole and landed as types only: every operation, label, fault tag and message layout as Lean definitions that `sele4n-abi` mirrors, with a table comparing each to seL4's nearest operation and saying why it differs. Nothing is dispatched | VM5.9 | the definitions build; the Lean and Rust encodings agree by the existing boundary test; the owner has reviewed the table | L |
 
 ### VM6 — Guest address spaces (`seLe4n`)
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM6.1 | Model: the stage-2 descriptor (access permissions, execute-never, memory attributes, access flag; table, block and page forms), its encoding and decoding | VM5 | `stage2Descriptor_roundTrip` | M |
+| VM6.1 | Model: the stage-2 descriptor (access permissions, execute-never, memory attributes, access flag; table, block and page forms), its encoding and decoding | VM5.10 | `stage2Descriptor_roundTrip` | M |
 | VM6.2 | Model: the guest space object (D4): root table, VMID as a code word, its lock kind in the kernel's lock hierarchy; object type tag; carve size (D6) | VM6.1 | the object is carved from an untyped; the carve's cell pin is recorded | M |
 | VM6.3 | VMIDs: a fixed pool sized from the identification register, assigned when a guest space is created and released when it is deleted; no rollover | VM6.2 | `vmidUnique`: no two live guest spaces share a VMID | M |
 | VM6.4 | Operations (not yet dispatched): map and unmap a 4 KiB frame at a guest physical address, and map and unmap intermediate tables, with `guestMappingAdmissible` (D5; device frames only with device attributes) | VM6.3 | each operation is a total function with explicit refusals in seL4's error terms | L |
 | VM6.5 | Invariants and their preservation: guest space well-formed; guest memory exclusivity (D5); no kernel memory reachable through any guest space; every teardown path (delete, revoke, untyped reset) leaves no stale mapping record | VM6.4 | each is a conjunct with a preservation theorem for every operation that can touch it | L |
 | VM6.6 | TLB model: entries tagged by VMID; the coherence invariant extended; invalidation of one guest address and of one VMID, across cores through the existing shootdown | VM6.5 | the TLB coherence theorems hold with the new entries | L |
 | VM6.7 | Information flow: a guest space is observable to its domain only; a non-interference theorem for each operation of VM6.4 | VM6.5 | one `NonInterferenceStep` constructor per operation, each proved | L |
-| VM6.8 | Decode and dispatch go live: labels per D3; the conformance table's rows; `sele4n-sys` wrappers with typed handles | VM6.5–VM6.7 | the negative-state suite refuses every inadmissible mapping; the enforcement-boundary count pins move with rationale | M |
+| VM6.8 | Decode and dispatch go live: the labels of VM5.10; the conformance table's rows; `sele4n-sys` wrappers with typed handles | VM6.5–VM6.7 | the negative-state suite refuses every inadmissible mapping; the enforcement-boundary count pins move with rationale | M |
 | VM6.9 | HAL: `VTCR_EL2` for D6, stage-2 table writes through the existing physical-write ledger, the invalidation sequences of VM6.6 | VM6.8 | the cross-build gate passes; the sequences match the model's by a derived check | M |
 | VM6.10 | QEMU gate: an exerciser builds a guest space and reads its translations back with the processor's own address-translation instruction; the heap gate reads 0, and the carve reads its object's cells | VM6.9 | the gate runs on `raspi5b` and `virt` | M |
 
@@ -590,10 +595,10 @@ lost. It is the smallest change that makes every later kernel row possible.
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
 | VM7.1 | Model: the VCPU object. The guest's EL1 register file as an enumerated type, the virtual processor identity, the bound thread and guest space as code words; every field held by value; its lock kind | VM6 | the object is carved; reading a field allocates nothing | L |
-| VM7.2 | Binding: a VCPU binds to one thread and one guest space (seL4's `SetTCB`, plus the space); binding is symmetric; unbinding and every teardown path | VM7.1 | `vcpuBindingSymmetric` preserved by bind, unbind, delete, suspend and revoke | M |
+| VM7.2 | Binding: a VCPU binds to one thread and one guest space, in one operation; binding is symmetric; unbinding and every teardown path | VM7.1 | `vcpuBindingSymmetric` preserved by bind, unbind, delete, suspend and revoke | M |
 | VM7.3 | The fixed trap configuration: the guest values of `HCR_EL2`, `MDCR_EL2`, `CPTR_EL2` and `CNTHCTL_EL2` are constants of the model, chosen so a guest reaches no debug, performance-monitor, implementation-defined or EL2 state | VM7.1 | `guestTrapConfigurationFixed`: no operation changes them; the rationale for each bit is beside its definition | M |
 | VM7.4 | Where a thread may return: a thread with a bound VCPU may be resumed at EL1 or EL0 in AArch64; no thread may ever be resumed at EL2, and none in AArch32 | VM7.2 | `noReturnToHypervisorLevel` is a conjunct of the bundle, preserved by every register write an invocation or a fault reply can make | M |
-| VM7.5 | `ReadRegs` and `WriteRegs` on a VCPU, with field validation, under VM7.4 | VM7.4 | each is total; a write that would break VM7.4 is refused | M |
+| VM7.5 | Reading and writing a VCPU's registers, in batches named by a mask so a monitor sets up or inspects a VCPU in one call, with field validation, under VM7.4 | VM7.4 | each is total; a write that would break VM7.4 is refused | M |
 | VM7.6 | The world switch in the model: which hardware state each core holds for which VCPU; saving, loading and the lazy case where a VCPU stays loaded across a native kernel path | VM7.2 | `worldSwitch_restores`: what a VCPU observes after being switched out and in is what it had | L |
 | VM7.7 | Scheduling: a VCPU's thread is an ordinary thread with a scheduling context; migration between cores saves the VCPU first; the per-core invariant suite extended | VM7.6 | the per-core preservation theorems hold; a VCPU is loaded on at most one core | L |
 | VM7.8 | FP/SIMD: the guest uses the thread's existing FP context and the existing lazy switch | VM7.6 | no second FP mechanism exists | S |
@@ -605,32 +610,34 @@ lost. It is the smallest change that makes every later kernel row possible.
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
 | VM8.1 | Model: the classification of an exception taken from a guest, total over every syndrome, with one arm for what the kernel does not recognise | VM7 | `guestExitClass_total`; the unrecognised arm carries the raw syndrome | M |
-| VM8.2 | A stage-2 abort as a VM fault with the guest physical address, in the message layout of D8 | VM8.1 | the layout is one definition both the model and `sele4n-abi` read | M |
-| VM8.3 | A trapped instruction (system register, `HVC`, `SMC`, unrecognised) as a VCPU fault (tag 8), in the layout of D8 | VM8.1 | as VM8.2 | M |
+| VM8.2 | A stage-2 abort as a guest-memory exit with the guest physical address, in the message layout of D8 | VM8.1 | the layout is one definition both the model and `sele4n-abi` read | M |
+| VM8.3 | A trapped instruction (system register, `HVC`, `SMC`, unrecognised) as a guest-instruction exit, in the layout of D8 | VM8.1 | as VM8.2 | M |
 | VM8.4 | The reply: at most one general register, named by the fault's own syndrome and not by the reply, and a program-counter advance of zero or one instruction | VM8.2, VM8.3 | a reply cannot write a register the exit did not name, nor break VM7.4 | M |
-| VM8.5 | Proofs: preservation of the bundle and non-interference for exit delivery and reply, reusing the fault IPC theorems; both in place | VM8.4 | the theorems; the state-hold and allocation gates pass on the compiled forms | L |
-| VM8.6 | The guest step in the model: a guest running between two exits is an adapter step that can change only memory its guest space maps writable and its own VCPU, under a named stage-2 contract of the platform binding | VM8.1 | `guestStep_confined`, and its non-interference theorem (T2) | L |
-| VM8.7 | The entry goes live: the HAL distinguishes an exception from a guest from one from a native thread by the state the core has loaded; the fault entry in Lean is extended | VM8.5, VM8.6 | the cross-build gate passes | M |
-| VM8.8 | QEMU gate: an exerciser guest issues `HVC` and touches an unmapped address; an exerciser handler receives each exit, replies, and the guest observes the reply | VM8.7 | **M2**; the heap gate reads 0 on every new entry | M |
-| VM8.9 | `sele4n-sys` types for exits and replies; the conformance table's rows | VM8.8 | host and cross tests | S |
+| VM8.5 | The doorbell (D11): a guest space holds a fixed-capacity table of guest address ranges, each bound to a notification and a badge by a capability-checked operation. A guest write to a registered range signals the notification, advances the guest past the instruction and resumes it, with no exit to the monitor | VM8.1 | the lookup's step count is bounded by the table's capacity; registration over a mapped range, or by a caller without the notification's send right, is refused | L |
+| VM8.6 | Proofs: preservation of the bundle and non-interference for exit delivery, reply and the doorbell (a doorbell is a signal from the guest's domain to the notification's, admitted only where the flow policy permits it), reusing the fault and notification IPC theorems; all in place | VM8.5 | the theorems; the state-hold and allocation gates pass on the compiled forms | L |
+| VM8.7 | The guest step in the model: a guest running between two exits is an adapter step that can change only memory its guest space maps writable and its own VCPU, under a named stage-2 contract of the platform binding | VM8.1 | `guestStep_confined`, and its non-interference theorem (T2) | L |
+| VM8.8 | The entry goes live: the HAL distinguishes an exception from a guest from one from a native thread by the state the core has loaded; the fault entry in Lean is extended | VM8.6, VM8.7 | the cross-build gate passes | M |
+| VM8.9 | QEMU gate: an exerciser guest issues `HVC` and touches an unmapped address; an exerciser handler receives each exit, replies, and the guest observes the reply; a guest write to a doorbell wakes a waiting thread without the handler running | VM8.8 | **M2**; the heap gate reads 0 on every new entry | M |
+| VM8.10 | `sele4n-sys` types for exits and replies; the conformance table's rows | VM8.9 | host and cross tests | S |
 
 ### VM9 — Virtual interrupts and time (`seLe4n`)
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
 | VM9.1 | Model: the virtual interface state in the VCPU (list registers, sized by the platform; priority mask; active priorities), with the list-register encoding | VM8 | `listRegister_roundTrip` | M |
-| VM9.2 | `InjectIRQ` with seL4's arguments and errors; injection into a VCPU loaded on another core uses the existing cross-core seam | VM9.1 | `listRegistersWellFormed`: no virtual interrupt is present twice | L |
+| VM9.2 | Interrupt injection (identifier, priority, group), with explicit refusals; injection into a VCPU loaded on another core uses the existing cross-core seam | VM9.1 | `listRegistersWellFormed`: no virtual interrupt is present twice | L |
 | VM9.3 | A bounded overflow set in the VCPU, ordered by priority, refilled into free list registers on entry (D7) | VM9.2 | the refill's step count is bounded by the set's fixed capacity; injection past capacity is an explicit refusal | M |
-| VM9.4 | The maintenance interrupt as a fault (tag 7) to the VCPU's handler, only for the conditions VM9.3 cannot serve | VM9.3 | the conditions are enumerated; each has a negative test | M |
-| VM9.5 | The virtual timer: its control, compare value and counter offset are VCPU state, switched with it; its interrupt is delivered to the loaded VCPU in the kernel (D7); `AckVPPI` and the event fault (tag 9) for private interrupts a monitor asked to see | VM9.2 | `virtualTimer_delivered`: an enabled, unmasked timer whose deadline passed has its interrupt pending | L |
+| VM9.4 | The maintenance interrupt as an exit to the VCPU's handler, only for the conditions VM9.3 cannot serve | VM9.3 | the conditions are enumerated; each has a negative test | M |
+| VM9.5 | The virtual timer: its control, compare value and counter offset are VCPU state, switched with it; its interrupt is delivered to the loaded VCPU in the kernel (D7); an acknowledged event exit for the private interrupts a monitor asked to see | VM9.2 | `virtualTimer_delivered`: an enabled, unmasked timer whose deadline passed has its interrupt pending | L |
 | VM9.6 | `WFI`: a guest that waits is blocked in the kernel until a virtual interrupt is deliverable or a deadline passes; one settable deadline per VCPU serves the virtual timer and a monitor's emulated timer | VM9.5 | `waitingVcpu_wakes`: a blocked VCPU with a deliverable interrupt is runnable; the core's idle counter advances while a guest is idle | L |
 | VM9.7 | Hardware-linked interrupts: a physical line whose handler capability the monitor holds is injected linked, so the guest's completion deactivates it without a trap | VM9.2 | the link is an invariant between the IRQ node and the list register; unlinking on every teardown path | L |
-| VM9.8 | The SMCCC architecture workarounds answered in the kernel; branch-predictor hardening on a switch between VCPUs of different domains (D14) | VM9.2 | a guest's discovery call reports them; the hardening sequence is on the path the model marks | M |
-| VM9.9 | Information flow for VM9.2–VM9.8. The per-VCPU counter offset gives each domain its own virtual time, which seLe4n's partition plan names as the closure of its machine-timer channel for guests | VM9.8 | one theorem per step; the covert-channel registry updated | L |
-| VM9.10 | Closure: every hypervisor invariant is a conjunct of `proofLayerInvariantBundle`, established by boot and preserved by every step; T1 and T2 stated as named theorems | VM9.9 | the bundle's count pins move with rationale; `test_full.sh` passes | M |
-| VM9.11 | Decode and dispatch of VM9.2–VM9.7 go live; HAL: the virtual interface driver, the maintenance and virtual-timer interrupts | VM9.10 | the cross-build gate passes | M |
-| VM9.12 | QEMU gates: injection, the timer, an idle guest, VCPUs on four cores; rpi5_machine's interrupt and timer tests run as guests | VM9.11 | every gate on `raspi5b` and `virt`; the heap gate reads 0 | L |
-| VM9.13 | Documentation, registers, version; seLe4n's README and specification describe the hypervisor surface | VM9.12 | the documentation rules' list is satisfied | S |
+| VM9.8 | The virtual interrupt line capability (D11): a capability naming one VM and one virtual interrupt, minted only by the holder of that VM's VCPUs, whose single operation raises or lowers that interrupt. A backend holding it can raise no other interrupt and touch no other VM | VM9.3 | `interruptLine_confined`: invoking the capability changes only the pending state of its own interrupt in its own VM; routing to a VCPU is the VM's recorded target | L |
+| VM9.9 | The SMCCC architecture workarounds answered in the kernel; branch-predictor hardening on a switch between VCPUs of different domains (D14) | VM9.2 | a guest's discovery call reports them; the hardening sequence is on the path the model marks | M |
+| VM9.10 | Information flow for VM9.2–VM9.9. The per-VCPU counter offset gives each domain its own virtual time, which seLe4n's partition plan names as the closure of its machine-timer channel for guests | VM9.9 | one theorem per step; the covert-channel registry updated | L |
+| VM9.11 | Closure: every hypervisor invariant is a conjunct of `proofLayerInvariantBundle`, established by boot and preserved by every step; T1 and T2 stated as named theorems | VM9.10 | the bundle's count pins move with rationale; `test_full.sh` passes | M |
+| VM9.12 | Decode and dispatch of VM9.2–VM9.8 go live; HAL: the virtual interface driver, the maintenance and virtual-timer interrupts | VM9.11 | the cross-build gate passes | M |
+| VM9.13 | QEMU gates: injection, the timer, an idle guest, VCPUs on four cores; rpi5_machine's interrupt and timer tests run as guests | VM9.12 | every gate on `raspi5b` and `virt`; the heap gate reads 0 | L |
+| VM9.14 | Documentation, registers, version; seLe4n's README and specification describe the hypervisor surface | VM9.13 | the documentation rules' list is satisfied | S |
 
 ### VM10 — A runtime for seLe4n programs (`Odo`)
 
@@ -714,7 +721,7 @@ From here the tracks have joined: this phase needs VM3, VM9 and VM11.
 | VM15.3 | Event suppression (`EVENT_IDX`) | VM15.2 | notifications are sent exactly when the specification requires | M |
 | VM15.4 | The restricted pool (D10): the manifest's pool region, the device tree's marking, and a region table for the backend that holds the pool alone | VM15.2 | `backendAccess_in_pool`: a backend's every guest access lies in the pool | M |
 | VM15.5 | The control channel: the monitor passes negotiated features and queue addresses to the backend, which validates them against its own region table | VM15.4 | a monitor that lies about a queue address cannot make the backend read outside the pool | M |
-| VM15.6 | Notifications: guest to backend through the monitor's exit; backend to guest through the monitor's injection | VM15.5 | a round trip is measured by VM12.11's harness | S |
+| VM15.6 | Notifications without the monitor (D11): when a queue is enabled the monitor registers its notify address as a doorbell bound to the backend's notification, and mints the device's interrupt line capability to the backend; the transport's interrupt status is a word in the control region the backend sets and the guest's read observes | VM15.5 | a buffer round trip runs with zero monitor exits, counted by VM12.11's harness; a backend cannot raise another device's interrupt | M |
 | VM15.7 | The backend skeleton: event loop, queue set, a device interface each device core implements | VM15.6 | a test device that echoes buffers | M |
 | VM15.8 | Adversarial tests: generators that mutate ring memory between the core's reads, against the specification | VM15.2 | a deliberately double-fetching walker is caught | M |
 | VM15.9 | Gate: Linux probes the test device over virtio-mmio and exchanges buffers | VM15.7 | the gate passes with the restricted pool on | S |
@@ -780,13 +787,11 @@ the measurement that justifies it.
 | VM19.2 | Kernel: 2 MiB and 1 GiB stage-2 block mappings (model, admissibility, preservation, TLB, non-interference, then dispatch), and the loader's use of them | VM19.1 | stage-2 TLB misses under the memory benchmark fall to budget | L |
 | VM19.3 | Kernel: the world switch trimmed to what the profile shows is hot, each trim with its `worldSwitch_restores` proof | VM19.1 | the switch meets its budget; the heap gate still reads 0 | M |
 | VM19.4 | Kernel: exit delivery and reply on the composed in-place path end to end | VM19.1 | one exit round trip meets its budget in instructions | M |
-| VM19.5 | The doorbell (D11), *if VM19.1 shows the monitor hop on the profile*: kernel object, invariants, non-interference, dispatch; then the monitor and backends use it | VM19.4 | a guest's notification reaches the backend without the monitor running | L |
-| VM19.6 | The virtual interrupt line capability (D11), *under the same condition* | VM19.4 | a backend raises its one interrupt without the monitor running, and can raise no other | L |
-| VM19.7 | Packed virtqueues: specification, core, theorem | VM19.1 | `packedWalk_eq_spec`, `packedWalk_bounded` | L |
-| VM19.8 | Network offloads between VMs (checksum, segmentation, mergeable buffers) and multiple queues | VM19.7 | throughput meets budget | L |
-| VM19.9 | Backends poll while busy, within their own scheduling budget | VM19.1 | notifications per packet under load fall to budget; an idle backend consumes nothing | M |
-| VM19.10 | The opt-in mapped backend of D10 | VM19.1 | the manifest flag is honoured and the validator records the widened trust in the VM's row | M |
-| VM19.11 | Budgets become gates: instruction-count budgets in CI under rpi5_machine; board numbers recorded beside them | VM19.2–VM19.10 | a change that exceeds a budget fails CI | M |
+| VM19.5 | Packed virtqueues: specification, core, theorem | VM19.1 | `packedWalk_eq_spec`, `packedWalk_bounded` | L |
+| VM19.6 | Network offloads between VMs (checksum, segmentation, mergeable buffers) and multiple queues | VM19.5 | throughput meets budget | L |
+| VM19.7 | Backends poll while busy, within their own scheduling budget | VM19.1 | notifications per packet under load fall to budget; an idle backend consumes nothing | M |
+| VM19.8 | The opt-in mapped backend of D10 | VM19.1 | the manifest flag is honoured and the validator records the widened trust in the VM's row | M |
+| VM19.9 | Budgets become gates: instruction-count budgets in CI under rpi5_machine; board numbers recorded beside them | VM19.2–VM19.8 | a change that exceeds a budget fails CI | M |
 
 ### VM20 — System proofs and hardening (`Odo`)
 
@@ -820,7 +825,7 @@ the measurement that justifies it.
 | The kernel phases wait behind seLe4n's own queue (X1) | VM12 onward stalls | the three tracks of §6: specifications, the runtime, the manifest and the initialiser need no hypervisor support and proceed meanwhile |
 | Lean-built cores are too slow on the I/O path (D2) | performance budgets missed | VM2.6 measures on the first core, before any other is written; the hot loops run in the backends, not across the boundary per byte; D2's alternative is kept ready |
 | Moving the kernel to EL2 disturbs its proofs more than expected | VM5 grows | the host extensions keep the register names and the one-stage model; VM5 changes no behaviour on an EL1 entry, so every existing gate is its regression test |
-| A guest step is hard to state in a model of deterministic transitions | T2 slips | VM8.6 states it as an adapter step under a named contract, the form seLe4n already uses for the platform boundary |
+| A guest step is hard to state in a model of deterministic transitions | T2 slips | VM8.7 states it as an adapter step under a named contract, the form seLe4n already uses for the platform boundary |
 | No SMMU (F5) | passthrough of mastering devices is unsafe or impossible | decided early by VM4.9; both branches of D12 are planned; nothing before VM17 depends on the answer |
 | The emulator differs from the board | gates pass and the board fails | VM4 tests the emulator against the architecture first; VM21 runs every gate on the board |
 | RP1 emulation arrives late (X4) | no emulated uplink or RP1 passthrough | **M4** does not need it; the rows that do are marked and may be registered as debt |
@@ -852,10 +857,10 @@ These apply to every row, in whichever repository it lands.
 | Home | Phases | Rows |
 |------|--------|------|
 | `rpi5_machine` | VM4 | 9 |
-| `seLe4n` | VM5–VM9 | 51 |
-| `Odo` | VM1–VM3, VM10–VM21 | 136 |
-| **Total** | 21 | 196 |
+| `seLe4n` | VM5–VM9 | 54 |
+| `Odo` | VM1–VM3, VM10–VM21 | 134 |
+| **Total** | 21 | 197 |
 
-Kernel rows inside Odo-homed phases (VM19.2–VM19.6) land in seLe4n and are
+Kernel rows inside Odo-homed phases (VM19.2–VM19.4) land in seLe4n and are
 counted with their phase. The counts are those of this revision; a split
 changes them, and this table with them.
