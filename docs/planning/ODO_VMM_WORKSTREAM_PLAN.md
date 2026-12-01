@@ -257,7 +257,7 @@ rows that change if the owner answers differently.
   whose RAM is exactly the window. If it does not, such devices are served
   only by native drivers the system trusts for memory integrity, and the
   manifest validator refuses the passthrough.
-- **D13. Cryptography.** *Default:* Odo contains **one** cryptographic
+- **D13. Cryptography.** *Decided by the owner (2026-11-30):* Odo contains **one** cryptographic
   function, SHA-256, as a proved core checked against a Lean specification,
   used to measure guest images against the manifest. Odo contains no
   signature code: the manifest is part of the boot image, and the
