@@ -2,7 +2,8 @@
 
 > **Workstream**: WS-VM (a verified virtual machine monitor on the seLe4n
 > microkernel).
-> **Status**: **PLANNED**. Nothing in this plan has landed.
+> **Status**: **IN PROGRESS**; the live status of each phase is the workstream
+> index in `docs/REGISTERED_DEBT.md`.
 > **Baseline**: seLe4n `v0.37.75` (`e7aa16e`), rpi5_machine at `7128b02`, and an
 > empty Odo repository. Every statement about those trees was read against
 > those commits.

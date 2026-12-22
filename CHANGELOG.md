@@ -3,6 +3,28 @@
 One entry per PR, newest first.  Every PR bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`).
 
+## v0.1.1 — Foundations closed (WS-VM VM1)
+
+- `tests/ModuleAudit.lean`: over the import graph in the compiled modules,
+  only `Odo.System` reaches seLe4n, no module imports a higher layer, and no
+  file under `Odo/` goes unimported (such a file escaped the axiom audit).
+- `tests/TheoremSurface.lean`: the statement of every theorem the claim index
+  cites.  The library `OdoAxiomAudit` is now `OdoAudit` and holds both.
+- `scripts/check_identifier_naming.py`: no plan code in a path, a Lean
+  declaration or a Rust item, read from git, the compiled modules and rustdoc.
+- `scripts/test_gates.py`: every gate must fail, with the right diagnostic,
+  on a planted violation, and pass on the unchanged tree.
+- `scripts/setup_env.sh` installs elan and Lean from GitHub release archives
+  pinned by SHA-256.  The toolchain download was not verified before.
+- Tier scripts take `--lane hygiene|lean|rust` and refuse unknown arguments
+  or a run with no steps.  CI has one job per lane and caches the seLe4n build
+  under its pin; on a cache hit a rebuild of any kernel module fails the job.
+- `Odo.Ipa` added (the Rust type named a Lean one that did not exist); the
+  guest memory specification and model use it and 64-bit lengths in place of
+  unbounded numbers.  New theorem `Disjoint.address_unique`.
+- Docs: `docs/DECISIONS.md` (D1 to D17), each adversary mapped to a theorem,
+  gate or registered gap, and the plan's external needs X1 to X6 registered.
+
 ## v0.1.0 — Project foundations (WS-VM VM1)
 
 - Lean project (`lakefile.toml`, Lean 4.28.0) with `autoImplicit` off,

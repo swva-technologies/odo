@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Shared helpers for Odo's tiered test scripts.  Source, don't execute.
 #
-#   run_step <label> <command...>   run one check, record PASS/FAIL
+#   run_step <lane> <label> <command...>   run one check, record PASS/FAIL
 #   finish                          print the summary, exit non-zero on failure
 #
 # A tier stops at its first failing check unless `--continue` is passed
 # (or ODO_CONTINUE=1), in which case every failure is collected first.
+#
+# Every step belongs to one lane: `hygiene`, `lean` or `rust`.  All lanes run
+# unless `--lane <name>` (or ODO_LANE) selects one; CI runs one job per lane.
 set -euo pipefail
 
 # Idempotent: the tier aggregators source each tier, which sources this.
@@ -18,12 +21,29 @@ ODO_LIB_LOADED=1
 ODO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ODO_ROOT
 ODO_CONTINUE="${ODO_CONTINUE:-0}"
-for arg in "$@"; do
-  [[ "${arg}" == "--continue" ]] && ODO_CONTINUE=1
+ODO_LANE="${ODO_LANE:-all}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --continue) ODO_CONTINUE=1 ;;
+    --lane)
+      ODO_LANE="${2:-}"
+      shift ;;
+    *)
+      echo "unknown argument: $1 (expected --continue or --lane <name>)" >&2
+      exit 2 ;;
+  esac
+  shift
 done
-export ODO_CONTINUE
+case "${ODO_LANE}" in
+  all|hygiene|lean|rust) ;;
+  *)
+    echo "unknown lane: '${ODO_LANE}' (expected hygiene, lean or rust)" >&2
+    exit 2 ;;
+esac
+export ODO_CONTINUE ODO_LANE
 
 ODO_FAILURES=()
+ODO_STEPS_RUN=0
 
 if [[ -f "${HOME}/.elan/env" ]]; then
   # shellcheck disable=SC1091
@@ -31,8 +51,18 @@ if [[ -f "${HOME}/.elan/env" ]]; then
 fi
 
 run_step() {
-  local label="$1"
-  shift
+  local lane="$1" label="$2"
+  shift 2
+  case "${lane}" in
+    hygiene|lean|rust) ;;
+    *)
+      echo "step '${label}' names no lane: '${lane}'" >&2
+      exit 2 ;;
+  esac
+  if [[ "${ODO_LANE}" != "all" && "${ODO_LANE}" != "${lane}" ]]; then
+    return 0
+  fi
+  ODO_STEPS_RUN=$((ODO_STEPS_RUN + 1))
   printf '[RUN ] %s\n' "${label}"
   local start=${SECONDS}
   if (cd "${ODO_ROOT}" && "$@"); then
@@ -53,7 +83,11 @@ in_rust() {
 
 finish() {
   if [[ ${#ODO_FAILURES[@]} -eq 0 ]]; then
-    printf 'All checks passed.\n'
+    if [[ ${ODO_STEPS_RUN} -eq 0 ]]; then
+      echo "no step ran: this tier has none in lane '${ODO_LANE}'" >&2
+      exit 1
+    fi
+    printf 'All %d checks passed.\n' "${ODO_STEPS_RUN}"
     exit 0
   fi
   printf '%d check(s) failed:\n' "${#ODO_FAILURES[@]}" >&2

@@ -1,0 +1,31 @@
+# Decision records
+
+One record per owner decision.  The full statement, the alternative that was
+refused and the rows it changes are in §4 of the
+[WS-VM plan](planning/ODO_VMM_WORKSTREAM_PLAN.md); this file records what was
+chosen, whether it was the plan's default, and what holds the project to it
+today.  A new or reopened decision gets a row here in the pull request that
+acts on it.
+
+All seventeen were decided by the owner on 2026-11-30.  "Held by" names a gate
+or theorem that exists, or the phase that will add one.
+
+| ID | Question | Decided | Plan's default? | Held by |
+|---|---|---|---|---|
+| D1 | Where the kernel runs | EL2 with the host extensions (`E2H = 1`); guests in EL1&0 under a second stage | yes | VM5 (seLe4n WS-VZ) |
+| D2 | How proved cores are built | Written in Lean, compiled and linked into the Rust components; confirmed or changed by measurement in VM2.8 | yes | VM2; until VM2.8 see the debt row *Guest memory core predates D2* |
+| D3 | The kernel's hypervisor interface | A seLe4n-native interface, designed whole before any operation | no | VM5.10 |
+| D4 | The guest address space object | A new object kind beside `vspaceRoot` | yes | VM6.2 |
+| D5 | W^X and guest memory | Native W^X unchanged; guest memory is never executable natively and never in two guests unless a shared region says so | yes | VM6.5 |
+| D6 | Guest physical address width | 39 bits, a three-level second stage | yes | VM6.2, VM6.9 |
+| D7 | What the kernel handles without the monitor | Virtual timer, `WFI`, list-register refill, lazy FP/SIMD; nothing else | yes | VM7 to VM9 |
+| D8 | The exit message | Syndrome, faulting address and the named register's value in one message; one register and a program-counter advance in the reply | yes | VM5.10, VM8 |
+| D9 | Threads in a monitor | One handler per VCPU; shared state in one passive server per VM | yes | VM10.4, VM12 |
+| D10 | How much of a guest a backend sees | A restricted pool; all guest RAM only by a VM's opt-in in the manifest | yes | VM11.2, VM15 |
+| D11 | Kernel shortcuts for I/O | Doorbells and virtual interrupt line capabilities, both built up front | no | VM8.5, VM9.8 |
+| D12 | Devices that master the bus | None to a guest until VM4.9 confirms on hardware that the inbound window confines it | yes | VM4.9, VM11.2 |
+| D13 | Cryptography | SHA-256 only, as a proved core; no signature code | yes | VM11.9 |
+| D14 | Speculation | Branch-predictor hardening between domains; optional dedicated cores; cache timing stays a documented channel | yes | VM9.9 |
+| D15 | The guest's board | A small fixed Odo virtual board, described by a generated device tree | yes | VM12 |
+| D16 | Repository rules | seLe4n's contributor rules where they apply; no `sorry` or `axiom`, by a Lean audit | yes | `CLAUDE.md`; `tests/AxiomAudit.lean`; `scripts/check_identifier_naming.py` |
+| D17 | Dependencies | As few as possible, none where possible | yes | `scripts/check_dependency_policy.py` |

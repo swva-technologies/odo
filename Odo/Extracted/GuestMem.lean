@@ -43,7 +43,7 @@ def insert (m : Map) (r : Region) : Except OdoError (Nat × Map) :=
   else .ok (m.regions.length, { m with regions := m.regions ++ [r] })
 
 /-- `GuestMemMap::lookup`. -/
-def lookup (m : Map) (a : Nat) : Option Nat :=
+def lookup (m : Map) (a : Ipa) : Option Nat :=
   m.regions.findIdx? (·.contains a)
 
 end Odo.Extracted.GuestMem

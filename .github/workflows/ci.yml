@@ -20,31 +20,58 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# One job per lane of `scripts/lib.sh`, plus the target image.
 jobs:
-  smoke:
-    name: Smoke (Tier 0-2)
+  hygiene:
+    name: Hygiene lane
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore Cargo caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-odo-hygiene-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-odo-hygiene-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
+            ${{ runner.os }}-odo-hygiene-
+
+      - name: Install the pinned Rust toolchain and target
+        working-directory: rust
+        run: cargo --version && rustup target list --installed
+
+      - name: Install shellcheck
+        run: command -v shellcheck || (sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck)
+
+      - name: Hygiene steps of Tier 0-2
+        run: ./scripts/test_smoke.sh --continue --lane hygiene
+
+  lean:
+    name: Lean lane
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Restore Lean, Lake and Cargo caches
+      # The kernel's checkout and build, keyed by the commit that
+      # `lake-manifest.json` pins: this file changes only when a pin does.
+      - name: Restore the seLe4n build
+        id: kernel
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.elan
-            .lake/packages
-            .lake/build
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: ${{ runner.os }}-odo-smoke-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-odo-smoke-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
-            ${{ runner.os }}-odo-smoke-
+          path: .lake/packages
+          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
 
-      - name: Install shellcheck
-        run: command -v shellcheck || (sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck)
+      - name: Restore the Lean toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-odo-elan-${{ hashFiles('lean-toolchain', 'scripts/setup_env.sh') }}
 
       - name: Set up toolchains and git hooks
         run: ./scripts/setup_env.sh
@@ -52,8 +79,40 @@ jobs:
       - name: Verify git hooks installed
         run: ./scripts/install_git_hooks.sh --check
 
-      - name: Tier 0-2
-        run: ./scripts/test_smoke.sh --continue
+      # With the pin unchanged nothing of the kernel may rebuild: `--no-build`
+      # fails if any module is out of date.
+      - name: The cached seLe4n build is current
+        if: steps.kernel.outputs.cache-hit == 'true'
+        run: source ~/.elan/env && lake build --no-build SeLe4n.Prelude
+
+      - name: Lean steps of Tier 0-2
+        run: ./scripts/test_smoke.sh --continue --lane lean
+
+  rust:
+    name: Rust host lane
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore Cargo caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-odo-rust-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-odo-rust-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
+            ${{ runner.os }}-odo-rust-
+
+      - name: Install the pinned Rust toolchain and target
+        working-directory: rust
+        run: cargo --version && rustup target list --installed
+
+      - name: Rust steps of Tier 0-2
+        run: ./scripts/test_smoke.sh --continue --lane rust
 
   target:
     name: Target image (Tier 3, aarch64-unknown-none-softfloat)

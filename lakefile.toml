@@ -5,11 +5,11 @@
 # under certain conditions. See: https://github.com/hatter6822/Odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.1.0"
+version = "0.1.1"
 defaultTargets = ["Odo", "guestmem_conformance"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
-# "declaration uses 'sorry'") fails the build.  `OdoAxiomAudit` below is the
+# "declaration uses 'sorry'") fails the build.  `OdoAudit` below is the
 # second half: it fails the build if any `Odo` declaration depends on an
 # axiom beyond Lean's three standard ones.
 [leanOptions]
@@ -39,10 +39,17 @@ name = "Odo"
 name = "OdoSystem"
 roots = ["Odo.System"]
 
-# Building this library *is* the axiom audit (see its module docstring).
+# Building this library runs the audits (see each module's docstring): the
+# axioms every `Odo` declaration rests on, the import graph, and the
+# statement of every theorem the claim index cites.
 [[lean_lib]]
-name = "OdoAxiomAudit"
-roots = ["tests.AxiomAudit"]
+name = "OdoAudit"
+roots = [
+  "tests.AxiomAudit",
+  "tests.ModuleAudit",
+  "tests.TheoremSurface",
+  "tests.DeclarationNames",
+]
 
 [[lean_exe]]
 name = "guestmem_conformance"

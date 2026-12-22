@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.1.0-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.1.1-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-GPLv3%2B-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,12 +13,12 @@ component, one monitor per guest, and is built for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.1.0` |
+| Version | `0.1.1` |
 | Kernel | seLe4n, pinned by commit (Lean model and Rust crates) |
 | First hardware target | Raspberry Pi 5 (BCM2712, Cortex-A76, GIC-400); emulated by [rpi5_machine](https://github.com/hatter6822/rpi5_machine) |
 | Toolchains | Lean `4.28.0`, Rust `1.94.1`, target `aarch64-unknown-none-softfloat` |
 | Third-party dependencies | none |
-| Status | Foundations (WS-VM phase VM1); see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
+| Status | Foundations complete (WS-VM phase VM1); no guest runs yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
 
 ## How Odo is built
 
@@ -40,6 +40,8 @@ is the worked example.  `Odo.System` composes Odo with the seLe4n kernel model.
 `unsafe` is confined to one crate, `odo-rt`, the runtime between seLe4n and
 safe Rust.  Lean proofs contain no `sorry` and rest on no axiom beyond Lean's
 three standard ones, which the build itself checks (`tests/AxiomAudit.lean`).
+Every gate is itself
+tested against a change that breaks what it checks (`scripts/test_gates.py`).
 
 ## Layout
 

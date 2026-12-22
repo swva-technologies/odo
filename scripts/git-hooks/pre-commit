@@ -4,7 +4,9 @@
 #
 # - Builds every staged Lean module by name (`lake build Odo.X`): the
 #   default target only builds what its roots import.  warningAsError makes a
-#   `sorry` fail that build.
+#   `sorry` fail that build.  The module audit then checks the import graph
+#   and that no module is left unimported.
+# - Refuses a plan code in a file name.
 # - Runs the version-sync and dependency-policy gates when a file they read
 #   is staged, and rustfmt when Rust is staged.
 # Do not bypass it with --no-verify.
@@ -16,6 +18,7 @@ if [[ -f "${HOME}/.elan/env" ]]; then
   source "${HOME}/.elan/env"
 fi
 
+python3 scripts/check_identifier_naming.py paths
 mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
 lean_modules=()
 rust_changed=0
@@ -41,6 +44,7 @@ done
 if [[ ${#lean_modules[@]} -gt 0 ]]; then
   echo "[pre-commit] lake build ${lean_modules[*]}"
   lake build "${lean_modules[@]}"
+  lake lean tests/ModuleAudit.lean
 fi
 if [[ ${version_changed} -eq 1 ]]; then
   python3 scripts/version_sync.py check

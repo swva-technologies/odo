@@ -43,7 +43,7 @@ theorem insert_refines {m m' : Map} {r : Region} {i : Nat}
         omega
 
 /-- Extracted and specified lookups agree. -/
-theorem lookup_refines (m : Map) (a : Nat) :
+theorem lookup_refines (m : Map) (a : Ipa) :
     Extracted.GuestMem.lookup m a = Spec.GuestMem.lookup m.regions a := rfl
 
 /-- The Rust map's regions stay pairwise disjoint across inserts. -/

@@ -20,20 +20,22 @@ malformed line, or on a fixture with no vectors.
 
 open Odo Odo.Spec.GuestMem Odo.Extracted.GuestMem
 
-/-- Parses a `0x`-prefixed hexadecimal literal. -/
-def parseHex (s : String) : Option Nat := do
+/-- Parses a `0x`-prefixed 64-bit hexadecimal literal; a wider one is
+malformed, never truncated. -/
+def parseHex (s : String) : Option UInt64 := do
   let digits ← s.dropPrefix? "0x"
   let digits := digits.toString
   if digits.isEmpty then none
-  digits.foldl (init := some 0) fun acc c => do
+  let value ← digits.foldl (init := some 0) fun acc c => do
     let n ← acc
     let d ← if c.isDigit then some (c.toNat - '0'.toNat)
       else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
       else none
     pure (n * 16 + d)
+  if h : value < UInt64.size then some (UInt64.ofNatLT value h) else none
 
 /-- The model's answer to an `insert` line, in fixture spelling. -/
-def runInsert (m : Map) (base size : Nat) : String × Map :=
+def runInsert (m : Map) (base : Ipa) (size : UInt64) : String × Map :=
   match Region.mk? base size >>= insert m with
   | .ok (i, m') => (s!"ok {i}", m')
   | .error e => (e.fixtureName, m)
@@ -52,7 +54,7 @@ def runFixture (lines : List String) : Except String Nat := do
     | "insert" :: b :: l :: expect =>
       let some m := map | throw s!"line {n}: no capacity line"
       let (some base, some size) := (parseHex b, parseHex l) | throw s!"line {n}: bad hex"
-      let (got, m') := runInsert m base size
+      let (got, m') := runInsert m ⟨base⟩ size
       if got ≠ " ".intercalate expect then
         throw s!"line {n}: expected `{" ".intercalate expect}`, model answered `{got}`"
       map := some m'
@@ -60,7 +62,7 @@ def runFixture (lines : List String) : Except String Nat := do
     | ["lookup", a, expect] =>
       let some m := map | throw s!"line {n}: no capacity line"
       let some addr := parseHex a | throw s!"line {n}: bad hex"
-      let got := (lookup m addr).map toString |>.getD "none"
+      let got := (lookup m ⟨addr⟩).map toString |>.getD "none"
       if got ≠ expect then throw s!"line {n}: expected `{expect}`, model answered `{got}`"
       checked := checked + 1
     | _ => throw s!"line {n}: unrecognised `{line}`"

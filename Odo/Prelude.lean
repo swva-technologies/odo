@@ -35,6 +35,25 @@ structure VcpuId where
   val : UInt32
   deriving DecidableEq, Repr, Inhabited
 
+/-- An intermediate physical address: a guest-physical address, before the
+kernel's stage-2 translation turns it into a host physical one
+(`odo_types::Ipa`). -/
+structure Ipa where
+  /-- The raw guest-physical address. -/
+  val : UInt64
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The address as a number, always `< wordLimit`. -/
+def Ipa.toNat (a : Ipa) : Nat := a.val.toNat
+
+/-- An address is below the 64-bit limit. -/
+theorem Ipa.toNat_lt (a : Ipa) : a.toNat < wordLimit := a.val.toNat_lt
+
+/-- Addresses are equal exactly when their numbers are. -/
+theorem Ipa.toNat_inj {a b : Ipa} : a.toNat = b.toNat ↔ a = b := by
+  cases a; cases b
+  simp [Ipa.toNat, UInt64.toNat_inj]
+
 /-- Why an Odo operation was refused (`odo_types::OdoError`). -/
 inductive OdoError where
   /-- An address or length is not aligned to the required granule. -/

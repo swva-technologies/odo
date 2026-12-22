@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.0`
+**Version:** `0.1.1`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -52,7 +52,9 @@ WS-VM plan in `docs/planning/`.
 A guest's RAM is a list of regions `[base, base + size)` in intermediate
 physical address space, each non-empty, aligned to 4 KiB and ending below
 2^64 (`Region.mk?`, which checks emptiness, then alignment, then overflow).
-Regions are pairwise disjoint (`Disjoint`); `insert` appends a region only if
+Addresses are typed (`Ipa`), as in Rust, and lengths are 64-bit words.
+Regions are pairwise disjoint (`Disjoint`), so an address lies in at most one
+(`Disjoint.address_unique`); `insert` appends a region only if
 it overlaps none present, and `insert_preserves_disjoint` proves the
 invariant is kept.  The Rust map has a fixed capacity and reports the new
 region's index; `Odo.Refinement.GuestMem.insert_refines` proves that a
@@ -62,6 +64,9 @@ successful Rust insert is a successful specified insert at that index.
 
 - Lean: no `sorry`; no axioms beyond `propext`, `Classical.choice`,
   `Quot.sound` (`tests/AxiomAudit.lean`).
+- Lean: specifications do not import the code they specify, and only
+  `Odo.System` reaches the kernel (`tests/ModuleAudit.lean`); every theorem a
+  public claim cites is restated in `tests/TheoremSurface.lean`.
 - Rust: `unsafe` only in `odo-rt`; no third-party crates; no allocation;
   overflow checks in release builds.
 - Code and model are run against the same fixtures
