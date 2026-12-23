@@ -1,0 +1,12 @@
+# Lean / Lake
+/.lake/
+# Rust
+/rust/target/
+# Python
+__pycache__/
+*.pyc
+# Editors / OS
+.DS_Store
+*.swp
+.vscode/
+.idea/
