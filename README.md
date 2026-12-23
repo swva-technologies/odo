@@ -37,10 +37,31 @@ Rust carries everything else: the runtime, the drivers and the run loops.
 There is no core yet.  The next phase builds, links and measures the first
 one before any other is written.
 
-The toolchain, the checks and the first Lean and Rust code that
-[`CLAUDE.md`](CLAUDE.md) and `docs/` name land in the changes that follow this
-one.  The plan is in
-[`docs/planning/`](docs/planning/ODO_VMM_WORKSTREAM_PLAN.md).
+## Layout
+
+```
+Odo.lean, Odo/            Lean: Prelude, Spec, System (Core and Refinement to come)
+tests/                    Lean audits: axioms, import graph, cited theorems, names
+rust/                     Cargo workspace (odo-types; more crates to come)
+scripts/                  tiered test scripts, gates, setup, git hooks
+docs/                     spec, threat model, debt register, claims, planning
+```
+
+Lean proofs contain no `sorry` and rest on no axiom beyond Lean's three
+standard ones, which the build itself checks (`tests/AxiomAudit.lean`).  Every
+gate is tested against a change that breaks what it checks
+(`scripts/test_gates.py`).
+
+## Quick start
+
+```bash
+./scripts/setup_env.sh        # elan + Lean toolchain, Rust check, git hooks
+./scripts/test_smoke.sh       # hygiene, build, proofs, axiom audit, tests
+./scripts/test_full.sh        # + the aarch64 target build
+```
+
+See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for the workflow and
+[`CLAUDE.md`](CLAUDE.md) for the project rules.
 
 ## License
 

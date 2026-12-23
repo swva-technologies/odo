@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+msrv = "1.94"
+# Tests may unwrap; production code may not (`unwrap_used = "deny"`).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true

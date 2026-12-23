@@ -1,0 +1,52 @@
+# Odo - a verified virtual machine monitor for the seLe4n microkernel.
+# Copyright (C) 2026  Adam Hall
+# This program comes with ABSOLUTELY NO WARRANTY.
+# This is free software, and you are welcome to redistribute it
+# under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
+
+name = "odo"
+version = "0.1.0"
+defaultTargets = ["Odo"]
+
+# Proof hygiene: no auto-bound implicits, and every warning (including
+# "declaration uses 'sorry'") fails the build.  `OdoAudit` below is the
+# second half: it fails the build if any `Odo` declaration depends on an
+# axiom beyond Lean's three standard ones.
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warningAsError = true
+linter.missingDocs = true
+
+# seLe4n is Odo's only Lean dependency (no Mathlib, no Batteries), pinned to
+# one commit; a Rust crate that uses seLe4n's crates pins the same one.  Only the
+# `OdoSystem` library imports it, so `lake build` of the default targets
+# never compiles the kernel.
+[[require]]
+name = "seLe4n"
+git = "https://github.com/hatter6822/seLe4n"
+rev = "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70"
+
+# The VMM's specifications, its proved cores (written in Lean) and the
+# refinement proofs between them.  Kernel-independent.
+[[lean_lib]]
+name = "Odo"
+
+# Odo composed with the seLe4n kernel model: the authority the VMM holds and
+# the kernel-level properties its proofs rely on.  Builds seLe4n.  Its
+# modules are `Odo.System` and whatever that root imports.
+[[lean_lib]]
+name = "OdoSystem"
+roots = ["Odo.System"]
+
+# Building this library runs the audits (see each module's docstring): the
+# axioms every `Odo` declaration rests on, the import graph, and the
+# statement of every theorem the claim index cites.
+[[lean_lib]]
+name = "OdoAudit"
+roots = [
+  "tests.AxiomAudit",
+  "tests.ModuleAudit",
+  "tests.TheoremSurface",
+  "tests.DeclarationNames",
+]

@@ -1,0 +1,70 @@
+# Developing Odo
+
+The rules are in [`CLAUDE.md`](../CLAUDE.md); this is the how-to.
+
+## 1. Setup
+
+```bash
+./scripts/setup_env.sh
+```
+
+Installs elan and the Lean toolchain in `lean-toolchain` from GitHub release
+archives (Linux x86_64 and aarch64; each verified by SHA-256 before use, so
+bumping the toolchain means updating the hashes in the script; needs `curl`
+and `unzip`), checks that `rustup` is present (the Rust toolchain,
+components and `aarch64-unknown-none-softfloat` come from
+`rust/rust-toolchain.toml` on first use), and installs the git hooks
+(`core.hooksPath = scripts/git-hooks`).  The first `lake build` clones seLe4n
+into `.lake/packages/`.
+
+## 2. Tiers
+
+| Script | Tiers | Contents |
+|---|---|---|
+| `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, file names, shellcheck, rustfmt |
+| `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
+| `test_tier2_tests.sh` | 2 | `cargo test`, `test_gates.py` |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy |
+| `test_fast.sh` | 0–1 | |
+| `test_smoke.sh` | 0–2 | minimum before a PR |
+| `test_full.sh` | 0–3 | after any `rust/` or proof change |
+
+Every script accepts `--continue` to run past failures and `--lane hygiene`,
+`--lane lean` or `--lane rust` to run one lane; CI runs one job per lane.
+
+`scripts/test_gates.py [lane]` plants a violation for each gate in a copy of
+the tree and requires the gate to report it.  A new gate gets a case in its
+`CASES` table.
+
+## 3. Adding a component
+
+1. `Odo/Spec/Foo.lean`: the specification and its invariants, with proofs,
+   imported from `Odo.lean`.
+2. Add the claim to `docs/CLAIM_EVIDENCE_INDEX.md`, restate the theorems it
+   cites in `tests/TheoremSurface.lean`, and add the component to
+   `docs/spec/ODO_SPEC.md` §2.
+3. The core, `Odo/Core/Foo.lean`, its proof, `Odo/Refinement/Foo.lean`, and
+   its Rust face, `rust/odo-core-foo`, follow the form VM2 of the plan
+   settles.  Do not write a core before then.
+
+## 4. Bumping seLe4n
+
+Change `rev` under `[[require]]` in `lakefile.toml`, run
+`lake update seLe4n`, and update the commit in every Rust crate that uses a
+`sele4n-*` crate (none does yet).  `scripts/check_dependency_policy.py` fails
+until all of them agree.
+
+## 5. Versioning
+
+```bash
+python3 scripts/version_sync.py bump 0.1.1
+python3 scripts/version_sync.py check
+```
+
+Then add the `CHANGELOG.md` entry.
+
+## 6. Running on the emulated Pi 5
+
+[rpi5_machine](https://github.com/hatter6822/rpi5_machine) provides the
+`raspi5b` QEMU machine the seLe4n kernel boots on; Odo runs on it once
+seLe4n exposes virtualization (see `docs/REGISTERED_DEBT.md`).
