@@ -16,13 +16,31 @@ import Odo.System
 The statement of every theorem `docs/CLAIM_EVIDENCE_INDEX.md` cites, restated
 here and discharged by the theorem itself.  Renaming, deleting or weakening a
 cited theorem fails this module's build, so a public claim cannot outlive its
-evidence.
+evidence.  Statements are spelled out in terms of addresses where they can
+be, so weakening a definition they rest on fails too.
 -/
 
-open Odo
+open Odo Odo.Spec.GuestMem
 
 -- Error codes are distinct.
 example {a b : OdoError} (h : a.code = b.code) : a = b := OdoError.code_injective h
+
+-- A validated region is the one asked for: non-empty, aligned, in range.
+example {base : Ipa} {size : UInt64} {r : Region} (h : Region.mk? base size = .ok r) :
+    r.base = base ∧ r.size = size ∧ 0 < size.toNat ∧ base.toNat % 4096 = 0 ∧
+      size.toNat % 4096 = 0 ∧ base.toNat + size.toNat < 2 ^ 64 := Region.mk?_ok h
+
+-- A guest address lies in at most one region of a disjoint map.
+example {rs : List Region} (hd : Disjoint rs) {i j : Nat} {r s : Region} {a : Ipa}
+    (hi : rs[i]? = some r) (hj : rs[j]? = some s)
+    (hr : r.base.toNat ≤ a.toNat ∧ a.toNat < r.base.toNat + r.size.toNat)
+    (hs : s.base.toNat ≤ a.toNat ∧ a.toNat < s.base.toNat + s.size.toNat) : i = j :=
+  hd.address_unique hi hj hr hs
+
+-- The empty map is disjoint, and inserting keeps it so.
+example : Disjoint [] := List.Pairwise.nil
+example {rs rs' : List Region} {r : Region} (hd : Disjoint rs) (h : insert rs r = .ok rs') :
+    Disjoint rs' := insert_preserves_disjoint hd h
 
 -- A seLe4n thread backs at most one vCPU.
 example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}

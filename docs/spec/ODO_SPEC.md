@@ -38,6 +38,7 @@ subvert its own monitor into misusing the authority it holds.
 | Component | Rust | Lean | Status |
 |---|---|---|---|
 | Typed identifiers, errors | `odo-types` | `Odo.Prelude` | present |
+| Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Runtime (entry, panic, kernel ABI) | `odo-rt` | — | planned, VM10 |
 | Monitor | `odo-vmm` | — | planned, VM12 |
@@ -52,7 +53,19 @@ Exit decode, the virtual GIC, virtqueues, device backends and the
 system manifest are planned as further proved cores; the schedule is the
 WS-VM plan in `docs/planning/`.
 
-## 3. Assurance
+## 3. Guest-physical memory map
+
+A guest's RAM is a list of regions `[base, base + size)` in intermediate
+physical address space, each non-empty, aligned to 4 KiB and ending below
+2^64 (`Region.mk?`, which checks emptiness, then alignment, then overflow).
+Addresses are typed (`Ipa`), as in Rust, and lengths are 64-bit words.
+Regions are pairwise disjoint (`Disjoint`), so an address lies in at most one
+(`Disjoint.address_unique`); `insert` appends a region only if
+it overlaps none present, and `insert_preserves_disjoint` proves the
+invariant is kept.  The core that implements the map, with its fixed capacity,
+is written once VM2 has settled how cores are built.
+
+## 4. Assurance
 
 - Lean: no `sorry`; no axioms beyond `propext`, `Classical.choice`,
   `Quot.sound` (`tests/AxiomAudit.lean`).

@@ -8,6 +8,7 @@
 -/
 
 import Odo.Prelude
+import Odo.Spec.GuestMem
 
 /-!
 # Odo

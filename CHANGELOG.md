@@ -22,3 +22,5 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   shows each of Odo's own gates failing on a planted violation.
 - CI with one job per lane, SHA-pinned actions and a read-only token.  Lean
   and elan are installed from archives pinned by SHA-256.
+- `Odo.Spec.GuestMem`: the specification of the guest-physical memory map,
+  with `insert_preserves_disjoint` and `Disjoint.address_unique`.
