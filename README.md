@@ -1,2 +1,47 @@
-# odo
-A Lean and Rust VMM
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# Odo
+
+[![version](https://img.shields.io/badge/version-0.1.0-blue)](CHANGELOG.md)
+[![license](https://img.shields.io/badge/license-GPLv3%2B-green)](LICENSE)
+
+Odo is a virtual machine monitor for the
+[seLe4n](https://github.com/hatter6822/seLe4n) microkernel, written in Rust
+and formalized in Lean 4.  It runs as an unprivileged seLe4n userspace
+component, one monitor per guest, and is designed for two things: **security**
+(a small, proved trusted computing base with no third-party code) and
+**performance** (allocation-free, `no_std` hot paths on the Raspberry Pi 5).
+
+| | |
+|---|---|
+| Version | `0.1.0` |
+| Kernel | seLe4n, pinned by commit |
+| First hardware target | Raspberry Pi 5 (BCM2712, Cortex-A76, GIC-400); emulated by [rpi5_machine](https://github.com/hatter6822/rpi5_machine) |
+| Toolchains | Lean `4.28.0`, Rust `1.94.1`, target `aarch64-unknown-none-softfloat` |
+| Third-party dependencies | none |
+| Status | Foundations (WS-VM phase VM1); no monitor and no guest runs yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
+
+## How Odo is built
+
+Every component that decides on guest-controlled data is a **proved core**,
+written in Lean and linked into the Rust components, the way seLe4n builds
+its kernel:
+
+1. a **specification** (`Odo/Spec/`) states what the component must do and
+   the invariants it keeps;
+2. the **core** (`Odo/Core/`) is the code that runs: total and
+   allocation-free;
+3. a **refinement proof** (`Odo/Refinement/`) shows the core meets its
+   specification.
+
+Rust carries everything else: the runtime, the drivers and the run loops.
+There is no core yet.  The next phase builds, links and measures the first
+one before any other is written.
+
+The toolchain, the checks and the first Lean and Rust code that
+[`CLAUDE.md`](CLAUDE.md) and `docs/` name land in the changes that follow this
+one.  The plan is in
+[`docs/planning/`](docs/planning/ODO_VMM_WORKSTREAM_PLAN.md).
+
+## License
+
+GPL-3.0-or-later.  See [`LICENSE`](LICENSE).
