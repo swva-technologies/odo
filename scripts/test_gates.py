@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Show that every gate fails on a change that breaks what it checks.
+
+    scripts/test_gates.py [hygiene|lean|rust]      # one lane, or all
+
+Each case copies the working tree, applies one change, runs one gate and
+requires it to fail *with the diagnostic for that change*: a gate that fails
+for another reason proves nothing.  Every gate is also run on an unchanged
+copy, or on a permitted change, and must pass.  Changes keep the token a scanner might look for and break
+the relation behind it.  The working tree is never modified.
+"""
+
+import concurrent.futures
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+VERSION = ["python3", "scripts/version_sync.py", "check"]
+DEPENDENCIES = ["python3", "scripts/check_dependency_policy.py"]
+SAVED_METADATA = [*DEPENDENCIES, "--metadata", "saved-metadata.json"]
+NAMES = ["python3", "scripts/check_identifier_naming.py"]
+BUILD = ["lake", "build"]
+AUDIT = ["lake", "build", "OdoAudit"]
+MODULES = ["lake", "lean", "tests/ModuleAudit.lean"]
+CARGO_BUILD = ["cargo", "build", "--workspace", "--locked"]
+PRELUDE = "Odo/Prelude.lean"
+TYPES = "rust/odo-types/src/lib.rs"
+
+
+def edit(path, old, new):
+    def apply(tree):
+        text = (tree / path).read_text()
+        if text.count(old) != 1:
+            raise ValueError(f"{path}: {old!r} occurs {text.count(old)} times, expected 1")
+        (tree / path).write_text(text.replace(old, new))
+
+    return apply
+
+
+def append(path, text):
+    def apply(tree):
+        with (tree / path).open("a") as f:
+            f.write(text)
+
+    return apply
+
+
+def create(path, text):
+    def apply(tree):
+        (tree / path).parent.mkdir(parents=True, exist_ok=True)
+        (tree / path).write_text(text)
+
+    return apply
+
+
+def both(*changes):
+    def apply(tree):
+        for change in changes:
+            change(tree)
+
+    return apply
+
+
+def outside_crate(tree):
+    outside = tree.parent / "outside"
+    create("Cargo.toml", '[package]\nname = "outside"\nversion = "0.0.0"\n[workspace]\n')(outside)
+    create("src/lib.rs", "")(outside)
+    edit(
+        "rust/odo-types/Cargo.toml",
+        "[dependencies]\n",
+        '[dependencies]\noutside = { path = "../../../outside" }\n',
+    )(tree)
+    subprocess.run(
+        ["cargo", "update", "--workspace", "--offline"],
+        cwd=tree / "rust",
+        check=True,
+        capture_output=True,
+    )
+
+
+def lake_manifest(change):
+    def apply(tree):
+        path = tree / "lake-manifest.json"
+        manifest = json.loads(path.read_text())
+        change(manifest["packages"])
+        path.write_text(json.dumps(manifest))
+
+    return apply
+
+
+def extra_package(packages):
+    packages.append({**packages[0], "name": "batteries", "url": "https://example.invalid/b"})
+
+
+def kernel_crate(rev):
+    """Saves the tree's `cargo metadata` with a seLe4n crate at `rev` added."""
+
+    def apply(tree):
+        meta = json.loads(subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--locked"],
+            cwd=tree / "rust", check=True, capture_output=True, text=True,
+        ).stdout)
+        pinned = json.loads((tree / "lake-manifest.json").read_text())["packages"][0]["rev"]
+        commit = rev or pinned
+        source = f"git+https://github.com/hatter6822/seLe4n?rev={commit}#{commit}"
+        meta["packages"].append({"name": "sele4n-types", "id": source, "source": source})
+        (tree / "saved-metadata.json").write_text(json.dumps(meta))
+
+    return apply
+
+
+PLANTED = "/-- Planted. -/\n"
+MODULE_DOC = "\n/-! Planted. -/\n"
+
+
+def planted_module(name, imported):
+    """A new Lean module importing `imported`, itself imported from the root."""
+    return both(
+        create(name.replace(".", "/") + ".lean", f"import {imported}\n" + MODULE_DOC),
+        edit("Odo.lean", "import Odo.Prelude\n", f"import Odo.Prelude\nimport {name}\n"),
+    )
+
+
+# (lane, what is broken, gate, change, diagnostic expected in the output)
+CASES = [
+    ("hygiene", "one version site differs", VERSION,
+     edit("docs/spec/ODO_SPEC.md", "**Version:** `", "**Version:** `9"), "ODO_SPEC.md: 9"),
+    ("hygiene", "a crate from outside the tree", DEPENDENCIES,
+     outside_crate, "outside: path dependency outside the workspace"),
+    ("hygiene", "a second Lake package", DEPENDENCIES,
+     lake_manifest(extra_package), "'batteries': not the seLe4n repository"),
+    ("hygiene", "Cargo and Lake pin different kernels", SAVED_METADATA,
+     kernel_crate("0" * 40), "seLe4n pinned to 2 commits"),
+    # An empty diagnostic: a permitted change, which the gate must accept.
+    ("hygiene", "a seLe4n crate at Lake's pin is accepted", SAVED_METADATA,
+     kernel_crate(None), ""),
+    ("hygiene", "a plan code in a file name", [*NAMES, "paths"],
+     create("scripts/vm3_helper.sh", ""), "scripts/vm3_helper.sh"),
+
+    ("lean", "a declared axiom", AUDIT,
+     append(PRELUDE, f"\n{PLANTED}axiom planted : 1 = 2\n"), "planted is an axiom declaration"),
+    ("lean", "a sorry with its warning silenced", AUDIT,
+     append(PRELUDE, "\nset_option warningAsError false in\n"
+            f"{PLANTED}theorem planted : 1 = 2 := sorry\n"), "planted depends on sorryAx"),
+    ("lean", "a native_decide proof", AUDIT,
+     append(PRELUDE, f"\n{PLANTED}theorem planted : 2 ^ 10 = 1024 := by native_decide\n"),
+     "planted depends on "),
+    ("lean", "a cited theorem weakened", AUDIT,
+     edit(PRELUDE, "(h : a.code = b.code) : a = b",
+          "(h : a.code = b.code) (_ : a ≠ .notFound) : a = b"), "tests/TheoremSurface.lean"),
+    ("lean", "a specification importing the kernel", MODULES,
+     planted_module("Odo.Spec.Planted", "SeLe4n.Prelude"),
+     "Odo.Spec.Planted: reaches seLe4n outside Odo.System"),
+    ("lean", "a proof reaching the kernel through another module", MODULES,
+     planted_module("Odo.Refinement.Planted", "Odo.System"),
+     "Odo.Refinement.Planted: reaches seLe4n outside Odo.System"),
+    ("lean", "a specification importing a refinement", MODULES,
+     both(create("Odo/Refinement/Planted.lean", "import Odo.Prelude\n" + MODULE_DOC),
+          planted_module("Odo.Spec.Planted", "Odo.Refinement.Planted")),
+     "Odo.Spec.Planted: imports Odo.Refinement.Planted from a higher layer"),
+    ("lean", "a module in no layer", MODULES,
+     planted_module("Odo.Planted", "Odo.Prelude"),
+     "Odo.Planted: in no known layer"),
+    ("lean", "a module nothing imports", MODULES,
+     create("Odo/Spec/Planted.lean", MODULE_DOC), "Planted.lean: not imported"),
+    ("lean", "a plan code in a Lean name", [*NAMES, "lean"],
+     append(PRELUDE, f"\n{PLANTED}def vm3Planted : Nat := 0\n"), "vm3Planted"),
+
+    ("rust", "a plan code in a private field", [*NAMES, "rust"],
+     edit("rust/odo-types/src/ids.rs", "pub struct VmId(u32);",
+          "pub struct VmId(u32);\nstruct Planted { vm3_field: u32 }"), "vm3_field"),
+    ("rust", "a plan code in a target-only item", [*NAMES, "rust"],
+     append(TYPES, '\n#[cfg(target_os = "none")]\nfn vm3_planted() {}\n'),
+     "vm3_planted"),
+    ("rust", "unsafe code", CARGO_BUILD,
+     both(edit(TYPES, "#![forbid(unsafe_code)]\n", ""),
+          append(TYPES, "\nunsafe fn planted() {}\n")),
+     "declaration of an `unsafe` function"),
+]
+
+
+def copy_tree(dest: pathlib.Path, lane: str) -> None:
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "-co", "--exclude-standard"],
+        cwd=ROOT, check=True, capture_output=True, text=True,
+    ).stdout.split("\0")
+    for name in filter(None, listed):
+        if (ROOT / name).is_file():
+            (dest / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, dest / name)
+    subprocess.run(["git", "init", "-q"], cwd=dest, check=True)
+    if lane == "lean":
+        # The fetched kernel is shared read-only: it is already built.
+        shutil.copytree(ROOT / ".lake/build", dest / ".lake/build")
+        (dest / ".lake/packages").symlink_to(ROOT / ".lake/packages")
+
+
+def run_case(case) -> str | None:
+    lane, _, gate, change, expected = case
+    with tempfile.TemporaryDirectory(prefix="odo-gate-") as tmp:
+        tree = pathlib.Path(tmp) / "tree"
+        tree.mkdir()
+        copy_tree(tree, lane)
+        if change is not None:
+            change(tree)
+        cwd = tree / "rust" if gate[0] == "cargo" else tree
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        done = subprocess.run(
+            gate, cwd=cwd, env=env, capture_output=True, text=True, check=False
+        )
+    # Lean wraps long messages; compare with runs of whitespace collapsed.
+    output = re.sub(r"\s+", " ", done.stdout + done.stderr)
+    if change is None or not expected:
+        return None if done.returncode == 0 else f"fails on a tree it must accept:\n{output[-2000:]}"
+    if done.returncode == 0:
+        return "the gate passed"
+    if expected not in output:
+        return f"failed without {expected!r}:\n{output[-2000:]}"
+    return None
+
+
+def main() -> int:
+    lanes = {"hygiene", "lean", "rust"}
+    if len(sys.argv) > 2 or not set(sys.argv[1:]) <= lanes:
+        print(__doc__, file=sys.stderr)
+        return 2
+    wanted = set(sys.argv[1:]) or lanes
+    if "lean" in wanted:
+        subprocess.run([*BUILD], cwd=ROOT, check=True, capture_output=True)
+        subprocess.run([*AUDIT], cwd=ROOT, check=True, capture_output=True)
+    cases = [c for c in CASES if c[0] in wanted]
+    gates = {(c[0], tuple(c[2])) for c in cases}
+    cases += [(lane, "unchanged tree", list(gate), None, "")
+              for lane, gate in sorted(gates) if list(gate) != SAVED_METADATA]
+    failures = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+        for case, problem in zip(cases, pool.map(run_case, cases)):
+            print(f"  {'FAIL' if problem else 'ok'}  {case[1]}: {' '.join(case[2])}")
+            if problem:
+                failures += 1
+                print(f"        {problem}", file=sys.stderr)
+    print(f"gate tests: {len(cases) - failures} of {len(cases)} as expected")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

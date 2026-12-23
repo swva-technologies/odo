@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Odo - a verified virtual machine monitor for the seLe4n microkernel.
+#
+# One workspace for every Rust crate in Odo.  Two rules shape it:
+#
+# 1. **No third-party crates.**  Every dependency is either an in-tree
+#    `path` crate or one of seLe4n's own userspace crates, pinned to the
+#    commit `lake-manifest.json` pins.  The trusted computing base is the
+#    kernel, these crates and the toolchain, nothing else.
+#    `scripts/check_dependency_policy.py` enforces this from `cargo
+#    metadata` (Tier 0).
+# 2. **No `unsafe`, but for one crate to come.**  The workspace lint table
+#    denies `unsafe_code`.  The runtime that touches the kernel ABI and the
+#    hardware will be the only crate to override it, with a `// SAFETY:`
+#    comment on every block (`undocumented_unsafe_blocks`).
+
+[workspace]
+resolver = "2"
+members = [
+    "odo-types",
+]
+
+[workspace.package]
+# Version tracks `lakefile.toml` (the canonical source); see
+# `scripts/version_sync.py`.
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/swva-technologies/odo"
+# MSRV.  Kept in lockstep with `rust-toolchain.toml` (`channel`); matches
+# seLe4n's pin.
+rust-version = "1.94"
+
+[workspace.dependencies]
+odo-types = { path = "odo-types" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unused_lifetimes = "warn"
+elided_lifetimes_in_paths = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Unsafe hygiene.
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+# Panics and silent truncation are bugs in a VMM: a guest controls most
+# inputs.  Prefer `checked_*`, `TryFrom` and explicit error returns.
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
+as_conversions = "warn"
+# No allocation and no std in the VMM's data path.
+std_instead_of_core = "warn"
+alloc_instead_of_core = "warn"
+# Noise.
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+# `panic = "abort"`: the VMM is a seLe4n userspace component with no
+# unwinder; a panic stops the component (its fault handler is the barrier).
+# The test profile keeps unwinding so `#[should_panic]` works on the host.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+# A silent wrap is never an acceptable outcome on a guest-controlled value.
+overflow-checks = true
+debug-assertions = false
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+incremental = false
+debug = "line-tables-only"
