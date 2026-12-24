@@ -107,6 +107,55 @@ example {m : Spec.MemoryMap.Map} {s : Spec.Power.State} {caller : Nat} {c : Spec
     (hr : (Spec.Power.step m s caller c).2 ≠ .reset) :
     (Spec.Power.step m s caller c).1[i]? = s[i]? := Spec.Power.step_frame hc hs ho hr
 
+-- A reserved distributor access reads zero and writes nothing.
+example {offset : Nat} {width : Spec.Decode.Width}
+    (h : Spec.Distributor.Register.ofAccess? offset width = none) (s : Spec.Distributor.Distributor)
+    (cpu value : Nat) : s.read cpu offset width = 0 ∧ s.write cpu offset width value = s :=
+  ⟨Spec.Distributor.read_reserved h s cpu, Spec.Distributor.write_reserved h s cpu value⟩
+
+-- No write a guest makes breaks the distributor's state.
+example {s : Spec.Distributor.Distributor} (wf : s.WellFormed) (cpu offset : Nat)
+    (width : Spec.Decode.Width) (value : Nat) : (s.write cpu offset width value).WellFormed :=
+  Spec.Distributor.write_wellFormed wf cpu offset width value
+
+-- A processor's writes leave another's private interrupts alone, SGIs aside.
+example (s : Spec.Distributor.Distributor) (cpu value : Nat) (r : Spec.Distributor.Register)
+    {c n : Nat} (hr : r ≠ .generate) (hc : c ≠ cpu) (hn : n < 32) :
+    (s.writeRegister cpu value r).get c n = s.get c n :=
+  Spec.Distributor.writeRegister_private s cpu value r hr hc hn
+
+-- The interrupt offered next is the most urgent one that is enabled and pending.
+example {s : Spec.Distributor.Distributor} {cpu : Nat} {held : List Spec.Delivery.Held} {n : Nat}
+    (h : Spec.Delivery.select s cpu held = some n) :
+    n < s.lines ∧ (s.get cpu n).enabled = true ∧ (s.get cpu n).pending n = true ∧
+      (∀ x ∈ held, x.number ≠ n) ∧
+      ∀ m < s.lines, Spec.Delivery.eligible s cpu held m = true →
+        (s.get cpu n).priority < (s.get cpu m).priority ∨
+          ((s.get cpu n).priority = (s.get cpu m).priority ∧ n ≤ m) :=
+  Spec.Delivery.selected_is_highest_pending_enabled h
+
+-- None is offered only when none may be.
+example {s : Spec.Distributor.Distributor} {cpu : Nat} {held : List Spec.Delivery.Held}
+    (h : Spec.Delivery.select s cpu held = none) {n : Nat} (hn : n < s.lines) :
+    Spec.Delivery.eligible s cpu held n = false := Spec.Delivery.select_none h hn
+
+-- A shared interrupt goes to at most one processor.
+example {s : Spec.Distributor.Distributor} {c d n : Nat} (hn : 32 ≤ n)
+    (hc : Spec.Delivery.forwards s c n = true) (hd : Spec.Delivery.forwards s d n = true) :
+    c = d := Spec.Delivery.shared_goes_to_one hn hc hd
+
+-- At most one rule covers a system register encoding.
+example {e : Spec.SystemRegister.Encoding} {i j : Nat} (hi : i < Spec.SystemRegister.rules.length)
+    (hj : j < Spec.SystemRegister.rules.length)
+    (ci : Spec.SystemRegister.rules[i].covers e = true)
+    (cj : Spec.SystemRegister.rules[j].covers e = true) : i = j :=
+  Spec.SystemRegister.rule_unique hi hj ci cj
+
+-- A hidden feature reads as absent, whatever the hardware has.
+example : ∀ f ∈ Spec.SystemRegister.hidden, ∀ hardware,
+    Spec.SystemRegister.view f.2.1 hardware / 2 ^ (4 * f.2.2) % 2 ^ 4 = 0 :=
+  Spec.SystemRegister.hidden_absent
+
 -- A seLe4n thread backs at most one vCPU.
 example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}
     {t : SeLe4n.ThreadId} (hv : a.vcpuThreads[v.val.toNat]? = some t)
