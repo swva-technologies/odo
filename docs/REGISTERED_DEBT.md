@@ -7,7 +7,7 @@ source comment that defers work cites a row here by its title.
 
 | ID | Title | Status | Plan |
 |---|---|---|---|
-| WS-VM | The Odo VMM | VM1, VM2 and VM3 are complete: the first proved core is linked and measured, and the guest architecture is specified.  VM10 (the runtime) is in progress: VM10.1 to VM10.3 and VM10.5 to VM10.7 have landed (v0.1.9).  VM10.4 and VM10.9 are written and tested on the host; closing them, and VM10.8, waits for X2.  VM11 (the manifest and the initialiser) is in progress: VM11.1 to VM11.3 and VM11.10 have landed (v0.1.10) | [`ODO_VMM_WORKSTREAM_PLAN.md`](planning/ODO_VMM_WORKSTREAM_PLAN.md); decisions in [`DECISIONS.md`](DECISIONS.md) |
+| WS-VM | The Odo VMM | VM1, VM2 and VM3 are complete: the first proved core is linked and measured, and the guest architecture is specified.  VM10 (the runtime) is in progress: VM10.1 to VM10.3 and VM10.5 to VM10.7 have landed (v0.1.9).  VM10.4 and VM10.9 are written and tested on the host; closing them, and VM10.8, waits for X2.  VM11 (the manifest and the initialiser) is in progress: VM11.1 to VM11.3, VM11.9 and VM11.10 have landed (v0.1.11) | [`ODO_VMM_WORKSTREAM_PLAN.md`](planning/ODO_VMM_WORKSTREAM_PLAN.md); decisions in [`DECISIONS.md`](DECISIONS.md) |
 | WS-MM | Memory: grants, slot pools and the region heap | MM1.1 and MM1.2 have landed; MM1.3 waits for Topomalloc (X7) | [`ODO_MEMORY_PLAN.md`](planning/ODO_MEMORY_PLAN.md) |
 
 ## Needs from outside Odo

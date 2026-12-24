@@ -26,6 +26,7 @@ members = [
     "odo-core-image",
     "odo-core-manifest",
     "odo-core-message",
+    "odo-core-sha256",
     "odo-rt",
     "odo-types",
     "odo-untrusted",
@@ -34,7 +35,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.10"
+version = "0.1.11"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
@@ -48,6 +49,7 @@ odo-core-decode = { path = "odo-core-decode" }
 odo-core-elf = { path = "odo-core-elf" }
 odo-core-manifest = { path = "odo-core-manifest" }
 odo-core-message = { path = "odo-core-message" }
+odo-core-sha256 = { path = "odo-core-sha256" }
 odo-rt = { path = "odo-rt" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }

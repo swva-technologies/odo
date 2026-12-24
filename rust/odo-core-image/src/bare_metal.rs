@@ -11,7 +11,7 @@ use core::fmt::{self, Write};
 use core::hint::black_box;
 use core::panic::PanicInfo;
 
-use crate::{direct, linked, manifests, replay_all, words};
+use crate::{direct, hashes, linked, manifests, replay_all, words};
 
 /// The most instructions one call may add to the same decoder written directly
 /// in Rust.
@@ -20,6 +20,10 @@ const BUDGET: u64 = 16;
 /// The most instructions a call to `accept` may cost.  It runs a few times
 /// when the system starts, so this only catches a core compiled badly.
 const ACCEPT_BUDGET: u64 = 64;
+
+/// The most instructions hashing may cost for each byte of an image.  Most of
+/// it is the 64 rounds of each block, one call each.
+const HASH_BUDGET: u64 = 80;
 
 /// Calls per measurement; the count is exact, so this only has to cover each
 /// path in the vectors' proportions.
@@ -98,7 +102,32 @@ extern "C" fn image_main() -> ! {
             exit(1);
         }
     }
+    check_hashes(&mut out);
     exit(0)
+}
+
+/// Replays the whole hashes and counts what hashing [`CALLS`] bytes costs.
+fn check_hashes(out: &mut Console) {
+    match hashes::replay(odo_core_sha256::digest) {
+        Ok(count) => {
+            let _ = writeln!(
+                out,
+                "whole hashes: {count} vectors agree with the specification"
+            );
+        }
+        Err(failure) => {
+            let _ = writeln!(out, "whole hashes: {failure:?}");
+            exit(1);
+        }
+    }
+    let start = retired();
+    black_box(odo_core_sha256::digest_of(black_box(CALLS), black_box));
+    let cost = retired().saturating_sub(start);
+    let _ = writeln!(out, "whole hashes: {} instructions per byte", Tenths(cost));
+    if cost == 0 || cost > HASH_BUDGET * CALLS {
+        let _ = writeln!(out, "whole hashes: over budget, or nothing was counted");
+        exit(1);
+    }
 }
 
 /// Instructions retired by [`CALLS`] calls of `f` on data-abort syndromes that

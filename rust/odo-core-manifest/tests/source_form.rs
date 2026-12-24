@@ -6,9 +6,7 @@ use std::process::Command;
 use std::{fs, io};
 
 use odo_core_manifest::{Manifest, Refusal, Table};
-
-/// The first eight bytes of `printf clock.elf | sha256sum`.
-const CLOCK_HASH: u64 = 0x224e_05e3_d18c_c445;
+use odo_core_sha256::digest;
 
 /// Compiles the example with one line replaced, or gives nothing if the tool
 /// refuses it.
@@ -56,9 +54,9 @@ fn the_example_is_accepted_and_says_what_its_source_does() {
     assert_eq!(manifest.row(Table::Domains, 1), Some([1, 0b1010]));
     // The pool is region 2, and the disk service, program 3, may write it.
     assert_eq!(manifest.row(Table::Shares, 2), Some([2, 3, 1]));
-    // The hash is of the image's bytes.
-    let [item, hash] = manifest.row(Table::Images, 0).unwrap();
-    assert_eq!((item, hash.to_be()), (1, CLOCK_HASH));
+    // The hash is the one the core gives the image's bytes.
+    let [item, hash @ ..] = manifest.row::<5>(Table::Images, 0).unwrap();
+    assert_eq!((item, Some(hash)), (1, digest(b"clock.elf")));
 }
 
 #[test]
