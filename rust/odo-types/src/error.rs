@@ -9,7 +9,8 @@ pub enum OdoError {
     Misaligned,
     /// A region is empty or its end overflows the address space.
     InvalidRange,
-    /// A region overlaps one already present.
+    /// A region overlaps one already present, or lies below it in a table that
+    /// is sorted by address.
     Overlap,
     /// A fixed-capacity table is full.
     CapacityExhausted,

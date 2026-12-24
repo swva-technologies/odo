@@ -4,30 +4,31 @@ version = 4
 
 [[package]]
 name = "odo-core-bundle"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "odo-core-elf",
 ]
 
 [[package]]
 name = "odo-core-decode"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-elf"
-version = "0.1.11"
+version = "0.1.12"
 
 [[package]]
 name = "odo-core-image"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "odo-core-bundle",
  "odo-core-decode",
  "odo-core-elf",
  "odo-core-manifest",
+ "odo-core-memory-map",
  "odo-core-message",
  "odo-core-sha256",
  "odo-types",
@@ -35,14 +36,23 @@ dependencies = [
 
 [[package]]
 name = "odo-core-manifest"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "odo-core-sha256",
 ]
 
 [[package]]
+name = "odo-core-memory-map"
+version = "0.1.12"
+dependencies = [
+ "odo-core-decode",
+ "odo-types",
+ "odo-untrusted",
+]
+
+[[package]]
 name = "odo-core-message"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "odo-core-decode",
  "odo-types",
@@ -51,11 +61,11 @@ dependencies = [
 
 [[package]]
 name = "odo-core-sha256"
-version = "0.1.11"
+version = "0.1.12"
 
 [[package]]
 name = "odo-rt"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "odo-core-decode",
  "odo-core-message",
@@ -67,14 +77,14 @@ dependencies = [
 
 [[package]]
 name = "odo-types"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-untrusted"
-version = "0.1.11"
+version = "0.1.12"
 
 [[package]]
 name = "sele4n-abi"

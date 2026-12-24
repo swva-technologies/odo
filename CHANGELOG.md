@@ -3,6 +3,23 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.12 — The monitor's first two cores (WS-VM VM12.1 to VM12.3)
+
+- `odo_core_decode::exit`: what every exit was, who answers it and how far to
+  move the program counter.  `exit_eq_spec` covers every syndrome.
+- `Odo.Core.MemoryMap`, `Odo.Refinement.MemoryMap` and `odo-core-memory-map`: the
+  guest's address map as a sorted table, which is also the device bus.  A
+  guest's access or buffer is accepted exactly when the specification accepts
+  it (`access_eq_spec`, `buffer_eq_spec`), after at most 16 probes.
+- 1,024 exits, 14,645 map steps and 5,813 lines of whole maps are replayed on the
+  host and on the target.  Reading a data abort costs 153 instructions there, and
+  finding a device among 16 costs 173.
+- Every name and code of `OdoError` is now compared across the two languages,
+  which closes a registered debt.
+- The plan lets the cores of VM12 to VM15 be written ahead of their phases, and
+  registers two needs from seLe4n: a call that sets a thread's registers (X13)
+  and labels for a manifest's domains (X14).  VM11.4 waits for both.
+
 ## v0.1.11 — SHA-256 as a proved core (WS-VM VM11.9)
 
 - `Odo.Spec.Sha256`: the hash function of FIPS 180-4.  Its constants are proved

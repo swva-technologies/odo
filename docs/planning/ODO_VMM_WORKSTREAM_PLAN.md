@@ -504,6 +504,14 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   (VM4–VM9), the specification track (VM3), and the user-level track (VM10,
   VM11). Within a track the order is strict. VM1 and VM2 come before all of
   them in Odo; VM4 does not depend on VM1.
+- **The cores of VM12 to VM15 may be written and proved ahead of their
+  phases**, on the specification track, because each needs only VM3's finished
+  specifications and VM2's way to link a core. They are the cores of VM12.1 to
+  VM12.3, VM12.5 to VM12.9, VM13.1, VM13.2, VM13.4, VM14.3, VM15.1 and VM15.2,
+  taken in that order. What is left of each row, the shell that uses its core
+  on a running guest, stays in its phase, and the row closes there. This takes
+  the time VM11.4 to VM11.8 and VM11.11 spend waiting for seLe4n (X9, X13,
+  X14).
 - **Within VM16**, the device groups (console, entropy, block, network,
   socket, clock and watchdog) may run in parallel once VM15 is closed. Rows
   inside a group are sequential.
@@ -538,6 +546,8 @@ The milestones:
 | X10 | More than two mutually isolated security labels. seLe4n's flow checks and its non-interference theorems use a label with four values, of which one pair alone has no flow in either direction, so T6 can speak of at most two VMs isolated from each other | VM11.2 for the labels a manifest may give, VM11.11, VM20.2 | absent; seLe4n has a policy type over any number of domains (`DomainFlowPolicy`), but its kernel entries reach that only through the four-valued label |
 | X11 | Budgets admitted per core: seLe4n admits a budget only if all of them together stay within one core | VM11.2, VM14.2 | registered in seLe4n as CB5.2 |
 | X12 | Guest debug exceptions left in the guest (D22): `MDCR_EL2.TDE` clear by default and set only for the VCPUs of a VM created as debugged, fixed for the VM's life. `TDA`, `TDOSA` and `TDRA` set explicitly, because `TDE` no longer implies them. `MDSCR_EL1` held at zero while a guest that is not debugged runs, because its reset value is unknown and the guest cannot clear it | VM7.3, and the first Linux guest (VM12) | absent; seLe4n's VZ4.4 lists `TDE` among the bits set for every guest |
+| X13 | A call that sets a thread's registers: its entry point, its stack and its first argument (seL4's `TCB_WriteRegisters`). Without it the initialiser can build a program's address space and never start it | VM11.4, VM11.7 | absent; planned in seLe4n as SX74.1 |
+| X14 | Labels for a manifest's domains. seLe4n takes an object's label from the untyped it was made from, by ranges of object ids fixed when the kernel starts, and those ranges are compiled in for two domains. The manifest's domains must reach that configuration, and the initialiser needs an untyped in each domain's range | VM11.4, VM11.5 | ranges have landed (SX53.1), for the two built-in domains; no way to configure them from a manifest |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -728,7 +738,7 @@ May run beside VM4–VM9 (§6). Needs only the kernel as it is, plus X2.
 | VM11.1 | The manifest: subjects, domains and permitted flows, memory regions, virtual machines and their VCPUs with budgets and cores, interrupts, channels, devices, images with their hashes, and whether a virtual machine is debugged from outside (D22; no, unless it says so). A fixed binary layout; a readable source form compiled by an in-tree host tool | VM10 | the layout is specified in Lean and the host tool is not trusted: only the binary form is ever validated | M |
 | VM11.2 | Specification: `Manifest.wellFormed` (regions disjoint; each interrupt and device has one owner; budgets admissible per core; D5 and D12 respected; channels consistent with the flows) and `policyOf`, the authority each subject is meant to have | VM11.1 | `wellFormed` is decidable; each conjunct has a named refusal | L |
 | VM11.3 | The validator core | VM11.2 | `validate_iff_wellFormed`; total on arbitrary bytes | L |
-| VM11.4 | The plan core: from a valid manifest, the finite sequence of kernel calls that builds the system | VM11.3 | the plan's length is bounded by the manifest's size | L |
+| VM11.4 | The plan core: from a valid manifest, the finite sequence of kernel calls that builds the system | VM11.3, X13, X14 | the plan's length is bounded by the manifest's size | L |
 | VM11.5 | T5, first half: running the plan on seLe4n's boot state yields a state where each subject's capabilities are exactly `policyOf` | VM11.4 | `initialDistribution_eq_policy`, over seLe4n's API model | L |
 | VM11.6 | T5, second half: from that state, no sequence of kernel steps gives a subject authority outside the closure of `policyOf` under the declared channels | VM11.5 | `authorityConfined`, built on seLe4n's capability authority theorems; cross-subject endpoints carry no grant right unless the manifest says so | L |
 | VM11.7 | The initialiser: a shell that issues the plan's calls in order and stops the system on any refusal | VM11.4 | a manifest whose plan the kernel refuses boots nothing | M |

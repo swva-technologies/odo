@@ -5,7 +5,7 @@
 # under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.1.11"
+version = "0.1.12"
 defaultTargets = ["Odo"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
@@ -60,4 +60,7 @@ roots = [
   "tests.WholeManifestVectors",
   "tests.Sha256Vectors",
   "tests.WholeSha256Vectors",
+  "tests.ExitVectors",
+  "tests.MemoryMapVectors",
+  "tests.WholeMemoryMapVectors",
 ]

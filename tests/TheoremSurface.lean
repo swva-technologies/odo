@@ -74,6 +74,12 @@ example (b : Bool) (esr : UInt64) :
     (Spec.Decode.decode esr).isSome ↔ Spec.Exit.kindOf b esr = .dataAbort :=
   Spec.Exit.decode_isSome_iff b esr
 
+-- The core that runs names every exit as the specification does.
+example (esr debugged : UInt64) :
+    Refinement.Exit.unpack (Core.Decode.exit esr debugged) =
+      (Spec.Exit.kindOf (debugged != 0) esr, (Spec.Exit.kindOf (debugged != 0) esr).handler,
+        Spec.Exit.advance esr) := Refinement.Exit.exit_eq_spec esr debugged
+
 -- Adding a region keeps the address map well formed.
 example {m m' : Spec.MemoryMap.Map} {use : Spec.MemoryMap.Use} {base : Ipa} {size : UInt64}
     (wf : Spec.MemoryMap.WellFormed m) (h : Spec.MemoryMap.add m use base size = .ok m') :
@@ -93,6 +99,59 @@ example {m : Spec.MemoryMap.Map} (wf : Spec.MemoryMap.WellFormed m) {a : Ipa} {l
     ∃ e, m[p.index]? = some e ∧ e.use = .ram ∧ e.region.base.toNat + p.offset = a.toNat ∧
       p.offset + length ≤ e.region.size.toNat ∧ a.toNat + length < 2 ^ 64 :=
   Spec.MemoryMap.resolveRam_in_bounds wf h
+
+-- A table built by `append` stays ordered, and so well formed.
+example {m m' : Spec.MemoryMap.Map} {use : Spec.MemoryMap.Use} {base : Ipa} {size : UInt64}
+    (o : Spec.MemoryMap.Ordered m) (h : Spec.MemoryMap.append m use base size = .ok m') :
+    Spec.MemoryMap.Ordered m' ∧ Spec.MemoryMap.WellFormed m' :=
+  ⟨Spec.MemoryMap.append_ordered o h, (Spec.MemoryMap.append_ordered o h).wellFormed⟩
+
+-- The core builds the tables the specification does.
+example (m : Spec.MemoryMap.Map) (use : Spec.MemoryMap.Use) (limit base size : UInt64)
+    (hl : limit.toNat = Spec.MemoryMap.limit m) :
+    match Spec.MemoryMap.append m use ⟨base⟩ size with
+    | .ok m' => 4096 ≤ (Core.MemoryMap.append limit base size).toNat ∧
+        (Core.MemoryMap.append limit base size).toNat = Spec.MemoryMap.limit m'
+    | .error e => (Core.MemoryMap.append limit base size).toNat = e.code.toNat :=
+  Refinement.MemoryMap.append_eq_spec m use limit base size hl
+
+-- The search and the core together answer an access as the specification does,
+-- and what they accept lies wholly in one region that allows it.
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (table.map Refinement.MemoryMap.Line.entry))
+    (hcap : table.length < 65536) (address : UInt64) (width : Spec.Decode.Width) (write : Bool) :
+    Refinement.MemoryMap.ask table address (fun l => Core.MemoryMap.access address l.base l.size
+        l.use (Refinement.MemoryMap.accessWord width write)) =
+      Spec.MemoryMap.resolve (table.map Refinement.MemoryMap.Line.entry) ⟨address⟩ width write :=
+  Refinement.MemoryMap.access_eq_spec o hcap address width write
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (table.map Refinement.MemoryMap.Line.entry))
+    (hcap : table.length < 65536) {address : UInt64} {width : Spec.Decode.Width} {write : Bool}
+    {p : Spec.MemoryMap.Place}
+    (h : Refinement.MemoryMap.ask table address (fun l => Core.MemoryMap.access address l.base
+      l.size l.use (Refinement.MemoryMap.accessWord width write)) = .ok p) :
+    ∃ l, table[p.index]? = some l ∧ l.base.toNat + p.offset = address.toNat ∧
+      p.offset + width.bytes ≤ l.size.toNat ∧
+      (write = true → Refinement.MemoryMap.useOf l.use ≠ .rom) :=
+  Refinement.MemoryMap.access_in_bounds o hcap h
+
+-- Likewise for a buffer, which must be RAM.
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (table.map Refinement.MemoryMap.Line.entry))
+    (hcap : table.length < 65536) (address length : UInt64) :
+    Refinement.MemoryMap.ask table address
+        (fun l => Core.MemoryMap.buffer address l.base l.size l.use length) =
+      Spec.MemoryMap.resolveRam (table.map Refinement.MemoryMap.Line.entry) ⟨address⟩
+        length.toNat :=
+  Refinement.MemoryMap.buffer_eq_spec o hcap address length
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (table.map Refinement.MemoryMap.Line.entry))
+    (hcap : table.length < 65536) {address length : UInt64} {p : Spec.MemoryMap.Place}
+    (h : Refinement.MemoryMap.ask table address
+      (fun l => Core.MemoryMap.buffer address l.base l.size l.use length) = .ok p) :
+    ∃ l, table[p.index]? = some l ∧ Refinement.MemoryMap.useOf l.use = .ram ∧
+      l.base.toNat + p.offset = address.toNat ∧ p.offset + length.toNat ≤ l.size.toNat :=
+  Refinement.MemoryMap.buffer_in_bounds o hcap h
 
 -- A timer's line is up at its deadline and at no tick before it.
 example {t : Spec.Timer.Timer} {now : UInt64} {d : Nat} (h : t.delay now = some d) :

@@ -102,21 +102,23 @@ theorem field_high {w : UInt64} (h : w.toNat < 64) {lo : Nat} (hlo : 6 ≤ lo) (
 theorem flag_eq_testBit (w : UInt64) (i : Nat) : flag w i = w.toNat.testBit i := by
   rw [Nat.testBit_eq_decide_div_mod_eq]; rfl
 
+/-- Masking a number with one bit leaves nothing exactly when it is clear. -/
+theorem and_bit_eq_zero_iff (n i : Nat) : n &&& 2 ^ i = 0 ↔ n.testBit i = false := by
+  constructor
+  · intro h
+    simpa [Nat.testBit_two_pow_self] using congrArg (·.testBit i) h
+  · intro h
+    apply Nat.eq_of_testBit_eq
+    intro j
+    by_cases hj : i = j
+    · subst hj; simp [h]
+    · simp [Nat.testBit_two_pow_of_ne hj]
+
 /-- The core's test of bit 24 is the specification's flag. -/
 theorem valid_eq (esr : UInt64) : (esr &&& 0x1000000 == 0) = !flag esr 24 := by
   rw [flag_eq_testBit, Bool.eq_iff_iff, beq_iff_eq, Bool.not_eq_true', ← UInt64.toNat_inj,
     UInt64.toNat_and]
-  change esr.toNat &&& 2 ^ 24 = 0 ↔ _
-  constructor
-  · intro h
-    have := congrArg (·.testBit 24) h
-    simpa [show Nat.testBit 16777216 24 = true from rfl] using this
-  · intro h
-    apply Nat.eq_of_testBit_eq
-    intro i
-    by_cases hi : 24 = i
-    · subst hi; simp [h]
-    · simp [Nat.testBit_two_pow_of_ne hi]
+  exact and_bit_eq_zero_iff esr.toNat 24
 
 /-- A field the mask keeps whole. -/
 theorem field_kept {m : UInt64} {lo n : Nat} (h : field m lo n = 2 ^ n - 1) (w : UInt64) :

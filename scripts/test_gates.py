@@ -323,6 +323,11 @@ CASES = [
      edit("Odo/Core/Bundle.lean", "decide (length ≤ total) &&\n      decide (offset ≤ total - length)",
           "decide (offset + length ≤ total)"),
      "bundle: Err(DiffersAt("),
+    ("rust", "a core that gives the kernel's exits to the monitor", REPLAY,
+     edit(CORE, "if k < 3 then", "if k < 2 then"), "exits_agree_with_the_specification"),
+    ("rust", "a search that misses a region's first byte", REPLAY,
+     edit("Odo/Core/MemoryMap.lean", "if base ≤ address then", "if base < address then"),
+     "memory_maps_agree_with_the_specification"),
 ]
 
 

@@ -9,9 +9,15 @@ use link::{link, Function};
 fn main() {
     link(
         "Odo/Core/Decode",
-        &[Function {
-            symbol: "odo_core_decode",
-            parameters: &["esr"],
-        }],
+        &[
+            Function {
+                symbol: "odo_core_decode",
+                parameters: &["esr"],
+            },
+            Function {
+                symbol: "odo_core_exit",
+                parameters: &["esr", "debugged"],
+            },
+        ],
     );
 }

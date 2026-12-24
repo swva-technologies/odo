@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.11`
+**Version:** `0.1.12`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -40,14 +40,13 @@ subvert its own monitor into misusing the authority it holds.
 | Typed identifiers, errors | `odo-types` | `Odo.Prelude` | present |
 | Component runtime: entry, stop, capability slots, shared memory, event loop, trace | `odo-rt` | none; it decides nothing about a guest | present; no component uses it yet |
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
-| Guest address map and access resolution | — | `Odo.Spec.MemoryMap` | specification |
-| Exit kinds | — | `Odo.Spec.Exit` | specification |
+| Guest address map, access resolution and device lookup | `odo-core-memory-map` | `Odo.Spec.MemoryMap`, `Odo.Core.MemoryMap`, `Odo.Refinement.MemoryMap` | proved, linked and measured |
 | Generic timer | — | `Odo.Spec.Timer` | specification |
 | Power calls (PSCI 1.1, SMCCC 1.1) | — | `Odo.Spec.Power` | specification |
 | Interrupt distributor and delivery (GICv2) | — | `Odo.Spec.Distributor`, `Odo.Spec.Delivery` | specification |
 | Trapped system registers | — | `Odo.Spec.SystemRegister` | specification |
 | Virtio: transport, split queue, device formats | — | `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
-| Data-abort syndrome decoder | `odo-core-decode` | `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Decode` | proved, linked and measured |
+| Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
 | Messages between Odo's programs | `odo-core-message` | `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message`, `Odo.System.Delivery` | proved and linked |
@@ -63,9 +62,8 @@ written in Lean and linked into the Rust components: a specification
 specification (`Odo/Refinement/`) and a thin safe Rust face
 (`rust/odo-core-*`).
 
-The rest of exit decode, the virtual GIC, virtqueues, device backends and the
-system manifest are planned as further proved cores; the schedule is the
-WS-VM plan in `docs/planning/`.
+The virtual GIC, virtqueues and device backends are planned as further proved
+cores; the schedule is the WS-VM plan in `docs/planning/`.
 
 ## 3. Guest-physical memory map
 
@@ -76,13 +74,22 @@ Addresses are typed (`Ipa`), as in Rust, and lengths are 64-bit words.
 Regions are pairwise disjoint (`Disjoint`), so an address lies in at most one
 (`Disjoint.address_unique`); `insert` appends a region only if
 it overlaps none present, and `insert_preserves_disjoint` proves the
-invariant is kept.  The core that implements the map, with its fixed capacity,
-is still to come.
+invariant is kept.
 
 `Odo.Spec.MemoryMap` gives each region a use (RAM, read-only memory, or an
 emulated device's registers) and resolves an access or a guest-named buffer to
 the one region that holds all of it.  `resolve_in_bounds` and
 `resolveRam_in_bounds` state what an accepted one satisfies.
+
+The core works on a table sorted by address, of a capacity fixed when the
+monitor is built.  `append` adds a region above the last one and refuses any
+other, so a table it built is `Ordered`, which implies the invariant.  The
+caller holds the table, and the core decides each step of a search by halves,
+then asks its question of the one region that can hold the address.
+`access_eq_spec` and `buffer_eq_spec` prove that this answers as `resolve` and
+`resolveRam` do.  An emulated device is found by the same search: its registers
+are a region whose use names it.  Finding one among 16 costs 173 instructions
+on the emulated Cortex-A76 (budget 192).
 
 ## 4. Proved cores
 
@@ -91,7 +98,10 @@ when a guest takes a data abort: the access the instruction made (width, sign
 extension, register, ordering) when the syndrome describes it, its direction,
 and why it faulted.  It is stated field by field against the Arm manual.
 `Odo.Core.Decode.decode` is the code that runs, and `decode_eq_spec` proves the
-two agree on all 2^64 inputs.
+two agree on all 2^64 inputs.  The core's second function, `exit`, says for
+every exit what kind it was, who answers it and how far to move the program
+counter (`exit_eq_spec`).  Reading a data abort through both costs 153
+instructions (budget 160).
 
 **How a core is linked.**  A core takes and returns machine words.  Its crate's
 build script has Lake compile the Lean module to C, compiles that with the C

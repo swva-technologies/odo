@@ -5,6 +5,7 @@
 use odo_core_bundle::words as bundle;
 use odo_core_elf::words as elf;
 use odo_core_manifest::words as manifest;
+use odo_core_memory_map::words as map;
 use odo_core_message::words as message;
 use odo_core_sha256::words as sha256;
 
@@ -31,7 +32,7 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 5] = [
+pub(crate) const CORES: [Core; 6] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -124,6 +125,18 @@ pub(crate) const CORES: [Core; 5] = [
             _ => None,
         },
         accepted: [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "memory map",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/memorymap.vectors")),
+        fewest: 14645,
+        call: |function, [a, b, c, d, e, ..]| match function {
+            0 => Some(map::append(a, b, c)),
+            1 => Some(map::access(a, b, c, d, e)),
+            2 => Some(map::buffer(a, b, c, d, e)),
+            _ => None,
+        },
+        accepted: [0x4104, 0x4000, 0x1000, 2, 6, 0, 0, 0, 0, 0, 0],
     },
 ];
 
