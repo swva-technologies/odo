@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.0`
+**Version:** `0.1.1`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -73,6 +73,7 @@ is written once VM2 has settled how cores are built.
   `Odo.System` reaches the kernel (`tests/ModuleAudit.lean`); every theorem a
   public claim cites is restated in `tests/TheoremSurface.lean`.
 - Rust: no `unsafe` (the runtime crate will be the one exception); no
-  third-party crates; no allocation; overflow checks in release builds.
+  third-party crates; no allocation in any crate today, and none on a guest exit or an
+  I/O path by design (D18); overflow checks in release builds.
 
 Claims and their evidence are indexed in `docs/CLAIM_EVIDENCE_INDEX.md`.

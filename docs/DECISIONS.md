@@ -7,8 +7,10 @@ chosen, whether it was the plan's default, and what holds the project to it
 today.  A new or reopened decision gets a row here in the pull request that
 acts on it.
 
-All seventeen were decided by the owner on 2026-11-30, before this repository
-was started afresh; the restart changed none of them.  "Held by" names a gate
+D1 to D17 were decided by the owner on 2026-11-30, before this repository was
+started afresh; the restart changed none of them.  D18 to D20 were decided on
+2026-12-23, on the recommendation the
+[memory plan](planning/ODO_MEMORY_PLAN.md) sets out.  "Held by" names a gate
 or theorem that exists, or the phase that will add one.
 
 | ID | Question | Decided | Plan's default? | Held by |
@@ -30,3 +32,6 @@ or theorem that exists, or the phase that will add one.
 | D15 | The guest's board | A small fixed Odo virtual board, described by a generated device tree | yes | VM12 |
 | D16 | Repository rules | seLe4n's contributor rules where they apply; no `sorry` or `axiom`, by a Lean audit | yes | `CLAUDE.md`; `tests/AxiomAudit.lean`; `scripts/check_identifier_naming.py` |
 | D17 | Dependencies | As few as possible, none where possible | yes | `scripts/check_dependency_policy.py` |
+| D18 | Allocation | Grants at boot, VM create and VM destroy; fixed slot pools; an optional region heap per component for setup and control work; none on a guest exit or an I/O path, and no global allocator | yes | review until MM1.2, MM4.5 and MM5.3 add the gates |
+| D19 | Topomalloc | Its proved, kernel-independent allocator cores are a first-party dependency pinned to one commit; its general heap is never linked | yes | `scripts/check_dependency_policy.py` refuses all of Topomalloc until MM1.3 |
+| D20 | Guest RAM blocks | 2 MiB blocks before the first guest boots | yes | VM6.11 to VM6.13 (seLe4n WS-VZ) |

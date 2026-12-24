@@ -1,0 +1,260 @@
+# WS-MM — Memory: grants, slot pools and the region heap
+
+> **Workstream**: WS-MM (how Odo owns, divides and returns memory).
+> **Status**: the live status is the workstream index in
+> `docs/REGISTERED_DEBT.md`.
+> **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
+> Topomalloc `d833117`.
+> **Homes**: `Odo` for every MM row. The two proved allocator primitives are
+> Topomalloc's (§6, needs Y1 to Y4) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
+> **Rows**: phases MM1–MM7, numbered in the order they are implemented. A row
+> consumes only lower-numbered MM rows, and the WS-VM rows and outside needs
+> its *Needs* cell names. §7 says where each phase sits in WS-VM's schedule.
+> **Decisions**: D18, D19 and D20, decided by the owner on 2026-12-23 and
+> stated in §4 of the [WS-VM plan](ODO_VMM_WORKSTREAM_PLAN.md).
+
+## 1. The shape of the answer
+
+Memory questions split by authority, and each half has a different best answer.
+
+| Layer | Question it answers | When it runs | Cost it may have |
+|---|---|---|---|
+| **Grants** | Which domain owns which physical block? | Boot, VM create, VM destroy | Kernel calls, bounded by the manifest |
+| **Slot pools** | Which slot of my own memory is free? | Guest exits and I/O | A few word operations: no kernel call, lock or atomic |
+| **Region heap** | Where does this variable-sized setup object go? | Setup and control operations | Bounded steps: no kernel call |
+
+Two proved primitives serve all three:
+
+- a **block tree**: a buddy allocator over power-of-two roots;
+- a **slot pool**: an occupancy bitmap with summary words.
+
+A grant is a block tree whose splits and merges are kernel calls. A region
+heap is a block tree over one fixed region, with slot pools inside its pages
+for small sizes. Nothing else is proved twice.
+
+"Slot pool" is this plan's term. D10's *restricted pool* is something else:
+the part of a guest's own RAM that a backend may see.
+
+## 2. What "optimal" means here
+
+The goals in the order they win when they conflict, each with its measure.
+
+1. **Least authority.** An allocator holds only its own domain's memory. No
+   call's result depends on another domain (MM2.3).
+2. **Nothing on the hot path that is not needed.** A guest exit or an I/O
+   request makes no kernel memory call and no heap call, and takes no lock
+   (MM4.5, MM5.3).
+3. **Refusal only when it is true.** Placement at boot succeeds whenever any
+   placement could (MM3.2), and a pool sized for its queue cannot run out (MM4.3).
+4. **Fewest translations.** Guest RAM is made of 2 MiB blocks from the first
+   guest (D20).
+5. **Smallest proof.** Two primitives, composed.
+
+No number in this plan is a speed claim. MM7 sets budgets from measurements.
+
+## 3. Facts the rows rest on
+
+- **G1. A frame is a kernel object, and objects run out first.** A frame has
+  one size, 4 KiB (seLe4n's `HYPERVISOR_SUPPORT_PLAN.md`, F5), and
+  `maxObjects` is 65,536 (`SeLe4n/Model/State.lean:2695`). All the frames
+  that can exist cover 256 MiB, less every other object.
+- **G2. What a guest costs, by frame size.** For 1 GiB of guest RAM under D6's
+  three-level second stage (tables exclude the root):
+
+  | | 4 KiB frames | 2 MiB frames |
+  |---|---|---|
+  | Frames | 262,144 | 512 |
+  | Second-stage tables | 513 | 1 |
+  | Retype calls for the frames, 26 per call (`RETYPE_FAN_OUT_LIMIT`) | 10,083 | 20 |
+
+- **G3. An untyped is a watermark.** Its children are carved in order, and its
+  bytes return only when it is reset, after every child is gone. A child
+  untyped can be revoked, reset and reused at its own size without touching
+  its parent. Joining two buddies is a reset of the parent.
+- **G4. Object ids are a quota.** A retype draws ids from the range its
+  untyped's label owns, so ids are reserved per domain, as bytes are.
+- **G5. The kernel clears RAM.** Every RAM frame is zeroed at its carve. With
+  2 MiB frames and the same fan-out, one call would clear 52 MiB, so the
+  clearing must stop at preemption points (Y5).
+- **G6. Nested untypeds have an open proof.** seLe4n's debt register rows 24
+  and 27 record that disjointness across several levels of nesting is not
+  proved (Y6).
+- **G7. Lean's runtime contains an allocator.** Compiled cores may refer to
+  it. seLe4n's VZ1.1 makes the runtime a crate whose allocator the linking
+  program supplies.
+
+## 4. The design
+
+### 4.1 Grants
+
+- **A demand is a vector**: blocks by order, object ids, capability slots.
+  Admission checks all three before the first kernel call, so a domain never
+  stops half built for want of a slot.
+- **One tree per reserve.** The manifest gives each domain or VM template its
+  own roots. There is no shared free list, so there is nothing to observe
+  through it.
+- **Boot placement is largest first.** With power-of-two sizes this is
+  optimal: it succeeds exactly when, for every order *k*, the demand of order
+  at least *k* fits in the roots of order at least *k*.
+- **Plan, then commit.** A step names one kernel call. The tree changes only
+  when the kernel has accepted it, so a refused call leaves the tree and the
+  kernel in agreement.
+- **Return is revoke, reset, commit**, on the granted block itself. Buddies
+  merge only when a larger demand needs them, because each merge is a kernel call.
+
+### 4.2 Slot pools
+
+- **Up to 64 slots per word**, with summary words above: one word for 64
+  slots, two levels for 4,096, three for 65,536. A `take` is one
+  count-trailing-zeros per level.
+- **The lowest free slot is taken**, which keeps the working set small and the
+  behaviour deterministic.
+- **Two kinds of name for a slot.** Inside a component a slot is an owned,
+  non-copyable value, so a double release does not compile and costs nothing
+  to rule out. A name that crosses a protection boundary is a checked handle,
+  a 16-bit index with a 48-bit generation. A slot retires before its
+  generation can wrap.
+- **One owner thread** (D9). Requests from elsewhere arrive as messages, so
+  the pool needs no atomic.
+- **One pool per client VM** in a shared backend, so a client exhausts only
+  its own.
+
+### 4.3 The region heap
+
+- **One per component instance**, inside one region mapped at start, with an
+  unmapped page on each side. It never grows.
+- **It is a value, not a global.** There is no `#[global_allocator]`. Code
+  that is not handed a `&mut` to the heap cannot allocate, and the exit and
+  I/O paths are never handed one.
+- **Exhaustion refuses the control operation** that asked, and the VM keeps
+  running.
+- **Budgets per size class** may be reserved at start; a request inside its
+  budget cannot be refused, whatever the fragmentation.
+- **It is built only for a named consumer** (MM5.1). If every consumer can
+  use a fixed capacity, the phase closes without it.
+
+### 4.4 Lean's runtime
+
+In order of preference, decided by VM2's pilot:
+
+1. link the runtime without an allocator, so a core that could allocate does
+   not link;
+2. if module start-up needs cells, serve them from a fixed arena sealed before
+   the component handles its first message; a later request stops the component.
+
+A core allocates nothing in either case (D2 is unchanged).
+
+## 5. The rows
+
+Columns and sizes are the WS-VM plan's.
+
+### MM1 — Decisions and gates
+
+| Row | Work | Needs | Done when | Size |
+|---|---|---|---|---|
+| MM1.1 | D18, D19 and D20 recorded; the repository rules, threat model and WS-VM rows follow them | — | no document states the superseded rule | S |
+| MM1.2 | Allocation gate: no Odo library or program refers to Rust's allocation symbols, read from the symbol table of the target build | — | a planted `extern crate alloc` with a `Vec` fails | S |
+| MM1.3 | Dependency gate (D19): accept Topomalloc's named kernel-independent crates and Lake library, at one commit across Cargo and Lake, and nothing they would bring with them | Y1 | planted cases fail: another Topomalloc crate, two commits, a transitive dependency | M |
+
+### MM2 — Grants, specified (`Odo.Spec`)
+
+| Row | Work | Needs | Done when | Size |
+|---|---|---|---|---|
+| MM2.1 | Pin Topomalloc's specifications and restate in `tests/TheoremSurface.lean` each theorem Odo cites | MM1.3 | a weakened upstream theorem fails Odo's build | S |
+| MM2.2 | `Odo.Spec.Grant`: reserves, demands as vectors, and the plan, commit and abort steps over a block tree per reserve | MM2.1 | total; every refusal is named | M |
+| MM2.3 | Safety: grants are disjoint across domains; bytes, ids and slots are conserved; a step's result depends only on its own reserve; an aborted step changes nothing | MM2.2 | `grants_disjoint`, `reserve_conserved`, `grantResult_local`, `abort_unchanged` | M |
+| MM2.4 | Return: a block is granted again only after its revoke and reset committed, and returning everything restores the reserve | MM2.3 | `regrant_after_reset`, `returnAll_restores` | M |
+| MM2.5 | The demand of a VM: frames, tables, objects and slots from its manifest row, in `Odo.System` against seLe4n's own constants | MM2.2 | `vmDemand_covers`: no kernel call in the VM's plan is refused for want of memory, ids or slots | M |
+
+### MM3 — Grants at boot
+
+| Row | Work | Needs | Done when | Size |
+|---|---|---|---|---|
+| MM3.1 | The manifest states each domain's reserve, and `wellFormed` gains one conjunct per resource, each with a named refusal | MM2.5, VM11.2 | a negative manifest for each conjunct (VM11.10) | M |
+| MM3.2 | Placement in the validator, from Topomalloc's `place` | MM3.1, Y3 | `placement_complete`: a manifest is refused for memory only when no placement exists | M |
+| MM3.3 | The plan core emits the split, retype and map calls in batches at the kernel's fan-out limit, and pre-sizes every slot table | MM3.2, VM11.4 | the call count equals the bound of MM2.5 | M |
+| MM3.4 | Refinement: running the plan on seLe4n's model yields the granted untypeds and no others | MM3.3, VM11.5, Y6 | `bootGrants_refine`, cited by T5 | L |
+
+### MM4 — Slot pools in components
+
+| Row | Work | Needs | Done when | Size |
+|---|---|---|---|---|
+| MM4.1 | The pool in the runtime: storage given at start, owned slots, checked handles | Y2, VM10.1 | compile-fail tests for a double release and a copied slot; a stale handle is refused | M |
+| MM4.2 | The capability slot table (VM10.2) stands on it | MM4.1, VM10.2 | VM10.2's acceptance holds; no second free-slot search exists in the tree | S |
+| MM4.3 | Request tables sized from the negotiated queue, one per client; a descriptor head already in flight is refused before a slot is taken | MM4.1, VM15.2 | `requestPool_never_exhausted` for queues within the manifest's bound | M |
+| MM4.4 | Contents: a slot is initialised when taken, and a buffer that held one client's data is never handed to another | MM4.3 | by type: a pool's storage names its client | S |
+| MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
+
+### MM5 — The region heap
+
+| Row | Work | Needs | Done when | Size |
+|---|---|---|---|---|
+| MM5.1 | The consumers, listed: each setup or control object whose size is not bounded well by a constant, with its measured sizes. Candidates: the device-tree builder, manager templates, diagnostics | VM12.9 | a decision record: build it, or close MM5 with fixed capacities | S |
+| MM5.2 | The region: granted and mapped at start with a guard page on each side, sized in the manifest, bookkeeping outside it | MM5.1, MM3.3, Y4 | an access one byte past either end faults and stops only that component | M |
+| MM5.3 | The heap handed to setup and control code by reference | MM5.2, MM4.5 | compile-fail test: the exit loop cannot name the heap; MM4.5's gate still passes | M |
+| MM5.4 | Refusal: every control operation that allocates undoes itself on exhaustion | MM5.3 | a failure injected at each allocation leaves the VM running and the heap's live bytes unchanged | M |
+
+### MM6 — Return and reuse at run time
+
+| Row | Work | Needs | Done when | Size |
+|---|---|---|---|---|
+| MM6.1 | Destroy returns the VM's grants: revoke, reset, commit, one bounded step at a time, resumable by the manager | MM3.4, VM18.6 | a stop at any step resumes to the same final state | M |
+| MM6.2 | Refinement of the return against seLe4n's revoke and reset | MM6.1 | `returnedGrant_unreachable`, used by `destroyedVm_unreachable` | L |
+| MM6.3 | Templates draw from their own reserve | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants | M |
+| MM6.4 | Soak: create, run and destroy at mixed sizes | MM6.3, VM18.10 | bytes, ids, slots and the largest free order all return to their boot values | M |
+
+### MM7 — Budgets
+
+| Row | Work | Needs | Done when | Size |
+|---|---|---|---|---|
+| MM7.1 | Measure pool take and release, one VM's create and destroy, and second-stage TLB misses, with VM19.1's harness | MM6.4, VM19.1 | recorded, beside the same operation written directly in Rust | M |
+| MM7.2 | Act only on what MM7.1 shows is hot: batch size, pool width, refill ahead of demand, 1 GiB blocks (VM19.2) | MM7.1 | each change cites its measurement | M |
+| MM7.3 | The numbers become gates with VM19.9 | MM7.2 | a planted regression fails | S |
+
+## 6. What the plan needs from outside
+
+| ID | Need | Where | Needed by |
+|---|---|---|---|
+| Y1 | A Lake library and `no_std` crates that depend on nothing but Lean's core and `Std`, with the specifications and theorem statements | Topomalloc | MM1.3 |
+| Y2 | The slot pool core, proved, with its Rust face | Topomalloc, after VM2.8 | MM4.1 |
+| Y3 | The block tree core, with plan and commit, and `place` | Topomalloc, after VM2.8 | MM3.2 |
+| Y4 | The region heap as a composition of the two | Topomalloc | MM5.2 |
+| Y5 | 2 MiB frames for guest and native mappings, cleared in bounded units | seLe4n WS-VZ, Odo VM6.11 to VM6.13 | VM12 |
+| Y6 | Disjointness of untypeds at every nesting depth | seLe4n debt rows 24 and 27 | MM3.4 |
+
+If Topomalloc's cores arrive late, VM10 and VM11 do not wait: the capability
+slot table and boot placement start with their own fixed arrays, and MM4.2 and
+MM3.2 replace them.
+
+## 7. Where the phases sit in WS-VM
+
+| Phase | Lands |
+|---|---|
+| MM1, MM2 | beside VM2 and VM3; MM1.3 onward once Y1 exists |
+| MM3 | with VM11 |
+| MM4 | MM4.1 and MM4.2 with VM10; the rest with VM15 |
+| MM5 | after VM12 and MM4 |
+| MM6 | with VM18 |
+| MM7 | with VM19 |
+
+MM3 and MM4.1 to MM4.2 may run side by side, as VM10 and VM11 rows of
+different components. Everything else is in sequence.
+
+## 8. Alternatives refused
+
+| Alternative | Why not |
+|---|---|
+| One heap that owns all the board's memory | Its owner could reach every guest, which ends the rule that a compromised monitor is one compromised VM. Its refusals and timing join all VMs. A heap proof covers neither |
+| Topomalloc's general engine in each monitor | Far more code to trust than Odo uses, and its Lean model is separate from the Rust that runs |
+| Only fixed arrays, no allocator | Right for fixed VMs, and it is what MM3 amounts to when no VM is created at run time. It cannot reuse a destroyed VM's memory for a different size |
+| Cache colouring in the block tree | Colours need 4 KiB placement, which gives up 2 MiB blocks. Cache timing stays a documented channel (D14) until the board is measured |
+| A lock-free pool shared by threads | D9 already gives shared state one owner |
+
+## 9. Risks
+
+| Risk | Answer |
+|---|---|
+| Lean cores cost too much per call on the I/O path | `take_many` takes a batch in one call; VM2.8 decides the form before a pool is built |
+| 2 MiB frames move the kernel work earlier | without them no guest reaches 256 MiB (G1), so the work is not avoidable, only misplaced |
+| Power-of-two blocks waste memory | a guest's RAM is a list of blocks, not one block, so 768 MiB costs 512 + 256 MiB; the waste is below one 2 MiB block per region |
+| The vector demand is wrong after a kernel change | MM2.5 is a theorem over the pinned kernel's constants, so a bump that breaks it fails the build |
