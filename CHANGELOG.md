@@ -3,6 +3,19 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.9 — Messages seLe4n delivers (WS-VM VM10.3)
+
+- **Fixes v0.1.8's message format**, which named a message's kind in the kernel's
+  label.  seLe4n delivers 0 in place of a program's label, so on the kernel every
+  message would have been refused.  The kind is now in the first word, and every
+  message is four words.
+- `Odo.System.delivered_frame`: seLe4n's own definitions deliver a message as it
+  was sent.  `Odo.System` now builds 85 of seLe4n's modules.
+- The host tests' stand-in for the kernel now drops the label too.
+- v0.1.0 is recorded by its commit hash, in its entry below.
+- Two needs from seLe4n are registered: more than two mutually isolated
+  security labels (X10), and budgets admitted per core (X11).
+
 ## v0.1.8 — Messages, the event loop and tracing (WS-VM VM10.3, VM10.4, VM10.9)
 
 - `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message` and
@@ -112,6 +125,11 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - The naming gate refuses the new plan's codes too.
 
 ## v0.1.0 — Project foundations (WS-VM VM1)
+
+**Release commit:** `8fe2600557bacfa624e89cc4a3b59249499395ec`, the merge of
+pull request 5 into `main`.  As with Odo's own pin of seLe4n, the commit hash
+names the release.  There is no `v0.1.0` tag; a signed one may follow once the
+maintainer has a signing key.
 
 - The WS-VM plan, the seventeen owner decisions, the threat model, the debt
   register and the contributor rules.

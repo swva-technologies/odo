@@ -524,6 +524,8 @@ The milestones:
 | X6 | seLe4n's Rust Lean runtime as a crate a user program can link (today it is a module of the kernel's HAL crate) | VM2.3 | not factored out (F8) |
 | X7 | Topomalloc's proved block tree, slot pool and region heap (D19) | MM1.3, then VM10, VM11, VM15 | not started; the memory plan's §6 lists each part |
 | X9 | Non-interference for the observer's own steps. seLe4n's `NonInterferenceTrace` admits only steps an observer cannot see; T6 follows two VMs that both run, so it also needs that a step the observer takes from two low-equivalent states ends in low-equivalent states, for every step, and that the facts each link of a trace asks for (`bindingLabelsEqual` among them) follow from the kernel's invariant | VM11.11 for native steps, VM20.2 for guest steps | partial: two-run theorems exist for some operations (the notification lend, the domain switch), and none composes them over a trace |
+| X10 | More than two mutually isolated security labels. seLe4n's flow checks and its non-interference theorems use a label with four values, of which one pair alone has no flow in either direction, so T6 can speak of at most two VMs isolated from each other | VM11.2 for the labels a manifest may give, VM11.11, VM20.2 | absent; seLe4n has a policy type over any number of domains (`DomainFlowPolicy`), but its kernel entries reach that only through the four-valued label |
+| X11 | Budgets admitted per core: seLe4n admits a budget only if all of them together stay within one core | VM11.2, VM14.2 | registered in seLe4n as CB5.2 |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.

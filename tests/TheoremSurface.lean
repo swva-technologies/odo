@@ -249,8 +249,10 @@ example {h : Spec.Bundle.Header} {length : UInt64} (ht : length.toNat < h.total.
 
 -- The linked message core answers as the specification does.
 example (m : Spec.Message.Message) :
-    Core.Message.info (UInt64.ofNat m.kind) = (Spec.Message.encode m).info :=
-  Refinement.Message.info_eq_spec m
+    Core.Message.pack (UInt64.ofNat m.kind) (UInt64.ofNat m.detail) =
+      (Spec.Message.encode m).first := Refinement.Message.pack_eq_spec m
+example (w : UInt64) : (Core.Message.detail w).toNat = w.toNat / 2 ^ 32 :=
+  Refinement.Message.detail_eq_spec w
 example (f : Spec.Message.Frame) :
     (Core.Message.kind f.info f.first f.second f.third f.fourth).toNat =
       ((Spec.Message.decode f).map Spec.Message.Message.kind).getD 0 :=
@@ -260,7 +262,17 @@ example (f : Spec.Message.Frame) :
 example {m : Spec.Message.Message} (h : m.Valid) :
     Spec.Message.decode (Spec.Message.encode m) = some m := Spec.Message.message_roundTrip h
 example {f : Spec.Message.Frame} {m : Spec.Message.Message} (h : Spec.Message.decode f = some m) :
-    m.Valid ∧ (Spec.Message.encode m).Same m.kind f := Spec.Message.decode_canonical h
+    m.Valid ∧ Spec.Message.encode m = f := Spec.Message.decode_canonical h
+
+-- seLe4n delivers a message of Odo's as it was sent, by its own definitions.
+example (m : Spec.Message.Message) (badge : SeLe4n.Badge) (d : SeLe4n.Model.SyscallDecodeResult) :
+    ∃ info, SeLe4n.Kernel.Architecture.RegisterDecode.decodeMsgInfo ⟨(Spec.Message.encode m).info⟩ =
+        .ok info ∧
+      let r := SeLe4n.Kernel.Architecture.returnFrameOfMessage
+        (SeLe4n.Kernel.senderFrameMessage (.ok (System.sent (Spec.Message.encode m) info d))
+          (some badge)) 0 0
+      System.received r = Spec.Message.encode m ∧ r.x0 = badge.word :=
+  System.delivered_frame m badge d
 
 -- A seLe4n thread backs at most one vCPU.
 example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}

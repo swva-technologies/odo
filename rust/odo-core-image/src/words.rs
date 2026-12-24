@@ -53,13 +53,14 @@ pub(crate) const CORES: [Core; 3] = [
     Core {
         name: "message",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/message.vectors")),
-        fewest: 33370,
+        fewest: 66730,
         call: |function, [a, b, c, d, e, _, _]| match function {
-            0 => Some(message::info(a)),
+            0 => Some(message::pack(a, b)),
             1 => Some(message::kind(a, b, c, d, e)),
+            2 => Some(message::detail(a)),
             _ => None,
         },
-        accepted: [0x1004, 0x900_0000, 4, 1, 0xffff_ffff, 0, 0],
+        accepted: [4, 0x104_0000_0001, 0x900_0000, 0xffff_ffff, 0, 0, 0],
     },
 ];
 

@@ -280,7 +280,7 @@ CASES = [
           "    let _ = core::fmt::write(&mut Sink(0), format_args!(\"{argument:?}\"));\n}"),
      "FAIL empty: core::fmt"),
     ("rust", "a message core that lets a byte carry more", REPLAY,
-     edit("Odo/Core/Message.lean", "bytes == 1 && value >>> 8 == 0", "bytes == 1 && value >>> 9 == 0"),
+     edit("Odo/Core/Message.lean", "detail == 257 && value >>> 8 == 0", "detail == 257 && value >>> 9 == 0"),
      "message: Err(DiffersAt("),
     ("rust", "unsafe code that allows itself", CENSUS,
      both(edit(TYPES, "#![forbid(unsafe_code)]\n", ""),

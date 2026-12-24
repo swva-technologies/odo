@@ -22,14 +22,17 @@ mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
 }
 
-/// The core's two functions on plain words, for the replay of the
+/// The core's functions on plain words, for the replay of the
 /// specification's vectors.
 pub mod words {
-    pub use super::linked::{odo_core_message_info as info, odo_core_message_kind as kind};
+    pub use super::linked::{
+        odo_core_message_detail as detail, odo_core_message_kind as kind,
+        odo_core_message_pack as pack,
+    };
 }
 
 /// A message as the kernel carries it: the message-info word and the four
-/// message registers.  The registers past the length mean nothing.
+/// message registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
     /// The message-info word.
@@ -38,6 +41,13 @@ pub struct Frame {
     pub words: [u64; 4],
 }
 
+/// The message-info word of every message: four words, and the label 0 that
+/// seLe4n delivers whatever a program sent.
+const INFO: u64 = 4;
+
+/// What the detail of an access that writes has beside its width in bytes.
+const WRITE: u64 = 0x100;
+
 /// What a guest's access to a device register does.
 #[must_use]
 pub enum Operation {
@@ -45,6 +55,15 @@ pub enum Operation {
     Read,
     /// Writes this value, which fits the access.
     Write(Untrusted<u64>),
+}
+
+/// A trace record.
+#[must_use]
+pub struct Record {
+    /// A number for what happened.
+    pub event: Untrusted<u32>,
+    /// Three words about it.
+    pub words: [Untrusted<u64>; 3],
 }
 
 /// A message.
@@ -59,14 +78,19 @@ pub enum Message {
         /// What it does.
         operation: Operation,
     },
-    /// Carry out a guest's power call, given by its first four registers.
-    Power([Untrusted<u64>; 4]),
+    /// Carry out a guest's power call.
+    Power {
+        /// The function, from `W0`.
+        function: Untrusted<u32>,
+        /// The next three registers.
+        arguments: [Untrusted<u64>; 3],
+    },
     /// It was done, with this result.
     Done(Untrusted<u64>),
     /// It was refused.
     Refused(OdoError),
-    /// Something happened: a number for what, and three words about it.
-    Trace([Untrusted<u64>; 4]),
+    /// Something happened.
+    Trace(Record),
 }
 
 impl Message {
@@ -75,7 +99,7 @@ impl Message {
     /// The receiver refuses an access that writes a value too large for its
     /// width; every other message is accepted.
     pub fn encode(self) -> Frame {
-        let (kind, words) = match self {
+        let (kind, detail, [second, third, fourth]) = match self {
             Self::Access {
                 address,
                 width,
@@ -87,20 +111,23 @@ impl Message {
                     Width::Word => 4,
                     Width::Double => 8,
                 };
-                let (write, value) = match operation {
-                    Operation::Read => (0, 0),
-                    Operation::Write(value) => (1, open(value)),
+                let (detail, value) = match operation {
+                    Operation::Read => (bytes, 0),
+                    Operation::Write(value) => (WRITE | bytes, open(value)),
                 };
-                (1, [open(address), bytes, write, value])
+                (1, detail, [open(address), value, 0])
             }
-            Self::Power(registers) => (2, registers.map(open)),
-            Self::Done(value) => (3, [open(value), 0, 0, 0]),
-            Self::Refused(error) => (4, [error.code().into(), 0, 0, 0]),
-            Self::Trace(record) => (5, record.map(open)),
+            Self::Power {
+                function,
+                arguments,
+            } => (2, open(function).into(), arguments.map(open)),
+            Self::Done(value) => (3, 0, [open(value), 0, 0]),
+            Self::Refused(error) => (4, error.code().into(), [0; 3]),
+            Self::Trace(Record { event, words }) => (5, open(event).into(), words.map(open)),
         };
         Frame {
-            info: words::info(kind),
-            words,
+            info: INFO,
+            words: [words::pack(kind, detail), second, third, fourth],
         }
     }
 
@@ -108,32 +135,42 @@ impl Message {
     pub fn decode(frame: Untrusted<Frame>) -> Option<Self> {
         let Frame { info, words } = open(frame);
         let [first, second, third, fourth] = words;
+        let kind = words::kind(info, first, second, third, fourth);
+        let detail = words::detail(first);
+        let rest = [second, third, fourth].map(Untrusted::new);
         // The core accepts only the values each match below names, so its last
         // arm stands for the one value left.
-        match words::kind(info, first, second, third, fourth) {
+        match kind {
             1 => Some(Self::Access {
-                address: Untrusted::new(first),
-                width: match second {
+                address: Untrusted::new(second),
+                width: match detail & !WRITE {
                     1 => Width::Byte,
                     2 => Width::Half,
                     4 => Width::Word,
                     _ => Width::Double,
                 },
-                operation: match third {
-                    0 => Operation::Read,
-                    _ => Operation::Write(Untrusted::new(fourth)),
+                operation: if detail & WRITE == 0 {
+                    Operation::Read
+                } else {
+                    Operation::Write(Untrusted::new(third))
                 },
             }),
-            2 => Some(Self::Power(words.map(Untrusted::new))),
-            3 => Some(Self::Done(Untrusted::new(first))),
-            4 => Some(Self::Refused(match first {
+            2 => Some(Self::Power {
+                function: Untrusted::new(u32::try_from(detail).ok()?),
+                arguments: rest,
+            }),
+            3 => Some(Self::Done(Untrusted::new(second))),
+            4 => Some(Self::Refused(match detail {
                 1 => OdoError::Misaligned,
                 2 => OdoError::InvalidRange,
                 3 => OdoError::Overlap,
                 4 => OdoError::CapacityExhausted,
                 _ => OdoError::NotFound,
             })),
-            5 => Some(Self::Trace(words.map(Untrusted::new))),
+            5 => Some(Self::Trace(Record {
+                event: Untrusted::new(u32::try_from(detail).ok()?),
+                words: rest,
+            })),
             _ => None,
         }
     }
@@ -143,13 +180,14 @@ impl Message {
 pub const TRACE_LINE: usize = 5 * 17 + 1;
 
 /// A trace record as a line of text: the number of the program that sent it
-/// and the record's four words, in hexadecimal.
+/// and the record's event and three words, in hexadecimal.
 ///
 /// Every line has the same length and holds only digits, spaces and its own
 /// end, so no sender can write a control sequence or a second line.
 #[must_use]
-pub fn trace_line(sender: u64, record: [Untrusted<u64>; 4]) -> [u8; TRACE_LINE] {
-    let [event, a, b, c] = record.map(open);
+pub fn trace_line(sender: u64, record: Record) -> [u8; TRACE_LINE] {
+    let event = open(record.event).into();
+    let [a, b, c] = record.words.map(open);
     let mut line = [b' '; TRACE_LINE];
     for (field, word) in line.chunks_exact_mut(17).zip([sender, event, a, b, c]) {
         for (place, digit) in field.iter_mut().take(16).enumerate() {
@@ -201,8 +239,14 @@ mod tests {
                 });
             }
         }
-        check(Message::Power([1, 2, 3, 4].map(Untrusted::new)));
-        check(Message::Trace([1, 2, 3, 4].map(Untrusted::new)));
+        check(Message::Power {
+            function: Untrusted::new(u32::MAX),
+            arguments: [2, 3, 4].map(Untrusted::new),
+        });
+        check(Message::Trace(Record {
+            event: Untrusted::new(u32::MAX),
+            words: [2, 3, 4].map(Untrusted::new),
+        }));
         check(Message::Done(Untrusted::new(u64::MAX)));
         for error in [
             OdoError::Misaligned,
@@ -227,10 +271,16 @@ mod tests {
     }
 
     #[test]
-    fn words_past_the_length_are_ignored() {
+    fn a_word_left_over_is_refused() {
         let mut frame = Message::Done(Untrusted::new(7)).encode();
-        let sent = frame;
         frame.words[3] = 1;
-        assert_eq!(again(frame), Some(sent));
+        assert_eq!(again(frame), None);
+    }
+
+    #[test]
+    fn no_message_uses_the_label() {
+        // seLe4n delivers 0 in its place.
+        let frame = Message::Refused(OdoError::Overlap).encode();
+        assert_eq!(frame.info >> 12, 0);
     }
 }
