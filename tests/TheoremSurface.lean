@@ -301,6 +301,24 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {p q : Nat} {a b : Spec.
       .signal q ∉ Spec.Manifest.policyOf m p ∧ .call q ∉ Spec.Manifest.policyOf m p ∧
       .call p ∉ Spec.Manifest.policyOf m q := w.undeclared ha hb hd h
 
+-- The core's loops compute the hash the standard defines, its tables included.
+example {load : Nat → UInt64} {m : List UInt8} (hm : m.length < 2 ^ 61)
+    (hload : ∀ i j, j < 8 → ∀ h : 8 * i + j < m.length,
+      (load i).toNat / 2 ^ (8 * (7 - j)) % 256 = m[8 * i + j].toNat) :
+    Refinement.Sha256.hash load (.ofNat m.length) =
+      [0, 1, 2, 3].map (Spec.Sha256.digest m).manifestWord :=
+  Refinement.Sha256.sha256_eq_spec hload hm
+example : ((Spec.Sha256.primesBelow 312).zip Spec.Sha256.constants).all (fun (p, k) =>
+    (List.range 7).any fun whole =>
+      let n := whole * 2 ^ 32 + k.toNat
+      n ^ 3 ≤ p * 2 ^ 96 ∧ p * 2 ^ 96 < (n + 1) ^ 3) = true :=
+  Spec.Sha256.constants_eq_cubeRoots.2.2
+example : ((Spec.Sha256.primesBelow 20).zip Spec.Sha256.initial.words).all (fun (p, k) =>
+    (List.range 5).any fun whole =>
+      let n := whole * 2 ^ 32 + k.toNat
+      n ^ 2 ≤ p * 2 ^ 64 ∧ p * 2 ^ 64 < (n + 1) ^ 2) = true :=
+  Spec.Sha256.initial_eq_squareRoots.2
+
 -- The manifest's rules are the kernel's.
 example (a b : UInt64) (ha : a.toNat < 4) (hb : b.toNat < 4) : (a &&& b == a) =
     SeLe4n.Kernel.securityFlowsTo (System.securityLabel a) (System.securityLabel b) :=

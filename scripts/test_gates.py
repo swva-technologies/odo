@@ -290,6 +290,12 @@ CASES = [
      edit("rust/odo-core-manifest/src/lib.rs", "self.each(Table::Vcpus, used,",
           "self.each(Table::Vcpus, used & 0,"),
      "left: Err(DiffersAt("),
+    ("rust", "a hash core that pads with the length in bytes", REPLAY,
+     edit("Odo/Core/Sha256.lean", "== 7 then length <<< 3", "== 7 then length"),
+     "sha256: Err(DiffersAt("),
+    ("rust", "a hash loop that stops extending the schedule early", REPLAY,
+     edit("rust/odo-core-sha256/src/lib.rs", "if step < 24 {", "if step < 23 {"),
+     "left: Err(DiffersAt("),
     ("rust", "unsafe code that allows itself", CENSUS,
      both(edit(TYPES, "#![forbid(unsafe_code)]\n", ""),
           append(TYPES, "\n/// Planted.\n#[allow(unsafe_code)]\npub fn planted() {\n"

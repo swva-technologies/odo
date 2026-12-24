@@ -14,6 +14,7 @@ odo-core-decode = { workspace = true }
 odo-core-elf = { workspace = true }
 odo-core-manifest = { workspace = true }
 odo-core-message = { workspace = true }
+odo-core-sha256 = { workspace = true }
 odo-types = { workspace = true }
 
 [lints]

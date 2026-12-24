@@ -20,6 +20,7 @@ import Odo.Spec.Manifest
 import Odo.Spec.MemoryMap
 import Odo.Spec.Message
 import Odo.Spec.Power
+import Odo.Spec.Sha256
 import Odo.Spec.SystemRegister
 import Odo.Spec.Timer
 import Odo.Spec.VirtioDevice
@@ -30,11 +31,13 @@ import Odo.Core.Decode
 import Odo.Core.Elf
 import Odo.Core.Manifest
 import Odo.Core.Message
+import Odo.Core.Sha256
 import Odo.Refinement.Bundle
 import Odo.Refinement.Decode
 import Odo.Refinement.Elf
 import Odo.Refinement.Manifest
 import Odo.Refinement.Message
+import Odo.Refinement.Sha256
 
 /-!
 # Odo

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.10`
+**Version:** `0.1.11`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -52,6 +52,7 @@ subvert its own monitor into misusing the authority it holds.
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
 | Messages between Odo's programs | `odo-core-message` | `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message`, `Odo.System.Delivery` | proved and linked |
 | Manifest validator | `odo-core-manifest`; written by `scripts/make_manifest.py` | `Odo.Spec.Manifest`, `Odo.Core.Manifest`, `Odo.Refinement.Manifest`, `Odo.System.Manifest` | proved and linked |
+| SHA-256 | `odo-core-sha256` | `Odo.Spec.Sha256`, `Odo.Core.Sha256`, `Odo.Refinement.Sha256` | proved and linked |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Monitor | `odo-vmm` | — | planned, VM12 |
@@ -169,6 +170,14 @@ admits today (X11).
 the tables.  `validate_iff_wellFormed` covers the loops as they are written in
 Lean; the Rust loops are the same by review, and by 4,205 manifests replayed on
 the host and on the target, among them one for every reason to refuse.
+
+**Images.**  The manifest names each image by its SHA-256 hash, the only
+cryptography in Odo (D13).  `Odo.Spec.Sha256` is the function of FIPS 180-4 for
+whole bytes.  Its two tables are proved to be the roots of primes the standard
+defines them as, and it gives the hashes NIST publishes.  `sha256_eq_spec` proves
+the core and the loops around it, as they are written in Lean, for every message
+the standard allows.  An image is read once, where it lies.  Nothing hashes an
+image at run time yet: that is VM11.7 and VM18.4.
 
 ## 7. Assurance
 

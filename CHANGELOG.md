@@ -3,6 +3,17 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.11 — SHA-256 as a proved core (WS-VM VM11.9)
+
+- `Odo.Spec.Sha256`: the hash function of FIPS 180-4.  Its constants are proved
+  to be the cube and square roots the standard defines, and it gives the hashes
+  NIST publishes.
+- `Odo.Core.Sha256`, `Odo.Refinement.Sha256` and `odo-core-sha256`: the core.
+  `sha256_eq_spec` covers every message the standard allows.
+- 10,808 steps and 257 whole messages are replayed on the host and on the target,
+  where hashing costs 75 instructions a byte (budget 80).
+- The hash `scripts/make_manifest.py` writes is checked against the core's.
+
 ## v0.1.10 — The manifest and its validator (WS-VM VM11.1 to VM11.3, VM11.10)
 
 - `Odo.Spec.Manifest`: the description of a whole system, its binary layout, the

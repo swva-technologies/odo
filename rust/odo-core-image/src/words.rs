@@ -6,6 +6,7 @@ use odo_core_bundle::words as bundle;
 use odo_core_elf::words as elf;
 use odo_core_manifest::words as manifest;
 use odo_core_message::words as message;
+use odo_core_sha256::words as sha256;
 
 use crate::replay::Failure;
 
@@ -23,13 +24,14 @@ pub(crate) struct Core {
     fewest: usize,
     /// Calls one of its functions.
     pub(crate) call: fn(function: u64, inputs: Inputs) -> Option<u64>,
-    /// Inputs its `accept` accepts, whose instructions are counted.
+    /// Inputs for its function 1, whose instructions are counted.  Where that is
+    /// `accept`, it accepts them.
     #[cfg_attr(not(target_os = "none"), allow(dead_code))]
     pub(crate) accepted: Inputs,
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 4] = [
+pub(crate) const CORES: [Core; 5] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -106,6 +108,22 @@ pub(crate) const CORES: [Core; 4] = [
             _ => None,
         },
         accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1],
+    },
+    Core {
+        name: "sha256",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/sha256.vectors")),
+        fewest: 10808,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(sha256::add(a, b)),
+            1 => Some(sha256::round(a, b, c, d, e, f)),
+            2 => Some(sha256::expand(a, b, c, d, e)),
+            3 => Some(sha256::input(a, b, c)),
+            4 => Some(sha256::blocks(a)),
+            5 => Some(sha256::initial(a)),
+            6 => Some(sha256::output(a, b, c)),
+            _ => None,
+        },
+        accepted: [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0],
     },
 ];
 
