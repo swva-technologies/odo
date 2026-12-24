@@ -12,6 +12,7 @@ publish = false
 odo-core-bundle = { workspace = true }
 odo-core-decode = { workspace = true }
 odo-core-elf = { workspace = true }
+odo-core-message = { workspace = true }
 odo-types = { workspace = true }
 
 [lints]

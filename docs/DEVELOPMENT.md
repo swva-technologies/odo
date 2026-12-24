@@ -24,7 +24,7 @@ into `.lake/packages/`.
 | `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, file names, shellcheck, rustfmt |
 | `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
 | `test_tier2_tests.sh` | 2 | `cargo test`, `test_gates.py` |
-| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, how the example components stop and that they have no formatting code |
 | `test_fast.sh` | 0–1 | |
 | `test_smoke.sh` | 0–2 | minimum before a PR |
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
@@ -64,7 +64,11 @@ too, for the gates' own tests.
 A component is a binary crate that depends on `odo-rt`, declares its main
 function with `odo_rt::entry!`, and has a build script that prints
 `cargo::rustc-link-arg-bins=-Tcomponent.ld`.  `rust/odo-rt/examples/` holds the
-smallest ones.
+smallest ones, and `serving.rs` there traces its start and then serves calls.
+
+A server implements `odo_rt::events::Handler`.  Whoever creates it mints its
+clients' badges with `Client::badge` and its signals' with `Signals::badge`, and
+makes it passive in the three steps that module describes.
 
 `scripts/make_bundle.py OUTPUT component=FILE …` packs built components into a
 boot bundle.

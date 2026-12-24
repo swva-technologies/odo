@@ -24,6 +24,7 @@ members = [
     "odo-core-decode",
     "odo-core-elf",
     "odo-core-image",
+    "odo-core-message",
     "odo-rt",
     "odo-types",
     "odo-untrusted",
@@ -32,7 +33,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
@@ -44,10 +45,12 @@ rust-version = "1.94"
 odo-core-bundle = { path = "odo-core-bundle" }
 odo-core-decode = { path = "odo-core-decode" }
 odo-core-elf = { path = "odo-core-elf" }
+odo-core-message = { path = "odo-core-message" }
 odo-rt = { path = "odo-rt" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }
 # The commit `lakefile.toml` pins; the dependency gate fails if they differ.
+sele4n-abi = { git = "https://github.com/hatter6822/seLe4n", rev = "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70" }
 sele4n-sys = { git = "https://github.com/hatter6822/seLe4n", rev = "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70" }
 sele4n-types = { git = "https://github.com/hatter6822/seLe4n", rev = "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70" }
 

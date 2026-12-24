@@ -5,6 +5,8 @@
 //! - [`stop`] is how a component ends, by returning or by a panic.
 //! - [`slots`] hands out the empty capability slots a component may fill.
 //! - [`shared`] reads and writes memory that another domain can write too.
+//! - [`events`] waits for calls and signals, and answers the calls.
+//! - [`trace`] sends the console records of what the component does.
 //!
 //! There is no global allocator, so a component that allocates does not link
 //! (decision D18).
@@ -17,10 +19,12 @@
 
 #![no_std]
 
+pub mod events;
 pub mod shared;
 pub mod slots;
 pub mod start;
 pub mod stop;
+pub mod trace;
 
 /// Declares a component's main function and the size of its stack in bytes,
 /// which is rounded up to whole pages.

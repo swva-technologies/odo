@@ -4,52 +4,64 @@ version = 4
 
 [[package]]
 name = "odo-core-bundle"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "odo-core-elf",
 ]
 
 [[package]]
 name = "odo-core-decode"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-elf"
-version = "0.1.7"
+version = "0.1.8"
 
 [[package]]
 name = "odo-core-image"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "odo-core-bundle",
  "odo-core-decode",
  "odo-core-elf",
+ "odo-core-message",
  "odo-types",
 ]
 
 [[package]]
-name = "odo-rt"
-version = "0.1.7"
+name = "odo-core-message"
+version = "0.1.8"
 dependencies = [
  "odo-core-decode",
  "odo-types",
+ "odo-untrusted",
+]
+
+[[package]]
+name = "odo-rt"
+version = "0.1.8"
+dependencies = [
+ "odo-core-decode",
+ "odo-core-message",
+ "odo-types",
+ "sele4n-abi",
  "sele4n-sys",
  "sele4n-types",
 ]
 
 [[package]]
 name = "odo-types"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-untrusted"
-version = "0.1.7"
+version = "0.1.8"
 
 [[package]]
 name = "sele4n-abi"

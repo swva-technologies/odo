@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for input in ["Odo", "tests", "lean-toolchain", "rust/core-build"] {
         println!("cargo::rerun-if-changed={}", root.join(input).display());
     }
-    for core in ["Decode", "Elf", "Bundle"] {
+    for core in ["Decode", "Elf", "Bundle", "Message"] {
         // Builds what the generator imports as well.
         lake(&root, &["build", &format!("tests.{core}Vectors")])?;
         let generator = format!("tests/{core}Vectors.lean");

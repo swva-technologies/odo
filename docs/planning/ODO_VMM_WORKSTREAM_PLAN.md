@@ -517,7 +517,7 @@ The milestones:
 | ID | Need | Needed by | State at baseline |
 |----|------|-----------|-------------------|
 | X1 | A slot in seLe4n's queue for the kernel phases, and their registration in seLe4n's `docs/REGISTERED_DEBT.md` and `WORKSTREAM_CONTEXT.md` under these row IDs | VM5 | not registered; seLe4n's queue after WS-SX is WS-KI, WS-PK, WS-CK, WS-CV's closure, WS-CB, WS-FZ, with WS-SM and WS-BP in flight |
-| X2 | A seLe4n root task that starts separately built user programs | VM10.8 | absent (F6); owned by seLe4n's SM10 |
+| X2 | A seLe4n root task that starts separately built user programs | VM10.4, VM10.8, VM10.9 | absent (F6); owned by seLe4n's SM10 |
 | X3 | seLe4n's SMP closure, for guests on more than one core | VM14 | in flight (WS-SM) |
 | X4 | rpi5_machine's RP1 model (its M5) | VM17.5–VM17.8 under emulation | not done (F9) |
 | X5 | A Raspberry Pi 5 with a serial console, for the rows marked *track H* | VM4.7, VM4.9, VM21 | owner's |

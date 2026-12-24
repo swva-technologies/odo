@@ -3,6 +3,21 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.8 — Messages, the event loop and tracing (WS-VM VM10.3, VM10.4, VM10.9)
+
+- `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message` and
+  `odo-core-message`: what Odo's programs say to each other.  A receiver gets
+  the message that was sent (`message_roundTrip`) and accepts nothing else
+  (`decode_canonical`).  Accepting one costs 19 instructions.
+- `odo_rt::events`: a server waits for calls and signals in one system call and
+  tells them apart by the badge.  Its documentation says how a server becomes
+  passive without a race.
+- `odo_rt::trace`: a component sends records of numbers, and the console writes
+  them as lines of digits, so no sender can write a control sequence.
+- `scripts/check_component_formatting.py`: no example component has text
+  formatting code.
+- VM10.4 and VM10.9 stay open: no component has run on seLe4n yet (X2).
+
 ## v0.1.7 — Program files and the boot bundle (WS-VM VM10.6, VM10.7)
 
 - `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` and `odo-core-elf`: which

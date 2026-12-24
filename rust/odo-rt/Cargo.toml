@@ -1,6 +1,6 @@
 [package]
 name = "odo-rt"
-description = "Runtime for a seLe4n user program: entry, stack, stop, capability slots and shared memory"
+description = "Runtime for a seLe4n user program: entry, stack, stop, capability slots, shared memory, event loop and trace"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,9 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+odo-core-message = { workspace = true }
 odo-types = { workspace = true }
+sele4n-abi = { workspace = true }
 sele4n-sys = { workspace = true }
 sele4n-types = { workspace = true }
 
