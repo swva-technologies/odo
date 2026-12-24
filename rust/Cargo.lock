@@ -27,7 +27,17 @@ dependencies = [
  "odo-core-bundle",
  "odo-core-decode",
  "odo-core-elf",
+ "odo-core-message",
  "odo-types",
+]
+
+[[package]]
+name = "odo-core-message"
+version = "0.1.7"
+dependencies = [
+ "odo-core-decode",
+ "odo-types",
+ "odo-untrusted",
 ]
 
 [[package]]

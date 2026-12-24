@@ -1,0 +1,16 @@
+[package]
+name = "odo-core-message"
+description = "Rust face of the proved core that accepts messages between Odo's programs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+odo-core-decode = { workspace = true }
+odo-types = { workspace = true }
+odo-untrusted = { workspace = true }
+
+[lints]
+workspace = true

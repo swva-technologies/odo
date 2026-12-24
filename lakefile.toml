@@ -55,4 +55,5 @@ roots = [
   "tests.DecodeVectors",
   "tests.ElfVectors",
   "tests.BundleVectors",
+  "tests.MessageVectors",
 ]

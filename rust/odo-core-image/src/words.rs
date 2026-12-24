@@ -4,6 +4,7 @@
 
 use odo_core_bundle::words as bundle;
 use odo_core_elf::words as elf;
+use odo_core_message::words as message;
 
 use crate::replay::Failure;
 
@@ -26,7 +27,7 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 2] = [
+pub(crate) const CORES: [Core; 3] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -48,6 +49,17 @@ pub(crate) const CORES: [Core; 2] = [
             _ => None,
         },
         accepted: [0x60, 0x9000, 1, 0x1000, 0x1234, 0, 0],
+    },
+    Core {
+        name: "message",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/message.vectors")),
+        fewest: 30033,
+        call: |function, [a, b, c, d, e, _, _]| match function {
+            0 => Some(message::info(a)),
+            1 => Some(message::kind(a, b, c, d, e)),
+            _ => None,
+        },
+        accepted: [0x1004, 0x900_0000, 4, 1, 0xffff_ffff, 0, 0],
     },
 ];
 

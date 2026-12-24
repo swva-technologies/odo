@@ -41,7 +41,7 @@ SELE4N_SOURCE = re.compile(
     r"^git\+https://github\.com/hatter6822/seLe4n\?rev=([0-9a-f]{40})#([0-9a-f]{40})$"
 )
 SELE4N_CRATES = {"sele4n-types", "sele4n-abi", "sele4n-sys"}
-OPENERS = {"odo-types", "odo-core-decode"}
+OPENERS = {"odo-types", "odo-core-decode", "odo-core-message"}
 
 
 def cargo_metadata() -> str:

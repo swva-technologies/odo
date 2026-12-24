@@ -24,6 +24,7 @@ members = [
     "odo-core-decode",
     "odo-core-elf",
     "odo-core-image",
+    "odo-core-message",
     "odo-rt",
     "odo-types",
     "odo-untrusted",
@@ -44,6 +45,7 @@ rust-version = "1.94"
 odo-core-bundle = { path = "odo-core-bundle" }
 odo-core-decode = { path = "odo-core-decode" }
 odo-core-elf = { path = "odo-core-elf" }
+odo-core-message = { path = "odo-core-message" }
 odo-rt = { path = "odo-rt" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }
