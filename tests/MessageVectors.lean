@@ -27,7 +27,7 @@ def main : IO Unit := do
     [.access 0x9000000 .byte true 0xff, .access 0x9000000 .half true 0xffff,
       .access 0x9000000 .word true 0xffffffff, .access 0x9000000 .double true 0xffffffffffffffff,
       .access 0x9000004 .word false 0, .power 0x84000003 1 0x40000000 7, .done 0x1234,
-      .refused .misaligned, .refused .notFound]
+      .refused .misaligned, .refused .notFound, .trace 1 2 3 4]
   for m in messages do
     line 0 [UInt64.ofNat m.kind] (some (encode m).info.toNat)
     let f := encode m

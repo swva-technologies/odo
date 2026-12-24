@@ -65,6 +65,8 @@ pub enum Message {
     Done(Untrusted<u64>),
     /// It was refused.
     Refused(OdoError),
+    /// Something happened: a number for what, and three words about it.
+    Trace([Untrusted<u64>; 4]),
 }
 
 impl Message {
@@ -94,6 +96,7 @@ impl Message {
             Self::Power(registers) => (2, registers.map(open)),
             Self::Done(value) => (3, [open(value), 0, 0, 0]),
             Self::Refused(error) => (4, [error.code().into(), 0, 0, 0]),
+            Self::Trace(record) => (5, record.map(open)),
         };
         Frame {
             info: words::info(kind),
@@ -130,9 +133,37 @@ impl Message {
                 4 => OdoError::CapacityExhausted,
                 _ => OdoError::NotFound,
             })),
+            5 => Some(Self::Trace(words.map(Untrusted::new))),
             _ => None,
         }
     }
+}
+
+/// The length of a [`trace_line`].
+pub const TRACE_LINE: usize = 5 * 17 + 1;
+
+/// A trace record as a line of text: the number of the program that sent it
+/// and the record's four words, in hexadecimal.
+///
+/// Every line has the same length and holds only digits, spaces and its own
+/// end, so no sender can write a control sequence or a second line.
+#[must_use]
+pub fn trace_line(sender: u64, record: [Untrusted<u64>; 4]) -> [u8; TRACE_LINE] {
+    let [event, a, b, c] = record.map(open);
+    let mut line = [b' '; TRACE_LINE];
+    for (field, word) in line.chunks_exact_mut(17).zip([sender, event, a, b, c]) {
+        for (place, digit) in field.iter_mut().take(16).enumerate() {
+            let value = (word << (4 * place)).to_be_bytes()[0] >> 4;
+            *digit = if value < 10 {
+                b'0' + value
+            } else {
+                b'a' + (value - 10)
+            };
+        }
+    }
+    let [.., before_last, last] = &mut line;
+    (*before_last, *last) = (b'\r', b'\n');
+    line
 }
 
 #[cfg(test)]
@@ -171,6 +202,7 @@ mod tests {
             }
         }
         check(Message::Power([1, 2, 3, 4].map(Untrusted::new)));
+        check(Message::Trace([1, 2, 3, 4].map(Untrusted::new)));
         check(Message::Done(Untrusted::new(u64::MAX)));
         for error in [
             OdoError::Misaligned,
@@ -181,7 +213,7 @@ mod tests {
         ] {
             check(Message::Refused(error));
         }
-        assert_eq!(frames, 19);
+        assert_eq!(frames, 20);
     }
 
     #[test]

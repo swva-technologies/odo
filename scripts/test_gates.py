@@ -34,8 +34,10 @@ CARGO_BUILD = ["cargo", "build", "--workspace", "--locked"]
 REPLAY = ["cargo", "test", "--locked", "-p", "odo-core-image"]
 ALLOCATION = ["python3", "scripts/check_no_allocation.py"]
 CENSUS = ["python3", "scripts/check_unsafe_census.py"]
-STOPS = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
-         "aarch64-unknown-none-softfloat -p odo-rt --examples) && python3 scripts/check_component_stops.py"]
+EXAMPLES = ("(cd rust && cargo build --locked --release --target "
+            "aarch64-unknown-none-softfloat -p odo-rt --examples)")
+STOPS = ["bash", "-c", f"{EXAMPLES} && python3 scripts/check_component_stops.py"]
+FORMATTING = ["bash", "-c", f"{EXAMPLES} && python3 scripts/check_component_formatting.py"]
 PRELUDE = "Odo/Prelude.lean"
 TYPES = "rust/odo-types/src/lib.rs"
 CORE = "Odo/Core/Decode.lean"
@@ -267,6 +269,19 @@ CASES = [
     ("rust", "a capability used with rights it lacks", CARGO_BUILD,
      component("call(s.filled::<sele4n_sys::cap::GrantRights>().cap()); let _ = (t, n);"),
      "expected `Cap<Endpoint, ReadOnly>`, found `Cap<Endpoint, GrantRights>`"),
+    ("rust", "a component that formats text", FORMATTING,
+     edit("rust/odo-rt/examples/empty.rs", "fn component(_argument: u64) {}",
+          "struct Sink(u64);\n"
+          "impl core::fmt::Write for Sink {\n"
+          "    fn write_str(&mut self, s: &str) -> core::fmt::Result {\n"
+          "        self.0 = core::hint::black_box(self.0 + s.len() as u64);\n"
+          "        Ok(())\n    }\n}\n"
+          "fn component(argument: u64) {\n"
+          "    let _ = core::fmt::write(&mut Sink(0), format_args!(\"{argument:?}\"));\n}"),
+     "FAIL empty: core::fmt"),
+    ("rust", "a message core that lets a byte carry more", REPLAY,
+     edit("Odo/Core/Message.lean", "bytes == 1 && value >>> 8 == 0", "bytes == 1 && value >>> 9 == 0"),
+     "message: Err(DiffersAt("),
     ("rust", "unsafe code that allows itself", CENSUS,
      both(edit(TYPES, "#![forbid(unsafe_code)]\n", ""),
           append(TYPES, "\n/// Planted.\n#[allow(unsafe_code)]\npub fn planted() {\n"

@@ -13,6 +13,7 @@ run_step rust "cargo clippy (${TARGET}, -D warnings)" in_rust cargo clippy --loc
 run_step rust "no allocator in any library or program" python3 scripts/check_no_allocation.py
 run_step rust "linked cores replay their specifications on an emulated Cortex-A76" ./scripts/run_core_image.sh
 run_step rust "a component returns, panics and overruns its stack as documented" python3 scripts/check_component_stops.py
+run_step rust "a component has no text formatting code" python3 scripts/check_component_formatting.py
 run_step rust "built components load from a built bundle" in_rust cargo test --locked -p odo-core-bundle --test built_components -- --ignored
 [[ "${BASH_SOURCE[0]}" == "$0" ]] && finish
 true

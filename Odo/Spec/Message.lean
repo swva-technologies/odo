@@ -15,8 +15,9 @@ import Odo.Spec.Decode
 
 What one program of Odo's says to another in a seLe4n message.  A virtual
 machine's handler threads call its server (decision D9) to have a guest's
-device access or power call carried out, and the server answers.  Who sent a
-message is not in it: the kernel says that, by the badge.
+device access or power call carried out, and the server answers.  Any program
+may send the console a trace record.  Who sent a message is not in it: the
+kernel says that, by the badge.
 
 A message is the kernel's message-info word, whose label names the kind and
 whose length counts the words in use, and at most four words.  Every field has
@@ -42,6 +43,8 @@ inductive Message where
   | done (value : UInt64)
   /-- It was refused. -/
   | refused (error : OdoError)
+  /-- Something happened: a number for what, and three words about it. -/
+  | trace (event first second third : UInt64)
   deriving DecidableEq, Repr
 
 /-- What is sent and received. -/
@@ -64,9 +67,10 @@ def Message.kind : Message → Nat
   | .power .. => 2
   | .done .. => 3
   | .refused .. => 4
+  | .trace .. => 5
 
 /-- How many words each kind of message has. -/
-def words (kind : Nat) : Nat := if kind = 1 ∨ kind = 2 then 4 else 1
+def words (kind : Nat) : Nat := if kind = 1 ∨ kind = 2 ∨ kind = 5 then 4 else 1
 
 /-- The message-info word of a kind: the label in bits 63:12, no capabilities
 in bits 11:7, the length in bits 6:0. -/
@@ -89,6 +93,7 @@ def encode (m : Message) : Frame :=
   | .power function first second third => ⟨info 2, function, first, second, third⟩
   | .done value => ⟨info 3, value, 0, 0, 0⟩
   | .refused error => ⟨info 4, error.code.toUInt64, 0, 0, 0⟩
+  | .trace event first second third => ⟨info 5, event, first, second, third⟩
 
 /-- The width of that many bytes. -/
 def width? (bytes : UInt64) : Option Width :=
@@ -122,6 +127,7 @@ def decode (f : Frame) : Option Message :=
   else if f.info = info 2 then some (.power f.first f.second f.third f.fourth)
   else if f.info = info 3 then some (.done f.first)
   else if f.info = info 4 then (error? f.first).map .refused
+  else if f.info = info 5 then some (.trace f.first f.second f.third f.fourth)
   else none
 
 /-- Two frames that a receiver cannot tell apart: they agree on every word in
@@ -135,6 +141,8 @@ theorem message_roundTrip {m : Message} (h : m.Valid) : decode (encode m) = some
   have i2 : ¬ info 2 = info 1 := by decide
   have i3 : ¬ info 3 = info 1 ∧ ¬ info 3 = info 2 := by decide
   have i4 : ¬ info 4 = info 1 ∧ ¬ info 4 = info 2 ∧ ¬ info 4 = info 3 := by decide
+  have i5 : ¬ info 5 = info 1 ∧ ¬ info 5 = info 2 ∧ ¬ info 5 = info 3 ∧ ¬ info 5 = info 4 := by
+    decide
   cases m with
   | access address width write value =>
     have hw : width? (UInt64.ofNat width.bytes) = some width := by cases width <;> decide
@@ -148,6 +156,7 @@ theorem message_roundTrip {m : Message} (h : m.Valid) : decode (encode m) = some
   | refused e =>
     have he : error? (e.code.toUInt64) = some e := by cases e <;> decide
     simp [decode, encode, i4, he]
+  | trace => simp [decode, encode, i5]
 
 /-- **Canonical form.**  A frame is accepted only if it is, in every word in
 use, the one frame that carries a message a sender may send. -/
@@ -189,6 +198,10 @@ theorem decode_canonical {f : Frame} {m : Message} (h : decode f = some m) :
             repeat' split at he
             all_goals first | (cases he; rename_i hf; rw [hf]; rfl) | cases he
           exact ⟨trivial, hi.symm, hc, fun hn => absurd (show (1 : Nat) = 4 from hn) (by decide)⟩
-        · cases h
+        · split at h
+          · rename_i hi
+            cases h
+            exact ⟨trivial, hi.symm, rfl, fun _ => ⟨rfl, rfl, rfl⟩⟩
+          · cases h
 
 end Odo.Spec.Message

@@ -247,6 +247,21 @@ example {total lowest : Nat} {es : List Spec.Bundle.Entry} {is : List Spec.Bundl
 example {h : Spec.Bundle.Header} {length : UInt64} (ht : length.toNat < h.total.toNat) :
     Spec.Bundle.items? h length = none := Spec.Bundle.items?_truncated ht
 
+-- The linked message core answers as the specification does.
+example (m : Spec.Message.Message) :
+    Core.Message.info (UInt64.ofNat m.kind) = (Spec.Message.encode m).info :=
+  Refinement.Message.info_eq_spec m
+example (f : Spec.Message.Frame) :
+    (Core.Message.kind f.info f.first f.second f.third f.fourth).toNat =
+      ((Spec.Message.decode f).map Spec.Message.Message.kind).getD 0 :=
+  Refinement.Message.kind_eq_spec f
+
+-- A receiver gets every message a sender may send, and accepts nothing else.
+example {m : Spec.Message.Message} (h : m.Valid) :
+    Spec.Message.decode (Spec.Message.encode m) = some m := Spec.Message.message_roundTrip h
+example {f : Spec.Message.Frame} {m : Spec.Message.Message} (h : Spec.Message.decode f = some m) :
+    m.Valid ∧ (Spec.Message.encode m).Same m.kind f := Spec.Message.decode_canonical h
+
 -- A seLe4n thread backs at most one vCPU.
 example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}
     {t : SeLe4n.ThreadId} (hv : a.vcpuThreads[v.val.toNat]? = some t)

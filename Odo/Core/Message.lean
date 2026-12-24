@@ -17,13 +17,14 @@ decide is whether a frame carries a message, and of which kind.
 
 namespace Odo.Core.Message
 
-/-- The message-info word of a kind, 1 to 4; 0 for any other number. -/
+/-- The message-info word of a kind, 1 to 5; 0 for any other number. -/
 @[export odo_core_message_info]
 def info (kind : UInt64) : UInt64 :=
   if kind == 1 then 0x1004
   else if kind == 2 then 0x2004
   else if kind == 3 then 0x3001
   else if kind == 4 then 0x4001
+  else if kind == 5 then 0x5004
   else 0
 
 /-- Whether the fields of an access are in range: its width in bytes, whether
@@ -44,6 +45,7 @@ def kind (info first second third fourth : UInt64) : UInt64 :=
   else if info == 0x2004 then 2
   else if info == 0x3001 then 3
   else if info == 0x4001 then (if first - 1 < 5 then 4 else 0)
+  else if info == 0x5004 then 5
   else 0
 
 end Odo.Core.Message

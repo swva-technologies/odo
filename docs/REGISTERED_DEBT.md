@@ -7,7 +7,7 @@ source comment that defers work cites a row here by its title.
 
 | ID | Title | Status | Plan |
 |---|---|---|---|
-| WS-VM | The Odo VMM | VM1, VM2 and VM3 are complete: the first proved core is linked and measured, and the guest architecture is specified.  VM10 (the runtime) is in progress: VM10.1, VM10.2, VM10.5, VM10.6 and VM10.7 have landed (v0.1.7).  VM10.8 waits for X2 | [`ODO_VMM_WORKSTREAM_PLAN.md`](planning/ODO_VMM_WORKSTREAM_PLAN.md); decisions in [`DECISIONS.md`](DECISIONS.md) |
+| WS-VM | The Odo VMM | VM1, VM2 and VM3 are complete: the first proved core is linked and measured, and the guest architecture is specified.  VM10 (the runtime) is in progress: VM10.1 to VM10.3 and VM10.5 to VM10.7 have landed (v0.1.8).  VM10.4 and VM10.9 are written and tested on the host; closing them, and VM10.8, waits for X2 | [`ODO_VMM_WORKSTREAM_PLAN.md`](planning/ODO_VMM_WORKSTREAM_PLAN.md); decisions in [`DECISIONS.md`](DECISIONS.md) |
 | WS-MM | Memory: grants, slot pools and the region heap | MM1.1 and MM1.2 have landed; MM1.3 waits for Topomalloc (X7) | [`ODO_MEMORY_PLAN.md`](planning/ODO_MEMORY_PLAN.md) |
 
 ## Needs from outside Odo
@@ -17,7 +17,7 @@ The plan's §7, with where each one stands.
 | Item | Where | State | Owner | Needed by |
 |---|---|---|---|---|
 | X1. A slot in seLe4n's queue for the kernel phases | seLe4n | Registered there as WS-VZ (`docs/planning/HYPERVISOR_SUPPORT_PLAN.md`), last in the queue; no row has landed | seLe4n | VM5 |
-| X2. A root task that starts separately built programs | seLe4n | Absent; seLe4n's SM10 owns it | seLe4n | VM10.8 |
+| X2. A root task that starts separately built programs | seLe4n | Absent; seLe4n's SM10 owns it | seLe4n | VM10.4, VM10.8, VM10.9 |
 | X3. SMP closure, for guests on more than one core | seLe4n | In flight (WS-SM) | seLe4n | VM14 |
 | X4. The RP1 model | rpi5_machine | Not done (its M5) | rpi5_machine | VM17.5 to VM17.8 under emulation |
 | X5. A Raspberry Pi 5 with a serial console | hardware | To be provided | Adam Hall | VM4.7, VM4.9, VM21 |
@@ -32,5 +32,6 @@ The plan's §7, with where each one stands.
 |---|---|---|---|---|
 | Kernel virtualization support | seLe4n | At the pinned commit seLe4n boots from EL2 into EL1 and installs nothing at EL2, so there are no vCPU or stage-2 objects for Odo to hold.  Odo's design (`docs/spec/ODO_SPEC.md` §1) requires the kernel to own EL2 and expose vCPU, stage-2 and virtual-interrupt capabilities. | seLe4n + WS-VM | The WS-VM phase that brings up the first guest; tracked in seLe4n as well |
 | Error codes across languages | `odo_types::OdoError::code`, `Odo.OdoError.code` | The two tables agree by review; no fixture runs both.  VM2.5's harness replays cores, and no core returns an error yet. | WS-VM | VM12.2, the first core that returns an `OdoError` |
+| The event loop and the trace console on seLe4n | `odo_rt::events`, `odo_rt::trace` | Written against `sele4n-sys` and tested against a stand-in for the kernel.  No component has run on seLe4n, so scheduling-context donation is untested, and no component writes the console's lines to a serial port. | WS-VM | VM10.8, when X2 lands |
 | Side channels between guests | `docs/THREAT_MODEL.md` | Decided (D14) and unbuilt: predictor hardening is a kernel row, and cache timing between domains stays a documented channel. | seLe4n + WS-VM | VM9.9 |
 | Branch protection (BTI, PAC) | `rust/rust-toolchain.toml` | `-Zbranch-protection` is unstable on the pinned stable toolchain. | WS-VM | When stabilized, or a target spec carries it |

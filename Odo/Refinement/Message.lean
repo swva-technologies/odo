@@ -29,6 +29,7 @@ theorem info_eq_spec (m : Message) : Core.Message.info (UInt64.ofNat m.kind) = (
   · exact (by decide : Core.Message.info 2 = info 2)
   · exact (by decide : Core.Message.info 3 = info 3)
   · exact (by decide : Core.Message.info 4 = info 4)
+  · exact (by decide : Core.Message.info 5 = info 5)
 
 /-- A word shifted right by `n` is 0 exactly when it is below `2 ^ n`. -/
 theorem shift_eq_zero (w s : UInt64) (n : Nat) (hs : s.toNat % 64 = n) :
@@ -104,8 +105,9 @@ theorem kind_eq_spec (f : Frame) :
   have i2 : info 2 = 0x2004 := by decide
   have i3 : info 3 = 0x3001 := by decide
   have i4 : info 4 = 0x4001 := by decide
+  have i5 : info 5 = 0x5004 := by decide
   unfold Core.Message.kind decode
-  simp only [i1, i2, i3, i4, beq_iff_eq, accessOk_eq]
+  simp only [i1, i2, i3, i4, i5, beq_iff_eq, accessOk_eq]
   split
   · cases h : access? f with
     | none => rfl
@@ -125,6 +127,6 @@ theorem kind_eq_spec (f : Frame) :
             rw [h] at he
             rw [if_pos (of_decide_eq_true he.symm)]
             rfl
-        · rfl
+        · split <;> rfl
 
 end Odo.Refinement.Message
