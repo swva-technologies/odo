@@ -6,12 +6,12 @@
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
 > Topomalloc `d833117`.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
-> Topomalloc's (§6, needs Y1 to Y4) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
+> Topomalloc's (§6, needs Y1 to Y4 and Y7) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
 > **Rows**: phases MM1–MM7, numbered in the order they are implemented. A row
 > consumes only lower-numbered MM rows, and the WS-VM rows and outside needs
 > its *Needs* cell names. §7 says where each phase sits in WS-VM's schedule.
-> **Decisions**: D18, D19 and D20, decided by the owner on 2026-12-23 and
-> stated in §4 of the [WS-VM plan](ODO_VMM_WORKSTREAM_PLAN.md).
+> **Decisions**: D18, D19 and D20, decided by the owner on 2026-12-23, and
+> D21 on 2026-12-24, stated in §4 of the [WS-VM plan](ODO_VMM_WORKSTREAM_PLAN.md).
 
 ## 1. The shape of the answer
 
@@ -144,6 +144,25 @@ In order of preference, decided by VM2's pilot:
 
 A core allocates nothing in either case (D2 is unchanged).
 
+### 4.5 The allocator inside the isolation theorem
+
+D21 makes VM isolation one theorem from the manifest to the kernel, with the
+allocator in it. Each layer of memory contributes the fact that no two owners
+share a byte, and each fact is a Topomalloc theorem applied, not restated:
+
+| Layer | What it contributes | Rests on | Enters the theorem at |
+|---|---|---|---|
+| Grants at boot | two domains' blocks are disjoint, and they are the untypeds seLe4n holds | the block tree's disjointness over every run of its operations | MM2.3, MM3.4, then VM11.11 |
+| Return and reuse | a destroyed VM's block reaches its next owner only after the kernel has reset it | the same, over runs with releases | MM2.4, MM6.2, then VM20.2 |
+| Slot pools in a shared backend | no live slot has two holders, and a stale handle is refused | the pool's theorems | MM4.3, MM4.4, then VM20.2 |
+| Region heap | live objects are disjoint and inside the region | the heap's theorems | the refinement of a component that holds one, if MM5 builds it |
+
+The first two are about memory the kernel also tracks, so the join is a
+refinement: the block tree's live blocks are the untypeds in seLe4n's state. The
+last two are inside one component, which the kernel cannot see. They matter to
+isolation only where a component serves two VMs. A monitor serves one, so a
+fault in its own heap costs its own VM and T6 does not need it.
+
 ## 5. The rows
 
 Columns and sizes are the WS-VM plan's.
@@ -165,6 +184,7 @@ Columns and sizes are the WS-VM plan's.
 | MM2.3 | Safety: grants are disjoint across domains; bytes, ids and slots are conserved; a step's result depends only on its own reserve; an aborted step changes nothing | MM2.2 | `grants_disjoint`, `reserve_conserved`, `grantResult_local`, `abort_unchanged` | M |
 | MM2.4 | Return: a block is granted again only after its revoke and reset committed, and returning everything restores the reserve | MM2.3 | `regrant_after_reset`, `returnAll_restores` | M |
 | MM2.5 | The demand of a VM: frames, tables, objects and slots from its manifest row, in `Odo.System` against seLe4n's own constants | MM2.2 | `vmDemand_covers`: no kernel call in the VM's plan is refused for want of memory, ids or slots | M |
+| MM2.6 | The two libraries in one proof (D21): a theorem in `Odo.System` that takes a grant state reached by any run of the block tree and concludes that the seLe4n untypeds at two domains' blocks have disjoint regions, in seLe4n's own terms | MM2.4, Y7 | `grantedUntypeds_disjoint`; its proof applies Topomalloc's theorem and mentions no Odo copy of the block tree | M |
 
 ### MM3 — Grants at boot
 
@@ -221,6 +241,7 @@ Columns and sizes are the WS-VM plan's.
 | Y4 | The region heap as a composition of the two | Topomalloc | MM5.2 |
 | Y5 | 2 MiB frames for guest and native mappings, cleared in bounded units | seLe4n WS-VZ, Odo VM6.11 to VM6.13 | VM12 |
 | Y6 | Disjointness of untypeds at every nesting depth | seLe4n debt rows 24 and 27 | MM3.4 |
+| Y7 | Theorems that Odo's isolation theorem can apply (D21): importable from Y1's library under seLe4n's exact Lean toolchain; stated over every run of operations from the initial state, not one step; in plain numbers (offset, length, owner), so they join to seLe4n's untyped regions; with the refinement theorem that ties each to the compiled core exported beside it; and resting on `propext`, `Classical.choice` and `Quot.sound` alone, so nothing Odo imports may reach the RSEQ axioms of Topomalloc's present model | Topomalloc | MM2.6 |
 
 If Topomalloc's cores arrive late, VM10 and VM11 do not wait: the capability
 slot table and boot placement start with their own fixed arrays, and MM4.2 and

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.1.1-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.1.2-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-GPLv3%2B-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,7 +13,7 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.1.1` |
+| Version | `0.1.2` |
 | Kernel | seLe4n, pinned by commit |
 | First hardware target | Raspberry Pi 5 (BCM2712, Cortex-A76, GIC-400); emulated by [rpi5_machine](https://github.com/hatter6822/rpi5_machine) |
 | Toolchains | Lean `4.28.0`, Rust `1.94.1`, target `aarch64-unknown-none-softfloat` |

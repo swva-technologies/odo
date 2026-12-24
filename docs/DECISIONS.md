@@ -10,8 +10,8 @@ acts on it.
 D1 to D17 were decided by the owner on 2026-11-30, before this repository was
 started afresh; the restart changed none of them.  D18 to D20 were decided on
 2026-12-23, on the recommendation the
-[memory plan](planning/ODO_MEMORY_PLAN.md) sets out.  "Held by" names a gate
-or theorem that exists, or the phase that will add one.
+[memory plan](planning/ODO_MEMORY_PLAN.md) sets out, and D21 on 2026-12-24.
+"Held by" names a gate or theorem that exists, or the phase that will add one.
 
 | ID | Question | Decided | Plan's default? | Held by |
 |---|---|---|---|---|
@@ -35,3 +35,4 @@ or theorem that exists, or the phase that will add one.
 | D18 | Allocation | Grants at boot, VM create and VM destroy; fixed slot pools; an optional region heap per component for setup and control work; none on a guest exit or an I/O path, and no global allocator | yes | review until MM1.2, MM4.5 and MM5.3 add the gates |
 | D19 | Topomalloc | Its proved, kernel-independent allocator cores are a first-party dependency pinned to one commit; its general heap is never linked | yes | `scripts/check_dependency_policy.py` refuses all of Topomalloc until MM1.3 |
 | D20 | Guest RAM blocks | 2 MiB blocks before the first guest boots | yes | VM6.11 to VM6.13 (seLe4n WS-VZ) |
+| D21 | The isolation theorem | One theorem from a VM down to the kernel, applying seLe4n's and Topomalloc's own theorems, so the allocator is included; no restated kernel model and no assumed kernel property | added by the owner | MM2.6, VM11.11, VM20.2 |

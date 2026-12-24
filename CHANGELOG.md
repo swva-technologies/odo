@@ -3,6 +3,19 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.2 — One isolation theorem, down to the kernel (WS-VM plan)
+
+- Decision D21: VM isolation (T6) is one theorem over seLe4n's own state,
+  steps and observation, and its proof applies seLe4n's theorems directly.
+  Odo restates no kernel type and assumes no kernel property.
+- The allocator is in that theorem: Topomalloc's theorems enter through the
+  grants (memory plan §4.5, new row MM2.6), and need Y7 says what form they
+  must have.
+- WS-VM: the new row VM11.11 proves it for native subjects first; VM20.2
+  extends it to guests.
+- New outside need X9: seLe4n's trace theorem covers steps an observer cannot
+  see, and T6 also needs the observer's own steps.
+
 ## v0.1.1 — The memory plan (WS-MM MM1.1)
 
 - `docs/planning/ODO_MEMORY_PLAN.md`: grants made at boot, VM create and VM
