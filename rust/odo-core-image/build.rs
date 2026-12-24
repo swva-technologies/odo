@@ -21,7 +21,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("cargo::rerun-if-changed={}", root.join(input).display());
     }
     for core in ["Decode", "Elf", "Bundle"] {
-        lake(&root, &["build", &format!("Odo.Spec.{core}")])?;
+        // Builds what the generator imports as well.
+        lake(&root, &["build", &format!("tests.{core}Vectors")])?;
         let generator = format!("tests/{core}Vectors.lean");
         let vectors = lake(&root, &["env", "lean", "--run", &generator])?;
         fs::write(
