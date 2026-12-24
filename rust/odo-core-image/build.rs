@@ -32,6 +32,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "Exit",
         "MemoryMap",
         "WholeMemoryMap",
+        "Exception",
+        "SystemRegister",
     ] {
         // Builds what the generator imports as well.
         lake(&root, &["build", &format!("tests.{core}Vectors")])?;

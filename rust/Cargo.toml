@@ -23,11 +23,13 @@ members = [
     "odo-core-bundle",
     "odo-core-decode",
     "odo-core-elf",
+    "odo-core-exception",
     "odo-core-image",
     "odo-core-manifest",
     "odo-core-memory-map",
     "odo-core-message",
     "odo-core-sha256",
+    "odo-core-system-register",
     "odo-rt",
     "odo-types",
     "odo-untrusted",
@@ -36,7 +38,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.12"
+version = "0.1.13"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
@@ -48,10 +50,12 @@ rust-version = "1.94"
 odo-core-bundle = { path = "odo-core-bundle" }
 odo-core-decode = { path = "odo-core-decode" }
 odo-core-elf = { path = "odo-core-elf" }
+odo-core-exception = { path = "odo-core-exception" }
 odo-core-manifest = { path = "odo-core-manifest" }
 odo-core-memory-map = { path = "odo-core-memory-map" }
 odo-core-message = { path = "odo-core-message" }
 odo-core-sha256 = { path = "odo-core-sha256" }
+odo-core-system-register = { path = "odo-core-system-register" }
 odo-rt = { path = "odo-rt" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }

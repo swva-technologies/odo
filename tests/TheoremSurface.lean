@@ -224,6 +224,39 @@ example : ∀ f ∈ Spec.SystemRegister.hidden, ∀ hardware,
     Spec.SystemRegister.view f.2.1 hardware / 2 ^ (4 * f.2.2) % 2 ^ 4 = 0 :=
   Spec.SystemRegister.hidden_absent
 
+-- The core that answers trapped registers answers as the specification does.
+example (esr : UInt64) :
+    let answer := (Core.SystemRegister.classify esr).toNat
+    let access := Spec.SystemRegister.Access.ofSyndrome esr
+    answer % 32 = access.register ∧ answer.testBit 5 = access.read ∧
+    Refinement.SystemRegister.classOf (answer / 256 % 8) =
+      Spec.SystemRegister.classify access.encoding access.read ∧
+    answer / 65536 = access.encoding.crm * 8 + access.encoding.op2 :=
+  Refinement.SystemRegister.classify_eq_spec esr
+example (register hardware : UInt64) : (Core.SystemRegister.view register hardware).toNat =
+    Spec.SystemRegister.view (register.toNat / 8, register.toNat % 8) hardware.toNat :=
+  Refinement.SystemRegister.view_eq_spec register hardware
+
+-- The core that hands a guest an exception does what the processor would.
+example (status table : UInt64) : (Core.Exception.vector status table).toNat =
+    Spec.Exception.vector status table := Refinement.Exception.vector_eq_spec status table
+example (old control : UInt64) : (Core.Exception.status old control).toNat =
+    Spec.Exception.status old control := Refinement.Exception.status_eq_spec old control
+example (reason : Spec.Exception.Reason) (esr status : UInt64) :
+    (Core.Exception.syndrome (Refinement.Exception.reasonWord reason) esr status).toNat =
+      (Spec.Exception.syndrome reason esr (.ofStatus status)).value +
+        if Spec.Exception.reportsAddress reason esr then 2 ^ 32 else 0 :=
+  Refinement.Exception.syndrome_eq_spec reason esr status
+
+-- A guest's handler starts at EL1 with everything masked, in its own vector table.
+example (old control : UInt64) {i : Nat} (hi : i < 10) :
+    Spec.Exception.status old control / 2 ^ (1 * i) % 2 ^ 1 = 0x3c5 / 2 ^ (1 * i) % 2 ^ 1 :=
+  Spec.Exception.status_masked old control hi
+example (status table : UInt64) :
+    table.toNat / 2 ^ 11 * 2 ^ 11 ≤ Spec.Exception.vector status table ∧
+      Spec.Exception.vector status table < table.toNat / 2 ^ 11 * 2 ^ 11 + 2 ^ 11 :=
+  Spec.Exception.vector_in_table status table
+
 -- No write takes a virtio device's status a step out of order.
 example (d : Spec.VirtioTransport.Device) (s : Spec.VirtioTransport.State) (value : Nat) :
     (Spec.VirtioTransport.writeStatus d s value).1.phase = .reset ∨

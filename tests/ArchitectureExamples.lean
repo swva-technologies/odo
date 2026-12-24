@@ -26,6 +26,21 @@ example : Exit.kindOf false 0x5a000000 = .hypervisorCall ∧ Exit.advance 0x5a00
 example : Exit.kindOf true 0xf2000800 = .debug ∧ Exit.kindOf false 0xf2000800 = .unknown ∧
     Exit.advance 0xf2000800 = 0 := by decide
 
+-- A program's `BRK #1` (`EL0t`, `Z` and `C` set, `SCTLR_EL1.SPAN` clear) enters
+-- the kernel with everything masked and `PAN` set, and keeps its syndrome.
+example : Exception.status 0x60000000 0 = 0x604003c5 ∧
+    Exception.vector 0x60000000 0xffff800080010800 = 0xffff800080010c00 := by decide
+example : (Exception.syndrome .debug 0xf2000001 (.ofStatus 0x60000000)).value = 0xf2000001 := by
+  decide
+-- A step of the kernel's own code (`EL1h`) is of the same level: class `0x33`.
+example : (Exception.syndrome .debug 0xca000022 (.ofStatus 5)).value = 0xce000022 ∧
+    Exception.vector 5 0x8000 = 0x8200 := by decide
+-- A refused store by the kernel is an external abort, class `0x25`, with `WnR`.
+example : (Exception.syndrome .abort 0x93810046 (.ofStatus 5)).value = 0x96000050 ∧
+    Exception.reportsAddress .abort 0x93810046 = true := by decide
+-- A program's jump to nothing is one too, class `0x20`.
+example : (Exception.syndrome .abort 0x82000006 (.ofStatus 0)).value = 0x82000010 := by decide
+
 /-- 64 KiB of RAM at 1 GiB, and one page of device registers below it. -/
 def board : MemoryMap.Map :=
   [⟨⟨⟨0x40000000⟩, 0x10000⟩, .ram⟩, ⟨⟨⟨0x08000000⟩, 0x1000⟩, .device 0⟩]

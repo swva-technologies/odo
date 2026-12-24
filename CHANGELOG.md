@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.13 — Exceptions and trapped registers (WS-VM VM12.5, VM12.6)
+
+- `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` and
+  `odo-core-exception`: what a guest's registers hold after the monitor hands it
+  an exception, as if the processor had raised it.  It covers undefined
+  instructions, refused memory accesses and the guest's own debug exceptions
+  (D22).
+- `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` and
+  `odo-core-system-register`: how every trapped system register is answered, and
+  what an identification register shows.  Both are proved for every input.
+- 7,074 exception vectors and 7,606 register vectors are replayed on the host and
+  on the target.  There the syndrome of a refused access costs 20 instructions,
+  and classifying an undefined register 60.
+
 ## v0.1.12 — The monitor's first two cores (WS-VM VM12.1 to VM12.3)
 
 - `odo_core_decode::exit`: what every exit was, who answers it and how far to
