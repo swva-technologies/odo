@@ -32,6 +32,7 @@ fails if one is renamed, removed or weakened.
 | Shell code cannot decide from a value a guest chose | `odo_untrusted::Untrusted` has no operation; `scripts/check_dependency_policy.py` limits who can open one; the planted violations in `scripts/test_gates.py` do not compile |
 | A call to the linked decoder costs at most 16 instructions more than the same decoder in Rust | `odo-core-image` under QEMU's exact instruction counting (Tier 3); 44.0 against 34.8 at v0.1.3 |
 | Every exception class a guest can raise has one exit kind, and the rest are `unknown` | `Odo.Spec.Exit.Kind.ofClass_eq_iff`, `ofClass_unknown_iff` (all 64 classes) |
+| A debug exception is an exit only for a VM that is debugged from outside, and being debugged changes no other exit | `Odo.Spec.Exit.kindOf_eq_debug_iff`, `kindOf_eq_iff`.  That the hardware raises none otherwise rests on the kernel's trap configuration (X12) |
 | In the specification an accepted guest access or buffer lies wholly in one region that allows it, and no sum wraps | `Odo.Spec.MemoryMap.resolve_in_bounds`, `resolveRam_in_bounds`; `add_wellFormed` keeps their premise |
 | A timer's computed deadline is the first tick its interrupt line is up | `Odo.Spec.Timer.delay_correct`, `delay_none` |
 | `CPU_ON` starts only a processor that is off, at an entry point in RAM, and a power call changes no other processor | `Odo.Spec.Power.cpuOn_starts_iff`, `step_frame` |

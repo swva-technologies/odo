@@ -45,6 +45,7 @@ faults in the hardware itself.
 | A program writes control sequences to the console | It can send only trace records, which the console writes as fixed-length lines of digits (`odo_rt::trace`) |
 | Guest RAM aliasing (one IPA, two frames; two guests, one frame) | Disjoint region map (`insert_preserves_disjoint`, `Disjoint.address_unique`); frame ownership by kernel capability |
 | A compromised monitor | One monitor per guest, holding only that guest's capabilities |
+| A guest is debugged without its owner's choice | Off unless the VM's row in the manifest asks (D22); a monitor already holds its guest's memory and registers, so a debugged VM gives its monitor nothing new, and gives other VMs nothing |
 | Resource exhaustion by a guest | Fixed capacities and explicit `CapacityExhausted` errors; memory reserved per domain, so one VM's use is neither a limit on nor visible to another (WS-MM, to be built); scheduling budgets are the kernel's |
 | Supply chain | No third-party crates or Lean packages (gated); seLe4n pinned by commit; CI actions pinned by SHA; toolchain archives pinned by SHA-256 |
 | Spec/code drift (false assurance) | The running core is the proved Lean code, so there is no second copy to drift; axiom audit |

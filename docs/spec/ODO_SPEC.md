@@ -111,10 +111,11 @@ and only a core's Rust face can take its content out.
 ## 5. Guest architecture
 
 **Exits.**  `Odo.Spec.Exit` maps each of the 64 exception classes to an exit
-kind, under the one trap configuration the kernel fixes for guests, and says
-who answers it and how far the program counter moves.  Debug exceptions are
-routed to EL2 by that configuration (`MDCR_EL2.TDE`), so a guest kernel's own
-`BRK` reaches the monitor, which must hand it back to the guest.
+kind, under the trap configuration the kernel fixes for guests, and says who
+answers it and how far the program counter moves.  A guest kernel's own `BRK`
+goes straight to that kernel (D22).  Only a VM whose manifest says it is
+debugged from outside has its debug exceptions routed to its monitor
+(`MDCR_EL2.TDE`), which must hand back those its debugger did not plant.
 
 **Time.**  `Odo.Spec.Timer` describes one timer of a virtual CPU.  Its deadline
 is a number of ticks from now, so it stays right when the counter wraps.

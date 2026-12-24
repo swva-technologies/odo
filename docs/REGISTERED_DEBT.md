@@ -27,6 +27,7 @@ The plan's §7, with where each one stands.
 | X9. Non-interference for the observer's own steps, composed over a trace | seLe4n | Partial: `NonInterferenceTrace` covers only steps the observer cannot see | seLe4n | VM11.11 (D21) |
 | X10. More than two mutually isolated security labels | seLe4n | The labels its flow checks and its non-interference theorems use have four values, and only one pair of them has no flow either way | seLe4n | VM11.2, VM11.11, VM20.2 |
 | X11. Budgets admitted per core | seLe4n | Registered there (WS-CB, CB5.2): the budgets of every scheduling context together may not exceed one core | seLe4n | VM11.2, VM14.2 |
+| X12. Guest debug exceptions left in the guest | seLe4n | Its plan (VZ4.4) sets `MDCR_EL2.TDE` for every guest; D22 needs it clear unless a VM is created as debugged, with the debug registers still trapped | seLe4n WS-VZ | VM7.3, VM12 |
 
 ## Debt register
 

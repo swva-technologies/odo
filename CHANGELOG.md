@@ -15,6 +15,10 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - v0.1.0 is recorded by its commit hash, in its entry below.
 - Two needs from seLe4n are registered: more than two mutually isolated
   security labels (X10), and budgets admitted per core (X11).
+- **Guest debug exceptions stay in the guest** (decision D22).  A guest kernel's
+  `BRK` goes straight to it, and only a VM whose manifest asks to be debugged
+  from outside exits for one.  `Odo.Spec.Exit.kindOf` takes that choice.  What
+  the kernel must do is registered as X12.
 
 ## v0.1.8 — Messages, the event loop and tracing (WS-VM VM10.3, VM10.4, VM10.9)
 

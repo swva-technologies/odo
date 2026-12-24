@@ -61,9 +61,18 @@ example (c : Fin 64) (k : Spec.Exit.Kind) (h : k ≠ .unknown) :
 example (c : Fin 64) : Spec.Exit.Kind.ofClass c = .unknown ↔
     ∀ k : Spec.Exit.Kind, c.val ∉ k.classes := Spec.Exit.Kind.ofClass_unknown_iff c
 
+-- A debug exit belongs to a debugged VM, and being debugged changes no other.
+example (b : Bool) (esr : UInt64) : Spec.Exit.kindOf b esr = .debug ↔
+    b = true ∧ Spec.Decode.field esr 26 6 ∈ Spec.Exit.Kind.classes .debug :=
+  Spec.Exit.kindOf_eq_debug_iff b esr
+example (b : Bool) (esr : UInt64) (k : Spec.Exit.Kind) (hd : k ≠ .debug) (hu : k ≠ .unknown) :
+    Spec.Exit.kindOf b esr = k ↔ Spec.Exit.Kind.ofClass (Spec.Decode.field esr 26 6) = k :=
+  Spec.Exit.kindOf_eq_iff b esr k hd hu
+
 -- The data-abort decoder answers exactly the exits of that kind.
-example (esr : UInt64) : (Spec.Decode.decode esr).isSome ↔ Spec.Exit.kindOf esr = .dataAbort :=
-  Spec.Exit.decode_isSome_iff esr
+example (b : Bool) (esr : UInt64) :
+    (Spec.Decode.decode esr).isSome ↔ Spec.Exit.kindOf b esr = .dataAbort :=
+  Spec.Exit.decode_isSome_iff b esr
 
 -- Adding a region keeps the address map well formed.
 example {m m' : Spec.MemoryMap.Map} {use : Spec.MemoryMap.Use} {base : Ipa} {size : UInt64}

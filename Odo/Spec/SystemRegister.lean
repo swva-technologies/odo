@@ -32,7 +32,8 @@ Choices:
 * AArch32 is hidden from a guest's programs, so the AArch32 identification
   registers read zero.  The hardware cannot stop a program using it.
 * The debug registers read zero and ignore writes.  The architecture has no
-  way to say there are none, so the smallest number is shown.
+  way to say there are none, so the smallest number is shown.  A guest's `BRK`
+  needs none of them (decision D22).
 * Cache maintenance by set and way is ignored.  It cannot be made to mean
   anything on a shared cache, and arm64 Linux does not rely on it.
 -/

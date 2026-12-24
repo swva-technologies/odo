@@ -10,7 +10,7 @@ acts on it.
 D1 to D17 were decided by the owner on 2026-11-30, before this repository was
 started afresh; the restart changed none of them.  D18 to D20 were decided on
 2026-12-23, on the recommendation the
-[memory plan](planning/ODO_MEMORY_PLAN.md) sets out, and D21 on 2026-12-24.
+[memory plan](planning/ODO_MEMORY_PLAN.md) sets out, and D21 and D22 on 2026-12-24.
 "Held by" names a gate or theorem that exists, or the phase that will add one.
 
 | ID | Question | Decided | Plan's default? | Held by |
@@ -36,3 +36,4 @@ started afresh; the restart changed none of them.  D18 to D20 were decided on
 | D19 | Topomalloc | Its proved, kernel-independent allocator cores are a first-party dependency pinned to one commit; its general heap is never linked | yes | `scripts/check_dependency_policy.py` refuses all of Topomalloc until MM1.3 |
 | D20 | Guest RAM blocks | 2 MiB blocks before the first guest boots | yes | VM6.11 to VM6.13 (seLe4n WS-VZ) |
 | D21 | The isolation theorem | One theorem from a VM down to the kernel, applying seLe4n's and Topomalloc's own theorems, so the allocator is included; no restated kernel model and no assumed kernel property | added by the owner | MM2.6, VM11.11, VM20.2 |
+| D22 | Guest debug exceptions | They stay in the guest: a guest kernel's `BRK` goes straight to it.  Debugging a VM from outside is opt-in, per VM, in the manifest | no | `Odo.Spec.Exit.kindOf_eq_debug_iff`; VM7.3 and VM11.2 (seLe4n, X12) |
