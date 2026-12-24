@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.4`
+**Version:** `0.1.5`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -43,6 +43,9 @@ subvert its own monitor into misusing the authority it holds.
 | Exit kinds | — | `Odo.Spec.Exit` | specification |
 | Generic timer | — | `Odo.Spec.Timer` | specification |
 | Power calls (PSCI 1.1, SMCCC 1.1) | — | `Odo.Spec.Power` | specification |
+| Interrupt distributor and delivery (GICv2) | — | `Odo.Spec.Distributor`, `Odo.Spec.Delivery` | specification |
+| Trapped system registers | — | `Odo.Spec.SystemRegister` | specification |
+| Virtio: transport, split queue, device formats | — | `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
 | Data-abort syndrome decoder | `odo-core-decode` | `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
@@ -116,6 +119,22 @@ is a number of ticks from now, so it stays right when the counter wraps.
 **Power.**  `Odo.Spec.Power` is the state machine behind `CPU_ON`, `CPU_OFF`,
 `CPU_SUSPEND` and the system calls.  A suspend request is a wait for an
 interrupt; optional functions answer "not supported".
+
+**Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
+machine.  `Odo.Spec.Delivery` says which interrupt a processor is offered next
+and which unacknowledged offer is taken back.  The CPU interface is hardware.
+
+**System registers.**  `Odo.Spec.SystemRegister` lists every encoding that has
+an answer; the rest are undefined.  An identification register shows only
+listed fields, so a feature nobody decided about is hidden.  A guest sees no
+AArch32, no performance monitors and the fewest debug registers.
+
+**Virtio.**  `Odo.Spec.VirtioTransport` is the modern virtio-mmio register
+window: a driver brings a device up one step at a time, and a queue is enabled
+only if its three areas are in RAM.  `Odo.Spec.Virtqueue` walks a descriptor
+chain over memory the guest may rewrite between any two reads.
+`Odo.Spec.VirtioDevice` gives the configuration spaces and request headers of
+the console, block, network, entropy and socket devices.
 
 ## 6. Assurance
 

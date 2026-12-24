@@ -3,6 +3,18 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.5 — Interrupts, system registers and virtio (WS-VM VM3.3, VM3.4, VM3.7 to VM3.10)
+
+- `Odo.Spec.Distributor`, `Odo.Spec.Delivery`: the GICv2 distributor's register
+  machine, and which interrupt a processor is offered next.
+- `Odo.Spec.SystemRegister`: the answer to every trapped encoding, and the
+  fields an identification register shows.  Unlisted fields read zero.
+- `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice`: the
+  virtio-mmio registers, the split queue over memory that may change between
+  any two reads, and five devices' formats.
+- `Odo.Spec.Lanes`: registers made of equal fields.
+- This completes VM3.
+
 ## v0.1.4 — Exits, address map, timer and power calls (WS-VM VM3.1, VM3.2, VM3.5, VM3.6)
 
 - `Odo.Spec.Exit`: every exception class to an exit kind, who answers it, and

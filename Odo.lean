@@ -18,6 +18,9 @@ import Odo.Spec.MemoryMap
 import Odo.Spec.Power
 import Odo.Spec.SystemRegister
 import Odo.Spec.Timer
+import Odo.Spec.VirtioDevice
+import Odo.Spec.VirtioTransport
+import Odo.Spec.Virtqueue
 import Odo.Core.Decode
 import Odo.Refinement.Decode
 

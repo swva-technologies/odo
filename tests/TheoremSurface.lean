@@ -156,6 +156,51 @@ example : ∀ f ∈ Spec.SystemRegister.hidden, ∀ hardware,
     Spec.SystemRegister.view f.2.1 hardware / 2 ^ (4 * f.2.2) % 2 ^ 4 = 0 :=
   Spec.SystemRegister.hidden_absent
 
+-- No write takes a virtio device's status a step out of order.
+example (d : Spec.VirtioTransport.Device) (s : Spec.VirtioTransport.State) (value : Nat) :
+    (Spec.VirtioTransport.writeStatus d s value).1.phase = .reset ∨
+      (Spec.VirtioTransport.writeStatus d s value).1.phase = s.phase ∨
+      s.phase.next = some (Spec.VirtioTransport.writeStatus d s value).1.phase :=
+  Spec.VirtioTransport.writeStatus_in_order d s value
+
+-- No write breaks the transport's state, and a device hears only of a live queue.
+example {m : Spec.MemoryMap.Map} {d : Spec.VirtioTransport.Device} {s : Spec.VirtioTransport.State}
+    (wf : Spec.VirtioTransport.WellFormed m d s) (offset : Nat) (width : Spec.Decode.Width)
+    (value : Nat) :
+    Spec.VirtioTransport.WellFormed m d (Spec.VirtioTransport.write m d s offset width value).1 :=
+  Spec.VirtioTransport.write_wellFormed wf offset width value
+example {m : Spec.MemoryMap.Map} {d : Spec.VirtioTransport.Device} {s : Spec.VirtioTransport.State}
+    {offset : Nat} {width : Spec.Decode.Width} {value i : Nat}
+    (h : (Spec.VirtioTransport.write m d s offset width value).2 = .notify i) :
+    s.phase = .live ∧ ∃ q, s.queues[i]? = some q ∧ q.ready = true :=
+  Spec.VirtioTransport.notify_only_live h
+
+-- An accepted descriptor chain is in bounds, acyclic and no longer than the
+-- queue, whatever each read of guest memory returned.
+example {m : Spec.MemoryMap.Map} (wf : Spec.MemoryMap.WellFormed m) {size : Nat}
+    {reads : Nat → Nat → Spec.Virtqueue.Descriptor} {head : Nat}
+    {chain : List Spec.Virtqueue.Buffer} (h : Spec.Virtqueue.walk m size reads head = .ok chain) :
+    chain.length ≤ size ∧ (chain.map (·.entry)).Nodup ∧ (∀ b ∈ chain, b.entry < size) ∧
+      (∀ b ∈ chain, ∃ e, m[b.place.index]? = some e ∧ e.use = .ram ∧
+        b.place.offset + b.length ≤ e.region.size.toNat) ∧
+      chain.Pairwise (fun earlier later => earlier.writable = true → later.writable = true) ∧
+      Spec.Virtqueue.total chain.reverse ≤ 2 ^ 32 := Spec.Virtqueue.walk_sound wf h
+
+-- Every block request header that is long enough parses.
+example (bytes : List UInt8) :
+    (∃ r, Spec.VirtioDevice.parseBlock bytes = .ok r) ↔ 16 ≤ bytes.length :=
+  Spec.VirtioDevice.parseBlock_total bytes
+
+-- An allowed block transfer stays inside the device.
+example {capacity sector length : Nat}
+    (h : Spec.VirtioDevice.transferOk capacity sector length = true) :
+    512 * sector + length ≤ 512 * capacity := Spec.VirtioDevice.transfer_in_capacity h
+
+-- A socket packet carries the address of the guest that sent it.
+example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
+    (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :
+    p.source = guest ∧ p.length < 2 ^ 32 := Spec.VirtioDevice.parseSocket_sound h
+
 -- A seLe4n thread backs at most one vCPU.
 example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}
     {t : SeLe4n.ThreadId} (hv : a.vcpuThreads[v.val.toNat]? = some t)

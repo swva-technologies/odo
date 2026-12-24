@@ -102,3 +102,65 @@ example : SystemRegister.classify ⟨3, 3, 9, 12, 0⟩ true = .undefined := by d
 example : SystemRegister.view SystemRegister.pfr0 0xffffffffffffffff = 0xff0f000000ff0011 := by
   decide
 example : SystemRegister.view SystemRegister.dfr0 0xffffffffffffffff = 0x101006 := by decide
+
+/-- A block device with one queue of up to 256 entries, offering `VERSION_1` and
+`FLUSH`. -/
+def disk : VirtioTransport.Device := ⟨2, 0x4f444f, 0x100000200, 0x100000000, [256]⟩
+
+/-- Applies word writes, in order, to a device just reset. -/
+def drive (writes : List (Nat × Nat)) : VirtioTransport.State :=
+  writes.foldl (fun s w => (VirtioTransport.write board disk s w.1 .word w.2).1)
+    (VirtioTransport.State.reset disk 0)
+
+/-- What Linux writes to bring a device up as far as agreeing `VERSION_1`. -/
+def agree : List (Nat × Nat) :=
+  [(0x070, 0), (0x070, 1), (0x070, 3), (0x024, 1), (0x020, 1), (0x024, 0), (0x020, 0), (0x070, 11)]
+
+/-- And to set up a queue of 128 at the start of RAM. -/
+def queue : List (Nat × Nat) :=
+  [(0x030, 0), (0x038, 128), (0x080, 0x40000000), (0x084, 0), (0x090, 0x40000800), (0x094, 0),
+    (0x0a0, 0x40001000), (0x0a4, 0), (0x044, 1)]
+
+example : (drive agree).status = 11 := by decide
+example : (drive (agree ++ queue ++ [(0x070, 15)])).status = 15 := by decide
+example : (VirtioTransport.write board disk (drive (agree ++ queue ++ [(0x070, 15)])) 0x050 .word
+    0).2 = .notify 0 := by decide
+-- Skipping a step, or taking a feature that is not offered, does not advance.
+example : (drive [(0x070, 1), (0x070, 11)]).status = 1 := by decide
+example : (drive [(0x070, 1), (0x070, 3), (0x024, 1), (0x020, 3), (0x070, 11)]).status = 3 := by
+  decide
+-- A queue outside RAM, or whose size is not a power of two, stays off.
+example : ((drive (agree ++ queue)).queues.map (·.ready)) = [true] := by decide
+example : ((drive (agree ++ [(0x038, 100), (0x080, 0x40000000), (0x090, 0x40000800),
+    (0x0a0, 0x40001000), (0x044, 1)])).queues.map (·.ready)) = [false] := by decide
+example : ((drive (agree ++ [(0x038, 128), (0x080, 0x08000000), (0x090, 0x40000800),
+    (0x0a0, 0x40001000), (0x044, 1)])).queues.map (·.ready)) = [false] := by decide
+
+/-- A block read as a driver lays it out: header, data, status byte. -/
+def request (_ entry : Nat) : Virtqueue.Descriptor :=
+  match entry with
+  | 5 => ⟨0x40002000, 16, 1, 6⟩
+  | 6 => ⟨0x40003000, 4096, 3, 7⟩
+  | _ => ⟨0x40002010, 1, 2, 0⟩
+
+example : (Virtqueue.walk board 8 request 5).toOption = some
+    [⟨5, ⟨0, 0x2000⟩, 16, false⟩, ⟨6, ⟨0, 0x3000⟩, 4096, true⟩, ⟨7, ⟨0, 0x2010⟩, 1, true⟩] := by decide
+-- A chain that names itself, a head outside the table, a buffer past RAM.
+example : Virtqueue.walk board 8 (fun _ _ => ⟨0x40002000, 16, 1, 5⟩) 5 matches .error .cycle := by
+  decide
+example : Virtqueue.walk board 8 request 8 matches .error .entryOutOfRange := by decide
+example : Virtqueue.walk board 8 (fun _ _ => ⟨0x4000fff0, 17, 0, 0⟩) 0 matches
+    .error .outOfBounds := by decide
+-- The guest changes the entry between reads; what was read is what is judged.
+example : Virtqueue.walk board 8 (fun k _ => ⟨0x40002000, 16, if k = 0 then 3 else 0, 1⟩) 0 matches
+    .error .order := by decide
+-- The indices wrap at 2^16.
+example : Virtqueue.waiting 8 2 0xffff = some 3 ∧ Virtqueue.waiting 8 9 0 = none := by decide
+example : Virtqueue.crosses 0xffff 0xfffe 1 = true ∧ Virtqueue.crosses 1 0xfffe 1 = false := by
+  decide
+
+example : VirtioDevice.parseBlock [1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0] matches
+    .ok (.write 512) := by decide
+example : (VirtioDevice.readConfiguration (VirtioDevice.blockConfiguration ⟨2048, 0, 0, 512⟩) 20
+    .word) = 512 := by decide
+example : (VirtioDevice.networkConfiguration [2, 0, 0, 0, 0, 1] true 1500).length = 12 := by decide
