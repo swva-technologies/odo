@@ -3,6 +3,18 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.4 — Exits, address map, timer and power calls (WS-VM VM3.1, VM3.2, VM3.5, VM3.6)
+
+- `Odo.Spec.Exit`: every exception class to an exit kind, who answers it, and
+  how far the program counter moves.  A guest's `BRK` exits, because the
+  kernel's fixed configuration routes debug exceptions to EL2.
+- `Odo.Spec.MemoryMap`: regions with a use; an access or a buffer resolves to
+  the one region that holds all of it, or is refused.
+- `Odo.Spec.Timer`: the timer's registers, line and deadline, right across a
+  counter wrap.
+- `Odo.Spec.Power`: PSCI 1.1 and SMCCC 1.1 as a total state machine.
+- `tests/ArchitectureExamples.lean`: worked answers the specifications must give.
+
 ## v0.1.3 — The first proved core, linked and measured (WS-VM VM2, WS-MM MM1.2)
 
 - `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Decode`: the decoder of

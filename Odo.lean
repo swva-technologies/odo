@@ -9,7 +9,11 @@
 
 import Odo.Prelude
 import Odo.Spec.Decode
+import Odo.Spec.Exit
 import Odo.Spec.GuestMem
+import Odo.Spec.MemoryMap
+import Odo.Spec.Power
+import Odo.Spec.Timer
 import Odo.Core.Decode
 import Odo.Refinement.Decode
 
