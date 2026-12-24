@@ -4,10 +4,12 @@
 
 use odo_core_bundle::words as bundle;
 use odo_core_elf::words as elf;
+use odo_core_exception::words as exception;
 use odo_core_manifest::words as manifest;
 use odo_core_memory_map::words as map;
 use odo_core_message::words as message;
 use odo_core_sha256::words as sha256;
+use odo_core_system_register::words as system_register;
 
 use crate::replay::Failure;
 
@@ -32,7 +34,7 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 6] = [
+pub(crate) const CORES: [Core; 8] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -137,6 +139,30 @@ pub(crate) const CORES: [Core; 6] = [
             _ => None,
         },
         accepted: [0x4104, 0x4000, 0x1000, 2, 6, 0, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "exception",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/exception.vectors")),
+        fewest: 7074,
+        call: |function, [a, b, c, ..]| match function {
+            0 => Some(exception::vector(a, b)),
+            1 => Some(exception::syndrome(a, b, c)),
+            2 => Some(exception::status(a, b)),
+            _ => None,
+        },
+        accepted: [1, 0x9000_0046, 5, 0, 0, 0, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "system register",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/systemregister.vectors")),
+        fewest: 7606,
+        call: |function, [a, b, ..]| match function {
+            0 => Some(system_register::view(a, b)),
+            1 => Some(system_register::classify(a)),
+            _ => None,
+        },
+        // No rule covers it, so every comparison is made.
+        accepted: [0x6230_e419, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     },
 ];
 

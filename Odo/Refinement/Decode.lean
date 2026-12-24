@@ -98,6 +98,10 @@ theorem field_high {w : UInt64} (h : w.toNat < 64) {lo : Nat} (hlo : 6 ≤ lo) (
   have : 2 ^ 6 ≤ 2 ^ lo := Nat.pow_le_pow_right (by decide) hlo
   rw [field, Nat.div_eq_of_lt (by omega), Nat.zero_mod]
 
+/-- Equality of words, on their numbers. -/
+theorem word_eq_iff (w c : UInt64) : (w == c) = decide (w.toNat = c.toNat) := by
+  rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff, UInt64.toNat_inj]
+
 /-- A flag is the bit at its position. -/
 theorem flag_eq_testBit (w : UInt64) (i : Nat) : flag w i = w.toNat.testBit i := by
   rw [Nat.testBit_eq_decide_div_mod_eq]; rfl

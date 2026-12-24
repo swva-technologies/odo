@@ -328,6 +328,12 @@ CASES = [
     ("rust", "a search that misses a region's first byte", REPLAY,
      edit("Odo/Core/MemoryMap.lean", "if base ≤ address then", "if base < address then"),
      "memory_maps_agree_with_the_specification"),
+    ("rust", "an exception that leaves the guest's interrupts unmasked", REPLAY,
+     edit("Odo/Core/Exception.lean", "0x1000) ||| 0x3c5", "0x1000) ||| 0x345"),
+     "exception: Err(DiffersAt("),
+    ("rust", "a guest shown a performance monitor", REPLAY,
+     edit("Odo/Core/SystemRegister.lean", "0x101006", "0x101106"),
+     "system register: Err(DiffersAt("),
 ]
 
 

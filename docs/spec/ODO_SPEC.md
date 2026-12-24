@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.12`
+**Version:** `0.1.13`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -44,7 +44,8 @@ subvert its own monitor into misusing the authority it holds.
 | Generic timer | — | `Odo.Spec.Timer` | specification |
 | Power calls (PSCI 1.1, SMCCC 1.1) | — | `Odo.Spec.Power` | specification |
 | Interrupt distributor and delivery (GICv2) | — | `Odo.Spec.Distributor`, `Odo.Spec.Delivery` | specification |
-| Trapped system registers | — | `Odo.Spec.SystemRegister` | specification |
+| Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
+| Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio: transport, split queue, device formats | — | `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
@@ -129,6 +130,17 @@ goes straight to that kernel (D22).  Only a VM whose manifest says it is
 debugged from outside has its debug exceptions routed to its monitor
 (`MDCR_EL2.TDE`), which must hand back those its debugger did not plant.
 
+**Exceptions handed to a guest.**  An exit the monitor does not answer becomes
+an exception the guest's own kernel sees as if the processor had raised it.
+`Odo.Spec.Exception` states what that leaves in the program counter, the
+status, `ESR_EL1` and `FAR_EL1`, for an undefined instruction, a refused memory
+access and a debug exception handed back.  A refused access is a synchronous
+external abort, which is what a board's bus answers where nothing is.  The core
+computes all but the values that only move, and `vector_eq_spec`,
+`status_eq_spec` and `syndrome_eq_spec` cover every input.  The syndrome of a
+refused access costs 20 instructions.  Every exception is synchronous: an
+interrupt reaches a guest through the virtual interrupt interface.
+
 **Time.**  `Odo.Spec.Timer` describes one timer of a virtual CPU.  Its deadline
 is a number of ticks from now, so it stays right when the counter wraps.
 
@@ -143,7 +155,10 @@ and which unacknowledged offer is taken back.  The CPU interface is hardware.
 **System registers.**  `Odo.Spec.SystemRegister` lists every encoding that has
 an answer; the rest are undefined.  An identification register shows only
 listed fields, so a feature nobody decided about is hidden.  A guest sees no
-AArch32, no performance monitors and the fewest debug registers.
+AArch32, no performance monitors and the fewest debug registers.  Classifying a
+trapped access no rule covers, which makes every comparison, costs 60
+instructions.  `classify_eq_spec` and `view_eq_spec` cover every syndrome and
+every value the hardware may hold.
 
 **Virtio.**  `Odo.Spec.VirtioTransport` is the modern virtio-mmio register
 window: a driver brings a device up one step at a time, and a queue is enabled

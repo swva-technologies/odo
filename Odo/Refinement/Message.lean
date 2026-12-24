@@ -8,6 +8,7 @@
 -/
 
 import Odo.Core.Message
+import Odo.Refinement.Decode
 import Odo.Spec.Message
 
 /-!
@@ -21,6 +22,7 @@ a message's first word and takes it apart as the specification does.
 namespace Odo.Refinement.Message
 
 open Odo.Spec.Message
+open Odo.Refinement.Decode (word_eq_iff)
 
 /-- **Refinement**, for a message's first word. -/
 theorem pack_eq_spec (m : Message) :
@@ -54,10 +56,6 @@ theorem shift_eq_zero (w s : UInt64) (n : Nat) (hs : s.toNat % 64 = n) :
   have := Nat.two_pow_pos n
   omega
 
-/-- Two words are equal exactly when their numbers are. -/
-theorem beq_word (w k : UInt64) : (w == k) = decide (w.toNat = k.toNat) := by
-  rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff, UInt64.toNat_inj]
-
 /-- What `direction?` and `fits` say of an access, as one test. -/
 def accessTest (detail : Nat) (value : UInt64) : Bool :=
   match direction? detail with
@@ -74,7 +72,7 @@ theorem accessOk_eq (detail value : UInt64) :
   have hz : (value == 0) = decide (value = 0) := by
     rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
   unfold Core.Message.accessOk accessTest direction?
-  simp only [h8, h16, h32, hz, beq_word detail]
+  simp only [h8, h16, h32, hz, word_eq_iff detail]
   generalize detail.toNat = d
   simp only [show (1 : UInt64).toNat = 1 from rfl, show (2 : UInt64).toNat = 2 from rfl,
     show (4 : UInt64).toNat = 4 from rfl, show (8 : UInt64).toNat = 8 from rfl,
@@ -119,10 +117,10 @@ theorem kind_eq_spec (f : Frame) :
   obtain ⟨i, w, b, c, d⟩ := f
   have hh : (w >>> 32).toNat = w.toNat / 2 ^ 32 := detail_eq_spec w
   have hl : ∀ k : UInt64, (w &&& 0xffffffff == k) = decide (w.toNat % 2 ^ 32 = k.toNat) :=
-    fun k => by rw [beq_word, low_eq]
+    fun k => by rw [word_eq_iff, low_eq]
   have ha := accessOk_eq (w >>> 32) c
   have he := error_eq (w >>> 32)
-  have hz := beq_word (w >>> 32) 0
+  have hz := word_eq_iff (w >>> 32) 0
   rw [hh] at ha he hz
   unfold Core.Message.kind decode
   simp only [hl, ha, hz, bne_iff_ne, ne_eq, ite_not, info, beq_iff_eq, decide_eq_true_iff,
