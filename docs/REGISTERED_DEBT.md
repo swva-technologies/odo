@@ -8,6 +8,7 @@ source comment that defers work cites a row here by its title.
 | ID | Title | Status | Plan |
 |---|---|---|---|
 | WS-VM | The Odo VMM | VM1 (foundations) lands with v0.1.0; next is VM2 (the verification pipeline) | [`ODO_VMM_WORKSTREAM_PLAN.md`](planning/ODO_VMM_WORKSTREAM_PLAN.md); decisions in [`DECISIONS.md`](DECISIONS.md) |
+| WS-MM | Memory: grants, slot pools and the region heap | Planned; MM1.1 (the decisions) has landed, and the next row is MM1.2 | [`ODO_MEMORY_PLAN.md`](planning/ODO_MEMORY_PLAN.md) |
 
 ## Needs from outside Odo
 
@@ -21,6 +22,8 @@ The plan's §7, with where each one stands.
 | X4. The RP1 model | rpi5_machine | Not done (its M5) | rpi5_machine | VM17.5 to VM17.8 under emulation |
 | X5. A Raspberry Pi 5 with a serial console | hardware | To be provided | Adam Hall | VM4.7, VM4.9, VM21 |
 | X6. seLe4n's Rust Lean runtime as a crate a user program links | seLe4n | Planned there as VZ1.1; still a module of the HAL crate | seLe4n | VM2.3, for any core whose compiled code calls the runtime |
+| X7. The proved block tree, slot pool and region heap | Topomalloc | Not started (the memory plan's Y1 to Y4) | Topomalloc | MM1.3 |
+| X8. 2 MiB frames before the first Linux guest | seLe4n | Every frame is 4 KiB and at most 65,536 kernel objects exist, so all guests together stay under 256 MiB (D20) | seLe4n WS-VZ | VM12 |
 
 ## Debt register
 

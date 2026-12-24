@@ -8,7 +8,7 @@
 Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
 and formalized in Lean 4, focused on security and performance.  It runs as a
 seLe4n userspace component.  First hardware target: Raspberry Pi 5.
-Lean 4.28.0 toolchain, Lake build system, version 0.1.0.
+Lean 4.28.0 toolchain, Lake build system, version 0.1.1.
 
 > The line above is a version site (`scripts/version_sync.py`); keep the
 > phrase `Lake build system, version <x.y.z>` intact on one line.
@@ -23,7 +23,9 @@ plans in `docs/planning/`.
 
 - **No third-party code.**  The Rust workspace depends only on in-tree crates
   and seLe4n's `sele4n-types` / `sele4n-abi` / `sele4n-sys`; Lean depends
-  only on core, `Std` and seLe4n.  Write the small thing yourself (prefer
+  only on core, `Std` and seLe4n.  Decision D19 admits Topomalloc's proved
+  allocator cores by name; the gate refuses them until it learns to check them
+  (MM1.3 of the memory plan).  Write the small thing yourself (prefer
   `core::*`).  `scripts/check_dependency_policy.py` enforces this from
   `cargo metadata` and `lake-manifest.json`.
 - **seLe4n is pinned to one commit** in `lakefile.toml`, and any Rust crate
@@ -87,8 +89,11 @@ source ~/.elan/env && lake build                  # Lean default targets
 - **No panics on guest-controlled data.**  Return `Result<_, OdoError>`;
   use `checked_*` arithmetic and `TryFrom`; `unwrap` is denied outside tests.
   Release builds keep overflow checks on.
-- **No allocation in the VMM.**  Crates are `no_std` without `alloc`;
-  capacities are const generics.
+- **No allocation on a guest exit or an I/O path** (decision D18).  Crates are
+  `no_std` without `alloc`, and there is no `#[global_allocator]`.  Data-path
+  state uses capacities fixed at start (const generics, slot pools).  Only
+  setup and control code may use a component's region heap, and it receives
+  the heap as a `&mut` argument.  The design is `docs/planning/ODO_MEMORY_PLAN.md`.
 - Clippy runs with `-D warnings` on the host and on the target.
 
 ## Key conventions

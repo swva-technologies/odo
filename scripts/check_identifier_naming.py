@@ -13,9 +13,10 @@ strips items the other has).  Comments and documentation cannot reach the
 check.  Rust locals, and items inside `#[cfg(test)]` or `tests/`, are not in
 rustdoc's output and are held to the rule by review.
 
-A code is a word `VM<digits>` or the words `WS VM`, where words break at
-punctuation and at a lower-to-upper case change: `vm3_decode`, `Vm3Decode`,
-`ws_vm_plan` and `parseVM12` are refused; `VmId` and `vm_id2` are not.
+A code is a word `VM<digits>` or `MM<digits>`, or the words `WS VM` or
+`WS MM`, where words break at punctuation and at a lower-to-upper case change:
+`vm3_decode`, `Vm3Decode`, `mm4_pool`, `ws_vm_plan` and `parseVM12` are
+refused; `VmId`, `vm_id2` and `mmio` are not.
 """
 
 import html.parser
@@ -40,9 +41,9 @@ ITEM_ANCHOR = re.compile(
 
 def is_plan_code(name: str) -> bool:
     words = [w.lower() for w in WORD_BREAK.split(name) if w]
-    if any(re.match(r"(?:ws)?vm[0-9]|wsvm", w) for w in words):
+    if any(re.match(r"(?:ws)?(?:vm|mm)[0-9]|ws(?:vm|mm)", w) for w in words):
         return True
-    return any(a == "ws" and b.startswith("vm") for a, b in zip(words, words[1:]))
+    return any(a == "ws" and (b.startswith("vm") or re.fullmatch(r"mm[0-9]*", b)) for a, b in zip(words, words[1:]))
 
 
 def run(cmd: list[str], cwd: pathlib.Path) -> str:

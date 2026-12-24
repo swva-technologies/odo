@@ -15,7 +15,8 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D17 (§4), **all decided by the owner** on 2026-11-30.
+> **Decisions**: D1–D20 (§4), **all decided by the owner**: D1–D17 on
+> 2026-11-30, D18–D20 (memory) on 2026-12-23.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -283,7 +284,7 @@ Reopening one changes the rows that cite it.
 - **D17. Dependencies.** *Decided by the owner:* as few as possible, none
   where possible. This plan reads that as four rules.
   1. **Nothing third-party is linked.** The Rust workspace depends only on
-     its own crates and on seLe4n's (`sele4n-types`, `sele4n-abi`,
+     its own crates, on Topomalloc's named cores (D19) and on seLe4n's (`sele4n-types`, `sele4n-abi`,
      `sele4n-sys`), pinned by commit. The Lean project depends only on Lean's
      core and standard library and, in `Odo.System` alone, on seLe4n. No
      Mathlib.
@@ -297,7 +298,27 @@ Reopening one changes the rows that cite it.
      fuzzing engine, model checker or lint framework.
   4. **A gate enforces it**, reading `cargo metadata` and Lake's manifest:
      any dependency that is not an in-tree path or the pinned seLe4n commit
-     fails the hygiene tier.
+     fails the hygiene tier. D19 adds one named exception.
+- **D18. Allocation.** *Decided by the owner (2026-12-23):* memory is owned
+  through **grants** made at boot, VM create and VM destroy, and divided by
+  fixed-capacity **slot pools**. A component may also hold one **region heap**,
+  inside a fixed region of its own, for setup and control work. A guest exit
+  and an I/O request allocate nothing, a core allocates nothing (D2), and no
+  component has a global allocator. *Alternatives:* no allocator at all, which
+  cannot reuse a destroyed VM's memory for another size; one heap over all
+  memory, whose owner could reach every guest. *Changes:* the
+  [memory plan](ODO_MEMORY_PLAN.md) (WS-MM), VM10, VM11, VM15, VM18.
+- **D19. Topomalloc.** *Decided by the owner (2026-12-23):* the two proved
+  allocator primitives come from Topomalloc, a first-party project, as
+  kernel-independent crates and one Lake library pinned to one commit. They
+  may bring no dependency of their own, and Topomalloc's general heap is never
+  linked. This extends D17's first rule by name and leaves the rest of it
+  unchanged. *Changes:* the dependency gate (MM1.3).
+- **D20. Guest RAM is 2 MiB blocks from the first guest.** *Decided by the
+  owner (2026-12-23):* a frame is a kernel object and the kernel holds 65,536
+  of them, so 4 KiB frames cannot give all guests together 256 MiB. 2 MiB
+  frames move from VM19 to VM6; 1 GiB blocks stay in VM19. *Changes:* VM6.11
+  to VM6.13, VM19.2.
 
 ## 5. Architecture
 
@@ -413,6 +434,9 @@ Odo/
 └── tests/                  suites, fixtures, guest images
 ```
 
+Memory is the [memory plan](ODO_MEMORY_PLAN.md)'s (WS-MM): grants, slot pools
+and the region heap, and the rows below that they join.
+
 `Odo/Spec`, `Odo/Core` and `Odo/Refinement` do not import seLe4n, so a core's
 proof builds without the kernel's 700,000 lines. `Odo/System` pins seLe4n by commit.
 
@@ -479,6 +503,7 @@ The milestones:
 | X4 | rpi5_machine's RP1 model (its M5) | VM17.5–VM17.8 under emulation | not done (F9) |
 | X5 | A Raspberry Pi 5 with a serial console, for the rows marked *track H* | VM4.7, VM4.9, VM21 | owner's |
 | X6 | seLe4n's Rust Lean runtime as a crate a user program can link (today it is a module of the kernel's HAL crate) | VM2.3 | not factored out (F8) |
+| X7 | Topomalloc's proved block tree, slot pool and region heap (D19) | MM1.3, then VM10, VM11, VM15 | not started; the memory plan's §6 lists each part |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -593,6 +618,9 @@ lost. It is the smallest change that makes every later kernel row possible.
 | VM6.8 | Decode and dispatch go live: the labels of VM5.10; the conformance table's rows; `sele4n-sys` wrappers with typed handles | VM6.5–VM6.7 | the negative-state suite refuses every inadmissible mapping; the enforcement-boundary count pins move with rationale | M |
 | VM6.9 | HAL: `VTCR_EL2` for D6, stage-2 table writes through the existing physical-write ledger, the invalidation sequences of VM6.6 | VM6.8 | the cross-build gate passes; the sequences match the model's by a derived check | M |
 | VM6.10 | QEMU gate: an exerciser builds a guest space and reads its translations back with the processor's own address-translation instruction; the heap gate reads 0, and the carve reads its object's cells | VM6.9 | the gate runs on `raspi5b` and `virt` | M |
+| VM6.11 | Frame sizes (D20): a frame is 4 KiB or 2 MiB, a field of the frame object; the 2 MiB carve, on its own boundary; the block descriptor in the second stage and, never executable, in native address spaces, because a monitor maps its guest's RAM too; the invariants of VM6.5 to VM6.7 over both sizes; not dispatched | VM6.10 | `stage2Descriptor_roundTrip` over the block form; every invariant of VM6.5 is preserved at both sizes | L |
+| VM6.12 | Clearing in bounded units: a 2 MiB frame's zeroing stops at preemption points and resumes, and no capability to the frame exists until it is whole | VM6.11 | `frameCleared_before_capability`; the longest stretch with interrupts masked is the same for both sizes | M |
+| VM6.13 | 2 MiB frames go live: decode, dispatch, HAL and wrappers; a QEMU gate maps 1 GiB into one guest space | VM6.12 | the gate passes on `raspi5b` and `virt` with 512 frames; the heap gate reads 0 outside the carve | M |
 
 ### VM7 — The VCPU and the world switch (`seLe4n`)
 
@@ -649,7 +677,7 @@ May run beside VM4–VM9 (§6). Needs only the kernel as it is, plus X2.
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM10.1 | `odo-rt`: entry, stack, a panic handler that reports and stops the component, no allocator | VM2 | a component with an empty main builds for the bare-metal target and links nothing third-party | S |
+| VM10.1 | `odo-rt`: entry, stack, a panic handler that reports and stops the component, no global allocator (D18) | VM2 | a component with an empty main builds for the bare-metal target and links nothing third-party | S |
 | VM10.2 | Capability slots: a fixed-capacity typed slot table over `sele4n-sys`'s handles; a slot's type is fixed at compile time | VM10.1 | compile-fail tests for a handle of the wrong type; exhaustion is an explicit error | M |
 | VM10.3 | Message codecs: typed encode and decode of IPC messages, as a core with a round-trip theorem | VM10.1 | `message_roundTrip` for every message type | M |
 | VM10.4 | The event loop: wait on a notification and an endpoint, dispatch by badge; the passive-server pattern of D9 | VM10.3 | two test components exchange calls with scheduling-context donation | M |
@@ -788,7 +816,7 @@ the measurement that justifies it.
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
 | VM19.1 | The benchmark set and its first profile: exits by kind during boot, idle and load; network and block throughput; interrupt and inter-processor latency; the same workloads on Linux run natively, as the reference. Budgets are set from it | VM18 | a recorded profile and a budget per row of §5.5 | L |
-| VM19.2 | Kernel: 2 MiB and 1 GiB stage-2 block mappings (model, admissibility, preservation, TLB, non-interference, then dispatch), and the loader's use of them | VM19.1 | stage-2 TLB misses under the memory benchmark fall to budget | L |
+| VM19.2 | Kernel: 1 GiB stage-2 block mappings on VM6.11's model (admissibility, preservation, TLB, non-interference, then dispatch), and the loader's use of them | VM19.1 | stage-2 TLB misses under the memory benchmark fall to budget | L |
 | VM19.3 | Kernel: the world switch trimmed to what the profile shows is hot, each trim with its `worldSwitch_restores` proof | VM19.1 | the switch meets its budget; the heap gate still reads 0 | M |
 | VM19.4 | Kernel: exit delivery and reply on the composed in-place path end to end | VM19.1 | one exit round trip meets its budget in instructions | M |
 | VM19.5 | Packed virtqueues: specification, core, theorem | VM19.1 | `packedWalk_eq_spec`, `packedWalk_bounded` | L |
@@ -861,10 +889,10 @@ These apply to every row, in whichever repository it lands.
 | Home | Phases | Rows |
 |------|--------|------|
 | `rpi5_machine` | VM4 | 9 |
-| `seLe4n` | VM5–VM9 | 54 |
+| `seLe4n` | VM5–VM9 | 57 |
 | `Odo` | VM1–VM3, VM10–VM21 | 134 |
-| **Total** | 21 | 197 |
+| **Total** | 21 | 200 |
 
 Kernel rows inside Odo-homed phases (VM19.2–VM19.4) land in seLe4n and are
-counted with their phase. The counts are those of this revision; a split
+counted with their phase. The memory plan's rows are its own. The counts are those of this revision; a split
 changes them, and this table with them.

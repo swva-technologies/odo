@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.1 — The memory plan (WS-MM MM1.1)
+
+- `docs/planning/ODO_MEMORY_PLAN.md`: grants made at boot, VM create and VM
+  destroy; fixed-capacity slot pools on the data path; an optional region heap
+  per component for setup and control work.  Seven phases, with their needs
+  from Topomalloc and seLe4n.
+- Decisions D18 (allocation), D19 (Topomalloc's proved cores as a first-party
+  dependency) and D20 (2 MiB guest RAM blocks before the first guest).
+- "No allocation in the VMM" becomes "no allocation on a guest exit or an I/O
+  path", with no global allocator.
+- WS-VM: rows VM6.11 to VM6.13 bring 2 MiB frames forward from VM19.2, because
+  4 KiB frames cap all guests together below 256 MiB.
+- The naming gate refuses the new plan's codes too.
+
 ## v0.1.0 — Project foundations (WS-VM VM1)
 
 - The WS-VM plan, the seventeen owner decisions, the threat model, the debt

@@ -144,6 +144,8 @@ CASES = [
      kernel_crate(None), ""),
     ("hygiene", "a plan code in a file name", [*NAMES, "paths"],
      create("scripts/vm3_helper.sh", ""), "scripts/vm3_helper.sh"),
+    ("hygiene", "a memory plan code in a file name", [*NAMES, "paths"],
+     create("scripts/mm4_helper.sh", ""), "scripts/mm4_helper.sh"),
 
     ("lean", "a declared axiom", AUDIT,
      append(PRELUDE, f"\n{PLANTED}axiom planted : 1 = 2\n"), "planted is an axiom declaration"),
