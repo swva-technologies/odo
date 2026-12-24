@@ -16,7 +16,7 @@ started afresh; the restart changed none of them.  D18 to D20 were decided on
 | ID | Question | Decided | Plan's default? | Held by |
 |---|---|---|---|---|
 | D1 | Where the kernel runs | EL2 with the host extensions (`E2H = 1`); guests in EL1&0 under a second stage | yes | VM5 (seLe4n WS-VZ) |
-| D2 | How proved cores are built | Written in Lean, compiled and linked into the Rust components; confirmed or changed by measurement in VM2.8 | yes | VM2; no core is written before it, and `CLAUDE.md` states the form |
+| D2 | How proved cores are built | Written in Lean, compiled and linked into the Rust components; confirmed by measurement in VM2.8: 44.0 instructions a call against 34.8 written in Rust, within the budget of 16 more | yes | the build of `odo-core-decode` and its budget in Tier 3; `CLAUDE.md` states the form |
 | D3 | The kernel's hypervisor interface | A seLe4n-native interface, designed whole before any operation | no | VM5.10 |
 | D4 | The guest address space object | A new object kind beside `vspaceRoot` | yes | VM6.2 |
 | D5 | W^X and guest memory | Native W^X unchanged; guest memory is never executable natively and never in two guests unless a shared region says so | yes | VM6.5 |
@@ -32,7 +32,7 @@ started afresh; the restart changed none of them.  D18 to D20 were decided on
 | D15 | The guest's board | A small fixed Odo virtual board, described by a generated device tree | yes | VM12 |
 | D16 | Repository rules | seLe4n's contributor rules where they apply; no `sorry` or `axiom`, by a Lean audit | yes | `CLAUDE.md`; `tests/AxiomAudit.lean`; `scripts/check_identifier_naming.py` |
 | D17 | Dependencies | As few as possible, none where possible | yes | `scripts/check_dependency_policy.py` |
-| D18 | Allocation | Grants at boot, VM create and VM destroy; fixed slot pools; an optional region heap per component for setup and control work; none on a guest exit or an I/O path, and no global allocator | yes | review until MM1.2, MM4.5 and MM5.3 add the gates |
+| D18 | Allocation | Grants at boot, VM create and VM destroy; fixed slot pools; an optional region heap per component for setup and control work; none on a guest exit or an I/O path, and no global allocator | yes | `scripts/check_no_allocation.py`; MM4.5 and MM5.3 add the gates for the exit path and the heap |
 | D19 | Topomalloc | Its proved, kernel-independent allocator cores are a first-party dependency pinned to one commit; its general heap is never linked | yes | `scripts/check_dependency_policy.py` refuses all of Topomalloc until MM1.3 |
 | D20 | Guest RAM blocks | 2 MiB blocks before the first guest boots | yes | VM6.11 to VM6.13 (seLe4n WS-VZ) |
 | D21 | The isolation theorem | One theorem from a VM down to the kernel, applying seLe4n's and Topomalloc's own theorems, so the allocator is included; no restated kernel model and no assumed kernel property | added by the owner | MM2.6, VM11.11, VM20.2 |

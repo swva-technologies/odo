@@ -20,3 +20,4 @@ mod ids;
 pub use addr::{Ipa, PAGE_SIZE};
 pub use error::OdoError;
 pub use ids::{VcpuId, VmId};
+pub use odo_untrusted::Untrusted;

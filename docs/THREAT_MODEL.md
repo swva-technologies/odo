@@ -15,7 +15,7 @@ support*) no isolation claim is made.
 
 | Adversary | Controls | Answered by | Today |
 |---|---|---|---|
-| **A malicious guest** (the primary one) | All its EL1/EL0 software: every exit reason, faulting address, instruction encoding, MMIO value, virtqueue descriptor and interrupt pattern.  It may try to escape, read another guest's data, or exhaust the monitor | T3 (cores refine their specifications and stay in bounds), T4 (work bounded by configuration), T2 (a guest step is confined) | Specification of the guest memory map only (`Disjoint.address_unique`); no core exists.  T3 and T4 close per core in VM11 to VM16, T2 in VM9 |
+| **A malicious guest** (the primary one) | All its EL1/EL0 software: every exit reason, faulting address, instruction encoding, MMIO value, virtqueue descriptor and interrupt pattern.  It may try to escape, read another guest's data, or exhaust the monitor | T3 (cores refine their specifications and stay in bounds), T4 (work bounded by configuration), T2 (a guest step is confined) | Specification of the guest memory map (`Disjoint.address_unique`) and one proved core, the syndrome decoder (`decode_eq_spec`).  T3 and T4 close per core in VM11 to VM16, T2 in VM9 |
 | **A compromised monitor** | Every capability of its one VM | T5 (authority confined to the manifest's row), T6 (VM isolation) | Gap: VM11 (T5), VM20 (T6) |
 | **A compromised backend or driver** | Its device, and one channel per client VM | D10 (it sees only a restricted pool), T5; for a bus-mastering device, D12 | Gap: VM11, VM15; D12 waits for the hardware experiment VM4.9 |
 | **A hostile peer VM** | Itself, and any channel the manifest declares | T2, T6, and T7 for time | Gap: VM9, VM20.  Cache timing between domains stays a documented channel (*Side channels between guests*) |
@@ -32,7 +32,8 @@ faults in the hardware itself.
   `docs/REGISTERED_DEBT.md`, "Kernel virtualization support").
 - The hardware (Cortex-A76, GIC-400) behaves as architected; side channels
   are registered (*Side channels between guests*), not excluded by proof.
-- The Lean 4.28.0 kernel checker and the pinned Rust 1.94.1 compiler are
+- The Lean 4.28.0 kernel checker, Lean's compiler to C, the C compiler and
+  linker in its toolchain, and the pinned Rust 1.94.1 compiler are
   correct.
 
 ## Design responses
@@ -40,7 +41,7 @@ faults in the hardware itself.
 | Threat | Response |
 |---|---|
 | Guest-controlled input reaches a parser | Every parser is a proved core: written in Lean, total, allocation-free, with explicit errors, proved against its specification |
-| Memory corruption in the monitor | No `unsafe` outside the runtime crate to come; overflow checks on in release; no global allocator, and no allocation on a guest exit or an I/O path (D18) |
+| Memory corruption in the monitor | `unsafe` only to declare a linked core, in the bare-metal test program and in the runtime crate to come; overflow checks on in release; no global allocator, and no allocation on a guest exit or an I/O path (D18) |
 | Guest RAM aliasing (one IPA, two frames; two guests, one frame) | Disjoint region map (`insert_preserves_disjoint`, `Disjoint.address_unique`); frame ownership by kernel capability |
 | A compromised monitor | One monitor per guest, holding only that guest's capabilities |
 | Resource exhaustion by a guest | Fixed capacities and explicit `CapacityExhausted` errors; memory reserved per domain, so one VM's use is neither a limit on nor visible to another (WS-MM, to be built); scheduling budgets are the kernel's |

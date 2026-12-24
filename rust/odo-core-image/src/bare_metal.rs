@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Entry, output, exit and instruction counting for the bare-metal form.
+//!
+//! It runs alone at EL1 with the MMU off, on a machine whose semihosting is
+//! enabled, and its count is exact when QEMU runs with `-icount`.
+
+#![allow(unsafe_code)]
+
+use core::arch::{asm, global_asm};
+use core::fmt::{self, Write};
+use core::hint::black_box;
+use core::panic::PanicInfo;
+
+use crate::{direct, linked, replay_all};
+
+/// The most instructions one call may add to the same decoder written directly
+/// in Rust.
+const BUDGET: u64 = 16;
+
+/// Calls per measurement; the count is exact, so this only has to cover each
+/// path in the vectors' proportions.
+const CALLS: u64 = 1024;
+
+global_asm!(
+    ".section .text.start, \"ax\"",
+    ".global _start",
+    "_start:",
+    "adrp x0, __stack_top",
+    "add x0, x0, :lo12:__stack_top",
+    "mov sp, x0",
+    "bl {main}",
+    "b .",
+    main = sym image_main,
+);
+
+/// Replays, measures and exits with the result.
+extern "C" fn image_main() -> ! {
+    let mut out = Console;
+    match replay_all() {
+        Ok(count) => {
+            let _ = writeln!(out, "decode: {count} vectors agree with the specification");
+        }
+        Err(failure) => {
+            let _ = writeln!(out, "decode: {failure:?}");
+            exit(1);
+        }
+    }
+    let base = count(|esr| esr);
+    let core = count(linked).saturating_sub(base);
+    let rust = count(direct::decode).saturating_sub(base);
+    let _ = writeln!(
+        out,
+        "decode: {} instructions per call linked from Lean, {} written in Rust",
+        Tenths(core),
+        Tenths(rust)
+    );
+    if base == 0 || core > rust + BUDGET * CALLS {
+        let _ = writeln!(out, "decode: over budget, or nothing was counted");
+        exit(1);
+    }
+    exit(0)
+}
+
+/// Instructions retired by [`CALLS`] calls of `f` on data-abort syndromes that
+/// differ in their status, access and direction bits, with the loop's own.
+#[inline(never)]
+fn count<T>(f: impl Fn(u64) -> T) -> u64 {
+    let start = retired();
+    for i in 0..CALLS {
+        // An odd multiplier spreads `i` over the low 25 bits.
+        let bits = (i * 0x9e37_79b1) & 0x1ff_ffff;
+        black_box(f(black_box(0x9000_0000 | bits)));
+    }
+    retired().saturating_sub(start)
+}
+
+/// A total over [`CALLS`] calls, shown per call to one decimal place.
+struct Tenths(u64);
+
+impl fmt::Display for Tenths {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let tenths = self.0 * 10 / CALLS;
+        write!(f, "{}.{}", tenths / 10, tenths % 10)
+    }
+}
+
+/// Starts event counter 0 on instructions retired, if it is not running, and
+/// reads it.
+fn retired() -> u64 {
+    let count: u64;
+    // SAFETY: the program runs alone at EL1, so it owns the performance
+    // monitor; these registers affect no memory.
+    unsafe {
+        asm!(
+            "msr pmevtyper0_el0, {event}",
+            "msr pmcntenset_el0, {one}",
+            "msr pmcr_el0, {one}",
+            "isb",
+            "mrs {count}, pmevcntr0_el0",
+            event = in(reg) 0x08_u64,
+            one = in(reg) 1_u64,
+            count = lateout(reg) count,
+            options(nomem, nostack),
+        );
+    }
+    count
+}
+
+/// The semihosting console.
+struct Console;
+
+impl Write for Console {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        for byte in s.bytes() {
+            // `SYS_WRITEC`: write the byte the argument points to.
+            semihost(0x03, (&raw const byte).cast());
+        }
+        Ok(())
+    }
+}
+
+/// Stops the machine with an exit code, by `SYS_EXIT`.
+fn exit(code: u64) -> ! {
+    /// `ADP_Stopped_ApplicationExit`.
+    const APPLICATION_EXIT: u64 = 0x20026;
+    let block = [APPLICATION_EXIT, code];
+    loop {
+        semihost(0x18, (&raw const block).cast());
+    }
+}
+
+/// Makes one semihosting call.
+fn semihost(operation: u64, argument: *const u8) {
+    // SAFETY: both callers pass an operation that only reads, through a
+    // pointer to a live local of the size the operation reads.
+    unsafe {
+        asm!("hlt #0xf000", inout("x0") operation => _, in("x1") argument, options(nostack));
+    }
+}
+
+#[panic_handler]
+fn panic(info: &PanicInfo<'_>) -> ! {
+    let _ = writeln!(Console, "{info}");
+    exit(1)
+}

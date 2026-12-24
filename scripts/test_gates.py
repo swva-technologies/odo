@@ -31,8 +31,11 @@ BUILD = ["lake", "build"]
 AUDIT = ["lake", "build", "OdoAudit"]
 MODULES = ["lake", "lean", "tests/ModuleAudit.lean"]
 CARGO_BUILD = ["cargo", "build", "--workspace", "--locked"]
+REPLAY = ["cargo", "test", "--locked", "-p", "odo-core-image"]
+ALLOCATION = ["python3", "scripts/check_no_allocation.py"]
 PRELUDE = "Odo/Prelude.lean"
 TYPES = "rust/odo-types/src/lib.rs"
+CORE = "Odo/Core/Decode.lean"
 
 
 def edit(path, old, new):
@@ -78,6 +81,19 @@ def outside_crate(tree):
         "[dependencies]\n",
         '[dependencies]\noutside = { path = "../../../outside" }\n',
     )(tree)
+    relock(tree)
+
+
+def shell_opens_untrusted(tree):
+    edit(
+        "rust/odo-core-image/Cargo.toml",
+        "[dependencies]\n",
+        "[dependencies]\nodo-untrusted = { workspace = true }\n",
+    )(tree)
+    relock(tree)
+
+
+def relock(tree):
     subprocess.run(
         ["cargo", "update", "--workspace", "--offline"],
         cwd=tree / "rust",
@@ -117,6 +133,11 @@ def kernel_crate(rev):
     return apply
 
 
+def shell(body):
+    """Code in a crate that sees `Untrusted` and not `odo_untrusted::open`."""
+    return append(TYPES, f"\n/// Planted.\npub fn planted(u: Untrusted<u64>) {body}\n")
+
+
 PLANTED = "/-- Planted. -/\n"
 MODULE_DOC = "\n/-! Planted. -/\n"
 
@@ -139,6 +160,8 @@ CASES = [
      lake_manifest(extra_package), "'batteries': not the seLe4n repository"),
     ("hygiene", "Cargo and Lake pin different kernels", SAVED_METADATA,
      kernel_crate("0" * 40), "seLe4n pinned to 2 commits"),
+    ("hygiene", "a shell crate that can open untrusted values", DEPENDENCIES,
+     shell_opens_untrusted, "odo-core-image: depends on odo-untrusted"),
     # An empty diagnostic: a permitted change, which the gate must accept.
     ("hygiene", "a seLe4n crate at Lake's pin is accepted", SAVED_METADATA,
      kernel_crate(None), ""),
@@ -186,6 +209,34 @@ CASES = [
      both(edit(TYPES, "#![forbid(unsafe_code)]\n", ""),
           append(TYPES, "\nunsafe fn planted() {}\n")),
      "declaration of an `unsafe` function"),
+    ("rust", "an untrusted value compared", CARGO_BUILD,
+     shell("-> bool { u == Untrusted::new(0) }"), "error[E0369]: binary operation `==`"),
+    ("rust", "an untrusted value used as an index", CARGO_BUILD,
+     shell("-> u8 { [0_u8; 4][u] }"), "cannot be indexed by `Untrusted<u64>`"),
+    ("rust", "an untrusted value converted", CARGO_BUILD,
+     shell("-> u64 { u64::from(u) }"), "`u64: From<Untrusted<u64>>` is not satisfied"),
+    ("rust", "an untrusted value formatted", CARGO_BUILD,
+     shell('{ let _ = format_args!("{u:?}"); }'), "`Untrusted<u64>` doesn't implement `Debug`"),
+    ("rust", "an untrusted value's content read", CARGO_BUILD,
+     shell("-> u64 { u.0 }"), "error[E0616]: field `0`"),
+    ("rust", "a library function that allocates", ALLOCATION,
+     append(TYPES, "\nextern crate alloc;\n/// Planted.\n#[inline]\npub fn planted() -> usize {\n"
+            "    let mut v = alloc::vec::Vec::new();\n    v.push(1_u8);\n    v.len()\n}\n"),
+     "libodo_types.rlib: alloc::vec::Vec"),
+    ("rust", "a core that allocates", CARGO_BUILD,
+     edit(CORE, "  else 0\n", "  else UInt64.ofNat (esr.toNat + 1)\n"),
+     "undefined symbol: lean_big_uint64_to_nat"),
+    ("rust", "a core that reads a constant nothing sets", CARGO_BUILD,
+     both(edit(CORE, "/-- Decodes a syndrome",
+               "@[noinline] private def twice (w : UInt64) : UInt64 := w + w\n\n"
+               "private def planted : UInt64 := twice 1\n\n/-- Decodes a syndrome"),
+          edit(CORE, "  else 0\n", "  else planted\n")),
+     "a constant that only Lean's module initialiser would set"),
+    ("rust", "a core whose type is not the declared one", CARGO_BUILD,
+     edit(CORE, "def decode (esr : UInt64) :", "def decode (esr : UInt64) (_ : UInt64) :"),
+     "odo_core_decode is not uint64_t(uint64_t)"),
+    ("rust", "a core that answers wrongly", REPLAY,
+     edit(CORE, "else 0x1ffc1c0", "else 0x1ff81c0"), "Differs("),
 ]
 
 
@@ -199,7 +250,7 @@ def copy_tree(dest: pathlib.Path, lane: str) -> None:
             (dest / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, dest / name)
     subprocess.run(["git", "init", "-q"], cwd=dest, check=True)
-    if lane == "lean":
+    if lane != "hygiene":
         # The fetched kernel is shared read-only: it is already built.
         shutil.copytree(ROOT / ".lake/build", dest / ".lake/build")
         (dest / ".lake/packages").symlink_to(ROOT / ".lake/packages")
@@ -235,8 +286,9 @@ def main() -> int:
         print(__doc__, file=sys.stderr)
         return 2
     wanted = set(sys.argv[1:]) or lanes
-    if "lean" in wanted:
+    if wanted != {"hygiene"}:
         subprocess.run([*BUILD], cwd=ROOT, check=True, capture_output=True)
+    if "lean" in wanted:
         subprocess.run([*AUDIT], cwd=ROOT, check=True, capture_output=True)
     cases = [c for c in CASES if c[0] in wanted]
     gates = {(c[0], tuple(c[2])) for c in cases}

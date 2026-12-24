@@ -3,5 +3,27 @@
 version = 4
 
 [[package]]
+name = "odo-core-decode"
+version = "0.1.3"
+dependencies = [
+ "odo-untrusted",
+]
+
+[[package]]
+name = "odo-core-image"
+version = "0.1.3"
+dependencies = [
+ "odo-core-decode",
+ "odo-types",
+]
+
+[[package]]
 name = "odo-types"
-version = "0.1.2"
+version = "0.1.3"
+dependencies = [
+ "odo-untrusted",
+]
+
+[[package]]
+name = "odo-untrusted"
+version = "0.1.3"

@@ -1,0 +1,211 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+/-
+  Odo - a verified virtual machine monitor for the seLe4n microkernel.
+  Copyright (C) 2026  Adam Hall
+  This program comes with ABSOLUTELY NO WARRANTY.
+  This is free software, and you are welcome to redistribute it
+  under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
+-/
+
+import Odo.Core.Decode
+import Odo.Spec.Decode
+
+/-!
+# Data-abort syndrome: the core meets its specification
+
+`decode_eq_spec` says that the word the core answers with, read by `unpack`,
+is the specification's answer for every one of the 2^64 syndromes.
+-/
+
+namespace Odo.Refinement.Decode
+
+open Odo.Spec.Decode
+
+/-- The fault status a class and a level stand for (bits 5:2 and 1:0 of the
+answer). -/
+def statusOf (faultClass level : Nat) : Status :=
+  match faultClass with
+  | 0 => .addressSize level
+  | 1 => .translation level
+  | 2 => .accessFlag level
+  | 3 => .permission level
+  | 4 => .externalAbort
+  | 5 => .externalAbortOnWalk level
+  | 6 => .alignment
+  | _ => .other
+
+/-- Reads the core's answer word, by the layout `Odo.Core.Decode` states. -/
+def unpack (w : UInt64) : Option DataAbort :=
+  if flag w 25 then
+    some {
+      access := access? w
+      write := flag w 6
+      onGuestWalk := flag w 7
+      cacheMaintenance := flag w 8
+      status := statusOf (field w 2 4) (field w 0 2)
+    }
+  else none
+
+theorem field_or (a b : UInt64) (lo n : Nat) :
+    field (a ||| b) lo n = field a lo n ||| field b lo n := by
+  simp only [field, UInt64.toNat_or, ← Nat.shiftRight_eq_div_pow, Nat.shiftRight_or_distrib,
+    Nat.or_mod_two_pow]
+
+theorem field_and (a b : UInt64) (lo n : Nat) :
+    field (a &&& b) lo n = field a lo n &&& field b lo n := by
+  simp only [field, UInt64.toNat_and, ← Nat.shiftRight_eq_div_pow, Nat.shiftRight_and_distrib,
+    Nat.and_mod_two_pow]
+
+/-- Masking a field with all ones keeps it. -/
+theorem field_and_ones (w : UInt64) (lo n : Nat) :
+    field w lo n &&& (2 ^ n - 1) = field w lo n := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (field_lt w lo n)]
+
+/-- The core's shift and mask is the specification's field. -/
+theorem class_eq (esr : UInt64) :
+    ((esr >>> 26) &&& 0x3f == 0x24) = decide (field esr 26 6 = dataAbortLowerEl) := by
+  have h : ((esr >>> 26) &&& 0x3f).toNat = field esr 26 6 := by
+    simp only [UInt64.toNat_and, UInt64.toNat_shiftRight, field]
+    exact (Nat.and_two_pow_sub_one_eq_mod _ 6).trans (by rw [Nat.shiftRight_eq_div_pow]; rfl)
+  rw [← h, Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff, ← UInt64.toNat_inj]
+  rfl
+
+/-- The core's fault classification, over every status code: it fits in bits
+5:0 and stands for the specification's status. -/
+theorem status_table : ∀ c : Fin 64,
+    (Core.Decode.status (UInt64.ofNat c)).toNat < 64 ∧
+      statusOf (field (Core.Decode.status (UInt64.ofNat c)) 2 4)
+        (field (Core.Decode.status (UInt64.ofNat c)) 0 2) = Status.ofDfsc c := by
+  decide
+
+/-- `status_table` for the code the core reads from a syndrome. -/
+theorem status_eq (esr : UInt64) :
+    (Core.Decode.status (esr &&& 0x3f)).toNat < 64 ∧
+      statusOf (field (Core.Decode.status (esr &&& 0x3f)) 2 4)
+        (field (Core.Decode.status (esr &&& 0x3f)) 0 2) = Status.ofDfsc (field esr 0 6) := by
+  have h : esr &&& 0x3f = UInt64.ofNat (field esr 0 6) := by
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_and, UInt64.toNat_ofNat_of_lt'
+      (Nat.lt_trans (field_lt esr 0 6) (by decide))]
+    simp only [field, Nat.pow_zero, Nat.div_one]
+    exact Nat.and_two_pow_sub_one_eq_mod _ 6
+  rw [h]
+  exact status_table ⟨field esr 0 6, field_lt esr 0 6⟩
+
+/-- Every field at bit 6 or above of a word below 64 is 0. -/
+theorem field_high {w : UInt64} (h : w.toNat < 64) {lo : Nat} (hlo : 6 ≤ lo) (n : Nat) :
+    field w lo n = 0 := by
+  have : 2 ^ 6 ≤ 2 ^ lo := Nat.pow_le_pow_right (by decide) hlo
+  rw [field, Nat.div_eq_of_lt (by omega), Nat.zero_mod]
+
+/-- A flag is the bit at its position. -/
+theorem flag_eq_testBit (w : UInt64) (i : Nat) : flag w i = w.toNat.testBit i := by
+  rw [Nat.testBit_eq_decide_div_mod_eq]; rfl
+
+/-- The core's test of bit 24 is the specification's flag. -/
+theorem valid_eq (esr : UInt64) : (esr &&& 0x1000000 == 0) = !flag esr 24 := by
+  rw [flag_eq_testBit, Bool.eq_iff_iff, beq_iff_eq, Bool.not_eq_true', ← UInt64.toNat_inj,
+    UInt64.toNat_and]
+  change esr.toNat &&& 2 ^ 24 = 0 ↔ _
+  constructor
+  · intro h
+    have := congrArg (·.testBit 24) h
+    simpa [show Nat.testBit 16777216 24 = true from rfl] using this
+  · intro h
+    apply Nat.eq_of_testBit_eq
+    intro i
+    by_cases hi : 24 = i
+    · subst hi; simp [h]
+    · simp [Nat.testBit_two_pow_of_ne hi]
+
+/-- A field the mask keeps whole. -/
+theorem field_kept {m : UInt64} {lo n : Nat} (h : field m lo n = 2 ^ n - 1) (w : UInt64) :
+    field (w &&& m) lo n = field w lo n := by
+  rw [field_and, h, field_and_ones]
+
+/-- A field the mask clears. -/
+theorem field_cleared {m : UInt64} {lo n : Nat} (h : field m lo n = 0) (w : UInt64) :
+    field (w &&& m) lo n = 0 := by
+  rw [field_and, h, Nat.and_zero]
+
+/-- The fields of an answer word: a marker, the kept bits and the status. -/
+theorem answer_field (a b : UInt64) {st : UInt64} (h : st.toNat < 64) {lo : Nat} (hlo : 6 ≤ lo)
+    (n : Nat) : field (a ||| b ||| st) lo n = field a lo n ||| field b lo n := by
+  rw [field_or, field_or, field_high h hlo, Nat.or_zero]
+
+/-- The fields below bit 6 come from the status alone. -/
+theorem answer_low {a b st : UInt64} {lo n : Nat} (ha : field a lo n = 0)
+    (hb : field b lo n = 0) : field (a ||| b ||| st) lo n = field st lo n := by
+  rw [field_or, field_or, ha, hb, Nat.zero_or, Nat.zero_or]
+
+/-- What `unpack` reads from an answer word built with the mask `m`, when `m`
+keeps bits 8:6 and clears bits 25 and 5:0. -/
+theorem unpack_answer (esr : UInt64) {m st : UInt64} (hst : st.toNat < 64)
+    (h25 : field m 25 1 = 0) (h8 : field m 8 1 = 1) (h7 : field m 7 1 = 1)
+    (h6 : field m 6 1 = 1) (hc : field m 2 4 = 0) (hl : field m 0 2 = 0) :
+    unpack (0x2000000 ||| (esr &&& m) ||| st) = some {
+      access := access? (0x2000000 ||| (esr &&& m) ||| st)
+      write := flag esr 6
+      onGuestWalk := flag esr 7
+      cacheMaintenance := flag esr 8
+      status := statusOf (field st 2 4) (field st 0 2) } := by
+  have hv : flag (0x2000000 ||| (esr &&& m) ||| st) 25 = true := by
+    rw [flag, answer_field _ _ hst (by decide), field_cleared h25]; rfl
+  have hb : ∀ i, 6 ≤ i → field 0x2000000 i 1 = 0 → field m i 1 = 1 →
+      flag (0x2000000 ||| (esr &&& m) ||| st) i = flag esr i := by
+    intro i hi h0 h1
+    rw [flag, answer_field _ _ hst hi, h0, field_kept h1, Nat.zero_or, flag]
+  rw [unpack, if_pos hv, hb 6 (by decide) (by decide) h6, hb 7 (by decide) (by decide) h7,
+    hb 8 (by decide) (by decide) h8, answer_low (by decide) (field_cleared hc esr),
+    answer_low (by decide) (field_cleared hl esr)]
+
+/-- **Refinement.**  The core answers with the specification's decoding. -/
+theorem decode_eq_spec (esr : UInt64) :
+    unpack (Core.Decode.decode esr) = Spec.Decode.decode esr := by
+  unfold Core.Decode.decode Spec.Decode.decode
+  rw [class_eq]
+  by_cases hc : field esr 26 6 = dataAbortLowerEl
+  · obtain ⟨hlt, hst⟩ := status_eq esr
+    simp only [hc, decide_true, if_true, valid_eq]
+    generalize Core.Decode.status (esr &&& 0x3f) = st at hlt hst ⊢
+    cases hv : flag esr 24
+    · simp only [Bool.not_false, if_true]
+      rw [unpack_answer esr hlt (by decide) (by decide) (by decide) (by decide) (by decide)
+        (by decide), hst]
+      have h24 : flag (0x2000000 ||| (esr &&& 0x1c0) ||| st) 24 = false := by
+        rw [flag, answer_field _ _ hlt (by decide), field_cleared (by decide)]; rfl
+      simp only [access?, h24, hv, Bool.false_eq_true, if_false]
+    · simp only [Bool.not_true, Bool.false_eq_true, if_false]
+      rw [unpack_answer esr hlt (by decide) (by decide) (by decide) (by decide) (by decide)
+        (by decide), hst]
+      have hk : ∀ lo n, 6 ≤ lo → field 0x2000000 lo n = 0 →
+          field 0x1ffc1c0 lo n = 2 ^ n - 1 →
+          field (0x2000000 ||| (esr &&& 0x1ffc1c0) ||| st) lo n = field esr lo n := by
+        intro lo n hlo h0 h1
+        rw [answer_field _ _ hlt hlo, h0, field_kept h1, Nat.zero_or]
+      simp only [access?, flag, hk 24 1 (by decide) (by decide) (by decide),
+        hk 22 2 (by decide) (by decide) (by decide), hk 21 1 (by decide) (by decide) (by decide),
+        hk 16 5 (by decide) (by decide) (by decide), hk 15 1 (by decide) (by decide) (by decide),
+        hk 14 1 (by decide) (by decide) (by decide)]
+  · simp only [hc, decide_false, Bool.false_eq_true, if_false]
+    rfl
+
+/-- The bits the answer depends on: the exception class and the fields the
+specification lists. -/
+def relevant : UInt64 := 0xfdffc1ff
+
+/-- The core ignores every other bit, reserved ones and 63:32 among them. -/
+theorem decode_ignores (esr : UInt64) :
+    Core.Decode.decode (esr &&& relevant) = Core.Decode.decode esr := by
+  have h : ∀ m : UInt64, relevant &&& m = m → esr &&& relevant &&& m = esr &&& m := by
+    intro m hm; rw [UInt64.and_assoc, hm]
+  have hs : ((esr &&& relevant) >>> (26 : UInt64)) &&& (0x3f : UInt64) =
+      (esr >>> (26 : UInt64)) &&& (0x3f : UInt64) := by
+    rw [UInt64.shiftRight_and, UInt64.and_assoc]; rfl
+  have hk : ∀ b : Bool, esr &&& relevant &&& (if b then 0x1c0 else 0x1ffc1c0) =
+      esr &&& (if b then 0x1c0 else 0x1ffc1c0) := by
+    intro b; cases b <;> exact h _ (by decide)
+  unfold Core.Decode.decode
+  simp only [hs, h 0x1000000 (by decide), h 0x3f (by decide), hk]
+
+end Odo.Refinement.Decode

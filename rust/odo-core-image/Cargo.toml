@@ -1,0 +1,16 @@
+[package]
+name = "odo-core-image"
+description = "Test program: replays the specifications' vectors against the linked cores and counts their instructions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-core-decode = { workspace = true }
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

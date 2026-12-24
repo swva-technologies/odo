@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Refuse any Rust dependency that is not in-tree or a pinned seLe4n crate.
+"""Hold every dependency to what the project allows it to be.
 
     scripts/check_dependency_policy.py                    # judge the tree
     scripts/check_dependency_policy.py --metadata FILE    # judge FILE, a saved
@@ -15,6 +15,11 @@ dependency graph of every target and platform, and fails unless every package is
   an exact commit.
 
 A package it cannot classify is refused (fail closed).
+
+It also keeps `odo-untrusted`, whose `open` takes the content out of an
+`Untrusted` value, to the crates allowed to call it: `odo-types`, which
+re-exports the type alone, and the Rust face of each proved core.  A new
+core's face is added to OPENERS.
 
 The Lean side gets the same treatment from `lake-manifest.json` (Lake's own
 resolved lock file, read as JSON): seLe4n must be the only Lake package, and
@@ -36,6 +41,7 @@ SELE4N_SOURCE = re.compile(
     r"^git\+https://github\.com/hatter6822/seLe4n\?rev=([0-9a-f]{40})#([0-9a-f]{40})$"
 )
 SELE4N_CRATES = {"sele4n-types", "sele4n-abi", "sele4n-sys"}
+OPENERS = {"odo-types", "odo-core-decode"}
 
 
 def cargo_metadata() -> str:
@@ -62,6 +68,10 @@ def main() -> int:
     for pkg in packages:
         name, source = pkg["name"], pkg["source"]
         if source is None:
+            if name not in OPENERS and any(
+                d["name"] == "odo-untrusted" for d in pkg["dependencies"]
+            ):
+                errors.append(f"{name}: depends on odo-untrusted, which only a core's face may open")
             if pkg["id"] not in members:
                 errors.append(f"{name}: path dependency outside the workspace")
             continue

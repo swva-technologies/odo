@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.2`
+**Version:** `0.1.3`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -39,6 +39,8 @@ subvert its own monitor into misusing the authority it holds.
 |---|---|---|---|
 | Typed identifiers, errors | `odo-types` | `Odo.Prelude` | present |
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
+| Data-abort syndrome decoder | `odo-core-decode` | `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Decode` | proved, linked and measured |
+| Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Runtime (entry, panic, kernel ABI) | `odo-rt` | — | planned, VM10 |
 | Monitor | `odo-vmm` | — | planned, VM12 |
@@ -47,9 +49,9 @@ Every component that decides on guest-controlled input is a **proved core**,
 written in Lean and linked into the Rust components: a specification
 (`Odo/Spec/`), the core itself (`Odo/Core/`), a proof that it meets the
 specification (`Odo/Refinement/`) and a thin safe Rust face
-(`rust/odo-core-*`).  VM2 builds and measures the first one.
+(`rust/odo-core-*`).
 
-Exit decode, the virtual GIC, virtqueues, device backends and the
+The rest of exit decode, the virtual GIC, virtqueues, device backends and the
 system manifest are planned as further proved cores; the schedule is the
 WS-VM plan in `docs/planning/`.
 
@@ -63,17 +65,45 @@ Regions are pairwise disjoint (`Disjoint`), so an address lies in at most one
 (`Disjoint.address_unique`); `insert` appends a region only if
 it overlaps none present, and `insert_preserves_disjoint` proves the
 invariant is kept.  The core that implements the map, with its fixed capacity,
-is written once VM2 has settled how cores are built.
+is still to come.
 
-## 4. Assurance
+## 4. Proved cores
+
+**The decoder.**  `Odo.Spec.Decode.decode` says what a syndrome register means
+when a guest takes a data abort: the access the instruction made (width, sign
+extension, register, ordering) when the syndrome describes it, its direction,
+and why it faulted.  It is stated field by field against the Arm manual.
+`Odo.Core.Decode.decode` is the code that runs, and `decode_eq_spec` proves the
+two agree on all 2^64 inputs.
+
+**How a core is linked.**  A core takes and returns machine words.  Its crate's
+build script has Lake compile the Lean module to C, compiles that with the C
+compiler in Lean's own toolchain, and links the result alone.  That link fails
+if the core refers to anything outside itself, so a core cannot reach Lean's
+allocator, and it fails if the core reads a constant that only Lean's module
+initialiser would set.  The Rust declaration and a C assertion on the function
+are made from one signature.
+
+**What a call costs.**  On an emulated Cortex-A76 with exact instruction
+counting, a call to the linked decoder, with its answer unpacked, takes 44.0
+instructions, against 34.8 for the same decoder written directly in Rust.  The
+budget is 16 instructions over the direct form, and Tier 3 fails above it.
+
+**Untrusted values.**  What a guest or another domain chose has the type
+`Untrusted<T>`.  It has no comparison, arithmetic, conversion or formatting,
+and only a core's Rust face can take its content out.
+
+## 5. Assurance
 
 - Lean: no `sorry`; no axioms beyond `propext`, `Classical.choice`,
   `Quot.sound` (`tests/AxiomAudit.lean`).
 - Lean: specifications do not import the code they specify, and only
   `Odo.System` reaches the kernel (`tests/ModuleAudit.lean`); every theorem a
   public claim cites is restated in `tests/TheoremSurface.lean`.
-- Rust: no `unsafe` (the runtime crate will be the one exception); no
-  third-party crates; no allocation in any crate today, and none on a guest exit or an
-  I/O path by design (D18); overflow checks in release builds.
+- Rust: `unsafe` only to declare a linked core and in the bare-metal test
+  program (the runtime crate will be the other exception); no
+  third-party crates; no library or program refers to Rust's allocator
+  (`scripts/check_no_allocation.py`), and a guest exit and an I/O path
+  allocate nothing by design (D18); overflow checks in release builds.
 
 Claims and their evidence are indexed in `docs/CLAIM_EVIDENCE_INDEX.md`.

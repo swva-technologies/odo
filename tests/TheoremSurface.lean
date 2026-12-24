@@ -42,6 +42,19 @@ example : Disjoint [] := List.Pairwise.nil
 example {rs rs' : List Region} {r : Region} (hd : Disjoint rs) (h : insert rs r = .ok rs') :
     Disjoint rs' := insert_preserves_disjoint hd h
 
+-- The decoder that runs answers as the specification does, on every syndrome.
+example (esr : UInt64) : Refinement.Decode.unpack (Core.Decode.decode esr) =
+    Spec.Decode.decode esr := Refinement.Decode.decode_eq_spec esr
+
+-- It ignores every bit the specification does not name, 63:32 among them.
+example (esr : UInt64) : Core.Decode.decode (esr &&& 0xfdffc1ff) = Core.Decode.decode esr :=
+  Refinement.Decode.decode_ignores esr
+
+-- A decoded access names one of the 32 registers.
+example {esr : UInt64} {d : Spec.Decode.DataAbort} {a : Spec.Decode.Access}
+    (h : Spec.Decode.decode esr = some d) (ha : d.access = some a) : a.register < 32 :=
+  Spec.Decode.decode_register_lt h ha
+
 -- A seLe4n thread backs at most one vCPU.
 example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}
     {t : SeLe4n.ThreadId} (hv : a.vcpuThreads[v.val.toNat]? = some t)

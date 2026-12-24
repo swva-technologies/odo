@@ -24,7 +24,7 @@ into `.lake/packages/`.
 | `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, file names, shellcheck, rustfmt |
 | `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
 | `test_tier2_tests.sh` | 2 | `cargo test`, `test_gates.py` |
-| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU |
 | `test_fast.sh` | 0–1 | |
 | `test_smoke.sh` | 0–2 | minimum before a PR |
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
@@ -44,8 +44,17 @@ the tree and requires the gate to report it.  A new gate gets a case in its
    cites in `tests/TheoremSurface.lean`, and add the component to
    `docs/spec/ODO_SPEC.md` §2.
 3. The core, `Odo/Core/Foo.lean`, its proof, `Odo/Refinement/Foo.lean`, and
-   its Rust face, `rust/odo-core-foo`, follow the form VM2 of the plan
-   settles.  Do not write a core before then.
+   its Rust face, `rust/odo-core-foo`.  Follow `Decode`: the core exports one
+   function on machine words, and the face's `build.rs` compiles it, links it
+   alone and declares it.  Add the face to `OPENERS` in
+   `scripts/check_dependency_policy.py`.
+4. `tests/FooVectors.lean`: chosen and pseudo-random inputs with the
+   specification's answers.  Add it to `OdoAudit` in `lakefile.toml`, and add
+   its replay and its instruction budget to `rust/odo-core-image`.
+
+Building the Rust workspace needs the Lean toolchain, because the faces' build
+scripts run Lake.  Tier 3 needs `qemu-system-aarch64` (Debian and Ubuntu:
+`qemu-system-arm`).
 
 ## 4. Bumping seLe4n
 

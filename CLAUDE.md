@@ -8,7 +8,7 @@
 Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
 and formalized in Lean 4, focused on security and performance.  It runs as a
 seLe4n userspace component.  First hardware target: Raspberry Pi 5.
-Lean 4.28.0 toolchain, Lake build system, version 0.1.2.
+Lean 4.28.0 toolchain, Lake build system, version 0.1.3.
 
 > The line above is a version site (`scripts/version_sync.py`); keep the
 > phrase `Lake build system, version <x.y.z>` intact on one line.
@@ -49,7 +49,7 @@ source ~/.elan/env && lake build                  # Lean default targets
 (cd rust && cargo build --workspace)              # Rust, host
 ./scripts/test_fast.sh          # Tier 0+1: hygiene + build + axiom audit
 ./scripts/test_smoke.sh         # Tier 0-2: + tests, and the gates' own tests
-./scripts/test_full.sh          # Tier 0-3: + aarch64 target build
+./scripts/test_full.sh          # Tier 0-3: + aarch64 build, run under QEMU
 ```
 
 - Run at least `test_smoke.sh` before any PR; `test_full.sh` after any change
@@ -74,18 +74,26 @@ source ~/.elan/env && lake build                  # Lean default targets
   specification, and `rust/odo-core-<x>` is only its safe Rust face.  Never
   write a second implementation of a core in Rust, or a hand-written Lean
   model of Rust code.
-- **No core before the pilot.**  The plan builds, links and measures one core
-  first; until it confirms D2, a component stops at its specification.
-- **A core allocates nothing** and is total on every input.
+- **A core stands alone.**  It takes and returns machine words, is total on
+  every input and allocates nothing.  Its crate's `build.rs` links it by
+  itself and fails if it refers to any other symbol or reads a constant that
+  Lean's module initialiser sets (make such a definition `@[inline]`).
+- **A core comes with vectors.**  `tests/<X>Vectors.lean` prints the
+  specification's answers, and `odo-core-image` replays them against the
+  linked code on the host and on the target, within an instruction budget.
 - **Only `Odo.System` imports seLe4n.**  Keep `Odo` kernel-independent.
 - `autoImplicit` is off and every public declaration has a docstring.
 
 ## Rust
 
-- **`unsafe` will live only in the runtime crate, `odo-rt`,** which does not
-  exist yet.  The workspace denies `unsafe_code`; every `unsafe` block there
-  will carry a `// SAFETY:` comment.  Every other crate adds
-  `#![forbid(unsafe_code)]` unless it must call a linked core.
+- **`unsafe` lives in three places only**: a core's Rust face, to declare the
+  linked function; `odo-core-image`, the bare-metal test program; and the
+  runtime crate `odo-rt`, which does not exist yet.  The workspace denies
+  `unsafe_code`, every `unsafe` block carries a `// SAFETY:` comment, and every
+  other crate adds `#![forbid(unsafe_code)]`.
+- **What a guest or another domain chose is `Untrusted<T>`** (from
+  `odo-types`).  Only a core's Rust face may depend on `odo-untrusted` and open
+  one; the dependency gate lists them.
 - **No panics on guest-controlled data.**  Return `Result<_, OdoError>`;
   use `checked_*` arithmetic and `TryFrom`; `unwrap` is denied outside tests.
   Release builds keep overflow checks on.
