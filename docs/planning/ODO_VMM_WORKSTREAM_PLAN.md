@@ -15,8 +15,9 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D20 (§4), **all decided by the owner**: D1–D17 on
-> 2026-11-30, D18–D20 (memory) on 2026-12-23.
+> **Decisions**: D1–D21 (§4), **all decided by the owner**: D1–D17 on
+> 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) on
+> 2026-12-24.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -319,6 +320,21 @@ Reopening one changes the rows that cite it.
   of them, so 4 KiB frames cannot give all guests together 256 MiB. 2 MiB
   frames move from VM19 to VM6; 1 GiB blocks stay in VM19. *Changes:* VM6.11
   to VM6.13, VM19.2.
+- **D21. One isolation theorem, down to the kernel.** *Decided by the owner
+  (2026-12-24):* VM isolation (T6) is **one Lean theorem** that runs from the
+  manifest to the kernel's own transitions, through the memory each VM is
+  given, and applies seLe4n's and Topomalloc's theorems directly. Its states
+  are seLe4n's `SystemState`, its steps are seLe4n's steps, and what a VM
+  observes is seLe4n's `lowEquivalent`. Odo restates no kernel type and assumes
+  no kernel property: whatever T6 needs of the kernel is a seLe4n theorem its
+  proof applies, and one that is missing is proved in seLe4n (X9), never taken
+  as a hypothesis in Odo. The hypotheses left are the named hardware contracts.
+  The allocator is inside the theorem (the owner's second message, same day):
+  that two VMs' memory is disjoint is concluded from Topomalloc's theorems
+  about the cores that run, and is not assumed. *Alternative:* an abstract
+  kernel interface in Odo that seLe4n is separately shown to meet, which leaves
+  a second kernel model that can drift from the first. *Changes:* VM11.11,
+  VM20.2, and the memory plan's §4.5, MM2.6 and Y7.
 
 ## 5. Architecture
 
@@ -380,8 +396,11 @@ closes it. All are zero-`sorry`, zero-`axiom`.
   channels. *VM11.*
 - **T6. VM isolation (Odo over seLe4n).** For two VMs in domains with no
   declared flow, the observations of one are independent of the other's
-  behaviour, assuming each shared backend meets its specification. Composed
-  from T2, T5 and the backend specifications. *VM20.*
+  behaviour. One theorem over seLe4n's own state, steps and observation (D21),
+  its proof applying seLe4n's trace non-interference theorem (T2), Topomalloc's
+  allocator theorems (the memory plan's §4.5), T5 and the backends' refinement
+  theorems (T3). Its only hypotheses are a manifest the validator accepts and
+  the named hardware contracts. *Its native form VM11, whole VM20.*
 - **T7. Temporal isolation (Odo over seLe4n).** Each VCPU receives its
   configured budget in every period regardless of what other VMs do,
   inherited from seLe4n's `refill_window_bound`. *VM20.*
@@ -504,6 +523,7 @@ The milestones:
 | X5 | A Raspberry Pi 5 with a serial console, for the rows marked *track H* | VM4.7, VM4.9, VM21 | owner's |
 | X6 | seLe4n's Rust Lean runtime as a crate a user program can link (today it is a module of the kernel's HAL crate) | VM2.3 | not factored out (F8) |
 | X7 | Topomalloc's proved block tree, slot pool and region heap (D19) | MM1.3, then VM10, VM11, VM15 | not started; the memory plan's §6 lists each part |
+| X9 | Non-interference for the observer's own steps. seLe4n's `NonInterferenceTrace` admits only steps an observer cannot see; T6 follows two VMs that both run, so it also needs that a step the observer takes from two low-equivalent states ends in low-equivalent states, for every step, and that the facts each link of a trace asks for (`bindingLabelsEqual` among them) follow from the kernel's invariant | VM11.11 for native steps, VM20.2 for guest steps | partial: two-run theorems exist for some operations (the notification lend, the domain switch), and none composes them over a trace |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -701,6 +721,7 @@ May run beside VM4–VM9 (§6). Needs only the kernel as it is, plus X2.
 | VM11.8 | The initialiser gives up its authority and stops | VM11.7 | `initialiserHoldsNothing` in the final state | M |
 | VM11.9 | SHA-256 as a core (D13) | VM2 | `sha256_eq_spec`; the published test vectors | M |
 | VM11.10 | Negative manifests: for each conjunct of `wellFormed`, a manifest that breaks that relation and no other | VM11.3 | each is refused with that conjunct's refusal | M |
+| VM11.11 | T6 over native subjects (D21): two subjects of an accepted manifest with no declared flow between them, over any run of the kernel from the initialised state in which both take steps. It fixes T6's form while the kernel's hypervisor steps are still being designed. The two subjects' memory comes from the grants, so its disjointness is Topomalloc's theorem carried through `bootGrants_refine` | VM11.6, MM2.6, MM3.4, X9 | `subjectIsolation`, stated over seLe4n's `SystemState` and `lowEquivalent`; an audit over the compiled proof fails if it does not reach seLe4n's trace theorem and Topomalloc's disjointness theorem, or if a hypothesis is not on its named list | L |
 
 ### VM12 — The monitor core (`Odo`)
 
@@ -830,7 +851,7 @@ the measurement that justifies it.
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
 | VM20.1 | The backend assumptions T6 needs, each stated as a specification the backend's core is already proved against | VM19 | no assumption of T6 is unproved except the named hardware contracts | M |
-| VM20.2 | T6: VM isolation, composed from T2, T5 and VM20.1 | VM20.1 | `vmIsolation`, no `sorry`, no `axiom` | L |
+| VM20.2 | T6, whole (D21): `subjectIsolation` extended to guest steps, virtual interrupts and shared backends, over VMs created and destroyed at run time (MM6.2) and a shared backend's per-client pools (MM4.4), in one theorem from an accepted manifest to seLe4n's transitions | VM11.11, VM20.1, MM4.4, MM6.3, X9 | `vmIsolation`, no `sorry`, no `axiom`; VM11.11's audit covers it, and the only hypotheses on its list are the manifest's acceptance and the hardware contracts | L |
 | VM20.3 | T7: temporal isolation, from `refill_window_bound` and the manifest's admissibility | VM20.1 | `vcpuReceivesBudget` | M |
 | VM20.4 | Adversarial campaign: the in-tree generators of VM2.5 and VM15.8 extended to every core and to a whole monitor driven by a hostile guest model, run nightly | VM20.1 | each core has run a stated number of cases with the specification as oracle | L |
 | VM20.5 | Fault injection: each component of §5.1 is killed and corrupted in turn | VM20.1 | the observed damage is within that component's row of the trust table | M |
@@ -861,7 +882,7 @@ the measurement that justifies it.
 | No SMMU (F5) | passthrough of mastering devices is unsafe or impossible | decided early by VM4.9; both branches of D12 are planned; nothing before VM17 depends on the answer |
 | The emulator differs from the board | gates pass and the board fails | VM4 tests the emulator against the architecture first; VM21 runs every gate on the board |
 | RP1 emulation arrives late (X4) | no emulated uplink or RP1 passthrough | **M4** does not need it; the rows that do are marked and may be registered as debt |
-| Composing T6 over shared backends proves harder than its parts | **M5** slips | T5 is closed early (VM11), backends are specified from VM15, and VM20.1 collects the assumptions before the composition starts |
+| Composing T6 over shared backends proves harder than its parts | **M5** slips | T5 and T6's native form are closed early (VM11), backends are specified from VM15, and VM20.1 collects the assumptions before the composition starts |
 | Zero dependencies means writing ELF, device-tree, virtio and SHA-256 code in tree | more code to own | each is restricted to what Odo uses and is a proved core; this is the cost D17 chooses knowingly |
 
 ## 10. How a row is worked
@@ -890,8 +911,8 @@ These apply to every row, in whichever repository it lands.
 |------|--------|------|
 | `rpi5_machine` | VM4 | 9 |
 | `seLe4n` | VM5–VM9 | 57 |
-| `Odo` | VM1–VM3, VM10–VM21 | 134 |
-| **Total** | 21 | 200 |
+| `Odo` | VM1–VM3, VM10–VM21 | 135 |
+| **Total** | 21 | 201 |
 
 Kernel rows inside Odo-homed phases (VM19.2–VM19.4) land in seLe4n and are
 counted with their phase. The memory plan's rows are its own. The counts are those of this revision; a split
