@@ -1,0 +1,561 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+/-
+  Odo - a verified virtual machine monitor for the seLe4n microkernel.
+  Copyright (C) 2026  Adam Hall
+  This program comes with ABSOLUTELY NO WARRANTY.
+  This is free software, and you are welcome to redistribute it
+  under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
+-/
+
+import Odo.Core.Manifest
+import Odo.Spec.Manifest
+
+/-!
+# The manifest: the validator meets its specification
+
+One theorem per kind of row says that the core's function answers as the
+specification's step does.  `validate` is the loop that `rust/odo-core-manifest`
+runs over them, and `validate_eq_spec` says that it answers as
+`Odo.Spec.Manifest.read` does on every sequence of words.
+-/
+
+namespace Odo.Refinement.Manifest
+
+open Odo.Spec.Manifest
+
+/-- The core's word `w` says what the specification does: the same number, or
+the same refusal. -/
+def Agrees (w : UInt64) : Except Refusal Nat → Prop
+  | .ok n => w.toNat = n ∧ n < 2 ^ 63
+  | .error r => w.toNat = 2 ^ 63 + r.code
+
+/-- A condition of the core and the specification's. -/
+theorem need_agrees {c : Bool} {p : Prop} [Decidable p] {r : Refusal} {code w : UInt64}
+    {x : Except Refusal Nat} (hc : c = true ↔ p) (hr : code.toNat = r.code)
+    (h : p → Agrees w x) : Agrees (Core.Manifest.need c code w) (need p r x) := by
+  have hl : r.code < 100 := by cases r <;> decide
+  unfold Core.Manifest.need need
+  by_cases hp : p
+  · simp [hc.mpr hp, hp, h hp]
+  · have : c = false := by simpa [← hc] using hp
+    simp only [this, hp, if_false, Bool.false_eq_true, Agrees, Core.Manifest.refuse,
+      UInt64.toNat_add, hr]
+    show (9223372036854775808 + r.code) % 18446744073709551616 = _
+    omega
+
+/-- Closes the goal that the core's number is the specification's. -/
+macro "agree" : tactic => `(tactic| first
+  | rfl
+  | (simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, ne_eq,
+      Bool.not_eq_true', decide_eq_true_eq, UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le,
+      ← UInt64.toNat_inj, UInt64.toNat_ofNat, UInt64.reduceToNat, *] <;> omega))
+
+/-- **Refinement**, for a domain. -/
+theorem domain_agrees (m : Manifest) (n c : UInt64) (d : Domain)
+    (hn : n.toNat = m.domains.length) (hl : n.toNat ≤ 32) :
+    Agrees (Core.Manifest.domain n d.label d.reach) (m.domain c.toNat d) := by
+  refine need_agrees (by agree) rfl fun _ => need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
+  rw [beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_shiftRight, Nat.mod_eq_of_lt (by omega),
+    Nat.shiftRight_eq_div_pow, hn]
+  show _ / _ = 0 ↔ _
+  rw [Nat.div_eq_zero_iff_lt (Nat.two_pow_pos _)]
+
+/-- The core's test of a declared flow is the specification's. -/
+theorem reaches_eq (d : Domain) (j : UInt64) (hj : j.toNat < 64) :
+    ((d.reach >>> j) &&& 1 == 1) = d.reaches j.toNat := by
+  rw [Bool.eq_iff_iff, beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_and,
+    UInt64.toNat_shiftRight, Nat.mod_eq_of_lt hj]
+  show _ &&& 1 = 1 ↔ _
+  rw [Nat.and_one_is_mod, Domain.reaches, Nat.testBit_eq_decide_div_mod_eq,
+    Nat.shiftRight_eq_div_pow, decide_eq_true_eq]
+
+/-- **Refinement**, for a pair of domains. -/
+theorem flow_agrees (a b : Domain) (c j : UInt64) (hj : j.toNat < 64) :
+    Agrees (Core.Manifest.flow a.label a.reach j b.label) (flow c.toNat (a, b, j.toNat)) := by
+  unfold Core.Manifest.flow
+  simp only [reaches_eq a j hj]
+  exact need_agrees (by simp [Core.Manifest.flowsTo, flowsTo]; grind) rfl fun _ =>
+    need_agrees (by simp [Core.Manifest.flowsTo, flowsTo]; grind) rfl fun _ => ⟨rfl, by decide⟩
+
+/-- One more than a small word. -/
+theorem succ_toNat {a : UInt64} (h : a.toNat < 2 ^ 32) : (a + 1).toNat = a.toNat + 1 := by
+  rw [UInt64.toNat_add]; show (_ + 1) % _ = _; omega
+
+/-- **Refinement**, for an image. -/
+theorem image_agrees (c : UInt64) (i : Image) :
+    Agrees (Core.Manifest.image c i.item) (image c.toNat i) :=
+  need_agrees (by agree) rfl fun h => ⟨succ_toNat (by omega), by omega⟩
+
+/-- The core's quotient is the specification's share. -/
+theorem share_toNat {r : Run} (h : r.Budgeted) :
+    ((r.budget * 1000 + r.period - 1) / r.period).toNat = r.share := by
+  obtain ⟨h1, h2, h3⟩ := h
+  have a : (r.budget * 1000).toNat = r.budget.toNat * 1000 := by
+    rw [UInt64.toNat_mul]; show _ * 1000 % _ = _; omega
+  have b : (r.budget * 1000 + r.period).toNat = r.budget.toNat * 1000 + r.period.toNat := by
+    rw [UInt64.toNat_add, a]; omega
+  rw [UInt64.toNat_div, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+    rw [b]; show 1 ≤ _; omega)), b]
+  unfold Run.share
+  rw [if_neg (by omega)]
+  rfl
+
+/-- **Refinement**, for what something is given to run with. -/
+theorem run_agrees (c : UInt64) (r : Run) :
+    Agrees (Core.Manifest.run c r.core r.priority r.budget r.period) (run c.toNat r) := by
+  refine need_agrees (by unfold Run.Placed; agree) rfl fun _ =>
+    need_agrees (by unfold Run.Budgeted; agree) rfl fun h => ?_
+  have hs := share_toNat h
+  have key : (decide (c ≤ 1000) && decide ((r.budget * 1000 + r.period - 1) / r.period ≤
+      1000 - c)) = true ↔ c.toNat + r.share ≤ 1000 := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    constructor
+    · rintro ⟨h1, h2⟩
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h1, hs] at h2
+      rw [UInt64.le_iff_toNat_le] at h1
+      change _ ≤ 1000 at h1; change _ ≤ 1000 - _ at h2; omega
+    · intro h'
+      have h1 : c ≤ 1000 := UInt64.le_iff_toNat_le.mpr (by show _ ≤ 1000; omega)
+      refine ⟨h1, ?_⟩
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h1, hs]
+      show _ ≤ 1000 - _; omega
+  exact need_agrees key rfl fun h' =>
+    ⟨by rw [UInt64.toNat_add, hs]; omega, by omega⟩
+
+/-- **Refinement**, for a program. -/
+theorem program_agrees (m : Manifest) (c nd ni : UInt64) (p : Program)
+    (hd : nd.toNat = m.domains.length) (hi : ni.toNat = m.images.length) :
+    Agrees (Core.Manifest.program c nd ni p.domain p.image p.run.core p.run.priority
+      p.run.budget p.run.period) (m.program c.toNat p) :=
+  need_agrees (by agree) rfl fun _ => need_agrees (by agree) rfl fun _ => run_agrees c p.run
+
+/-- **Refinement**, for a machine. -/
+theorem machine_agrees (m : Manifest) (c np ni : UInt64) (k : Machine)
+    (hp : np.toNat = m.programs.length) (hi : ni.toNat = m.images.length)
+    (hl : np.toNat ≤ 256) :
+    Agrees (Core.Manifest.machine c np ni k.monitor k.image k.flags) (m.machine c.toNat k) :=
+  need_agrees (by agree) rfl fun _ => need_agrees (by agree) rfl fun _ =>
+    need_agrees (by agree) rfl fun _ => need_agrees (by agree) rfl fun _ =>
+      ⟨succ_toNat (by omega), by omega⟩
+
+/-- **Refinement**, for a virtual CPU. -/
+theorem vcpu_agrees (m : Manifest) (c nk : UInt64) (v : Vcpu)
+    (hk : nk.toNat = m.machines.length) :
+    Agrees (Core.Manifest.vcpu c nk v.machine v.run.core v.run.priority v.run.budget
+      v.run.period) (m.vcpu c.toNat v) :=
+  need_agrees (by agree) rfl fun _ => run_agrees c v.run
+
+/-- **Refinement**, for an owner. -/
+theorem owned_agrees (m : Manifest) (np nk g o w : UInt64) (x : Except Refusal Nat)
+    (hp : np.toNat = m.programs.length) (hk : nk.toNat = m.machines.length)
+    (h : m.Owned g o → Agrees w x) :
+    Agrees (Core.Manifest.owned np nk g o w) (m.owned g o x) :=
+  need_agrees (by agree) rfl fun h1 => need_agrees (by simp [UInt64.lt_iff_toNat_lt, hp]; grind) rfl
+    fun h2 => need_agrees (by simp [UInt64.lt_iff_toNat_lt, hk]; grind) rfl fun h3 =>
+      h ⟨h1, h2, h3⟩
+
+/-- A word's low twelve bits are clear when it is a whole number of pages. -/
+theorem page_iff (a : UInt64) : a &&& 0xfff = 0 ↔ a.toNat % pageSize = 0 := by
+  rw [← UInt64.toNat_inj, UInt64.toNat_and]
+  exact iff_of_eq (congrArg (· = 0) (Nat.and_two_pow_sub_one_eq_mod _ 12))
+
+/-- **Refinement**, for a region. -/
+theorem region_agrees (m : Manifest) (c np nk : UInt64) (r : Region)
+    (hp : np.toNat = m.programs.length) (hk : nk.toNat = m.machines.length) :
+    Agrees (Core.Manifest.region c np nk r.base r.length r.use r.guest r.owner)
+      (m.region c.toNat r) := by
+  refine need_agrees (by agree) rfl fun _ => owned_agrees m _ _ _ _ _ _ hp hk fun _ =>
+    need_agrees ?_ rfl fun h => ?_
+  · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, page_iff, Region.Shaped,
+      Region.endOffset, UInt64.lt_iff_toNat_lt]
+    constructor
+    · rintro ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h4] at h5
+      rw [UInt64.le_iff_toNat_le] at h4
+      change _ ≤ 1099511627776 at h4; change _ ≤ 1099511627776 - _ at h5
+      exact ⟨h1, h2, h3, by omega⟩
+    · rintro ⟨h1, h2, h3, h4⟩
+      have h5 : r.length ≤ 0x10000000000 :=
+        UInt64.le_iff_toNat_le.mpr (by show _ ≤ 1099511627776; omega)
+      refine ⟨⟨⟨⟨h1, h2⟩, h3⟩, h5⟩, ?_⟩
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h5]
+      show _ ≤ 1099511627776 - _; omega
+  · have := h.2.2.2
+    unfold Region.endOffset at this
+    exact need_agrees (by agree) rfl fun _ => need_agrees (by simp; grind) rfl fun _ =>
+      ⟨by rw [UInt64.toNat_add]; unfold Region.endOffset; omega, by unfold Region.endOffset; omega⟩
+
+/-- The flags of the machine that owns a region, or 0. -/
+def flagsOf (m : Manifest) (r : Region) : UInt64 :=
+  if r.guest = 1 then ((m.machines[r.owner.toNat]?).map (·.flags)).getD 0 else 0
+
+/-- The core's test of whether a region may be shared is the specification's. -/
+theorem shareable_iff (m : Manifest) (r : Region) :
+    (r.use == 1 || (r.use == 0 && r.guest == 1 && flagsOf m r &&& 2 == 2)) = true ↔
+      m.Shareable r := by
+  unfold flagsOf Manifest.Shareable Machine.exposed
+  cases h : m.machines[r.owner.toNat]? with
+  | none => simp
+  | some k => simp; grind
+
+/-- **Refinement**, for a share. -/
+theorem share_agrees (m : Manifest) (c np nr : UInt64) (s : Share) (r : Region)
+    (hp : np.toNat = m.programs.length) (hr : nr.toNat = m.regions.length)
+    (hlp : np.toNat ≤ 256) (hlr : nr.toNat ≤ 256)
+    (hs : ∀ r', m.regions[s.region.toNat]? = some r' → r = r') :
+    Agrees (Core.Manifest.share c np nr s.region s.program s.write r.use r.guest (flagsOf m r)
+      (m.labelOf (m.keeper r.guest r.owner)) (m.labelOf s.program.toNat))
+      (m.share c.toNat s) := by
+  refine need_agrees (by agree) rfl fun h1 => need_agrees (by agree) rfl fun _ => ?_
+  cases h : m.regions[s.region.toNat]? with
+  | none =>
+    have : ¬ s.region < nr := by
+      rw [UInt64.lt_iff_toNat_lt, hr]; simpa using h
+    simp only [Core.Manifest.need, this, decide_false, Bool.false_eq_true, if_false]
+    exact rfl
+  | some r' =>
+    cases hs r' h
+    have h2 : s.region.toNat < nr.toNat := by
+      rw [hr]; exact (List.getElem?_eq_some_iff.mp h).1
+    have hk : (s.region * 256 + s.program).toNat = s.key := by
+      rw [UInt64.toNat_add, UInt64.toNat_mul]; unfold Share.key
+      show (_ * 256 % _ + _) % _ = _; omega
+    have hb : s.key < 2 ^ 32 := by unfold Share.key; omega
+    simp only [Core.Manifest.need, UInt64.lt_iff_toNat_lt, h2, decide_true, if_true]
+    refine need_agrees (by rw [decide_eq_true_eq, UInt64.le_iff_toNat_le, hk]) rfl fun _ =>
+      need_agrees (shareable_iff m r) rfl fun _ => need_agrees ?_ rfl fun _ =>
+        ⟨by rw [succ_toNat (by omega), hk], by omega⟩
+    simp [Core.Manifest.flowsTo, flowsTo, Share.Permitted]; grind
+
+/-- **Refinement**, for an interrupt. -/
+theorem interrupt_agrees (m : Manifest) (c np nk : UInt64) (i : Interrupt)
+    (hp : np.toNat = m.programs.length) (hk : nk.toNat = m.machines.length) :
+    Agrees (Core.Manifest.interrupt c np nk i.number i.guest i.owner) (m.interrupt c.toNat i) :=
+  need_agrees (by agree) rfl fun h => need_agrees (by agree) rfl fun _ =>
+    owned_agrees m _ _ _ _ _ _ hp hk fun _ => ⟨succ_toNat (by omega), by omega⟩
+
+/-- **Refinement**, for a channel. -/
+theorem channel_agrees (m : Manifest) (c np : UInt64) (x : Channel)
+    (hp : np.toNat = m.programs.length) (hl : np.toNat ≤ 256) :
+    Agrees (Core.Manifest.channel c np x.source x.target x.signal (m.labelOf x.source.toNat)
+      (m.labelOf x.target.toNat)) (m.channel c.toNat x) := by
+  refine need_agrees (by agree) rfl fun h1 => need_agrees (by agree) rfl fun h2 =>
+    need_agrees (by simp) rfl fun _ => ?_
+  have hk : ((x.source * 256 + x.target) * 2 + x.signal).toNat = x.key := by
+    rw [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_add, UInt64.toNat_mul]
+    unfold Channel.key
+    show (((_ * 256 % _ + _) % _) * 2 % _ + _) % _ = _; omega
+  have hb : x.key < 2 ^ 32 := by unfold Channel.key; omega
+  refine need_agrees (by rw [decide_eq_true_eq, UInt64.le_iff_toNat_le, hk]) rfl fun _ =>
+    need_agrees ?_ rfl fun _ => ⟨by rw [succ_toNat (by omega), hk], by omega⟩
+  unfold Channel.Permitted
+  by_cases h : x.signal = 1 <;> simp [h, Core.Manifest.flowsTo, flowsTo]
+
+/-! ## The loops -/
+
+/-- Goes on unless the answer so far is a refusal. -/
+def andThen (w : UInt64) (next : UInt64 → UInt64) : UInt64 :=
+  if w < 0x8000000000000000 then next w else w
+
+/-- Runs a step over rows, each starting from what the one before it left. -/
+def pass {α : Type} (step : UInt64 → α → UInt64) : UInt64 → List α → UInt64
+  | c, [] => c
+  | c, x :: xs => andThen (step c x) fun n => pass step n xs
+
+/-- The validator.  `rust/odo-core-manifest` runs the same loops, and reads each
+row's words as `Odo.Spec.Manifest.table` does. -/
+def validate (words : List UInt64) : UInt64 :=
+  let length := UInt64.ofNat words.length
+  let count := fun t => wordAt words (t + 1)
+  let m := tables words
+  andThen (Core.Manifest.begin (wordAt words 0) length) fun first =>
+  andThen (pass (fun a t => Core.Manifest.table (UInt64.ofNat t) a (count t) length) first
+    (List.range 9)) fun _ =>
+  andThen (pass (fun _ d => Core.Manifest.domain (count 0) d.label d.reach) 0 m.domains) fun _ =>
+  andThen (pass (fun _ x => Core.Manifest.flow x.1.label x.1.reach (UInt64.ofNat x.2.2)
+    x.2.1.label) 0 m.pairs) fun _ =>
+  andThen (pass (fun c i => Core.Manifest.image c i.item) 0 m.images) fun _ =>
+  andThen (pass (fun c p => Core.Manifest.program c (count 0) (count 1) p.domain p.image
+    p.run.core p.run.priority p.run.budget p.run.period) 0 m.programs) fun used =>
+  andThen (pass (fun c k => Core.Manifest.machine c (count 2) (count 1) k.monitor k.image
+    k.flags) 0 m.machines) fun _ =>
+  andThen (pass (fun c v => Core.Manifest.vcpu c (count 3) v.machine v.run.core v.run.priority
+    v.run.budget v.run.period) used m.vcpus) fun used =>
+  andThen (pass (fun c r => Core.Manifest.region c (count 2) (count 3) r.base r.length r.use
+    r.guest r.owner) 0 m.regions) fun _ =>
+  andThen (pass (fun c s =>
+    let r := (m.regions[s.region.toNat]?).getD ⟨0, 0, 0, 0, 0⟩
+    Core.Manifest.share c (count 2) (count 5) s.region s.program s.write r.use r.guest
+      (flagsOf m r) (m.labelOf (m.keeper r.guest r.owner)) (m.labelOf s.program.toNat))
+    0 m.shares) fun _ =>
+  andThen (pass (fun c i => Core.Manifest.interrupt c (count 2) (count 3) i.number i.guest
+    i.owner) 0 m.interrupts) fun _ =>
+  andThen (pass (fun c x => Core.Manifest.channel c (count 2) x.source x.target x.signal
+    (m.labelOf x.source.toNat) (m.labelOf x.target.toNat)) 0 m.channels) fun _ => used
+
+/-- Going on agrees with going on. -/
+theorem andThen_agrees {w : UInt64} {x : Except Refusal Nat} {f : UInt64 → UInt64}
+    {g : Nat → Except Refusal Nat} (h : Agrees w x)
+    (hf : w.toNat < 2 ^ 63 → x = .ok w.toNat → Agrees (f w) (g w.toNat)) :
+    Agrees (andThen w f) (x >>= g) := by
+  unfold andThen
+  cases x with
+  | ok n =>
+    obtain ⟨rfl, hn⟩ := h
+    rw [if_pos (UInt64.lt_iff_toNat_lt.mpr hn)]
+    exact hf hn rfl
+  | error r =>
+    have hw : w.toNat = 2 ^ 63 + r.code := h
+    rw [if_neg (by rw [UInt64.lt_iff_toNat_lt, hw]; show ¬ _ < 2 ^ 63; omega)]
+    exact h
+
+/-- A pass agrees when each step does. -/
+theorem pass_agrees {α : Type} {step : UInt64 → α → UInt64} {s : Nat → α → Except Refusal Nat}
+    (xs : List α) (c : UInt64) (hc : c.toNat < 2 ^ 63)
+    (h : ∀ c, ∀ x ∈ xs, Agrees (step c x) (s c.toNat x)) :
+    Agrees (pass step c xs) (xs.foldlM s c.toNat) := by
+  induction xs generalizing c with
+  | nil => exact ⟨rfl, hc⟩
+  | cons x xs ih =>
+    exact andThen_agrees (h c x (.head _)) fun hn _ => ih _ hn fun c y hy => h c y (.tail _ hy)
+
+/-- The last word a table may end at, if it is within its limit. -/
+theorem width_mul_le {t n : Nat} (ht : t < 9) (h : n ≤ limits.getD t 0) :
+    widths.getD t 0 * n ≤ 1280 := by
+  have : t = 0 ∨ t = 1 ∨ t = 2 ∨ t = 3 ∨ t = 4 ∨ t = 5 ∨ t = 6 ∨ t = 7 ∨ t = 8 := by omega
+  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    simp [widths, limits] at * <;> omega
+
+/-- Two choices with equivalent conditions and equal answers. -/
+theorem ite_of_iff {p q : Prop} [Decidable p] [Decidable q] {a b c : UInt64} (h : p ↔ q)
+    (hab : a = b) : (if p then a else c) = if q then b else c := by
+  subst hab
+  by_cases hq : q
+  · rw [if_pos hq, if_pos (h.mpr hq)]
+  · rw [if_neg hq, if_neg (fun hp => hq (h.mp hp))]
+
+/-- What the core asks of one table. -/
+theorem table_eq {t : Nat} (ht : t < 9) (a n l : UInt64) :
+    Core.Manifest.table (UInt64.ofNat t) a n l =
+      if n.toNat ≤ limits.getD t 0 ∧ l.toNat < 2 ^ 32 ∧ a.toNat ≤ l.toNat ∧
+          a.toNat + widths.getD t 0 * n.toNat ≤ l.toNat ∧
+          (t = 8 → a.toNat + widths.getD t 0 * n.toNat = l.toNat) then
+        UInt64.ofNat (a.toNat + widths.getD t 0 * n.toNat)
+      else 0x8000000000000001 := by
+  have hw : (Core.Manifest.width (UInt64.ofNat t)).toNat = widths.getD t 0 ∧
+      (Core.Manifest.limit (UInt64.ofNat t)).toNat = limits.getD t 0 ∧
+      UInt64.ofNat t < 9 ∧ (UInt64.ofNat t ≠ 8 ↔ t ≠ 8) := by
+    have : ∀ t : Fin 9, (Core.Manifest.width (UInt64.ofNat t)).toNat = widths.getD t 0 ∧
+      (Core.Manifest.limit (UInt64.ofNat t)).toNat = limits.getD t 0 ∧
+      UInt64.ofNat t < 9 ∧ (UInt64.ofNat t ≠ 8 ↔ t.val ≠ 8) := by decide
+    exact this ⟨t, ht⟩
+  obtain ⟨w1, w2, w3, w4⟩ := hw
+  by_cases hn : n.toNat ≤ limits.getD t 0 ∧ a.toNat ≤ l.toNat
+  · have hm := width_mul_le ht hn.1
+    have hp : (Core.Manifest.width (UInt64.ofNat t) * n).toNat = widths.getD t 0 * n.toNat := by
+      rw [UInt64.toNat_mul, w1]; omega
+    have hs := UInt64.toNat_sub_of_le l a (UInt64.le_iff_toNat_le.mpr hn.2)
+    have hl := l.toNat_lt
+    unfold Core.Manifest.table Core.Manifest.need
+    refine ite_of_iff ?_ ?_
+    · simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, beq_iff_eq,
+        w3, w4, true_and, UInt64.le_iff_toNat_le, w2, hp, hs,
+        ← UInt64.toNat_inj, UInt64.lt_iff_toNat_lt]
+      show (((_ ∧ _ < 4294967296) ∧ _) ∧ _) ∧ _ ↔ _
+      omega
+    · rw [← UInt64.toNat_inj, UInt64.toNat_add, hp, UInt64.toNat_ofNat']
+  · rw [if_neg (by omega)]
+    unfold Core.Manifest.table Core.Manifest.need
+    refine if_neg ?_
+    simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, w2]
+    omega
+
+/-- A table starts no earlier than the one before it. -/
+theorem start_mono (words : List UInt64) {s t : Nat} (h : s ≤ t) :
+    start words s ≤ start words t := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | step _ ih => exact Nat.le_trans ih (Nat.le_add_right _ _)
+
+/-- From table `s` on, no table is too long and the last one ends the manifest. -/
+def Fits (words : List UInt64) (s : Nat) : Prop :=
+  (∀ t < 9, s ≤ t → rowCount words t ≤ limits.getD t 0) ∧ start words 9 = words.length
+
+/-- The loop over the tables, from table `s` on: it ends at the manifest's end or
+refuses the layout. -/
+theorem places_eq (words : List UInt64) (hl : words.length < 2 ^ 32) (k s : Nat) (a : UInt64)
+    (hs : s + k = 9) (hk : 0 < k) (ha : a.toNat = start words s) :
+    let w := pass (fun a t => Core.Manifest.table (UInt64.ofNat t) a (wordAt words (t + 1))
+        (UInt64.ofNat words.length)) a (List.range' s k)
+    (Fits words s → w = UInt64.ofNat words.length) ∧
+      (¬ Fits words s → w = 0x8000000000000001) := by
+  have hlen : (UInt64.ofNat words.length).toNat = words.length := by
+    rw [UInt64.toNat_ofNat']; omega
+  induction k generalizing s a with
+  | zero => omega
+  | succ k ih =>
+    rw [List.range'_succ]
+    simp only [pass]
+    rw [table_eq (by omega), hlen, ha]
+    have hr : (wordAt words (s + 1)).toNat = rowCount words s := rfl
+    have hst : start words s + widths.getD s 0 * rowCount words s = start words (s + 1) := rfl
+    rw [hr, hst]
+    have h9 := start_mono words (show s + 1 ≤ 9 by omega)
+    have h0 := start_mono words (show s ≤ s + 1 by omega)
+    by_cases hc : rowCount words s ≤ limits.getD s 0 ∧ start words (s + 1) ≤ words.length ∧
+        (s = 8 → start words (s + 1) = words.length)
+    · obtain ⟨c1, c2, c3⟩ := hc
+      rw [if_pos ⟨c1, hl, by omega, c2, c3⟩]
+      have hn : (UInt64.ofNat (start words (s + 1))).toNat = start words (s + 1) := by
+        rw [UInt64.toNat_ofNat']; omega
+      unfold andThen
+      rw [if_pos (by rw [UInt64.lt_iff_toNat_lt, hn]; show _ < 9223372036854775808; omega)]
+      cases k with
+      | zero =>
+        have h8 : s = 8 := by omega
+        subst h8
+        refine ⟨fun _ => by simp [pass, c3 rfl], fun h => absurd ⟨fun t h1 h2 => ?_, c3 rfl⟩ h⟩
+        have : t = 8 := by omega
+        subst this; exact c1
+      | succ k =>
+        have hf : Fits words s ↔ Fits words (s + 1) := by
+          refine and_congr_left fun _ => ⟨fun h t h1 h2 => h t h1 (by omega), fun h t h1 h2 => ?_⟩
+          rcases Nat.eq_or_lt_of_le h2 with rfl | h3
+          · exact c1
+          · exact h t h1 h3
+        rw [hf]
+        exact ih (s + 1) _ (by omega) (by omega) hn
+    · rw [if_neg (by rintro ⟨h1, _, _, h4, h5⟩; exact hc ⟨h1, h4, h5⟩)]
+      refine ⟨fun ⟨h1, h2⟩ => absurd ⟨h1 s (by omega) (Nat.le_refl _), by omega, ?_⟩ hc,
+        fun _ => rfl⟩
+      rintro rfl; exact h2
+
+/-- A manifest that is laid out is short. -/
+theorem LaidOut.length_lt {words : List UInt64} (h : LaidOut words) :
+    words.length < 2 ^ 32 := by
+  obtain ⟨_, h1, h2⟩ := h
+  have : ∀ t ≤ 9, start words t ≤ 10 + 1280 * t := by
+    intro t ht
+    induction t with
+    | zero => exact Nat.le_refl _
+    | succ t ih =>
+      have := ih (by omega)
+      have := width_mul_le (by omega) (h1 t (by omega))
+      simp only [start]; omega
+  have := this 9 (Nat.le_refl _)
+  omega
+
+/-- **The validator is the specification**: on every sequence of words it gives
+the budget or the refusal that `Odo.Spec.Manifest` gives. -/
+theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
+    Agrees (validate words)
+      (if LaidOut words then (tables words).check else .error .layout) := by
+  have hlen : (UInt64.ofNat words.length).toNat = words.length := by
+    rw [UInt64.toNat_ofNat']; omega
+  by_cases h : LaidOut words
+  · rw [if_pos h]
+    have hs := LaidOut.length_lt h
+    obtain ⟨h0, h1, h2⟩ := h
+    have h10 : 10 ≤ words.length := h2 ▸ start_mono words (Nat.zero_le 9)
+    have hp := (places_eq words hs 9 0 10 rfl (by decide) rfl).1 ⟨fun t ht _ => h1 t ht, h2⟩
+    rw [← List.range_eq_range'] at hp
+    have hb : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) = 10 := by
+      unfold Core.Manifest.begin Core.Manifest.need
+      refine if_pos ?_
+      rw [h0, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, hlen]
+      exact ⟨rfl, h10⟩
+    unfold validate
+    simp only [hb]
+    rw [andThen, if_pos (by decide), hp, andThen,
+      if_pos (by rw [UInt64.lt_iff_toNat_lt, hlen]; show _ < 9223372036854775808; omega)]
+    have c0 : (wordAt words 1).toNat ≤ 32 := h1 0 (by decide)
+    have c2 : (wordAt words 3).toNat ≤ 64 := h1 2 (by decide)
+    have c2' : (wordAt words 3).toNat ≤ 256 := by omega
+    have c5 : (wordAt words 6).toNat ≤ 256 := h1 5 (by decide)
+    have n0 : (wordAt words 1).toNat = (tables words).domains.length := by
+      simp [tables, table, rowCount]
+    have n1 : (wordAt words 2).toNat = (tables words).images.length := by
+      simp [tables, table, rowCount]
+    have n2 : (wordAt words 3).toNat = (tables words).programs.length := by
+      simp [tables, table, rowCount]
+    have n3 : (wordAt words 4).toNat = (tables words).machines.length := by
+      simp [tables, table, rowCount]
+    have n5 : (wordAt words 6).toNat = (tables words).regions.length := by
+      simp [tables, table, rowCount]
+    generalize tables words = m at *
+    unfold Manifest.check
+    have z : (0 : UInt64).toNat < 2 ^ 63 := by decide
+    refine andThen_agrees (pass_agrees _ 0 z fun c d _ => domain_agrees m _ c d n0 c0) fun _ _ => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c x hx => ?_) fun _ _ => ?_
+    · have hj : x.2.2 < m.domains.length := by
+        have := (forall_pairs (m := m) (P := fun x => x.2.2 < m.domains.length)).mpr
+          (fun a _ j b hb => (List.getElem?_eq_some_iff.mp hb).1)
+        exact this x hx
+      have hn : (UInt64.ofNat x.2.2).toNat = x.2.2 := by rw [UInt64.toNat_ofNat']; omega
+      have := flow_agrees x.1 x.2.1 c (UInt64.ofNat x.2.2) (by omega)
+      rwa [hn] at this
+    refine andThen_agrees (pass_agrees _ 0 z fun c i _ => image_agrees c i) fun _ _ => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c p _ => program_agrees m c _ _ p n0 n1)
+      fun hu _ => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c k _ =>
+      machine_agrees m c _ _ k n2 n1 c2') fun _ _ => ?_
+    refine andThen_agrees (pass_agrees _ _ hu fun c v _ => vcpu_agrees m c _ v n3) fun hv _ => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c r _ => region_agrees m c _ _ r n2 n3)
+      fun _ _ => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c s _ => share_agrees m c _ _ s _ n2 n5
+      c2' c5 (by intro r' hr'; simp [hr'])) fun _ _ => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c i _ => interrupt_agrees m c _ _ i n2 n3)
+      fun _ _ => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c x _ => channel_agrees m c _ x n2 c2')
+      fun _ _ => ?_
+    exact ⟨rfl, hv⟩
+  · rw [if_neg h]
+    suffices validate words = 0x8000000000000001 by rw [this]; exact rfl
+    have fail : ∀ f, andThen 0x8000000000000001 f = 0x8000000000000001 := fun _ => rfl
+    unfold validate
+    by_cases hb : wordAt words 0 = magic ∧ 10 ≤ words.length
+    · have hb' : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) = 10 := by
+        unfold Core.Manifest.begin Core.Manifest.need
+        refine if_pos ?_
+        rw [hb.1, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, hlen]
+        exact ⟨rfl, hb.2⟩
+      simp only [hb']
+      rw [andThen, if_pos (by decide)]
+      by_cases hs : words.length < 2 ^ 32
+      · have hp := (places_eq words hs 9 0 10 rfl (by decide) rfl).2
+          fun hc => h ⟨hb.1, fun t ht => hc.1 t ht (Nat.zero_le _), hc.2⟩
+        rw [← List.range_eq_range'] at hp
+        rw [hp, fail]
+      · have : pass (fun a t => Core.Manifest.table (UInt64.ofNat t) a (wordAt words (t + 1))
+            (UInt64.ofNat words.length)) 10 (List.range 9) = 0x8000000000000001 := by
+          rw [List.range_eq_range', List.range'_succ]
+          simp only [pass]
+          rw [table_eq (by decide), hlen, if_neg (by omega), fail]
+        rw [this, fail]
+    · have : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) =
+          0x8000000000000001 := by
+        unfold Core.Manifest.begin Core.Manifest.need
+        refine if_neg ?_
+        rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, hlen, beq_iff_eq]
+        exact hb
+      simp only [this]
+      exact fail _
+
+/-- **The validator accepts exactly the well-formed manifests.** -/
+theorem validate_iff_wellFormed (words : List UInt64) (hw : words.length < 2 ^ 64) :
+    (validate words).toNat < 2 ^ 63 ↔ LaidOut words ∧ (tables words).WellFormed := by
+  have h := validate_eq_spec words hw
+  split at h
+  · rename_i hl
+    rw [← check_iff]
+    cases hc : (tables words).check with
+    | ok n => rw [hc] at h; obtain ⟨h1, h2⟩ := h; simp [hl, h1, h2]
+    | error r =>
+      rw [hc] at h
+      have h' : (validate words).toNat = 2 ^ 63 + r.code := h
+      simp [h']
+  · rename_i hl
+    have h' : (validate words).toNat = 2 ^ 63 + Refusal.layout.code := h
+    simp [h', hl]
+
+end Odo.Refinement.Manifest

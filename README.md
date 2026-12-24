@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.1.9-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.1.10-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-GPLv3%2B-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,12 +13,12 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.1.9` |
+| Version | `0.1.10` |
 | Kernel | seLe4n, pinned by commit |
 | First hardware target | Raspberry Pi 5 (BCM2712, Cortex-A76, GIC-400); emulated by [rpi5_machine](https://github.com/hatter6822/rpi5_machine) |
 | Toolchains | Lean `4.28.0`, Rust `1.94.1`, target `aarch64-unknown-none-softfloat` |
 | Third-party dependencies | none |
-| Status | The first proved core is linked into Rust and measured, the guest architecture is specified, and the runtime for Odo's own programs is written as far as it can be before seLe4n can start them (WS-VM phase VM10); no monitor and no guest runs yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
+| Status | The first proved core is linked into Rust and measured, the guest architecture is specified, and the runtime for Odo's own programs is written as far as it can be before seLe4n can start them; a system's description, the manifest, is specified and its validator proved (WS-VM phase VM11); no monitor and no guest runs yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
 
 ## How Odo is built
 
@@ -44,6 +44,7 @@ and runs on the bare-metal target.
 Odo.lean, Odo/            Lean: Prelude, Spec, Core, Refinement, System
 tests/                    Lean audits: axioms, import graph, cited theorems, names; test vectors
 rust/                     Cargo workspace: types, the cores' Rust faces, their test program
+examples/                 a system description in its source form
 scripts/                  tiered test scripts, gates, setup, git hooks
 docs/                     spec, threat model, debt register, claims, planning
 ```

@@ -3,6 +3,23 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.10 — The manifest and its validator (WS-VM VM11.1 to VM11.3, VM11.10)
+
+- `Odo.Spec.Manifest`: the description of a whole system, its binary layout, the
+  25 reasons to refuse one, and `policyOf`, the authority each program is meant
+  to have.  A program is given nothing that carries information where its domain
+  declares no flow.
+- `Odo.Core.Manifest`, `Odo.Refinement.Manifest` and `odo-core-manifest`: the
+  validator.  It accepts exactly the well-formed manifests.
+- `Odo.System.Manifest`: the manifest's flows, budget costs, cores and
+  priorities are seLe4n's own.
+- `scripts/make_manifest.py` compiles the source form, shown in
+  `examples/two_guests.toml`.
+- 39,775 rows and 4,205 whole manifests are replayed on the host and on the
+  target.  One manifest is refused for each of the 25 reasons.
+- Registered as debt: nothing checks what a manifest says about which devices
+  master the bus.
+
 ## v0.1.9 — Messages seLe4n delivers (WS-VM VM10.3)
 
 - **Fixes v0.1.8's message format**, which named a message's kind in the kernel's

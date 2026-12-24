@@ -11,7 +11,7 @@ use core::fmt::{self, Write};
 use core::hint::black_box;
 use core::panic::PanicInfo;
 
-use crate::{direct, linked, replay_all, words};
+use crate::{direct, linked, manifests, replay_all, words};
 
 /// The most instructions one call may add to the same decoder written directly
 /// in Rust.
@@ -83,6 +83,18 @@ extern "C" fn image_main() -> ! {
         let _ = writeln!(out, "{}: {} instructions per call", core.name, Tenths(cost));
         if cost == 0 || cost > ACCEPT_BUDGET * CALLS {
             let _ = writeln!(out, "{}: over budget, or nothing was counted", core.name);
+            exit(1);
+        }
+    }
+    match manifests::replay(manifests::validate, |_, _| {}) {
+        Ok(count) => {
+            let _ = writeln!(
+                out,
+                "whole manifests: {count} vectors agree with the specification"
+            );
+        }
+        Err(failure) => {
+            let _ = writeln!(out, "whole manifests: {failure:?}");
             exit(1);
         }
     }

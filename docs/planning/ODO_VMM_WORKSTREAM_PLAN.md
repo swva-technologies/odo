@@ -450,11 +450,11 @@ Odo/
 │   └── System/        T5–T8; the only part that imports SeLe4n
 ├── rust/
 │   ├── odo-rt              runtime for a seLe4n user program
-│   ├── odo-manifest        manifest types and the proved validator
 │   ├── odo-init            the initialiser
 │   ├── odo-types           typed identifiers, `Untrusted<T>`
 │   ├── odo-core-*          the cores' Rust faces (decode, guestmem, vgic,
-│   │                       psci, sysreg, virtio-mmio, virtqueue, sha256, …)
+│   │                       psci, sysreg, virtio-mmio, virtqueue, manifest,
+│   │                       sha256, …)
 │   ├── odo-vmm             the monitor: shells and the run loop
 │   ├── odo-virtio-*        device backends
 │   ├── odo-driver-*        native drivers

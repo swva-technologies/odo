@@ -267,6 +267,56 @@ example (f : Spec.Message.Frame) :
       ((Spec.Message.decode f).map Spec.Message.Message.kind).getD 0 :=
   Refinement.Message.kind_eq_spec f
 
+-- The manifest validator accepts exactly the well-formed manifests.
+example (words : List UInt64) (hw : words.length < 2 ^ 64) :
+    (Refinement.Manifest.validate words).toNat < 2 ^ 63 ↔
+      Spec.Manifest.LaidOut words ∧ (Spec.Manifest.tables words).WellFormed :=
+  Refinement.Manifest.validate_iff_wellFormed words hw
+example (words : List UInt64) (hw : words.length < 2 ^ 64) :
+    match if Spec.Manifest.LaidOut words then (Spec.Manifest.tables words).check
+      else .error .layout with
+    | .ok n => (Refinement.Manifest.validate words).toNat = n ∧ n < 2 ^ 63
+    | .error r => (Refinement.Manifest.validate words).toNat = 2 ^ 63 + r.code := by
+  have := Refinement.Manifest.validate_eq_spec words hw
+  unfold Refinement.Manifest.Agrees at this
+  split <;> simp_all
+example (m : Spec.Manifest.Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed :=
+  Spec.Manifest.check_iff m
+
+-- A well-formed manifest gives an address one owner, a core no more than its
+-- time, and a program nothing that carries information against the flows.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} {a b : Spec.Manifest.Region}
+    (ha : m.regions[i]? = some a) (hb : m.regions[j]? = some b) {x : Nat}
+    (hxa : a.base.toNat ≤ x ∧ x < a.base.toNat + a.length.toNat)
+    (hxb : b.base.toNat ≤ x ∧ x < b.base.toNat + b.length.toNat) : i = j :=
+  w.region_unique ha hb hxa hxb
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (c : UInt64) :
+    ((m.programs.filter (·.run.core == c)).map (·.run.share)).sum +
+      ((m.vcpus.filter (·.run.core == c)).map (·.run.share)).sum ≤ 1000 := w.core_admitted c
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {p q : Nat} {a b : Spec.Manifest.Program}
+    (ha : m.programs[p]? = some a) (hb : m.programs[q]? = some b) {d : Spec.Manifest.Domain}
+    (hd : m.domains[a.domain.toNat]? = some d) (h : d.reach.toNat.testBit b.domain.toNat = false) :
+    (∀ i write, .region i true ∈ Spec.Manifest.policyOf m p →
+        .region i write ∉ Spec.Manifest.policyOf m q) ∧
+      .signal q ∉ Spec.Manifest.policyOf m p ∧ .call q ∉ Spec.Manifest.policyOf m p ∧
+      .call p ∉ Spec.Manifest.policyOf m q := w.undeclared ha hb hd h
+
+-- The manifest's rules are the kernel's.
+example (a b : UInt64) (ha : a.toNat < 4) (hb : b.toNat < 4) : (a &&& b == a) =
+    SeLe4n.Kernel.securityFlowsTo (System.securityLabel a) (System.securityLabel b) :=
+  System.flowsTo_eq_kernel a b ha hb
+example (r : Spec.Manifest.Run) (sc : SeLe4n.Kernel.SchedContext)
+    (hb : sc.budget.val = r.budget.toNat) (hp : sc.period.val = r.period.toNat) :
+    sc.utilizationPerMille = r.share := System.share_eq_kernel r sc hb hp
+example (r : Spec.Manifest.Run) : (r.core.toNat < 4 ∧ r.priority.toNat < 256) ↔
+    r.core.toNat < SeLe4n.Kernel.Concurrency.numCores ∧
+      r.priority.toNat < SeLe4n.Kernel.RunQueue.numPriorities := System.placed_iff_kernel r
+example (a b c : SeLe4n.Kernel.SecurityLabel) :
+    ¬ ((¬ SeLe4n.Kernel.securityFlowsTo a b ∧ ¬ SeLe4n.Kernel.securityFlowsTo b a) ∧
+      (¬ SeLe4n.Kernel.securityFlowsTo b c ∧ ¬ SeLe4n.Kernel.securityFlowsTo c b) ∧
+      (¬ SeLe4n.Kernel.securityFlowsTo a c ∧ ¬ SeLe4n.Kernel.securityFlowsTo c a)) :=
+  System.no_three_apart a b c
+
 -- A receiver gets every message a sender may send, and accepts nothing else.
 example {m : Spec.Message.Message} (h : m.Valid) :
     Spec.Message.decode (Spec.Message.encode m) = some m := Spec.Message.message_roundTrip h

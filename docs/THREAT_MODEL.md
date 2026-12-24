@@ -19,7 +19,7 @@ support*) no isolation claim is made.
 | **A compromised monitor** | Every capability of its one VM | T5 (authority confined to the manifest's row), T6 (VM isolation) | Gap: VM11 (T5), VM20 (T6) |
 | **A compromised backend or driver** | Its device, and one channel per client VM | D10 (it sees only a restricted pool), T5; for a bus-mastering device, D12 | Gap: VM11, VM15; D12 waits for the hardware experiment VM4.9 |
 | **A hostile peer VM** | Itself, and any channel the manifest declares | T2, T6, and T7 for time | Gap: VM9, VM20.  Cache timing between domains stays a documented channel (*Side channels between guests*) |
-| **A malformed manifest** | Every byte the validator reads | The validator accepts exactly the well-formed manifests and is total on arbitrary bytes (VM11.3) | Gap: VM11.  No manifest exists yet |
+| **A malformed manifest** | Every byte the validator reads | The validator accepts exactly the well-formed manifests and is total on arbitrary bytes | `validate_iff_wellFormed`, and 4,205 manifests replayed.  Gap: VM11.7, no initialiser reads one yet.  A manifest that misnames a bus master is not caught (*Which devices master the bus*) |
 | **A supply-chain attacker** | Upstream packages, actions and downloads | D17's gate; pins by commit and SHA-256 | `check_dependency_policy.py`; `setup_env.sh` checks each archive's hash before using it; CI actions pinned by SHA |
 
 Out of scope: physical access to the board, its firmware and signed boot, and

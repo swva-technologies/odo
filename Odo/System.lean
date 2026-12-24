@@ -9,6 +9,7 @@
 
 import Odo.Prelude
 import Odo.System.Delivery
+import Odo.System.Manifest
 import SeLe4n.Prelude
 
 /-!
