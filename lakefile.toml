@@ -5,7 +5,7 @@
 # under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.1.2"
+version = "0.1.3"
 defaultTargets = ["Odo"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
@@ -39,9 +39,10 @@ name = "Odo"
 name = "OdoSystem"
 roots = ["Odo.System"]
 
-# Building this library runs the audits (see each module's docstring): the
-# axioms every `Odo` declaration rests on, the import graph, and the
-# statement of every theorem the claim index cites.
+# Building this library runs the audits (see each module's docstring) and
+# compiles the vector generators the Rust tests run.  The audits cover the
+# axioms every `Odo` declaration rests on, the import graph, and the statement
+# of every theorem the claim index cites.
 [[lean_lib]]
 name = "OdoAudit"
 roots = [
@@ -49,4 +50,5 @@ roots = [
   "tests.ModuleAudit",
   "tests.TheoremSurface",
   "tests.DeclarationNames",
+  "tests.DecodeVectors",
 ]

@@ -135,7 +135,9 @@ No number in this plan is a speed claim. MM7 sets budgets from measurements.
 
 ### 4.4 Lean's runtime
 
-In order of preference, decided by VM2's pilot:
+In order of preference. VM2's pilot settled on the first, in a stronger form: a
+core on machine words links with no runtime at all. The second stays for a core
+that needs the runtime.
 
 1. link the runtime without an allocator, so a core that could allocate does
    not link;
@@ -172,7 +174,7 @@ Columns and sizes are the WS-VM plan's.
 | Row | Work | Needs | Done when | Size |
 |---|---|---|---|---|
 | MM1.1 | D18, D19 and D20 recorded; the repository rules, threat model and WS-VM rows follow them | — | no document states the superseded rule | S |
-| MM1.2 | Allocation gate: no Odo library or program refers to Rust's allocation symbols, read from the symbol table of the target build | — | a planted `extern crate alloc` with a `Vec` fails | S |
+| MM1.2 | Allocation gate: no Odo library or program refers to Rust's allocation symbols, read from the symbol table of the target build (`scripts/check_no_allocation.py`) | — | a planted `extern crate alloc` with a `Vec` fails | S |
 | MM1.3 | Dependency gate (D19): accept Topomalloc's named kernel-independent crates and Lake library, at one commit across Cargo and Lake, and nothing they would bring with them | Y1 | planted cases fail: another Topomalloc crate, two commits, a transitive dependency | M |
 
 ### MM2 — Grants, specified (`Odo.Spec`)

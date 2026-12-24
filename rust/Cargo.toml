@@ -9,21 +9,26 @@
 #    kernel, these crates and the toolchain, nothing else.
 #    `scripts/check_dependency_policy.py` enforces this from `cargo
 #    metadata` (Tier 0).
-# 2. **No `unsafe`, but for one crate to come.**  The workspace lint table
-#    denies `unsafe_code`.  The runtime that touches the kernel ABI and the
-#    hardware will be the only crate to override it, with a `// SAFETY:`
-#    comment on every block (`undocumented_unsafe_blocks`).
+# 2. **`unsafe` only where a rule names it.**  The workspace lint table denies
+#    `unsafe_code`.  A core's Rust face overrides it for the declaration of
+#    the linked function, and the bare-metal test program for its entry and
+#    its exit.  The runtime that touches the kernel ABI and the hardware will
+#    be the only other place, with a `// SAFETY:` comment on every block
+#    (`undocumented_unsafe_blocks`).
 
 [workspace]
 resolver = "2"
 members = [
+    "odo-core-decode",
+    "odo-core-image",
     "odo-types",
+    "odo-untrusted",
 ]
 
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
@@ -32,7 +37,9 @@ repository = "https://github.com/swva-technologies/odo"
 rust-version = "1.94"
 
 [workspace.dependencies]
+odo-core-decode = { path = "odo-core-decode" }
 odo-types = { path = "odo-types" }
+odo-untrusted = { path = "odo-untrusted" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

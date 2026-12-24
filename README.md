@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.1.2-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.1.3-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-GPLv3%2B-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,12 +13,12 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.1.2` |
+| Version | `0.1.3` |
 | Kernel | seLe4n, pinned by commit |
 | First hardware target | Raspberry Pi 5 (BCM2712, Cortex-A76, GIC-400); emulated by [rpi5_machine](https://github.com/hatter6822/rpi5_machine) |
 | Toolchains | Lean `4.28.0`, Rust `1.94.1`, target `aarch64-unknown-none-softfloat` |
 | Third-party dependencies | none |
-| Status | Foundations (WS-VM phase VM1); no monitor and no guest runs yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
+| Status | The first proved core is linked into Rust and measured (WS-VM phase VM2); no monitor and no guest runs yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
 
 ## How Odo is built
 
@@ -34,15 +34,16 @@ its kernel:
    specification.
 
 Rust carries everything else: the runtime, the drivers and the run loops.
-There is no core yet.  The next phase builds, links and measures the first
-one before any other is written.
+The first core decodes the syndrome of a guest's data abort
+(`Odo/Core/Decode.lean`).  It links against nothing, not even Lean's runtime,
+and runs on the bare-metal target.
 
 ## Layout
 
 ```
-Odo.lean, Odo/            Lean: Prelude, Spec, System (Core and Refinement to come)
-tests/                    Lean audits: axioms, import graph, cited theorems, names
-rust/                     Cargo workspace (odo-types; more crates to come)
+Odo.lean, Odo/            Lean: Prelude, Spec, Core, Refinement, System
+tests/                    Lean audits: axioms, import graph, cited theorems, names; test vectors
+rust/                     Cargo workspace: types, the cores' Rust faces, their test program
 scripts/                  tiered test scripts, gates, setup, git hooks
 docs/                     spec, threat model, debt register, claims, planning
 ```
@@ -57,7 +58,7 @@ gate is tested against a change that breaks what it checks
 ```bash
 ./scripts/setup_env.sh        # elan + Lean toolchain, Rust check, git hooks
 ./scripts/test_smoke.sh       # hygiene, build, proofs, axiom audit, tests
-./scripts/test_full.sh        # + the aarch64 target build
+./scripts/test_full.sh        # + the aarch64 target build, run under QEMU
 ```
 
 See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for the workflow and

@@ -8,7 +8,10 @@
 -/
 
 import Odo.Prelude
+import Odo.Spec.Decode
 import Odo.Spec.GuestMem
+import Odo.Core.Decode
+import Odo.Refinement.Decode
 
 /-!
 # Odo
@@ -19,7 +22,7 @@ Root of the kernel-independent `Odo` library.  The tree is split by role:
   `odo-types` crate.
 * `Odo.Spec` — what each VMM component must do, stated abstractly.
 * `Odo.Core` — the proved cores: the code that runs, written in Lean and
-  linked into the Rust components.  None exists yet.
+  linked into the Rust components.
 * `Odo.Refinement` — proofs that each core refines its specification.
 * `Odo.System` (library `OdoSystem`) — Odo composed with seLe4n.
 -/

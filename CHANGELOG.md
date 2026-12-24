@@ -3,6 +3,21 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.3 — The first proved core, linked and measured (WS-VM VM2, WS-MM MM1.2)
+
+- `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Decode`: the decoder of
+  a guest's data-abort syndrome.  `decode_eq_spec` covers all 2^64 inputs.
+- `odo-core-decode` links the compiled core into Rust.  The core is linked
+  alone first, so one that needs Lean's runtime, and with it an allocator, does
+  not build.  It therefore does not wait for seLe4n's runtime crate (X6).
+- `odo-core-image` replays 4,672 of the specification's vectors on the host and
+  on a bare-metal Cortex-A76 under QEMU, and holds a call to a budget: 44.0
+  instructions, against 34.8 written directly in Rust.  Decision D2 stands.
+- `odo-untrusted`: `Untrusted<T>`, which shell code can move and cannot read.
+- `scripts/check_no_allocation.py`: no library or program refers to Rust's
+  allocator.
+- The Rust build now needs the Lean toolchain, and Tier 3 needs QEMU.
+
 ## v0.1.2 — One isolation theorem, down to the kernel (WS-VM plan)
 
 - Decision D21: VM isolation (T6) is one theorem over seLe4n's own state,

@@ -111,6 +111,23 @@ jobs:
         working-directory: rust
         run: cargo --version && rustup target list --installed
 
+      # The proved cores are compiled from Lean by a Cargo build script.
+      # Restored and never saved: only the Lean lane builds these caches whole.
+      - name: Restore the seLe4n build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/packages
+          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+
+      - name: Restore the Lean toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-odo-elan-${{ hashFiles('lean-toolchain', 'scripts/setup_env.sh') }}
+
+      - name: Set up toolchains and git hooks
+        run: ./scripts/setup_env.sh
+
       - name: Rust steps of Tier 0-2
         run: ./scripts/test_smoke.sh --continue --lane rust
 
@@ -136,6 +153,26 @@ jobs:
       - name: Install the pinned Rust toolchain and target
         working-directory: rust
         run: cargo --version && rustup target list --installed
+
+      # The proved cores are compiled from Lean by a Cargo build script.
+      # Restored and never saved: only the Lean lane builds these caches whole.
+      - name: Restore the seLe4n build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/packages
+          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+
+      - name: Restore the Lean toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-odo-elan-${{ hashFiles('lean-toolchain', 'scripts/setup_env.sh') }}
+
+      - name: Set up toolchains and git hooks
+        run: ./scripts/setup_env.sh
+
+      - name: Install QEMU
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-system-arm
 
       - name: Tier 3
         run: ./scripts/test_tier3_target.sh --continue
