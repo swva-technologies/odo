@@ -11,7 +11,12 @@ use core::fmt::{self, Write};
 use core::hint::black_box;
 use core::panic::PanicInfo;
 
-use crate::{direct, hashes, linked, manifests, replay_all, words};
+use odo_core_decode::Width;
+use odo_core_memory_map::Use;
+use odo_types::Ipa;
+
+use crate::replay::Failure;
+use crate::{direct, exit_of, exits, hashes, linked, manifests, maps, replay_all, words};
 
 /// The most instructions one call may add to the same decoder written directly
 /// in Rust.
@@ -20,6 +25,13 @@ const BUDGET: u64 = 16;
 /// The most instructions a call to `accept` may cost.  It runs a few times
 /// when the system starts, so this only catches a core compiled badly.
 const ACCEPT_BUDGET: u64 = 64;
+
+/// The most instructions reading an exit may cost, for a data abort: both of
+/// the decoder's functions, and storing all that they say.
+const EXIT_BUDGET: u64 = 160;
+
+/// The most instructions finding the device an access is for may cost, among 16.
+const SEARCH_BUDGET: u64 = 192;
 
 /// The most instructions hashing may cost for each byte of an image.  Most of
 /// it is the 64 rounds of each block, one call each.
@@ -90,36 +102,67 @@ extern "C" fn image_main() -> ! {
             exit(1);
         }
     }
-    match manifests::replay(manifests::validate, |_, _| {}) {
-        Ok(count) => {
-            let _ = writeln!(
-                out,
-                "whole manifests: {count} vectors agree with the specification"
-            );
-        }
-        Err(failure) => {
-            let _ = writeln!(out, "whole manifests: {failure:?}");
-            exit(1);
-        }
-    }
+    agreed(
+        &mut out,
+        "whole manifests",
+        manifests::replay(manifests::validate, |_, _| {}),
+    );
+    agreed(&mut out, "exits", exits::replay(exit_of));
+    let exit_cost = count(|esr| exit_of(esr, false)).saturating_sub(base);
+    within(&mut out, "exits", exit_cost, EXIT_BUDGET);
+    agreed(
+        &mut out,
+        "whole memory maps",
+        maps::replay(maps::access, |_, _| {}),
+    );
+    let search_cost = search_cost();
+    within(&mut out, "whole memory maps", search_cost, SEARCH_BUDGET);
     check_hashes(&mut out);
     exit(0)
 }
 
-/// Replays the whole hashes and counts what hashing [`CALLS`] bytes costs.
-fn check_hashes(out: &mut Console) {
-    match hashes::replay(odo_core_sha256::digest) {
+/// Reports how many of a core's vectors agreed, or stops at the first that
+/// does not.
+fn agreed(out: &mut Console, name: &str, replayed: Result<usize, Failure>) {
+    match replayed {
         Ok(count) => {
-            let _ = writeln!(
-                out,
-                "whole hashes: {count} vectors agree with the specification"
-            );
+            let _ = writeln!(out, "{name}: {count} vectors agree with the specification");
         }
         Err(failure) => {
-            let _ = writeln!(out, "whole hashes: {failure:?}");
+            let _ = writeln!(out, "{name}: {failure:?}");
             exit(1);
         }
     }
+}
+
+/// Reports what [`CALLS`] calls cost and stops if that is over budget.
+fn within(out: &mut Console, name: &str, cost: u64, budget: u64) {
+    let _ = writeln!(out, "{name}: {} instructions per call", Tenths(cost));
+    if cost == 0 || cost > budget * CALLS {
+        let _ = writeln!(out, "{name}: over budget, or nothing was counted");
+        exit(1);
+    }
+}
+
+/// What [`CALLS`] accesses to devices cost in a full map of 16, spread over all
+/// of them.
+fn search_cost() -> u64 {
+    let mut map = maps::Map::new();
+    for i in 0..16 {
+        let added = map.add(Use::Device(i), Ipa::new(u64::from(i) << 13), 0x1000);
+        if added.is_err() {
+            exit(1);
+        }
+    }
+    let map = black_box(map);
+    let of = |i: u64| (i & 15) << 13;
+    let base = count(of);
+    count(|i| maps::access(&map, of(i), Width::Word, true)).saturating_sub(base)
+}
+
+/// Replays the whole hashes and counts what hashing [`CALLS`] bytes costs.
+fn check_hashes(out: &mut Console) {
+    agreed(out, "whole hashes", hashes::replay(odo_core_sha256::digest));
     let start = retired();
     black_box(odo_core_sha256::digest_of(black_box(CALLS), black_box));
     let cost = retired().saturating_sub(start);

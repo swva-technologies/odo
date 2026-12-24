@@ -29,6 +29,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         "WholeManifest",
         "Sha256",
         "WholeSha256",
+        "Exit",
+        "MemoryMap",
+        "WholeMemoryMap",
     ] {
         // Builds what the generator imports as well.
         lake(&root, &["build", &format!("tests.{core}Vectors")])?;

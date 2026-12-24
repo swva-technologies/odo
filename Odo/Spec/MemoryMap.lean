@@ -68,6 +68,28 @@ def add (m : Map) (use : Use) (base : Ipa) (size : UInt64) : Except OdoError Map
     | .error e => .error e
     | .ok _ => .ok (m ++ [⟨r, use⟩])
 
+/-- The end of the map's last region; 0 if it has none. -/
+def limit (m : Map) : Nat :=
+  match m.getLast? with
+  | none => 0
+  | some e => e.region.endAddr
+
+/-- Adds a region above every one present, so that the map stays sorted and can
+be searched by halves.  It adds what `add` adds (`append_eq_add`) and refuses
+more: a region below the last one. -/
+def append (m : Map) (use : Use) (base : Ipa) (size : UInt64) : Except OdoError Map :=
+  match Region.mk? base size with
+  | .error e => .error e
+  | .ok r => if r.base.toNat < limit m then .error .overlap else .ok (m ++ [⟨r, use⟩])
+
+/-- What `append` keeps. -/
+structure Ordered (m : Map) : Prop where
+  /-- Every region ends inside the address space and is a whole number of
+  pages. -/
+  regions : ∀ e ∈ m, e.region.endAddr < wordLimit ∧ e.region.size.toNat % pageSize = 0
+  /-- Each region ends before any later one begins. -/
+  ascending : m.Pairwise fun a b => a.region.endAddr ≤ b.region.base.toNat
+
 /-- Where an access fell. -/
 structure Place where
   /-- The position of its region in the map. -/
@@ -142,6 +164,74 @@ theorem add_wellFormed {m m' : Map} {use : Use} {base : Ipa} {size : UInt64}
           simpa only [Region.endAddr, hb, hs] using hend
       · have := insert_preserves_disjoint wf.disjoint hins
         simpa only [hrs, List.map_append, List.map_cons, List.map_nil] using this
+
+/-- The empty map is ordered. -/
+theorem ordered_nil : Ordered [] := ⟨by simp, List.Pairwise.nil⟩
+
+/-- An ordered map is well formed. -/
+theorem Ordered.wellFormed {m : Map} (o : Ordered m) : WellFormed m := by
+  refine ⟨fun e he => (o.regions e he).1, ?_⟩
+  unfold Disjoint
+  rw [List.pairwise_map]
+  refine o.ascending.imp ?_
+  intro a b h
+  simp only [Region.overlaps, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+  omega
+
+/-- No region of an ordered map ends above its limit. -/
+theorem Ordered.le_limit {m : Map} (o : Ordered m) {e : Entry} (he : e ∈ m) :
+    e.region.endAddr ≤ limit m := by
+  rcases List.eq_nil_or_concat m with rfl | ⟨init, last, rfl⟩
+  · cases he
+  · have h := (List.pairwise_append.mp (by simpa using o.ascending)).2.2
+    simp only [limit, List.concat_eq_append, List.getLast?_concat]
+    rcases List.mem_append.mp (List.concat_eq_append ▸ he) with hi | hl
+    · have := h e hi last (by simp)
+      simp only [Region.endAddr] at this ⊢
+      omega
+    · cases List.mem_singleton.mp hl; exact Nat.le_refl _
+
+/-- Appending a region keeps the map ordered. -/
+theorem append_ordered {m m' : Map} {use : Use} {base : Ipa} {size : UInt64}
+    (o : Ordered m) (h : append m use base size = .ok m') : Ordered m' := by
+  unfold append at h
+  split at h
+  · cases h
+  · rename_i r hr
+    split at h
+    · cases h
+    · rename_i hl
+      cases h
+      obtain ⟨hb, hs, _, _, ha, hend⟩ := Region.mk?_ok hr
+      refine ⟨?_, List.pairwise_append.mpr ⟨o.ascending, List.pairwise_singleton _ _, ?_⟩⟩
+      · intro e he
+        rcases List.mem_append.mp he with he | he
+        · exact o.regions e he
+        · cases List.mem_singleton.mp he
+          exact ⟨by simpa only [Region.endAddr, hb, hs] using hend, by simpa only [hs] using ha⟩
+      · intro e he x hx
+        cases List.mem_singleton.mp hx
+        exact Nat.le_trans (o.le_limit he) (Nat.le_of_not_lt hl)
+
+/-- What `append` adds, `add` adds. -/
+theorem append_eq_add {m m' : Map} {use : Use} {base : Ipa} {size : UInt64}
+    (o : Ordered m) (h : append m use base size = .ok m') : add m use base size = .ok m' := by
+  unfold append at h
+  unfold add
+  split at h
+  · cases h
+  · rename_i r hr
+    split at h
+    · cases h
+    · rename_i hl
+      cases h
+      have hno : (m.map (·.region)).any (·.overlaps r) = false := by
+        simp only [List.any_eq_false, List.mem_map, forall_exists_index, and_imp]
+        rintro x e he rfl
+        have := o.le_limit he
+        simp only [Region.overlaps, Bool.and_eq_true, decide_eq_true_eq]
+        omega
+      simp [GuestMem.insert, hno]
 
 /-- What a located range satisfies: it is in the map's entry, at the stated
 offset, wholly inside. -/

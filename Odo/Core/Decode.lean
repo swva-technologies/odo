@@ -8,14 +8,27 @@
 -/
 
 /-!
-# Data-abort syndrome: the core
+# Guest exits: the core
 
 The code that runs.  It takes the syndrome register and answers in one machine
 word, so its compiled form calls nothing, not even Lean's runtime: it has
-nowhere to allocate from.  `Odo.Refinement.Decode.decode_eq_spec` proves that
-the answer, read by `unpack` there, is the specification's.
+nowhere to allocate from.  `exit` says what the guest did, and `decode` what a
+data abort was.  `Odo.Refinement.Exit.exit_eq_spec` and
+`Odo.Refinement.Decode.decode_eq_spec` prove that the answers are the
+specification's.
 
-The answer is 0 for anything but a data abort from a lower exception level.
+`exit` answers with:
+
+| Bits | Content |
+|---|---|
+| 3:0 | the kind: 0 wait, 1 FP access, 2 system error, 3 debug, 4 instruction abort, 5 `HVC`, 6 unknown, 8 `SMC`, 9 system register, 10 legacy register, 11 data abort |
+| 4 | the monitor answers it, not the kernel |
+| 10:8 | how many bytes to move the program counter once it is answered |
+
+The kinds are numbered so that the kernel answers those below 3, and those with
+bit 3 set step over their instruction.
+
+`decode`'s answer is 0 for anything but a data abort from a lower exception level.
 Otherwise bit 25 is set and the rest is:
 
 | Bits | Content |
@@ -45,5 +58,28 @@ def decode (esr : UInt64) : UInt64 :=
     let kept := if esr &&& 0x1000000 == 0 then 0x1c0 else 0x1ffc1c0
     0x2000000 ||| (esr &&& kept) ||| status (esr &&& 0x3f)
   else 0
+
+/-- An exception class's kind, from a table of four bits for each class. -/
+@[inline] def kind (c : UInt64) : UInt64 :=
+  let row : UInt64 :=
+    if c < 0x10 then 0x666a66661aaaa606
+    else if c < 0x20 then 0x6666666985666666
+    else if c < 0x30 then 0x26666666666b6664
+    else 0x6663666366636363
+  (row >>> ((c &&& 0xf) <<< 2)) &&& 0xf
+
+/-- The answer for an exception class, in a VM that is `debugged` or not and
+for an instruction of four bytes if it is `long`. -/
+@[inline] def answer (c : UInt64) (debugged long : Bool) : UInt64 :=
+  let k := kind c
+  let k := if k == 3 && !debugged then 6 else k
+  k ||| (if k < 3 then 0 else 0x10) |||
+    (if k &&& 8 == 0 then 0 else if long then 0x400 else 0x200)
+
+/-- Says what an exit was, in the word described above.  `debugged` is not 0 if
+the VM is debugged from outside. -/
+@[export odo_core_exit]
+def exit (esr debugged : UInt64) : UInt64 :=
+  answer ((esr >>> 26) &&& 0x3f) (debugged != 0) (esr &&& 0x2000000 != 0)
 
 end Odo.Core.Decode

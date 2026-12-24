@@ -10,8 +10,10 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 mod direct;
+mod exits;
 mod hashes;
 mod manifests;
+mod maps;
 mod replay;
 mod words;
 
@@ -24,6 +26,11 @@ use replay::{replay, Failure, FEWEST};
 /// The linked core, taking the plain word the vectors hold.
 fn linked(esr: u64) -> Option<odo_core_decode::DataAbort> {
     odo_core_decode::decode(Untrusted::new(esr))
+}
+
+/// The linked core's answer about an exit.
+fn exit_of(esr: u64, debugged: bool) -> odo_core_decode::Exit {
+    odo_core_decode::exit(Untrusted::new(esr), debugged)
 }
 
 /// Replays the vectors against the linked core and the direct decoder, so the
@@ -51,12 +58,17 @@ fn main() -> Result<(), Failure> {
     println!("whole manifests: {count} vectors agree with the specification");
     let count = hashes::replay(odo_core_sha256::digest)?;
     println!("whole hashes: {count} vectors agree with the specification");
+    let count = exits::replay(exit_of)?;
+    println!("exits: {count} vectors agree with the specification");
+    let count = maps::replay(maps::access, |_, _| {})?;
+    println!("whole memory maps: {count} vectors agree with the specification");
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use odo_core_manifest::Refusal;
+    use odo_types::OdoError;
 
     use super::*;
 
@@ -108,6 +120,48 @@ mod tests {
         let wrong =
             |message: &[u8]| odo_core_sha256::digest(message).map(|[a, b, c, d]| [a, b, d, c]);
         assert!(matches!(hashes::replay(wrong), Err(Failure::DiffersAt(0))));
+    }
+
+    #[test]
+    fn exits_agree_with_the_specification() {
+        assert_eq!(exits::replay(exit_of), Ok(exits::FEWEST));
+    }
+
+    #[test]
+    fn a_wrong_exit_is_caught() {
+        let wrong = |esr, _| exit_of(esr, true);
+        assert!(matches!(exits::replay(wrong), Err(Failure::DiffersAt(_))));
+    }
+
+    #[test]
+    fn memory_maps_agree_with_the_specification() {
+        // The two languages give every error the same name as well as code.
+        let named = |name: &str, code: u64| {
+            let error = [
+                OdoError::Misaligned,
+                OdoError::InvalidRange,
+                OdoError::Overlap,
+                OdoError::CapacityExhausted,
+                OdoError::NotFound,
+            ]
+            .into_iter()
+            .find(|e| u64::from(e.code()) == code);
+            let (first, rest) = name.split_at(1);
+            assert_eq!(
+                error.map(|e| format!("{e:?}")),
+                Some(first.to_uppercase() + rest)
+            );
+        };
+        assert_eq!(maps::replay(maps::access, named), Ok(maps::FEWEST));
+    }
+
+    #[test]
+    fn a_map_that_ignores_the_direction_is_caught() {
+        let wrong = |map: &maps::Map, address, width, _| maps::access(map, address, width, false);
+        assert!(matches!(
+            maps::replay(wrong, |_, _| {}),
+            Err(Failure::DiffersAt(_))
+        ));
     }
 
     #[test]

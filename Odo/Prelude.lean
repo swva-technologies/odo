@@ -60,7 +60,8 @@ inductive OdoError where
   | misaligned
   /-- A region is empty or its end overflows the address space. -/
   | invalidRange
-  /-- A region overlaps one already present. -/
+  /-- A region overlaps one already present, or lies below it in a table that
+  is sorted by address. -/
   | overlap
   /-- A fixed-capacity table is full. -/
   | capacityExhausted

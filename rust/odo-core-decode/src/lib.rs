@@ -2,10 +2,12 @@
 //! Rust face of the proved syndrome decoder, `Odo.Core.Decode`.
 //!
 //! The decoder is Lean code, compiled and linked by `rust/core-build`.
-//! `Odo.Refinement.Decode.decode_eq_spec` proves that it meets the
-//! specification `Odo.Spec.Decode`, whose types this crate mirrors.  Nothing
-//! here decides anything: [`decode`] calls the core and reads the fields of
-//! the word it answers with, at the positions `Odo/Core/Decode.lean` states.
+//! `Odo.Refinement.Exit.exit_eq_spec` and
+//! `Odo.Refinement.Decode.decode_eq_spec` prove that it meets the
+//! specifications `Odo.Spec.Exit` and `Odo.Spec.Decode`, whose types this
+//! crate mirrors.  Nothing here decides anything: [`exit`] and [`decode`] call
+//! the core and read the fields of the word it answers with, at the positions
+//! `Odo/Core/Decode.lean` states.
 //! `odo-core-image` replays the specification's vectors through this face.
 
 #![no_std]
@@ -86,11 +88,96 @@ pub struct DataAbort {
     pub status: Status,
 }
 
+/// What a guest did to leave the guest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// It waits for an interrupt (`WFI`).
+    Wait,
+    /// It used FP or SIMD while another context's registers were loaded.
+    FpAccess,
+    /// An `AArch32` program reached for a coprocessor register.
+    LegacyRegister,
+    /// `HVC`.
+    HypervisorCall,
+    /// `SMC`.
+    SecureMonitorCall,
+    /// An `AArch64` system register or system instruction.
+    SystemRegister,
+    /// An instruction fetch stage 2 refused.
+    InstructionAbort,
+    /// A data access stage 2 refused.
+    DataAbort(DataAbort),
+    /// An asynchronous error from the memory system.
+    SystemError,
+    /// A debug exception in a debugged VM.
+    Debug,
+    /// Any other class.  The monitor must not resume the guest as if it had
+    /// answered it.
+    Unknown,
+}
+
+/// Who answers an exit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handler {
+    /// The kernel, which resumes or blocks the guest itself.
+    Kernel,
+    /// The guest's monitor.
+    Monitor,
+}
+
+/// An exit from a guest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Exit {
+    /// What the guest did.
+    pub kind: Kind,
+    /// Who answers it.
+    pub handler: Handler,
+    /// How many bytes to move the guest's program counter once the exit is
+    /// answered in its place.
+    pub advance: u8,
+}
+
+/// Says what the exit a syndrome register describes was, in a VM that is
+/// `debugged` from outside or not.
+#[inline]
+pub fn exit(esr: Untrusted<u64>, debugged: bool) -> Exit {
+    let esr = open(esr);
+    let answer = linked::odo_core_exit(esr, debugged.into());
+    Exit {
+        kind: match field(answer, 0, 4) {
+            0 => Kind::Wait,
+            1 => Kind::FpAccess,
+            2 => Kind::SystemError,
+            3 => Kind::Debug,
+            4 => Kind::InstructionAbort,
+            5 => Kind::HypervisorCall,
+            8 => Kind::SecureMonitorCall,
+            9 => Kind::SystemRegister,
+            10 => Kind::LegacyRegister,
+            // `Odo.Spec.Exit.decode_isSome_iff`: these always decode.
+            11 => data_abort(esr).map_or(Kind::Unknown, Kind::DataAbort),
+            _ => Kind::Unknown,
+        },
+        handler: if flag(answer, 4) {
+            Handler::Monitor
+        } else {
+            Handler::Kernel
+        },
+        advance: field(answer, 8, 3),
+    }
+}
+
 /// Decodes a syndrome register: `None` unless it is a data abort from a lower
 /// exception level.
 #[inline]
 pub fn decode(esr: Untrusted<u64>) -> Option<DataAbort> {
-    let answer = linked::odo_core_decode(open(esr));
+    data_abort(open(esr))
+}
+
+/// [`decode`], on the word.
+#[inline]
+fn data_abort(esr: u64) -> Option<DataAbort> {
+    let answer = linked::odo_core_decode(esr);
     flag(answer, 25).then(|| DataAbort {
         access: flag(answer, 24).then(|| Access {
             width: match field(answer, 22, 2) {

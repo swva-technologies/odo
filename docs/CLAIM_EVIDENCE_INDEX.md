@@ -37,8 +37,11 @@ fails if one is renamed, removed or weakened.
 | Shell code cannot decide from a value a guest chose | `odo_untrusted::Untrusted` has no operation; `scripts/check_dependency_policy.py` limits who can open one; the planted violations in `scripts/test_gates.py` do not compile |
 | A call to the linked decoder costs at most 16 instructions more than the same decoder in Rust | `odo-core-image` under QEMU's exact instruction counting (Tier 3); 44.0 against 34.8 at v0.1.3 |
 | Every exception class a guest can raise has one exit kind, and the rest are `unknown` | `Odo.Spec.Exit.Kind.ofClass_eq_iff`, `ofClass_unknown_iff` (all 64 classes) |
+| The core that runs names every exit, who answers it and how far to move the program counter as the specification does | `Odo.Refinement.Exit.exit_eq_spec`; 1,024 vectors, on the host (Tier 2) and the target (Tier 3) |
 | A debug exception is an exit only for a VM that is debugged from outside, and being debugged changes no other exit | `Odo.Spec.Exit.kindOf_eq_debug_iff`, `kindOf_eq_iff`.  That the hardware raises none otherwise rests on the kernel's trap configuration (X12) |
 | In the specification an accepted guest access or buffer lies wholly in one region that allows it, and no sum wraps | `Odo.Spec.MemoryMap.resolve_in_bounds`, `resolveRam_in_bounds`; `add_wellFormed` keeps their premise |
+| The linked core refuses a region that overlaps, and accepts a guest's access or buffer exactly when the specification does, after at most 16 probes of a sorted table | `Odo.Refinement.MemoryMap.append_eq_spec`, `find_eq`, `access_eq_spec`, `buffer_eq_spec`, `access_in_bounds`, `buffer_in_bounds`; `Odo.Spec.MemoryMap.append_ordered` keeps their premise.  That the Rust loop is the one proved is by review and by replay: 14,645 vectors and 5,813 lines of whole maps, on the host (Tier 2) and the target (Tier 3) |
+| Code that asks for a resolved place or buffer cannot be given another | `odo_core_memory_map::Place` and `Buffer` have private fields and one constructor each |
 | A timer's computed deadline is the first tick its interrupt line is up | `Odo.Spec.Timer.delay_correct`, `delay_none` |
 | `CPU_ON` starts only a processor that is off, at an entry point in RAM, and a power call changes no other processor | `Odo.Spec.Power.cpuOn_starts_iff`, `step_frame` |
 | In the specification a reserved distributor access does nothing, and no guest write breaks the distributor's state or changes another processor's private interrupts except by sending an SGI | `Odo.Spec.Distributor.read_reserved`, `write_reserved`, `write_wellFormed`, `writeRegister_private` |
@@ -49,6 +52,6 @@ fails if one is renamed, removed or weakened.
 | An allowed block transfer stays inside the device, and a socket packet carries its sender's address | `Odo.Spec.VirtioDevice.transfer_in_capacity`, `parseSocket_sound` |
 | The guest architecture specifications read the architecture as Arm and OASIS define it | `tests/ArchitectureExamples.lean`; review on 2026-12-24 against Linux v6.12's `esr.h`, `psci.h`, `arm-smccc.h`, `arm-gic.h`, `sysreg` table and virtio headers, its KVM handlers, and a published copy of Arm's timer register text; the GIC, PSCI, SMCCC and virtio documents themselves were not read |
 | A thread backs at most one vCPU | `Odo.System.VmAuthority.vcpuThread?_injective` (given `WellFormed`) |
-| Error codes are stable across languages | `Odo.OdoError.code` / `code_injective`; `odo_types::OdoError::code` (agreement by review; registered as *Error codes across languages*) |
+| Error codes are stable across languages | `Odo.OdoError.code` / `code_injective`; `odo_types::OdoError::code`, compared with every name and code Lean prints (`tests/WholeMemoryMapVectors.lean`, Tier 2) |
 | No FP/SIMD in Odo's code | `aarch64-unknown-none-softfloat` target (Tier 3) |
 | Overflow is never silent in release | `overflow-checks = true` in `[profile.release]` |

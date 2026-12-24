@@ -1,0 +1,16 @@
+[package]
+name = "odo-core-memory-map"
+description = "Rust face of the proved core that resolves a guest's memory accesses"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+odo-core-decode = { workspace = true }
+odo-types = { workspace = true }
+odo-untrusted = { workspace = true }
+
+[lints]
+workspace = true
