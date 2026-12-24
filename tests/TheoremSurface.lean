@@ -237,6 +237,52 @@ example (register hardware : UInt64) : (Core.SystemRegister.view register hardwa
     Spec.SystemRegister.view (register.toNat / 8, register.toNat % 8) hardware.toNat :=
   Refinement.SystemRegister.view_eq_spec register hardware
 
+-- The core that starts and stops processors is the specification's machine.
+example (m : Spec.MemoryMap.Map) {states count : UInt64} (hc : count.toNat ≤ 32)
+    (caller : UInt64) (c : Spec.Power.Call) :
+    let answer := Core.Power.outcome c.x0 c.x1 c.x2 states count
+      (if (Spec.MemoryMap.resolveRam m ⟨c.argument c.x2⟩ 4).toOption.isSome then 1 else 0)
+    (Refinement.Power.statesOf (Core.Power.next answer states count caller
+        (Core.Power.argument c.x0 c.x1)) count,
+      Refinement.Power.outcomeOf answer (c.argument c.x1) (c.argument c.x2) (c.argument c.x3)) =
+    Spec.Power.step m (Refinement.Power.statesOf states count) caller.toNat c :=
+  Refinement.Power.step_eq_spec m hc caller c
+example (c : Spec.Power.Call) : Core.Power.starts c.x0 = 1 ↔
+    Spec.Power.Function.ofId? c.id = some .cpuOn := Refinement.Power.starts_eq_spec c
+example {states count : UInt64} (hc : count.toNat ≤ 32) (i : UInt64) :
+    Refinement.Power.statesOf (Core.Power.resumed states count i 3) count =
+      Spec.Power.arrived (Refinement.Power.statesOf states count) i.toNat :=
+  Refinement.Power.arrived_eq_spec hc i
+example {states count : UInt64} (hc : count.toNat ≤ 32) (i : UInt64) :
+    Refinement.Power.statesOf (Core.Power.resumed states count i 2) count =
+      Spec.Power.woken (Refinement.Power.statesOf states count) i.toNat :=
+  Refinement.Power.woken_eq_spec hc i
+
+-- A guest's images lie in its RAM, apart, where the boot protocol wants them.
+example {ram : Region} {h : Spec.KernelImage.Header} {file initramfs tree : Nat}
+    {l : Spec.KernelImage.Layout} (hbase : ram.base.toNat % 4096 = 0)
+    (hp : Spec.KernelImage.place ram h file initramfs tree = .ok l) :
+    l.kernel + max h.imageSize file ≤ l.initramfs ∧ l.initramfs + initramfs ≤ l.tree ∧
+      l.tree + tree ≤ ram.size.toNat ∧ (ram.base.toNat + l.kernel) % 4 = 0 ∧
+      (∃ start, start % 2 ^ 21 = 0 ∧ ram.base.toNat ≤ start ∧
+        ram.base.toNat + l.kernel = start + h.textOffset) ∧
+      ram.base.toNat + l.initramfs + initramfs ≤
+        (ram.base.toNat + l.kernel) / 2 ^ 30 * 2 ^ 30 + 2 ^ 35 ∧
+      (ram.base.toNat + l.tree) % 8 = 0 ∧ tree ≤ 2 ^ 21 :=
+  have g := Spec.KernelImage.place_good hbase hp
+  ⟨g.kernel_first, g.tree_last, g.in_ram, g.entry_aligned, g.kernel_aligned, g.in_window,
+    g.tree_aligned⟩
+example {ram : Region} (hbase : ram.base.toNat % 4096 = 0) (hsize : ram.size.toNat % 4096 = 0)
+    (hend : ram.base.toNat + ram.size.toNat < 2 ^ 64)
+    (word1 word2 word7 file initramfs tree : UInt64) :
+    match Spec.KernelImage.place ram (.ofWords word1 word2 word7) file.toNat initramfs.toNat
+        tree.toNat with
+    | .ok l => ∃ w, Refinement.KernelImage.layout ram word1 word2 word7 file initramfs tree =
+        .ok w ∧ (⟨w.1.toNat, w.2.1.toNat, w.2.2.toNat⟩ : Spec.KernelImage.Layout) = l
+    | .error e => ∃ w, Refinement.KernelImage.layout ram word1 word2 word7 file initramfs tree =
+        .error w ∧ w.toNat = Refinement.KernelImage.refusalWord e :=
+  Refinement.KernelImage.layout_eq_spec hbase hsize hend word1 word2 word7 file initramfs tree
+
 -- The core that hands a guest an exception does what the processor would.
 example (status table : UInt64) : (Core.Exception.vector status table).toNat =
     Spec.Exception.vector status table := Refinement.Exception.vector_eq_spec status table

@@ -43,7 +43,7 @@ SELE4N_SOURCE = re.compile(
 SELE4N_CRATES = {"sele4n-types", "sele4n-abi", "sele4n-sys"}
 OPENERS = {
     "odo-types", "odo-core-decode", "odo-core-exception", "odo-core-memory-map",
-    "odo-core-message", "odo-core-system-register",
+    "odo-core-message", "odo-core-power", "odo-core-system-register",
 }
 
 

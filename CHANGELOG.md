@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.14 — Power calls and kernel placement (WS-VM VM12.7, VM12.8, VM14.3)
+
+- `Odo.Core.Power`, `Odo.Refinement.Power` and `odo-core-power`: the calls that
+  start and stop a guest's processors, and the guest itself.  One core serves
+  guests of 1 to 32 processors, so VM14.3's core comes with VM12.7's.
+  `step_eq_spec` covers every call in every state.
+- `Odo.Spec.KernelImage`, `Odo.Core.KernelImage`, `Odo.Refinement.KernelImage` and
+  `odo-core-kernel-image`: where an arm64 `Image`, its initial file system and its
+  device tree go in guest RAM.  Every layout is proved to meet Linux's boot
+  protocol.
+- 18,352 power vectors and 12,814 placement vectors are replayed on the host and on
+  the target.  There a call that asks for a feature costs 53 instructions, and
+  placing a kernel 21.
+
 ## v0.1.13 — Exceptions and trapped registers (WS-VM VM12.5, VM12.6)
 
 - `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` and

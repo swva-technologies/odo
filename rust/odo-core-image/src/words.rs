@@ -5,9 +5,11 @@
 use odo_core_bundle::words as bundle;
 use odo_core_elf::words as elf;
 use odo_core_exception::words as exception;
+use odo_core_kernel_image::words as kernel_image;
 use odo_core_manifest::words as manifest;
 use odo_core_memory_map::words as map;
 use odo_core_message::words as message;
+use odo_core_power::words as power;
 use odo_core_sha256::words as sha256;
 use odo_core_system_register::words as system_register;
 
@@ -34,7 +36,7 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 8] = [
+pub(crate) const CORES: [Core; 10] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -163,6 +165,45 @@ pub(crate) const CORES: [Core; 8] = [
         },
         // No rule covers it, so every comparison is made.
         accepted: [0x6230_e419, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "power",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/power.vectors")),
+        fewest: 18352,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(power::argument(a, b)),
+            1 => Some(power::outcome(a, b, c, d, e, f)),
+            2 => Some(power::next(a, b, c, d, e)),
+            3 => Some(power::resumed(a, b, c, d)),
+            4 => Some(power::starts(a)),
+            _ => None,
+        },
+        // `PSCI_FEATURES` of a call that is not there.
+        accepted: [0x8400_000a, 0x8400_0007, 0, 1, 1, 0, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "kernel image",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/kernelimage.vectors")),
+        fewest: 12814,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(kernel_image::initramfs(a, b, c, d, e, f)),
+            1 => Some(kernel_image::kernel(a, b, c, d, e, f)),
+            2 => Some(kernel_image::tree(a, b, c, d, e, f)),
+            _ => None,
+        },
+        accepted: [
+            0x4010_0000,
+            0x1000_0000,
+            0x8_0000,
+            0x200_0000,
+            0x644d_5241,
+            0x1ff_0000,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
     },
 ];
 

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.13`
+**Version:** `0.1.14`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -42,7 +42,8 @@ subvert its own monitor into misusing the authority it holds.
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
 | Guest address map, access resolution and device lookup | `odo-core-memory-map` | `Odo.Spec.MemoryMap`, `Odo.Core.MemoryMap`, `Odo.Refinement.MemoryMap` | proved, linked and measured |
 | Generic timer | — | `Odo.Spec.Timer` | specification |
-| Power calls (PSCI 1.1, SMCCC 1.1) | — | `Odo.Spec.Power` | specification |
+| Power calls (PSCI 1.1, SMCCC 1.1) | `odo-core-power` | `Odo.Spec.Power`, `Odo.Core.Power`, `Odo.Refinement.Power` | proved, linked and measured |
+| Placement of a guest's kernel, initial file system and device tree | `odo-core-kernel-image` | `Odo.Spec.KernelImage`, `Odo.Core.KernelImage`, `Odo.Refinement.KernelImage` | proved and linked |
 | Interrupt distributor and delivery (GICv2) | — | `Odo.Spec.Distributor`, `Odo.Spec.Delivery` | specification |
 | Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
@@ -146,7 +147,17 @@ is a number of ticks from now, so it stays right when the counter wraps.
 
 **Power.**  `Odo.Spec.Power` is the state machine behind `CPU_ON`, `CPU_OFF`,
 `CPU_SUSPEND` and the system calls.  A suspend request is a wait for an
-interrupt; optional functions answer "not supported".
+interrupt; optional functions answer "not supported".  The core holds the
+states of up to 32 processors in one word, and `step_eq_spec` proves its
+outcome and the states after it for every call in every state.
+
+**Booting a kernel.**  `Odo.Spec.KernelImage` places an arm64 `Image`, its
+initial file system and its device tree in one region of guest RAM, as Linux's
+boot protocol asks.  `place_good` states that every layout keeps the three
+apart, inside the region and aligned as the protocol wants, and
+`layout_eq_spec` that the core gives that layout or the specification's reason
+to refuse.  A kernel whose header does not say how much memory it needs is
+refused.
 
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
 machine.  `Odo.Spec.Delivery` says which interrupt a processor is offered next
