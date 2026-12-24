@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.3`
+**Version:** `0.1.5`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -39,6 +39,13 @@ subvert its own monitor into misusing the authority it holds.
 |---|---|---|---|
 | Typed identifiers, errors | `odo-types` | `Odo.Prelude` | present |
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
+| Guest address map and access resolution | — | `Odo.Spec.MemoryMap` | specification |
+| Exit kinds | — | `Odo.Spec.Exit` | specification |
+| Generic timer | — | `Odo.Spec.Timer` | specification |
+| Power calls (PSCI 1.1, SMCCC 1.1) | — | `Odo.Spec.Power` | specification |
+| Interrupt distributor and delivery (GICv2) | — | `Odo.Spec.Distributor`, `Odo.Spec.Delivery` | specification |
+| Trapped system registers | — | `Odo.Spec.SystemRegister` | specification |
+| Virtio: transport, split queue, device formats | — | `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
 | Data-abort syndrome decoder | `odo-core-decode` | `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
@@ -67,6 +74,11 @@ it overlaps none present, and `insert_preserves_disjoint` proves the
 invariant is kept.  The core that implements the map, with its fixed capacity,
 is still to come.
 
+`Odo.Spec.MemoryMap` gives each region a use (RAM, read-only memory, or an
+emulated device's registers) and resolves an access or a guest-named buffer to
+the one region that holds all of it.  `resolve_in_bounds` and
+`resolveRam_in_bounds` state what an accepted one satisfies.
+
 ## 4. Proved cores
 
 **The decoder.**  `Odo.Spec.Decode.decode` says what a syndrome register means
@@ -93,7 +105,38 @@ budget is 16 instructions over the direct form, and Tier 3 fails above it.
 `Untrusted<T>`.  It has no comparison, arithmetic, conversion or formatting,
 and only a core's Rust face can take its content out.
 
-## 5. Assurance
+## 5. Guest architecture
+
+**Exits.**  `Odo.Spec.Exit` maps each of the 64 exception classes to an exit
+kind, under the one trap configuration the kernel fixes for guests, and says
+who answers it and how far the program counter moves.  Debug exceptions are
+routed to EL2 by that configuration (`MDCR_EL2.TDE`), so a guest kernel's own
+`BRK` reaches the monitor, which must hand it back to the guest.
+
+**Time.**  `Odo.Spec.Timer` describes one timer of a virtual CPU.  Its deadline
+is a number of ticks from now, so it stays right when the counter wraps.
+
+**Power.**  `Odo.Spec.Power` is the state machine behind `CPU_ON`, `CPU_OFF`,
+`CPU_SUSPEND` and the system calls.  A suspend request is a wait for an
+interrupt; optional functions answer "not supported".
+
+**Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
+machine.  `Odo.Spec.Delivery` says which interrupt a processor is offered next
+and which unacknowledged offer is taken back.  The CPU interface is hardware.
+
+**System registers.**  `Odo.Spec.SystemRegister` lists every encoding that has
+an answer; the rest are undefined.  An identification register shows only
+listed fields, so a feature nobody decided about is hidden.  A guest sees no
+AArch32, no performance monitors and the fewest debug registers.
+
+**Virtio.**  `Odo.Spec.VirtioTransport` is the modern virtio-mmio register
+window: a driver brings a device up one step at a time, and a queue is enabled
+only if its three areas are in RAM.  `Odo.Spec.Virtqueue` walks a descriptor
+chain over memory the guest may rewrite between any two reads.
+`Odo.Spec.VirtioDevice` gives the configuration spaces and request headers of
+the console, block, network, entropy and socket devices.
+
+## 6. Assurance
 
 - Lean: no `sorry`; no axioms beyond `propext`, `Classical.choice`,
   `Quot.sound` (`tests/AxiomAudit.lean`).

@@ -55,6 +55,152 @@ example {esr : UInt64} {d : Spec.Decode.DataAbort} {a : Spec.Decode.Access}
     (h : Spec.Decode.decode esr = some d) (ha : d.access = some a) : a.register < 32 :=
   Spec.Decode.decode_register_lt h ha
 
+-- Every exception class has the kind that lists it, and `unknown` otherwise.
+example (c : Fin 64) (k : Spec.Exit.Kind) (h : k ≠ .unknown) :
+    Spec.Exit.Kind.ofClass c = k ↔ c.val ∈ k.classes := Spec.Exit.Kind.ofClass_eq_iff c k h
+example (c : Fin 64) : Spec.Exit.Kind.ofClass c = .unknown ↔
+    ∀ k : Spec.Exit.Kind, c.val ∉ k.classes := Spec.Exit.Kind.ofClass_unknown_iff c
+
+-- The data-abort decoder answers exactly the exits of that kind.
+example (esr : UInt64) : (Spec.Decode.decode esr).isSome ↔ Spec.Exit.kindOf esr = .dataAbort :=
+  Spec.Exit.decode_isSome_iff esr
+
+-- Adding a region keeps the address map well formed.
+example {m m' : Spec.MemoryMap.Map} {use : Spec.MemoryMap.Use} {base : Ipa} {size : UInt64}
+    (wf : Spec.MemoryMap.WellFormed m) (h : Spec.MemoryMap.add m use base size = .ok m') :
+    Spec.MemoryMap.WellFormed m' := Spec.MemoryMap.add_wellFormed wf h
+
+-- An accepted access lies wholly in one region that allows it; nothing wraps.
+example {m : Spec.MemoryMap.Map} (wf : Spec.MemoryMap.WellFormed m) {a : Ipa}
+    {width : Spec.Decode.Width} {write : Bool} {p : Spec.MemoryMap.Place}
+    (h : Spec.MemoryMap.resolve m a width write = .ok p) :
+    ∃ e, m[p.index]? = some e ∧ e.region.base.toNat + p.offset = a.toNat ∧
+      p.offset + width.bytes ≤ e.region.size.toNat ∧ a.toNat + width.bytes < 2 ^ 64 ∧
+      (write = true → e.use ≠ .rom) := Spec.MemoryMap.resolve_in_bounds wf h
+
+-- An accepted buffer lies wholly in one region of RAM.
+example {m : Spec.MemoryMap.Map} (wf : Spec.MemoryMap.WellFormed m) {a : Ipa} {length : Nat}
+    {p : Spec.MemoryMap.Place} (h : Spec.MemoryMap.resolveRam m a length = .ok p) :
+    ∃ e, m[p.index]? = some e ∧ e.use = .ram ∧ e.region.base.toNat + p.offset = a.toNat ∧
+      p.offset + length ≤ e.region.size.toNat ∧ a.toNat + length < 2 ^ 64 :=
+  Spec.MemoryMap.resolveRam_in_bounds wf h
+
+-- A timer's line is up at its deadline and at no tick before it.
+example {t : Spec.Timer.Timer} {now : UInt64} {d : Nat} (h : t.delay now = some d) :
+    t.line (now + UInt64.ofNat d) = true ∧ ∀ k < d, t.line (now + UInt64.ofNat k) = false :=
+  Spec.Timer.delay_correct h
+
+-- With no deadline it is never up.
+example {t : Spec.Timer.Timer} {now : UInt64} (h : t.delay now = none) (count : UInt64) :
+    t.line count = false := Spec.Timer.delay_none h count
+
+-- `CPU_ON` starts exactly a processor that is off, at an allowed entry point.
+example {m : Spec.MemoryMap.Map} {s : Spec.Power.State} {target entry context : UInt64} :
+    (Spec.Power.cpuOn m s target entry context).2 = .start target.toNat entry context ↔
+      s[target.toNat]? = some .off ∧ Spec.Power.entryOk m entry = true :=
+  Spec.Power.cpuOn_starts_iff
+
+-- A power call changes no processor but its caller and the one it starts.
+example {m : Spec.MemoryMap.Map} {s : Spec.Power.State} {caller : Nat} {c : Spec.Power.Call}
+    {i : Nat} (hc : i ≠ caller) (hs : ∀ e x, (Spec.Power.step m s caller c).2 ≠ .start i e x)
+    (ho : (Spec.Power.step m s caller c).2 ≠ .shutdown)
+    (hr : (Spec.Power.step m s caller c).2 ≠ .reset) :
+    (Spec.Power.step m s caller c).1[i]? = s[i]? := Spec.Power.step_frame hc hs ho hr
+
+-- A reserved distributor access reads zero and writes nothing.
+example {offset : Nat} {width : Spec.Decode.Width}
+    (h : Spec.Distributor.Register.ofAccess? offset width = none) (s : Spec.Distributor.Distributor)
+    (cpu value : Nat) : s.read cpu offset width = 0 ∧ s.write cpu offset width value = s :=
+  ⟨Spec.Distributor.read_reserved h s cpu, Spec.Distributor.write_reserved h s cpu value⟩
+
+-- No write a guest makes breaks the distributor's state.
+example {s : Spec.Distributor.Distributor} (wf : s.WellFormed) (cpu offset : Nat)
+    (width : Spec.Decode.Width) (value : Nat) : (s.write cpu offset width value).WellFormed :=
+  Spec.Distributor.write_wellFormed wf cpu offset width value
+
+-- A processor's writes leave another's private interrupts alone, SGIs aside.
+example (s : Spec.Distributor.Distributor) (cpu value : Nat) (r : Spec.Distributor.Register)
+    {c n : Nat} (hr : r ≠ .generate) (hc : c ≠ cpu) (hn : n < 32) :
+    (s.writeRegister cpu value r).get c n = s.get c n :=
+  Spec.Distributor.writeRegister_private s cpu value r hr hc hn
+
+-- The interrupt offered next is the most urgent one that is enabled and pending.
+example {s : Spec.Distributor.Distributor} {cpu : Nat} {held : List Spec.Delivery.Held} {n : Nat}
+    (h : Spec.Delivery.select s cpu held = some n) :
+    n < s.lines ∧ (s.get cpu n).enabled = true ∧ (s.get cpu n).pending n = true ∧
+      (∀ x ∈ held, x.number ≠ n) ∧
+      ∀ m < s.lines, Spec.Delivery.eligible s cpu held m = true →
+        (s.get cpu n).priority < (s.get cpu m).priority ∨
+          ((s.get cpu n).priority = (s.get cpu m).priority ∧ n ≤ m) :=
+  Spec.Delivery.selected_is_highest_pending_enabled h
+
+-- None is offered only when none may be.
+example {s : Spec.Distributor.Distributor} {cpu : Nat} {held : List Spec.Delivery.Held}
+    (h : Spec.Delivery.select s cpu held = none) {n : Nat} (hn : n < s.lines) :
+    Spec.Delivery.eligible s cpu held n = false := Spec.Delivery.select_none h hn
+
+-- A shared interrupt goes to at most one processor.
+example {s : Spec.Distributor.Distributor} {c d n : Nat} (hn : 32 ≤ n)
+    (hc : Spec.Delivery.forwards s c n = true) (hd : Spec.Delivery.forwards s d n = true) :
+    c = d := Spec.Delivery.shared_goes_to_one hn hc hd
+
+-- At most one rule covers a system register encoding.
+example {e : Spec.SystemRegister.Encoding} {i j : Nat} (hi : i < Spec.SystemRegister.rules.length)
+    (hj : j < Spec.SystemRegister.rules.length)
+    (ci : Spec.SystemRegister.rules[i].covers e = true)
+    (cj : Spec.SystemRegister.rules[j].covers e = true) : i = j :=
+  Spec.SystemRegister.rule_unique hi hj ci cj
+
+-- A hidden feature reads as absent, whatever the hardware has.
+example : ∀ f ∈ Spec.SystemRegister.hidden, ∀ hardware,
+    Spec.SystemRegister.view f.2.1 hardware / 2 ^ (4 * f.2.2) % 2 ^ 4 = 0 :=
+  Spec.SystemRegister.hidden_absent
+
+-- No write takes a virtio device's status a step out of order.
+example (d : Spec.VirtioTransport.Device) (s : Spec.VirtioTransport.State) (value : Nat) :
+    (Spec.VirtioTransport.writeStatus d s value).1.phase = .reset ∨
+      (Spec.VirtioTransport.writeStatus d s value).1.phase = s.phase ∨
+      s.phase.next = some (Spec.VirtioTransport.writeStatus d s value).1.phase :=
+  Spec.VirtioTransport.writeStatus_in_order d s value
+
+-- No write breaks the transport's state, and a device hears only of a live queue.
+example {m : Spec.MemoryMap.Map} {d : Spec.VirtioTransport.Device} {s : Spec.VirtioTransport.State}
+    (wf : Spec.VirtioTransport.WellFormed m d s) (offset : Nat) (width : Spec.Decode.Width)
+    (value : Nat) :
+    Spec.VirtioTransport.WellFormed m d (Spec.VirtioTransport.write m d s offset width value).1 :=
+  Spec.VirtioTransport.write_wellFormed wf offset width value
+example {m : Spec.MemoryMap.Map} {d : Spec.VirtioTransport.Device} {s : Spec.VirtioTransport.State}
+    {offset : Nat} {width : Spec.Decode.Width} {value i : Nat}
+    (h : (Spec.VirtioTransport.write m d s offset width value).2 = .notify i) :
+    s.phase = .live ∧ ∃ q, s.queues[i]? = some q ∧ q.ready = true :=
+  Spec.VirtioTransport.notify_only_live h
+
+-- An accepted descriptor chain is in bounds, acyclic and no longer than the
+-- queue, whatever each read of guest memory returned.
+example {m : Spec.MemoryMap.Map} (wf : Spec.MemoryMap.WellFormed m) {size : Nat}
+    {reads : Nat → Nat → Spec.Virtqueue.Descriptor} {head : Nat}
+    {chain : List Spec.Virtqueue.Buffer} (h : Spec.Virtqueue.walk m size reads head = .ok chain) :
+    chain.length ≤ size ∧ (chain.map (·.entry)).Nodup ∧ (∀ b ∈ chain, b.entry < size) ∧
+      (∀ b ∈ chain, ∃ e, m[b.place.index]? = some e ∧ e.use = .ram ∧
+        b.place.offset + b.length ≤ e.region.size.toNat) ∧
+      chain.Pairwise (fun earlier later => earlier.writable = true → later.writable = true) ∧
+      Spec.Virtqueue.total chain.reverse ≤ 2 ^ 32 := Spec.Virtqueue.walk_sound wf h
+
+-- Every block request header that is long enough parses.
+example (bytes : List UInt8) :
+    (∃ r, Spec.VirtioDevice.parseBlock bytes = .ok r) ↔ 16 ≤ bytes.length :=
+  Spec.VirtioDevice.parseBlock_total bytes
+
+-- An allowed block transfer stays inside the device.
+example {capacity sector length : Nat}
+    (h : Spec.VirtioDevice.transferOk capacity sector length = true) :
+    512 * sector + length ≤ 512 * capacity := Spec.VirtioDevice.transfer_in_capacity h
+
+-- A socket packet carries the address of the guest that sent it.
+example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
+    (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :
+    p.source = guest ∧ p.length < 2 ^ 32 := Spec.VirtioDevice.parseSocket_sound h
+
 -- A seLe4n thread backs at most one vCPU.
 example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}
     {t : SeLe4n.ThreadId} (hv : a.vcpuThreads[v.val.toNat]? = some t)

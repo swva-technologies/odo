@@ -3,6 +3,30 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.5 — Interrupts, system registers and virtio (WS-VM VM3.3, VM3.4, VM3.7 to VM3.10)
+
+- `Odo.Spec.Distributor`, `Odo.Spec.Delivery`: the GICv2 distributor's register
+  machine, and which interrupt a processor is offered next.
+- `Odo.Spec.SystemRegister`: the answer to every trapped encoding, and the
+  fields an identification register shows.  Unlisted fields read zero.
+- `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice`: the
+  virtio-mmio registers, the split queue over memory that may change between
+  any two reads, and five devices' formats.
+- `Odo.Spec.Lanes`: registers made of equal fields.
+- This completes VM3.
+
+## v0.1.4 — Exits, address map, timer and power calls (WS-VM VM3.1, VM3.2, VM3.5, VM3.6)
+
+- `Odo.Spec.Exit`: every exception class to an exit kind, who answers it, and
+  how far the program counter moves.  A guest's `BRK` exits, because the
+  kernel's fixed configuration routes debug exceptions to EL2.
+- `Odo.Spec.MemoryMap`: regions with a use; an access or a buffer resolves to
+  the one region that holds all of it, or is refused.
+- `Odo.Spec.Timer`: the timer's registers, line and deadline, right across a
+  counter wrap.
+- `Odo.Spec.Power`: PSCI 1.1 and SMCCC 1.1 as a total state machine.
+- `tests/ArchitectureExamples.lean`: worked answers the specifications must give.
+
 ## v0.1.3 — The first proved core, linked and measured (WS-VM VM2, WS-MM MM1.2)
 
 - `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Decode`: the decoder of
