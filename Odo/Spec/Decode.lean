@@ -24,7 +24,7 @@ of the register, so this file can be read against the manual line by line.
 | 20:16 | `SRT` | the register transferred; 31 is the zero register |
 | 15 | `SF` | the register is 64 bits wide |
 | 14 | `AR` | acquire or release semantics |
-| 8 | `CM` | the fault came from cache maintenance |
+| 8 | `CM` | the fault came from cache maintenance or address translation |
 | 7 | `S1PTW` | the fault came from the guest's own table walk |
 | 6 | `WnR` | write, not read |
 | 5:0 | `DFSC` | why the access faulted |
@@ -121,11 +121,12 @@ structure Access where
 structure DataAbort where
   /-- The access, or `none` when the syndrome does not describe it. -/
   access : Option Access
-  /-- Whether it wrote (cache maintenance counts as a write). -/
+  /-- Whether it wrote (what `cacheMaintenance` covers counts as a write). -/
   write : Bool
   /-- Whether the guest's own table walk faulted, not its access. -/
   onGuestWalk : Bool
-  /-- Whether a cache maintenance instruction faulted. -/
+  /-- Whether a cache maintenance or address translation instruction faulted
+  (zeroing by `DC ZVA` is an ordinary write, not this). -/
   cacheMaintenance : Bool
   /-- Why it faulted. -/
   status : Status

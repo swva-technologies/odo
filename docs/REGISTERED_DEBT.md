@@ -34,4 +34,3 @@ The plan's §7, with where each one stands.
 | Error codes across languages | `odo_types::OdoError::code`, `Odo.OdoError.code` | The two tables agree by review; no fixture runs both.  VM2.5's harness replays cores, and no core returns an error yet. | WS-VM | VM12.2, the first core that returns an `OdoError` |
 | Side channels between guests | `docs/THREAT_MODEL.md` | Decided (D14) and unbuilt: predictor hardening is a kernel row, and cache timing between domains stays a documented channel. | seLe4n + WS-VM | VM9.9 |
 | Branch protection (BTI, PAC) | `rust/rust-toolchain.toml` | `-Zbranch-protection` is unstable on the pinned stable toolchain. | WS-VM | When stabilized, or a target spec carries it |
-| Syndrome fields against the manual | `Odo/Spec/Decode.lean` | The build environment could not reach Arm's site, so the bit positions and status codes were written without the manual open. | WS-VM | Before VM3.1, which extends the same register |

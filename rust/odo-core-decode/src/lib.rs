@@ -74,11 +74,13 @@ pub struct Access {
 pub struct DataAbort {
     /// The access, or `None` when the syndrome does not describe it.
     pub access: Option<Access>,
-    /// Whether it wrote (cache maintenance counts as a write).
+    /// Whether it wrote (what `cache_maintenance` covers counts as
+    /// a write).
     pub write: bool,
     /// Whether the guest's own table walk faulted, not its access.
     pub on_guest_walk: bool,
-    /// Whether a cache maintenance instruction faulted.
+    /// Whether a cache maintenance or address translation instruction faulted
+    /// (zeroing by `DC ZVA` is an ordinary write, not this).
     pub cache_maintenance: bool,
     /// Why it faulted.
     pub status: Status,

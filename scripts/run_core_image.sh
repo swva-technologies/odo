@@ -11,6 +11,6 @@ if ! command -v qemu-system-aarch64 >/dev/null 2>&1; then
   exit 1
 fi
 exec timeout 60 qemu-system-aarch64 -machine virt -cpu cortex-a76 -m 128M \
-  -icount shift=0 -nographic -monitor none -serial none \
+  -icount shift=0 -nodefaults -nographic \
   -semihosting-config enable=on,target=native \
   -kernel "${root}/rust/target/aarch64-unknown-none-softfloat/release/odo-core-image"

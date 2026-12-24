@@ -17,7 +17,7 @@ fails if one is renamed, removed or weakened.
 | The guest memory map's specification keeps regions pairwise disjoint | `Odo.Spec.GuestMem.insert_preserves_disjoint` |
 | In that specification a guest address lies in at most one region | `Odo.Spec.GuestMem.Disjoint.address_unique` |
 | The syndrome decoder that runs meets its specification on every input | `Odo.Refinement.Decode.decode_eq_spec`; the linked code replays 4,672 of the specification's vectors on the host (Tier 2) and on the bare-metal target (Tier 3) |
-| The specification reads the syndrome as the Arm manual defines it | pending: the field table in `Odo/Spec/Decode.lean` still has to be checked line by line against DDI 0487; registered as *Syndrome fields against the manual* |
+| The specification reads the syndrome as the Arm manual defines it | review on 2026-12-24: every field against a published copy of Arm's `ESR_EL2` description, and the positions and status codes against the decoders in Linux (`esr.h`) and Fuchsia (`arm-esr.py`); no mechanical evidence |
 | A proved core allocates nothing and depends on nothing it is linked with | `rust/odo-core-decode/build.rs` links the core alone and fails on an undefined symbol or writable data |
 | No Odo library or program refers to Rust's allocator | `scripts/check_no_allocation.py`, over the target build's symbol tables (Tier 3); a generic function that nothing instantiates is not seen |
 | Shell code cannot decide from a value a guest chose | `odo_untrusted::Untrusted` has no operation; `scripts/check_dependency_policy.py` limits who can open one; the planted violations in `scripts/test_gates.py` do not compile |
