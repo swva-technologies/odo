@@ -8,7 +8,7 @@
 Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
 and formalized in Lean 4, focused on security and performance.  It runs as a
 seLe4n userspace component.  First hardware target: Raspberry Pi 5.
-Lean 4.28.0 toolchain, Lake build system, version 0.1.5.
+Lean 4.28.0 toolchain, Lake build system, version 0.1.6.
 
 > The line above is a version site (`scripts/version_sync.py`); keep the
 > phrase `Lake build system, version <x.y.z>` intact on one line.
@@ -88,7 +88,8 @@ source ~/.elan/env && lake build                  # Lean default targets
 
 - **`unsafe` lives in three places only**: a core's Rust face, to declare the
   linked function; `odo-core-image`, the bare-metal test program; and the
-  runtime crate `odo-rt`, which does not exist yet.  The workspace denies
+  runtime crate `odo-rt`, in its entry and its shared-memory modules
+  (`scripts/check_unsafe_census.py`).  The workspace denies
   `unsafe_code`, every `unsafe` block carries a `// SAFETY:` comment, and every
   other crate adds `#![forbid(unsafe_code)]`.
 - **What a guest or another domain chose is `Untrusted<T>`** (from

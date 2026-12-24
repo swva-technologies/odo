@@ -5,3 +5,15 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
+# Memory another domain can write is reached only through
+# `odo_rt::shared::SharedRegion`.  `scripts/check_unsafe_census.py` reports
+# every other use of these, whether or not the code allows the lint.
+disallowed-methods = [
+    { path = "core::ptr::read_volatile", reason = "use odo_rt::shared::SharedRegion" },
+    { path = "core::ptr::write_volatile", reason = "use odo_rt::shared::SharedRegion" },
+    { path = "core::ptr::NonNull::read_volatile", reason = "use odo_rt::shared::SharedRegion" },
+    { path = "core::ptr::NonNull::write_volatile", reason = "use odo_rt::shared::SharedRegion" },
+    { path = "const_ptr::read_volatile", reason = "use odo_rt::shared::SharedRegion" },
+    { path = "mut_ptr::read_volatile", reason = "use odo_rt::shared::SharedRegion" },
+    { path = "mut_ptr::write_volatile", reason = "use odo_rt::shared::SharedRegion" },
+]

@@ -54,16 +54,24 @@ the tree and requires the gate to report it.  A new gate gets a case in its
 
 Building the Rust workspace needs the Lean toolchain, because the faces' build
 scripts run Lake.  Tier 3 needs `qemu-system-aarch64` (Debian and Ubuntu:
-`qemu-system-arm`).
+`qemu-system-arm`) and `qemu-aarch64` (`qemu-user`).  Tier 2 needs the second
+too, for the gates' own tests.
 
-## 4. Bumping seLe4n
+## 4. Writing a component
+
+A component is a binary crate that depends on `odo-rt`, declares its main
+function with `odo_rt::entry!`, and has a build script that prints
+`cargo::rustc-link-arg-bins=-Tcomponent.ld`.  `rust/odo-rt/examples/` holds the
+smallest ones.
+
+## 5. Bumping seLe4n
 
 Change `rev` under `[[require]]` in `lakefile.toml`, run
-`lake update seLe4n`, and update the commit in every Rust crate that uses a
-`sele4n-*` crate (none does yet).  `scripts/check_dependency_policy.py` fails
+`lake update seLe4n`, and update the commit of the `sele4n-*` crates in
+`rust/Cargo.toml`.  `scripts/check_dependency_policy.py` fails
 until all of them agree.
 
-## 5. Versioning
+## 6. Versioning
 
 ```bash
 python3 scripts/version_sync.py bump 0.1.1
@@ -72,7 +80,7 @@ python3 scripts/version_sync.py check
 
 Then add the `CHANGELOG.md` entry.
 
-## 6. Running on the emulated Pi 5
+## 7. Running on the emulated Pi 5
 
 [rpi5_machine](https://github.com/hatter6822/rpi5_machine) provides the
 `raspi5b` QEMU machine the seLe4n kernel boots on; Odo runs on it once

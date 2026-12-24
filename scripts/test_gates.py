@@ -33,9 +33,13 @@ MODULES = ["lake", "lean", "tests/ModuleAudit.lean"]
 CARGO_BUILD = ["cargo", "build", "--workspace", "--locked"]
 REPLAY = ["cargo", "test", "--locked", "-p", "odo-core-image"]
 ALLOCATION = ["python3", "scripts/check_no_allocation.py"]
+CENSUS = ["python3", "scripts/check_unsafe_census.py"]
+STOPS = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
+         "aarch64-unknown-none-softfloat -p odo-rt --examples) && python3 scripts/check_component_stops.py"]
 PRELUDE = "Odo/Prelude.lean"
 TYPES = "rust/odo-types/src/lib.rs"
 CORE = "Odo/Core/Decode.lean"
+START = "rust/odo-rt/src/start.rs"
 
 
 def edit(path, old, new):
@@ -138,6 +142,22 @@ def shell(body):
     return append(TYPES, f"\n/// Planted.\npub fn planted(u: Untrusted<u64>) {body}\n")
 
 
+def component(body):
+    """Code in the runtime that uses a slot `s` for an endpoint."""
+    return append("rust/odo-rt/src/slots.rs", f"""
+/// Planted.
+#[allow(clippy::missing_errors_doc)]
+pub fn planted(
+    s: Slot<sele4n_sys::cap::Endpoint>,
+    t: &mut SlotTable<sele4n_sys::cap::Endpoint, 4>,
+    n: &mut SlotTable<sele4n_sys::cap::Notification, 4>,
+    call: fn(Cap<sele4n_sys::cap::Endpoint, sele4n_sys::cap::ReadOnly>),
+) {{
+    {body}
+}}
+""")
+
+
 PLANTED = "/-- Planted. -/\n"
 MODULE_DOC = "\n/-! Planted. -/\n"
 
@@ -235,6 +255,36 @@ CASES = [
     ("rust", "a core whose type is not the declared one", CARGO_BUILD,
      edit(CORE, "def decode (esr : UInt64) :", "def decode (esr : UInt64) (_ : UInt64) :"),
      "odo_core_decode is not uint64_t(uint64_t)"),
+    ("rust", "a slot given to a table of another kind", CARGO_BUILD,
+     component("let _ = (n.give_back(s), t, call);"),
+     "expected `Slot<Notification>`, found `Slot<Endpoint>`"),
+    ("rust", "a slot given back twice", CARGO_BUILD,
+     component("let _ = (t.give_back(s), t.give_back(s), n, call);"),
+     "use of moved value: `s`"),
+    ("rust", "a capability of another kind used", CARGO_BUILD,
+     component("let _ = (n.take().map(|h| call(h.filled().cap())), s, t);"),
+     "expected `Cap<Endpoint, ReadOnly>`, found `Cap<Notification,"),
+    ("rust", "a capability used with rights it lacks", CARGO_BUILD,
+     component("call(s.filled::<sele4n_sys::cap::GrantRights>().cap()); let _ = (t, n);"),
+     "expected `Cap<Endpoint, ReadOnly>`, found `Cap<Endpoint, GrantRights>`"),
+    ("rust", "unsafe code that allows itself", CENSUS,
+     both(edit(TYPES, "#![forbid(unsafe_code)]\n", ""),
+          append(TYPES, "\n/// Planted.\n#[allow(unsafe_code)]\npub fn planted() {\n"
+                 "    // SAFETY: none.\n    unsafe {}\n}\n")),
+     "odo-types/src/lib.rs:28: unsafe code"),
+    ("rust", "shared memory reached around its module", CENSUS,
+     append(START, "\n/// Planted.\n///\n/// # Safety\n///\n/// None.\n"
+            "#[allow(clippy::disallowed_methods)]\npub unsafe fn planted(p: *const u32) -> u32 {\n"
+            "    // SAFETY: none.\n    unsafe { p.read_volatile() }\n}\n"),
+     "odo-rt/src/start.rs:82: a volatile access"),
+    ("rust", "a return reported as a panic", STOPS,
+     edit(START, "returned = const RETURNED", "returned = const PANICKED"),
+     "FAIL empty: SIGTRAP, brk #0xd01"),
+    ("rust", "a stack above the component's data", STOPS,
+     both(edit("rust/odo-rt/component.ld", "  .stack (NOLOAD) : { KEEP(*(.bss.component_stack)) __stack_top = .; } :stack\n", ""),
+          edit("rust/odo-rt/component.ld", "  .bss (NOLOAD)", "  .stack (NOLOAD) : ALIGN(0x1000) "
+               "{ KEEP(*(.bss.component_stack)) __stack_top = .; } :stack\n  .bss (NOLOAD)")),
+     "FAIL overflowing"),
     ("rust", "a core that answers wrongly", REPLAY,
      edit(CORE, "else 0x1ffc1c0", "else 0x1ff81c0"), "Differs("),
 ]

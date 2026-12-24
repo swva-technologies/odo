@@ -8,9 +8,10 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 TARGET=aarch64-unknown-none-softfloat
-run_step rust "cargo build --release (${TARGET})" in_rust cargo build --locked --release --target "${TARGET}" --workspace
-run_step rust "cargo clippy (${TARGET}, -D warnings)" in_rust cargo clippy --locked --target "${TARGET}" --workspace -- -D warnings
+run_step rust "cargo build --release (${TARGET})" in_rust cargo build --locked --release --target "${TARGET}" --workspace --lib --bins --examples
+run_step rust "cargo clippy (${TARGET}, -D warnings)" in_rust cargo clippy --locked --target "${TARGET}" --workspace --lib --bins --examples -- -D warnings
 run_step rust "no allocator in any library or program" python3 scripts/check_no_allocation.py
 run_step rust "linked cores replay their specifications on an emulated Cortex-A76" ./scripts/run_core_image.sh
+run_step rust "a component returns, panics and overruns its stack as documented" python3 scripts/check_component_stops.py
 [[ "${BASH_SOURCE[0]}" == "$0" ]] && finish
 true

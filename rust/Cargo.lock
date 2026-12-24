@@ -4,26 +4,58 @@ version = 4
 
 [[package]]
 name = "odo-core-decode"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-image"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "odo-core-decode",
  "odo-types",
 ]
 
 [[package]]
+name = "odo-rt"
+version = "0.1.6"
+dependencies = [
+ "odo-core-decode",
+ "odo-types",
+ "sele4n-sys",
+ "sele4n-types",
+]
+
+[[package]]
 name = "odo-types"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-untrusted"
-version = "0.1.5"
+version = "0.1.6"
+
+[[package]]
+name = "sele4n-abi"
+version = "0.37.75"
+source = "git+https://github.com/hatter6822/seLe4n?rev=e7aa16e47a8ac08b42383cfdffbf09a0738b5c70#e7aa16e47a8ac08b42383cfdffbf09a0738b5c70"
+dependencies = [
+ "sele4n-types",
+]
+
+[[package]]
+name = "sele4n-sys"
+version = "0.37.75"
+source = "git+https://github.com/hatter6822/seLe4n?rev=e7aa16e47a8ac08b42383cfdffbf09a0738b5c70#e7aa16e47a8ac08b42383cfdffbf09a0738b5c70"
+dependencies = [
+ "sele4n-abi",
+ "sele4n-types",
+]
+
+[[package]]
+name = "sele4n-types"
+version = "0.37.75"
+source = "git+https://github.com/hatter6822/seLe4n?rev=e7aa16e47a8ac08b42383cfdffbf09a0738b5c70#e7aa16e47a8ac08b42383cfdffbf09a0738b5c70"

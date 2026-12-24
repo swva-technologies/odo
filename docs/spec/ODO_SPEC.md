@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.5`
+**Version:** `0.1.6`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -38,6 +38,7 @@ subvert its own monitor into misusing the authority it holds.
 | Component | Rust | Lean | Status |
 |---|---|---|---|
 | Typed identifiers, errors | `odo-types` | `Odo.Prelude` | present |
+| Component runtime: entry, stop, capability slots, shared memory | `odo-rt` | none; it decides nothing about a guest | present; no component uses it yet |
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
 | Guest address map and access resolution | — | `Odo.Spec.MemoryMap` | specification |
 | Exit kinds | — | `Odo.Spec.Exit` | specification |
@@ -143,8 +144,9 @@ the console, block, network, entropy and socket devices.
 - Lean: specifications do not import the code they specify, and only
   `Odo.System` reaches the kernel (`tests/ModuleAudit.lean`); every theorem a
   public claim cites is restated in `tests/TheoremSurface.lean`.
-- Rust: `unsafe` only to declare a linked core and in the bare-metal test
-  program (the runtime crate will be the other exception); no
+- Rust: `unsafe` only to declare a linked core, in the bare-metal test
+  program, and in the runtime's entry and shared-memory modules
+  (`scripts/check_unsafe_census.py`); no
   third-party crates; no library or program refers to Rust's allocator
   (`scripts/check_no_allocation.py`), and a guest exit and an I/O path
   allocate nothing by design (D18); overflow checks in release builds.

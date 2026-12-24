@@ -12,8 +12,11 @@ fails if one is renamed, removed or weakened.
 | No `Odo` module escapes the audits | same audit: every file under `Odo/` must be one it loaded |
 | Each gate fails when what it checks is broken | `scripts/test_gates.py` (Tier 2): one or more planted violations per gate, each with its expected diagnostic |
 | No third-party code in Rust or Lean | `scripts/check_dependency_policy.py` over `cargo metadata --locked` and `lake-manifest.json` (Tier 0, pre-commit) |
-| A Rust crate that uses seLe4n uses the commit Lean does | same script: one seLe4n commit across Cargo and Lake (no Rust crate uses it yet) |
-| `unsafe` only in a core's linked declaration and the bare-metal test program | workspace lint `unsafe_code = "deny"` in `rust/Cargo.toml`, overridden in those two places; `#![forbid(unsafe_code)]` in `odo-types` and `odo-untrusted`; clippy `-D warnings` (Tier 1, Tier 3) |
+| A Rust crate that uses seLe4n uses the commit Lean does | same script: one seLe4n commit across Cargo and Lake; `odo-rt` is the first Rust crate that uses it |
+| `unsafe` only in a core's linked declaration, the bare-metal test program, and the runtime's entry and shared-memory modules | `scripts/check_unsafe_census.py`, from what the compiler reports with its lint forced on (Tier 1); code that another crate's macro expands to is not reported, and only `odo-rt` exports one; clippy `-D warnings` (Tier 1, Tier 3) |
+| Memory another domain can write is accessed in one module, one volatile word at a time, and what is read is untrusted | `odo_rt::shared`; same census, over the volatile functions named in `rust/clippy.toml` |
+| A capability slot is handed out once, and only for its table's kind of object | `odo_rt::slots` and its tests; the planted violations in `scripts/test_gates.py` do not compile |
+| A component that returns or panics stops at a breakpoint that names which, and one that overruns its stack faults below its image | `scripts/check_component_stops.py` under QEMU's user emulator (Tier 3); on seLe4n itself this waits for X2 |
 | The guest memory map's specification keeps regions pairwise disjoint | `Odo.Spec.GuestMem.insert_preserves_disjoint` |
 | In that specification a guest address lies in at most one region | `Odo.Spec.GuestMem.Disjoint.address_unique` |
 | The syndrome decoder that runs meets its specification on every input | `Odo.Refinement.Decode.decode_eq_spec`; the linked code replays 4,672 of the specification's vectors on the host (Tier 2) and on the bare-metal target (Tier 3) |
