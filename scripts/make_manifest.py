@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Write a manifest from its source form, by the layout `Odo/Spec/Manifest.lean`
+states.
+
+    scripts/make_manifest.py SOURCE OUTPUT IMAGES
+
+SOURCE is TOML, as in `examples/two_guests.toml`, and IMAGES is the directory
+its image files are in.  Rows are named in the source and numbered here.  A
+name that is not there, a key that has no meaning or a value of the wrong type
+is an error.  Whether the system described is a good one is not looked at, and
+nothing trusts this program: the validator on the target checks the whole
+manifest.
+"""
+
+import hashlib
+import pathlib
+import struct
+import sys
+import tomllib
+
+USES = {"memory": 0, "shareable": 1, "device": 2, "bus-master": 3}
+KINDS = {"call": 0, "signal": 1}
+RUN = ("core", "priority", "budget", "period")
+
+
+class Mistake(Exception):
+    """The source cannot be turned into a manifest."""
+
+
+class Row:
+    """The keys of one entry, each of which must be used."""
+
+    def __init__(self, where: str, entry: object):
+        if not isinstance(entry, dict):
+            raise Mistake(f"{where} is not a table")
+        self.where, self.entry = where, dict(entry)
+
+    def take(self, key: str, kind: type, default: object = None):
+        value = self.entry.pop(key, default)
+        # A bool is an int in Python and not in TOML.
+        if type(value) is not kind:
+            raise Mistake(f"{self.where}: {key} must be given, as {kind.__name__}")
+        if kind is int and not 0 <= value < 2**64:
+            raise Mistake(f"{self.where}: {key} is not a 64-bit number")
+        return value
+
+    def find(self, key: str, names: dict[str, int]) -> int:
+        return self.look_up(self.take(key, str), names)
+
+    def find_all(self, key: str, names: dict[str, int]) -> list[int]:
+        return [self.look_up(name, names) for name in self.take(key, list, [])]
+
+    def look_up(self, name: object, names: dict[str, int]) -> int:
+        if not isinstance(name, str) or name not in names:
+            raise Mistake(f"{self.where}: there is no {name}")
+        return names[name]
+
+    def order(self, key: str) -> int:
+        """The number a row is sorted by; `take` refuses one that is not."""
+        value = self.entry.get(key)
+        return value if type(value) is int else 0
+
+    def end(self) -> None:
+        if self.entry:
+            raise Mistake(f"{self.where}: unknown {', '.join(self.entry)}")
+
+
+def manifest(source: dict, images: pathlib.Path) -> bytes:
+    top = Row("the source", source)
+    named = {k: top.take(k, dict, {}) for k in ("domains", "images", "programs", "machines")}
+    listed = {k: top.take(k, list, []) for k in ("regions", "interrupts", "channels")}
+    top.end()
+    rows = {kind: [Row(name, entry) for name, entry in named[kind].items()] for kind in named}
+    rows |= {
+        kind: [Row(f"{kind}[{i}]", entry) for i, entry in enumerate(listed[kind])]
+        for kind in listed
+    }
+    # The core wants these in increasing order.
+    rows["images"].sort(key=lambda row: row.order("item"))
+    programs = {row.where: i for i, row in enumerate(rows["programs"])}
+    rows["machines"].sort(key=lambda row: programs.get(str(row.entry.get("monitor")), 0))
+    domains = {row.where: i for i, row in enumerate(rows["domains"])}
+    files = {row.where: i for i, row in enumerate(rows["images"])}
+    owners = {name: (0, i) for name, i in programs.items()}
+    for i, row in enumerate(rows["machines"]):
+        if row.where in owners:
+            raise Mistake(f"{row.where} is both a program and a machine")
+        owners[row.where] = (1, i)
+
+    tables: list[list[tuple[int, ...]]] = [[] for _ in range(9)]
+    shares, vcpus = tables[6], tables[4]
+    for i, row in enumerate(rows["domains"]):
+        label = row.take("confidential", bool, False) | row.take("trusted", bool, False) << 1
+        reach = {i, *row.find_all("reaches", domains)}
+        tables[0].append((label, sum(1 << j for j in reach)))
+    for row in rows["images"]:
+        contents = (images / row.take("file", str)).read_bytes()
+        digest = struct.unpack("<4Q", hashlib.sha256(contents).digest())
+        tables[1].append((row.take("item", int), *digest))
+    for row in rows["programs"]:
+        place = (row.find("domain", domains), row.find("image", files))
+        tables[2].append((*place, *(row.take(key, int) for key in RUN)))
+    for i, row in enumerate(rows["machines"]):
+        flags = row.take("debugged", bool, False) | row.take("exposed", bool, False) << 1
+        tables[3].append((row.find("monitor", programs), row.find("image", files), flags))
+        for j, entry in enumerate(row.take("vcpus", list)):
+            vcpu = Row(f"{row.where}: vcpus[{j}]", entry)
+            vcpus.append((i, *(vcpu.take(key, int) for key in RUN)))
+            vcpu.end()
+    rows["regions"].sort(key=lambda row: row.order("base"))
+    for i, row in enumerate(rows["regions"]):
+        shape = (row.take("base", int), row.take("length", int))
+        tables[5].append((*shape, row.find("use", USES), *row.find("owner", owners)))
+        for write, key in enumerate(("readers", "writers")):
+            shares.extend((i, program, write) for program in row.find_all(key, programs))
+    for row in rows["interrupts"]:
+        tables[7].append((row.take("number", int), *row.find("owner", owners)))
+    for row in rows["channels"]:
+        ends = (row.find("from", programs), row.find("to", programs))
+        tables[8].append((*ends, row.find("kind", KINDS)))
+    for table in (shares, tables[7], tables[8]):
+        table.sort()
+    for row in (row for kind in rows.values() for row in kind):
+        row.end()
+
+    words = [len(table) for table in tables]
+    words += [word for table in tables for row in table for word in row]
+    return b"ODOMNFT1" + struct.pack(f"<{len(words)}Q", *words)
+
+
+def main() -> int:
+    if len(sys.argv) != 4:
+        print(__doc__, file=sys.stderr)
+        return 2
+    source, output, images = map(pathlib.Path, sys.argv[1:])
+    try:
+        with source.open("rb") as file:
+            words = manifest(tomllib.load(file), images)
+    except (Mistake, tomllib.TOMLDecodeError, OSError) as mistake:
+        print(f"{source}: {mistake}", file=sys.stderr)
+        return 1
+    output.write_bytes(words)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -3,6 +3,40 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.10 — The manifest and its validator (WS-VM VM11.1 to VM11.3, VM11.10)
+
+- `Odo.Spec.Manifest`: the description of a whole system, its binary layout, the
+  25 reasons to refuse one, and `policyOf`, the authority each program is meant
+  to have.  A program is given nothing that carries information where its domain
+  declares no flow.
+- `Odo.Core.Manifest`, `Odo.Refinement.Manifest` and `odo-core-manifest`: the
+  validator.  It accepts exactly the well-formed manifests.
+- `Odo.System.Manifest`: the manifest's flows, budget costs, cores and
+  priorities are seLe4n's own.
+- `scripts/make_manifest.py` compiles the source form, shown in
+  `examples/two_guests.toml`.
+- 39,775 rows and 4,205 whole manifests are replayed on the host and on the
+  target.  One manifest is refused for each of the 25 reasons.
+- Registered as debt: nothing checks what a manifest says about which devices
+  master the bus.
+
+## v0.1.9 — Messages seLe4n delivers (WS-VM VM10.3)
+
+- **Fixes v0.1.8's message format**, which named a message's kind in the kernel's
+  label.  seLe4n delivers 0 in place of a program's label, so on the kernel every
+  message would have been refused.  The kind is now in the first word, and every
+  message is four words.
+- `Odo.System.delivered_frame`: seLe4n's own definitions deliver a message as it
+  was sent.  `Odo.System` now builds 85 of seLe4n's modules.
+- The host tests' stand-in for the kernel now drops the label too.
+- v0.1.0 is recorded by its commit hash, in its entry below.
+- Two needs from seLe4n are registered: more than two mutually isolated
+  security labels (X10), and budgets admitted per core (X11).
+- **Guest debug exceptions stay in the guest** (decision D22).  A guest kernel's
+  `BRK` goes straight to it, and only a VM whose manifest asks to be debugged
+  from outside exits for one.  `Odo.Spec.Exit.kindOf` takes that choice.  What
+  the kernel must do is registered as X12.
+
 ## v0.1.8 — Messages, the event loop and tracing (WS-VM VM10.3, VM10.4, VM10.9)
 
 - `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message` and
@@ -112,6 +146,11 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - The naming gate refuses the new plan's codes too.
 
 ## v0.1.0 — Project foundations (WS-VM VM1)
+
+**Release commit:** `8fe2600557bacfa624e89cc4a3b59249499395ec`, the merge of
+pull request 5 into `main`.  As with Odo's own pin of seLe4n, the commit hash
+names the release.  There is no `v0.1.0` tag; a signed one may follow once the
+maintainer has a signing key.
 
 - The WS-VM plan, the seventeen owner decisions, the threat model, the debt
   register and the contributor rules.

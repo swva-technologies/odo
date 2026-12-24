@@ -61,9 +61,18 @@ example (c : Fin 64) (k : Spec.Exit.Kind) (h : k ≠ .unknown) :
 example (c : Fin 64) : Spec.Exit.Kind.ofClass c = .unknown ↔
     ∀ k : Spec.Exit.Kind, c.val ∉ k.classes := Spec.Exit.Kind.ofClass_unknown_iff c
 
+-- A debug exit belongs to a debugged VM, and being debugged changes no other.
+example (b : Bool) (esr : UInt64) : Spec.Exit.kindOf b esr = .debug ↔
+    b = true ∧ Spec.Decode.field esr 26 6 ∈ Spec.Exit.Kind.classes .debug :=
+  Spec.Exit.kindOf_eq_debug_iff b esr
+example (b : Bool) (esr : UInt64) (k : Spec.Exit.Kind) (hd : k ≠ .debug) (hu : k ≠ .unknown) :
+    Spec.Exit.kindOf b esr = k ↔ Spec.Exit.Kind.ofClass (Spec.Decode.field esr 26 6) = k :=
+  Spec.Exit.kindOf_eq_iff b esr k hd hu
+
 -- The data-abort decoder answers exactly the exits of that kind.
-example (esr : UInt64) : (Spec.Decode.decode esr).isSome ↔ Spec.Exit.kindOf esr = .dataAbort :=
-  Spec.Exit.decode_isSome_iff esr
+example (b : Bool) (esr : UInt64) :
+    (Spec.Decode.decode esr).isSome ↔ Spec.Exit.kindOf b esr = .dataAbort :=
+  Spec.Exit.decode_isSome_iff b esr
 
 -- Adding a region keeps the address map well formed.
 example {m m' : Spec.MemoryMap.Map} {use : Spec.MemoryMap.Use} {base : Ipa} {size : UInt64}
@@ -249,18 +258,80 @@ example {h : Spec.Bundle.Header} {length : UInt64} (ht : length.toNat < h.total.
 
 -- The linked message core answers as the specification does.
 example (m : Spec.Message.Message) :
-    Core.Message.info (UInt64.ofNat m.kind) = (Spec.Message.encode m).info :=
-  Refinement.Message.info_eq_spec m
+    Core.Message.pack (UInt64.ofNat m.kind) (UInt64.ofNat m.detail) =
+      (Spec.Message.encode m).first := Refinement.Message.pack_eq_spec m
+example (w : UInt64) : (Core.Message.detail w).toNat = w.toNat / 2 ^ 32 :=
+  Refinement.Message.detail_eq_spec w
 example (f : Spec.Message.Frame) :
     (Core.Message.kind f.info f.first f.second f.third f.fourth).toNat =
       ((Spec.Message.decode f).map Spec.Message.Message.kind).getD 0 :=
   Refinement.Message.kind_eq_spec f
 
+-- The manifest validator accepts exactly the well-formed manifests.
+example (words : List UInt64) (hw : words.length < 2 ^ 64) :
+    (Refinement.Manifest.validate words).toNat < 2 ^ 63 ↔
+      Spec.Manifest.LaidOut words ∧ (Spec.Manifest.tables words).WellFormed :=
+  Refinement.Manifest.validate_iff_wellFormed words hw
+example (words : List UInt64) (hw : words.length < 2 ^ 64) :
+    match if Spec.Manifest.LaidOut words then (Spec.Manifest.tables words).check
+      else .error .layout with
+    | .ok n => (Refinement.Manifest.validate words).toNat = n ∧ n < 2 ^ 63
+    | .error r => (Refinement.Manifest.validate words).toNat = 2 ^ 63 + r.code := by
+  have := Refinement.Manifest.validate_eq_spec words hw
+  unfold Refinement.Manifest.Agrees at this
+  split <;> simp_all
+example (m : Spec.Manifest.Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed :=
+  Spec.Manifest.check_iff m
+
+-- A well-formed manifest gives an address one owner, a core no more than its
+-- time, and a program nothing that carries information against the flows.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} {a b : Spec.Manifest.Region}
+    (ha : m.regions[i]? = some a) (hb : m.regions[j]? = some b) {x : Nat}
+    (hxa : a.base.toNat ≤ x ∧ x < a.base.toNat + a.length.toNat)
+    (hxb : b.base.toNat ≤ x ∧ x < b.base.toNat + b.length.toNat) : i = j :=
+  w.region_unique ha hb hxa hxb
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (c : UInt64) :
+    ((m.programs.filter (·.run.core == c)).map (·.run.share)).sum +
+      ((m.vcpus.filter (·.run.core == c)).map (·.run.share)).sum ≤ 1000 := w.core_admitted c
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {p q : Nat} {a b : Spec.Manifest.Program}
+    (ha : m.programs[p]? = some a) (hb : m.programs[q]? = some b) {d : Spec.Manifest.Domain}
+    (hd : m.domains[a.domain.toNat]? = some d) (h : d.reach.toNat.testBit b.domain.toNat = false) :
+    (∀ i write, .region i true ∈ Spec.Manifest.policyOf m p →
+        .region i write ∉ Spec.Manifest.policyOf m q) ∧
+      .signal q ∉ Spec.Manifest.policyOf m p ∧ .call q ∉ Spec.Manifest.policyOf m p ∧
+      .call p ∉ Spec.Manifest.policyOf m q := w.undeclared ha hb hd h
+
+-- The manifest's rules are the kernel's.
+example (a b : UInt64) (ha : a.toNat < 4) (hb : b.toNat < 4) : (a &&& b == a) =
+    SeLe4n.Kernel.securityFlowsTo (System.securityLabel a) (System.securityLabel b) :=
+  System.flowsTo_eq_kernel a b ha hb
+example (r : Spec.Manifest.Run) (sc : SeLe4n.Kernel.SchedContext)
+    (hb : sc.budget.val = r.budget.toNat) (hp : sc.period.val = r.period.toNat) :
+    sc.utilizationPerMille = r.share := System.share_eq_kernel r sc hb hp
+example (r : Spec.Manifest.Run) : (r.core.toNat < 4 ∧ r.priority.toNat < 256) ↔
+    r.core.toNat < SeLe4n.Kernel.Concurrency.numCores ∧
+      r.priority.toNat < SeLe4n.Kernel.RunQueue.numPriorities := System.placed_iff_kernel r
+example (a b c : SeLe4n.Kernel.SecurityLabel) :
+    ¬ ((¬ SeLe4n.Kernel.securityFlowsTo a b ∧ ¬ SeLe4n.Kernel.securityFlowsTo b a) ∧
+      (¬ SeLe4n.Kernel.securityFlowsTo b c ∧ ¬ SeLe4n.Kernel.securityFlowsTo c b) ∧
+      (¬ SeLe4n.Kernel.securityFlowsTo a c ∧ ¬ SeLe4n.Kernel.securityFlowsTo c a)) :=
+  System.no_three_apart a b c
+
 -- A receiver gets every message a sender may send, and accepts nothing else.
 example {m : Spec.Message.Message} (h : m.Valid) :
     Spec.Message.decode (Spec.Message.encode m) = some m := Spec.Message.message_roundTrip h
 example {f : Spec.Message.Frame} {m : Spec.Message.Message} (h : Spec.Message.decode f = some m) :
-    m.Valid ∧ (Spec.Message.encode m).Same m.kind f := Spec.Message.decode_canonical h
+    m.Valid ∧ Spec.Message.encode m = f := Spec.Message.decode_canonical h
+
+-- seLe4n delivers a message of Odo's as it was sent, by its own definitions.
+example (m : Spec.Message.Message) (badge : SeLe4n.Badge) (d : SeLe4n.Model.SyscallDecodeResult) :
+    ∃ info, SeLe4n.Kernel.Architecture.RegisterDecode.decodeMsgInfo ⟨(Spec.Message.encode m).info⟩ =
+        .ok info ∧
+      let r := SeLe4n.Kernel.Architecture.returnFrameOfMessage
+        (SeLe4n.Kernel.senderFrameMessage (.ok (System.sent (Spec.Message.encode m) info d))
+          (some badge)) 0 0
+      System.received r = Spec.Message.encode m ∧ r.x0 = badge.word :=
+  System.delivered_frame m badge d
 
 -- A seLe4n thread backs at most one vCPU.
 example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}

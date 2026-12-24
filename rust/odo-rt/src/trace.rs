@@ -7,10 +7,13 @@
 //!
 //! [`Console::trace`] waits until the console has taken the record.  It is for
 //! setup, failures and development builds, not for a guest exit or an I/O path.
+//!
+//! The console must have the component's security label: seLe4n drops a message
+//! to an endpoint of another label, and does not say so.
 
 #![forbid(unsafe_code)]
 
-use odo_core_message::{trace_line, Frame, Message};
+use odo_core_message::{trace_line, Frame, Message, Record};
 use odo_types::{OdoError, Untrusted};
 use sele4n_sys::cap::{Cap, CapRights, Endpoint};
 use sele4n_types::KernelResult;
@@ -32,8 +35,11 @@ impl<R: CapRights> Console<R> {
     ///
     /// As for [`events::send`].
     #[inline]
-    pub fn trace(&self, event: u64, [a, b, c]: [u64; 3]) -> KernelResult<()> {
-        let record = Message::Trace([event, a, b, c].map(Untrusted::new));
+    pub fn trace(&self, event: u32, words: [u64; 3]) -> KernelResult<()> {
+        let record = Message::Trace(Record {
+            event: Untrusted::new(event),
+            words: words.map(Untrusted::new),
+        });
         events::send(&self.0, &record.encode())
     }
 }
@@ -70,8 +76,12 @@ mod tests {
 
     #[test]
     fn the_console_writes_records_and_refuses_the_rest() {
-        let record = Message::Trace([0x21, 1, 0, u64::MAX].map(Untrusted::new)).encode();
-        let call = Message::Power([0; 4].map(Untrusted::new)).encode();
+        let record = Message::Trace(Record {
+            event: Untrusted::new(0x21),
+            words: [1, 0, u64::MAX].map(Untrusted::new),
+        })
+        .encode();
+        let call = Message::Done(Untrusted::new(1)).encode();
         let mut lines = 0;
         let mut printer = Printer::new(|line: &[u8]| {
             lines += 1;

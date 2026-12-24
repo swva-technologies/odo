@@ -59,13 +59,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The kernel's checkout and build, keyed by the commit that
-      # `lake-manifest.json` pins: this file changes only when a pin does.
+      # `lake-manifest.json` pins, and by `Odo.System`, which says how much of
+      # the kernel is built.  A new key starts from the last build of that pin.
       - name: Restore the seLe4n build
         id: kernel
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/packages
-          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ hashFiles('Odo/System.lean', 'Odo/System/**') }}
+          restore-keys: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
 
       - name: Restore the Lean toolchain
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -83,7 +85,7 @@ jobs:
       # fails if any module is out of date.
       - name: The cached seLe4n build is current
         if: steps.kernel.outputs.cache-hit == 'true'
-        run: source ~/.elan/env && lake build --no-build SeLe4n.Prelude
+        run: source ~/.elan/env && lake build --no-build SeLe4n.Kernel.IPC.DualQueue.SenderMessage
 
       - name: Lean steps of Tier 0-2
         run: ./scripts/test_smoke.sh --continue --lane lean
@@ -117,7 +119,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/packages
-          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ hashFiles('Odo/System.lean', 'Odo/System/**') }}
+          restore-keys: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
 
       - name: Restore the Lean toolchain
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -164,7 +167,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/packages
-          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ hashFiles('Odo/System.lean', 'Odo/System/**') }}
+          restore-keys: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
 
       - name: Restore the Lean toolchain
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

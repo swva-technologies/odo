@@ -10,42 +10,40 @@
 /-!
 # Messages between Odo's programs: the core
 
-The code that runs.  Every field has a word to itself, so what there is to
-decide is whether a frame carries a message, and of which kind.
-`Odo.Refinement.Message` proves that the answer is the specification's.
+The code that runs.  It makes a message's first word from its halves, takes
+the word apart again, and decides whether a frame carries a message.
+`Odo.Refinement.Message` proves that the answers are the specification's.
 -/
 
 namespace Odo.Core.Message
 
-/-- The message-info word of a kind, 1 to 5; 0 for any other number. -/
-@[export odo_core_message_info]
-def info (kind : UInt64) : UInt64 :=
-  if kind == 1 then 0x1004
-  else if kind == 2 then 0x2004
-  else if kind == 3 then 0x3001
-  else if kind == 4 then 0x4001
-  else if kind == 5 then 0x5004
-  else 0
+/-- A first word, from its low half and its high half. -/
+@[export odo_core_message_pack]
+def pack (kind detail : UInt64) : UInt64 := kind + (detail <<< 32)
 
-/-- Whether the fields of an access are in range: its width in bytes, whether
-it writes, and its value. -/
-@[inline] def accessOk (bytes write value : UInt64) : Bool :=
-  if write == 0 then
-    value == 0 && (bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8)
-  else
-    write == 1 &&
-      ((bytes == 1 && value >>> 8 == 0) || (bytes == 2 && value >>> 16 == 0) ||
-        (bytes == 4 && value >>> 32 == 0) || bytes == 8)
+/-- The high half of a first word. -/
+@[export odo_core_message_detail]
+def detail (first : UInt64) : UInt64 := first >>> 32
+
+/-- Whether an access's high half and value are in range. -/
+@[inline] def accessOk (detail value : UInt64) : Bool :=
+  if detail == 1 || detail == 2 || detail == 4 || detail == 8 then value == 0
+  else (detail == 257 && value >>> 8 == 0) || (detail == 258 && value >>> 16 == 0) ||
+    (detail == 260 && value >>> 32 == 0) || detail == 264
 
 /-- The kind of the message a frame carries, or 0 to refuse it.  The words are
 the message-info word and the four message registers. -/
 @[export odo_core_message_kind]
 def kind (info first second third fourth : UInt64) : UInt64 :=
-  if info == 0x1004 then (if accessOk second third fourth then 1 else 0)
-  else if info == 0x2004 then 2
-  else if info == 0x3001 then 3
-  else if info == 0x4001 then (if first - 1 < 5 then 4 else 0)
-  else if info == 0x5004 then 5
+  let low := first &&& 0xffffffff
+  let high := first >>> 32
+  if info != 4 then 0
+  else if low == 1 then (if fourth == 0 && accessOk high third then 1 else 0)
+  else if low == 2 then 2
+  else if low == 3 then (if high == 0 && third == 0 && fourth == 0 then 3 else 0)
+  else if low == 4 then
+    (if second == 0 && third == 0 && fourth == 0 && high - 1 < 5 then 4 else 0)
+  else if low == 5 then 5
   else 0
 
 end Odo.Core.Message

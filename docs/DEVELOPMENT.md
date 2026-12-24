@@ -73,6 +73,11 @@ makes it passive in the three steps that module describes.
 `scripts/make_bundle.py OUTPUT component=FILE …` packs built components into a
 boot bundle.
 
+`scripts/make_manifest.py SOURCE OUTPUT IMAGES` compiles a system's description;
+`examples/two_guests.toml` shows the source form.  The tool finds mistakes in the
+source, and `odo_core_manifest::Manifest::new` decides whether the system is a
+well-formed one.  Programs that call each other must be in one domain.
+
 ## 5. Bumping seLe4n
 
 Change `rev` under `[[require]]` in `lakefile.toml`, run

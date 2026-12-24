@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.8`
+**Version:** `0.1.10`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -50,7 +50,8 @@ subvert its own monitor into misusing the authority it holds.
 | Data-abort syndrome decoder | `odo-core-decode` | `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
-| Messages between Odo's programs | `odo-core-message` | `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message` | proved and linked |
+| Messages between Odo's programs | `odo-core-message` | `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message`, `Odo.System.Delivery` | proved and linked |
+| Manifest validator | `odo-core-manifest`; written by `scripts/make_manifest.py` | `Odo.Spec.Manifest`, `Odo.Core.Manifest`, `Odo.Refinement.Manifest`, `Odo.System.Manifest` | proved and linked |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Monitor | `odo-vmm` | — | planned, VM12 |
@@ -111,10 +112,11 @@ and only a core's Rust face can take its content out.
 ## 5. Guest architecture
 
 **Exits.**  `Odo.Spec.Exit` maps each of the 64 exception classes to an exit
-kind, under the one trap configuration the kernel fixes for guests, and says
-who answers it and how far the program counter moves.  Debug exceptions are
-routed to EL2 by that configuration (`MDCR_EL2.TDE`), so a guest kernel's own
-`BRK` reaches the monitor, which must hand it back to the guest.
+kind, under the trap configuration the kernel fixes for guests, and says who
+answers it and how far the program counter moves.  A guest kernel's own `BRK`
+goes straight to that kernel (D22).  Only a VM whose manifest says it is
+debugged from outside has its debug exceptions routed to its monitor
+(`MDCR_EL2.TDE`), which must hand back those its debugger did not plant.
 
 **Time.**  `Odo.Spec.Timer` describes one timer of a virtual CPU.  Its deadline
 is a number of ticks from now, so it stays right when the counter wraps.
@@ -139,7 +141,36 @@ chain over memory the guest may rewrite between any two reads.
 `Odo.Spec.VirtioDevice` gives the configuration spaces and request headers of
 the console, block, network, entropy and socket devices.
 
-## 6. Assurance
+## 6. The manifest
+
+The manifest describes a whole system: programs, virtual machines and their
+virtual CPUs, memory, devices, interrupts and channels, and the hash of every
+image.  `Odo.Spec.Manifest` states its binary layout, the 25 reasons to refuse
+one, and `policyOf`, the authority each program is meant to have.
+
+**Flows.**  Programs belong to domains, and a domain has one of the kernel's
+security labels.  It also lists the domains its information may reach, and that
+list must be exactly what the labels permit, so a flow nobody wrote down is
+refused.  In a well-formed manifest a program can write, signal or call only
+where its domain declares a flow (`WellFormed.undeclared`).  The kernel's four
+labels allow at most two domains with no flow either way
+(`Odo.System.no_three_apart`; X10).
+
+**Memory and devices.**  Every region has one owner, a program or a machine, and
+no two overlap.  Only programs can be given a share, so a guest never sees
+another guest's memory (D5), and a machine's private memory is shared only if it
+is marked exposed (D10).  A device that masters the bus is never a machine's
+(D12).
+
+**Time.**  All budgets together must fit in one core, which is what the kernel
+admits today (X11).
+
+**Validation.**  The core checks one row at a time and the Rust face loops over
+the tables.  `validate_iff_wellFormed` covers the loops as they are written in
+Lean; the Rust loops are the same by review, and by 4,205 manifests replayed on
+the host and on the target, among them one for every reason to refuse.
+
+## 7. Assurance
 
 - Lean: no `sorry`; no axioms beyond `propext`, `Classical.choice`,
   `Quot.sound` (`tests/AxiomAudit.lean`).

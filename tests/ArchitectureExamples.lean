@@ -20,10 +20,11 @@ consistent; these say that it is the architecture's.
 open Odo Odo.Spec
 
 -- A trapped `SMC` leaves the program counter on itself, an `HVC` does not.
-example : Exit.kindOf 0x5e000000 = .secureMonitorCall ∧ Exit.advance 0x5e000000 = 4 := by decide
-example : Exit.kindOf 0x5a000000 = .hypervisorCall ∧ Exit.advance 0x5a000000 = 0 := by decide
--- `BRK` is the guest kernel's to handle.
-example : Exit.kindOf 0xf2000800 = .debug ∧ Exit.advance 0xf2000800 = 0 := by decide
+example : Exit.kindOf false 0x5e000000 = .secureMonitorCall ∧ Exit.advance 0x5e000000 = 4 := by decide
+example : Exit.kindOf false 0x5a000000 = .hypervisorCall ∧ Exit.advance 0x5a000000 = 0 := by decide
+-- `BRK` leaves the guest only in a debugged VM, and is never stepped over.
+example : Exit.kindOf true 0xf2000800 = .debug ∧ Exit.kindOf false 0xf2000800 = .unknown ∧
+    Exit.advance 0xf2000800 = 0 := by decide
 
 /-- 64 KiB of RAM at 1 GiB, and one page of device registers below it. -/
 def board : MemoryMap.Map :=

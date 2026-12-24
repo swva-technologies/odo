@@ -16,14 +16,17 @@ use sele4n_types::CPtr;
 odo_rt::entry!(component, stack = 0x1000);
 
 /// Traces with this event when it starts.
-const STARTED: u64 = 1;
+const STARTED: u32 = 1;
 
 struct Echo;
 
 impl Handler for Echo {
     fn called(&mut self, _client: Client, message: Untrusted<Frame>) -> Frame {
         match Message::decode(message) {
-            Some(Message::Power([_, first, _, _])) => Message::Done(first),
+            Some(Message::Power {
+                arguments: [first, ..],
+                ..
+            }) => Message::Done(first),
             _ => Message::Refused(OdoError::NotFound),
         }
         .encode()

@@ -4,12 +4,14 @@
 
 use odo_core_bundle::words as bundle;
 use odo_core_elf::words as elf;
+use odo_core_manifest::words as manifest;
 use odo_core_message::words as message;
 
 use crate::replay::Failure;
 
-/// The words a vector gives; a function that takes fewer ignores the rest.
-pub(crate) type Inputs = [u64; 7];
+/// The words a vector gives, and zeros; a function ignores those it does not
+/// take.
+pub(crate) type Inputs = [u64; 11];
 
 /// A core of this kind and what is asked of it.
 pub(crate) struct Core {
@@ -27,39 +29,83 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 3] = [
+pub(crate) const CORES: [Core; 4] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
         fewest: 33595,
-        call: |function, [a, b, c, d, e, f, g]| match function {
+        call: |function, [a, b, c, d, e, f, g, ..]| match function {
             0 => Some(elf::segments(a, b, c, d, e, f, g)),
             1 => Some(elf::accept(a, b, c, d, e, f, g)),
             _ => None,
         },
-        accepted: [0x1000, 0x9000, 0x5_0000_0001, 0x40, 0x2000, 0x800, 0x1234],
+        accepted: [
+            0x1000,
+            0x9000,
+            0x5_0000_0001,
+            0x40,
+            0x2000,
+            0x800,
+            0x1234,
+            0,
+            0,
+            0,
+            0,
+        ],
     },
     Core {
         name: "bundle",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/bundle.vectors")),
         fewest: 17982,
-        call: |function, [a, b, c, d, e, f, _]| match function {
+        call: |function, [a, b, c, d, e, f, ..]| match function {
             0 => Some(bundle::items(a, b, c, d, e)),
             1 => Some(bundle::accept(a, b, c, d, e, f)),
             _ => None,
         },
-        accepted: [0x60, 0x9000, 1, 0x1000, 0x1234, 0, 0],
+        accepted: [0x60, 0x9000, 1, 0x1000, 0x1234, 0, 0, 0, 0, 0, 0],
     },
     Core {
         name: "message",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/message.vectors")),
-        fewest: 33370,
-        call: |function, [a, b, c, d, e, _, _]| match function {
-            0 => Some(message::info(a)),
+        fewest: 66730,
+        call: |function, [a, b, c, d, e, ..]| match function {
+            0 => Some(message::pack(a, b)),
             1 => Some(message::kind(a, b, c, d, e)),
+            2 => Some(message::detail(a)),
             _ => None,
         },
-        accepted: [0x1004, 0x900_0000, 4, 1, 0xffff_ffff, 0, 0],
+        accepted: [
+            4,
+            0x104_0000_0001,
+            0x900_0000,
+            0xffff_ffff,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+    },
+    Core {
+        name: "manifest",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
+        fewest: 39775,
+        call: |function, [a, b, c, d, e, f, g, h, i, j, k]| match function {
+            0 => Some(manifest::domain(a, b, c)),
+            1 => Some(manifest::share(a, b, c, d, e, f, g, h, i, j, k)),
+            2 => Some(manifest::flow(a, b, c, d)),
+            3 => Some(manifest::image(a, b)),
+            4 => Some(manifest::program(a, b, c, d, e, f, g, h, i)),
+            5 => Some(manifest::machine(a, b, c, d, e, f)),
+            6 => Some(manifest::vcpu(a, b, c, d, e, f, g)),
+            7 => Some(manifest::region(a, b, c, d, e, f, g, h)),
+            8 => Some(manifest::interrupt(a, b, c, d, e, f)),
+            9 => Some(manifest::channel(a, b, c, d, e, f, g)),
+            _ => None,
+        },
+        accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1],
     },
 ];
 
@@ -76,12 +122,14 @@ impl Core {
             let mut numbers = line.split(' ').map(str::parse::<u64>);
             let mut next = || numbers.next()?.ok();
             let function = next().ok_or(malformed)?;
-            let mut inputs = [0; 7];
+            let mut inputs = [0; 11];
+            let mut expected = next().ok_or(malformed)?;
             for word in &mut inputs {
-                *word = next().ok_or(malformed)?;
+                let Some(after) = next() else { break };
+                *word = expected;
+                expected = after;
             }
-            let expected = next().ok_or(malformed)?;
-            if numbers.next().is_some() {
+            if next().is_some() {
                 return Err(malformed);
             }
             if call(function, inputs).ok_or(malformed)? != expected {

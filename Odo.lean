@@ -16,6 +16,7 @@ import Odo.Spec.Elf
 import Odo.Spec.Exit
 import Odo.Spec.GuestMem
 import Odo.Spec.Lanes
+import Odo.Spec.Manifest
 import Odo.Spec.MemoryMap
 import Odo.Spec.Message
 import Odo.Spec.Power
@@ -27,10 +28,12 @@ import Odo.Spec.Virtqueue
 import Odo.Core.Bundle
 import Odo.Core.Decode
 import Odo.Core.Elf
+import Odo.Core.Manifest
 import Odo.Core.Message
 import Odo.Refinement.Bundle
 import Odo.Refinement.Decode
 import Odo.Refinement.Elf
+import Odo.Refinement.Manifest
 import Odo.Refinement.Message
 
 /-!

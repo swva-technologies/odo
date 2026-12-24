@@ -11,8 +11,8 @@
 # Vectors for functions on words
 
 What the vector generators of the cores that take and return words have in
-common.  A line is a function's number, seven words and the answer, in decimal;
-a function that takes fewer words ignores the rest, which are 0.
+common.  A line is a function's number, the words it takes and the answer, in
+decimal.
 -/
 
 namespace WordVectors
@@ -37,7 +37,7 @@ def around (base : List UInt64) : List (List UInt64) :=
 
 /-- Prints a line. -/
 def line (function : Nat) (inputs : List UInt64) (answer : Option Nat) : IO Unit :=
-  let words := inputs.map UInt64.toNat ++ List.replicate (7 - inputs.length) 0
+  let words := inputs.map UInt64.toNat
   IO.println (" ".intercalate ((function :: words ++ [answer.getD 0]).map toString))
 
 end WordVectors

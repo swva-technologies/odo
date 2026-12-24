@@ -1,0 +1,120 @@
+# Two virtual machines with no flow between them, red and blue.  A clock is
+# below both, so either may read it, and a console is above both, so either may
+# write to it.  Red has a disk service, which sees only the pool red shares.
+#
+#     scripts/make_manifest.py examples/two_guests.toml OUTPUT DIRECTORY
+#
+# DIRECTORY holds the images.  Addresses are examples, not a board's.
+
+[domains.clock]
+reaches = ["red", "blue", "console"]
+
+[domains.red]
+confidential = true
+reaches = ["console"]
+
+[domains.blue]
+trusted = true
+reaches = ["console"]
+
+[domains.console]
+confidential = true
+trusted = true
+
+# `item` is the image's position in the boot bundle.
+[images]
+clock = { item = 1, file = "clock.elf" }
+monitor = { item = 2, file = "monitor.elf" }
+console = { item = 3, file = "console.elf" }
+disk = { item = 4, file = "disk.elf" }
+linux = { item = 5, file = "Image" }
+
+# Budgets and periods are in ticks.  All of them together must fit in one core.
+[programs]
+clock = { domain = "clock", image = "clock", core = 0, priority = 200, budget = 540, period = 540000 }
+console = { domain = "console", image = "console", core = 0, priority = 50, budget = 5400, period = 540000 }
+red-monitor = { domain = "red", image = "monitor", core = 1, priority = 100, budget = 27000, period = 540000 }
+red-disk = { domain = "red", image = "disk", core = 1, priority = 120, budget = 27000, period = 540000 }
+blue-monitor = { domain = "blue", image = "monitor", core = 2, priority = 100, budget = 27000, period = 540000 }
+
+[machines.red]
+monitor = "red-monitor"
+image = "linux"
+vcpus = [
+  { core = 1, priority = 90, budget = 108000, period = 540000 },
+  { core = 3, priority = 90, budget = 108000, period = 540000 },
+]
+
+[machines.blue]
+monitor = "blue-monitor"
+image = "linux"
+debugged = true
+vcpus = [{ core = 2, priority = 90, budget = 162000, period = 540000 }]
+
+# `use` is memory, shareable, device or bus-master.  The owner is a program or a
+# machine, and a share gives a region to one more program.
+[[regions]]
+base = 0x1000_0000
+length = 0x1000
+use = "shareable"
+owner = "clock"
+readers = ["red-monitor", "blue-monitor"]
+
+[[regions]]
+base = 0x2000_0000
+length = 0x400_0000
+use = "memory"
+owner = "red"
+
+[[regions]]
+base = 0x2400_0000
+length = 0x20_0000
+use = "shareable"
+owner = "red"
+writers = ["red-disk"]
+
+[[regions]]
+base = 0x3000_0000
+length = 0x400_0000
+use = "memory"
+owner = "blue"
+
+[[regions]]
+base = 0x10_7d00_1000
+length = 0x1000
+use = "device"
+owner = "console"
+
+[[regions]]
+base = 0x10_7d00_2000
+length = 0x1000
+use = "bus-master"
+owner = "red-disk"
+
+[[interrupts]]
+number = 153
+owner = "console"
+
+[[interrupts]]
+number = 305
+owner = "red-disk"
+
+[[channels]]
+from = "clock"
+to = "red-monitor"
+kind = "signal"
+
+[[channels]]
+from = "red-monitor"
+to = "red-disk"
+kind = "call"
+
+[[channels]]
+from = "red-monitor"
+to = "console"
+kind = "signal"
+
+[[channels]]
+from = "blue-monitor"
+to = "console"
+kind = "signal"

@@ -11,12 +11,16 @@ fn main() {
         "Odo/Core/Message",
         &[
             Function {
-                symbol: "odo_core_message_info",
-                parameters: &["kind"],
+                symbol: "odo_core_message_pack",
+                parameters: &["kind", "detail"],
             },
             Function {
                 symbol: "odo_core_message_kind",
                 parameters: &["info", "first", "second", "third", "fourth"],
+            },
+            Function {
+                symbol: "odo_core_message_detail",
+                parameters: &["first"],
             },
         ],
     );

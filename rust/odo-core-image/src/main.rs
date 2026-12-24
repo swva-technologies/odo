@@ -10,6 +10,7 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 mod direct;
+mod manifests;
 mod replay;
 mod words;
 
@@ -45,11 +46,15 @@ fn main() -> Result<(), Failure> {
             core.name
         );
     }
+    let count = manifests::replay(manifests::validate, |_, _| {})?;
+    println!("whole manifests: {count} vectors agree with the specification");
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use odo_core_manifest::Refusal;
+
     use super::*;
 
     #[test]
@@ -62,6 +67,31 @@ mod tests {
         for core in &words::CORES {
             let count = core.replay(core.call);
             assert!(count.is_ok(), "{}: {count:?}", core.name);
+        }
+    }
+
+    #[test]
+    fn the_validator_agrees_with_the_specification() {
+        // The two languages give every refusal the same name as well as code.
+        let named = |name: &str, refusal: Option<Refusal>| {
+            let ours = refusal.map_or("Ok".into(), |r| format!("{r:?}"));
+            let (first, rest) = name.split_at(1);
+            assert_eq!(ours, first.to_uppercase() + rest);
+        };
+        assert_eq!(
+            manifests::replay(manifests::validate, named),
+            Ok(manifests::FEWEST)
+        );
+    }
+
+    #[test]
+    fn a_wrong_validator_is_caught() {
+        for wrong in [Refusal::ChannelAgainstFlow, Refusal::ShareAgainstFlow] {
+            let lenient = |bytes: &[u8]| manifests::validate(bytes).filter(|r| *r != wrong);
+            assert!(matches!(
+                manifests::replay(lenient, |_, _| {}),
+                Err(Failure::DiffersAt(_))
+            ));
         }
     }
 

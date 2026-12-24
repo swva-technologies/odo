@@ -8,6 +8,10 @@
 //! mints a server's capabilities chooses every badge, by [`Client::badge`] and
 //! [`Signals::badge`], and no client can change its own.
 //!
+//! seLe4n lets a thread use an endpoint only if both have the same security
+//! label, so a server and its clients share one.  Programs with different
+//! labels signal each other and share memory instead.
+//!
 //! # A passive server
 //!
 //! A server with no scheduling context of its own runs on its caller's (the
@@ -215,8 +219,9 @@ pub(crate) mod tests {
     use odo_types::OdoError;
 
     /// Stands in for the kernel: delivers what it was given and keeps the
-    /// answers.  Like the kernel, it leaves the server's own outgoing words in
-    /// place when a signal ends the wait.
+    /// answers.  Like the kernel, it delivers a program's message with the
+    /// label 0, and leaves the server's own outgoing words in place when a
+    /// signal ends the wait.
     pub(crate) struct Script<'a> {
         arrivals: &'a [(u64, Option<Frame>)],
         pub(crate) answers: [Option<Frame>; 8],
@@ -230,7 +235,11 @@ pub(crate) mod tests {
                 .get(self.next)
                 .ok_or(KernelError::ObjectNotFound)?;
             self.next += 1;
-            Ok((*badge, frame.unwrap_or(outgoing)))
+            let delivered = frame.map(|sent| Frame {
+                info: sent.info & LENGTH,
+                ..sent
+            });
+            Ok((*badge, delivered.unwrap_or(outgoing)))
         }
     }
 
@@ -278,7 +287,10 @@ pub(crate) mod tests {
         fn called(&mut self, client: Client, message: Untrusted<Frame>) -> Frame {
             self.calls[usize::try_from(client.number()).unwrap()] += 1;
             match Message::decode(message) {
-                Some(Message::Power([_, first, _, _])) => Message::Done(first),
+                Some(Message::Power {
+                    arguments: [first, ..],
+                    ..
+                }) => Message::Done(first),
                 _ => Message::Refused(OdoError::NotFound),
             }
             .encode()
@@ -292,7 +304,11 @@ pub(crate) mod tests {
     }
 
     fn power(first: u64) -> Frame {
-        Message::Power([0, first, 0, 0].map(Untrusted::new)).encode()
+        Message::Power {
+            function: Untrusted::new(0),
+            arguments: [first, 0, 0].map(Untrusted::new),
+        }
+        .encode()
     }
 
     #[test]

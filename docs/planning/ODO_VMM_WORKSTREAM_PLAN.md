@@ -15,9 +15,9 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D21 (§4), **all decided by the owner**: D1–D17 on
-> 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) on
-> 2026-12-24.
+> **Decisions**: D1–D22 (§4), **all decided by the owner**: D1–D17 on
+> 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
+> D22 (guest debug exceptions) on 2026-12-24.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -335,6 +335,17 @@ Reopening one changes the rows that cite it.
   kernel interface in Odo that seLe4n is separately shown to meet, which leaves
   a second kernel model that can drift from the first. *Changes:* VM11.11,
   VM20.2, and the memory plan's §4.5, MM2.6 and Y7.
+- **D22. Guest debug exceptions stay in the guest.** *Decided by the owner
+  (2026-12-24):* the kernel leaves `MDCR_EL2.TDE` clear, so a guest kernel's
+  `BRK` (Linux's `WARN` and kprobes) goes straight to that kernel, with no exit
+  and no monitor code. Debugging a VM from outside is opt-in, per VM, in the
+  manifest; only there is `TDE` set. The plan's own choice from
+  VM3 stands beside it: the debug registers stay trapped (`TDA`, `TDOSA`,
+  `TDRA`) and read zero, so hardware breakpoints, watchpoints and single-step
+  are unavailable inside a guest. *Alternative:* seLe4n's plan
+  as it stands (VZ4.4), which sets `TDE` for every guest, so each `BRK` exits
+  to the monitor and is injected back. *Changes:* VM4.6, VM7.3, VM11.1, VM11.2,
+  and X12.
 
 ## 5. Architecture
 
@@ -439,11 +450,11 @@ Odo/
 │   └── System/        T5–T8; the only part that imports SeLe4n
 ├── rust/
 │   ├── odo-rt              runtime for a seLe4n user program
-│   ├── odo-manifest        manifest types and the proved validator
 │   ├── odo-init            the initialiser
 │   ├── odo-types           typed identifiers, `Untrusted<T>`
 │   ├── odo-core-*          the cores' Rust faces (decode, guestmem, vgic,
-│   │                       psci, sysreg, virtio-mmio, virtqueue, sha256, …)
+│   │                       psci, sysreg, virtio-mmio, virtqueue, manifest,
+│   │                       sha256, …)
 │   ├── odo-vmm             the monitor: shells and the run loop
 │   ├── odo-virtio-*        device backends
 │   ├── odo-driver-*        native drivers
@@ -524,6 +535,9 @@ The milestones:
 | X6 | seLe4n's Rust Lean runtime as a crate a user program can link (today it is a module of the kernel's HAL crate) | VM2.3 | not factored out (F8) |
 | X7 | Topomalloc's proved block tree, slot pool and region heap (D19) | MM1.3, then VM10, VM11, VM15 | not started; the memory plan's §6 lists each part |
 | X9 | Non-interference for the observer's own steps. seLe4n's `NonInterferenceTrace` admits only steps an observer cannot see; T6 follows two VMs that both run, so it also needs that a step the observer takes from two low-equivalent states ends in low-equivalent states, for every step, and that the facts each link of a trace asks for (`bindingLabelsEqual` among them) follow from the kernel's invariant | VM11.11 for native steps, VM20.2 for guest steps | partial: two-run theorems exist for some operations (the notification lend, the domain switch), and none composes them over a trace |
+| X10 | More than two mutually isolated security labels. seLe4n's flow checks and its non-interference theorems use a label with four values, of which one pair alone has no flow in either direction, so T6 can speak of at most two VMs isolated from each other | VM11.2 for the labels a manifest may give, VM11.11, VM20.2 | absent; seLe4n has a policy type over any number of domains (`DomainFlowPolicy`), but its kernel entries reach that only through the four-valued label |
+| X11 | Budgets admitted per core: seLe4n admits a budget only if all of them together stay within one core | VM11.2, VM14.2 | registered in seLe4n as CB5.2 |
+| X12 | Guest debug exceptions left in the guest (D22): `MDCR_EL2.TDE` clear by default and set only for the VCPUs of a VM created as debugged, fixed for the VM's life. `TDA`, `TDOSA` and `TDRA` set explicitly, because `TDE` no longer implies them. `MDSCR_EL1` held at zero while a guest that is not debugged runs, because its reset value is unknown and the guest cannot clear it | VM7.3, and the first Linux guest (VM12) | absent; seLe4n's VZ4.4 lists `TDE` among the bits set for every guest |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -601,7 +615,7 @@ is a bare-metal test in rpi5_machine's suite, run at EL2 on one to four cores.
 | VM4.3 | VMID-tagged translation: two stage-2 tables with different VMIDs do not see each other's cached translations; invalidation by address and by VMID | VM4.2 | the test fails if either invalidation is skipped | S |
 | VM4.4 | Virtual interrupt interface: an interrupt placed in a list register is acknowledged and completed by the payload through the virtual CPU interface; the maintenance interrupt fires on the conditions the kernel will enable; a hardware-linked entry deactivates its physical interrupt | — | each condition has a test | M |
 | VM4.5 | Timers under a guest: the virtual timer with a counter offset; trapping of the physical timer and counter | VM4.2 | the payload observes the offset; a trapped access reaches EL2 with the right syndrome | S |
-| VM4.6 | Trap controls: each `HCR_EL2`, `MDCR_EL2` and `CPTR_EL2` bit the kernel will fix for guests, listed in this row, traps what the manual says and nothing the kernel relies on running free | VM4.2 | one test per bit | M |
+| VM4.6 | Trap controls: each `HCR_EL2`, `MDCR_EL2` and `CPTR_EL2` bit the kernel will fix for guests, listed in this row, traps what the manual says and nothing the kernel relies on running free; a guest's `BRK` reaches its own EL1 with `MDCR_EL2.TDE` clear and `TDA` set (D22) | VM4.2 | one test per bit | M |
 | VM4.7 | Identification registers a guest will be shown, compared with a probe of a real board (*track H*, X5) | — | differences are fixed in the model or recorded as provisional values in rpi5_machine's plan | S |
 | VM4.8 | Fix whatever VM4.1–VM4.7 find; move seLe4n's pinned rpi5_machine commit | VM4.1–VM4.7 | seLe4n's QEMU lanes pass on the new pin | M |
 | VM4.9 | **Decide F5** (*track H*, X5): on a real board, narrow a root complex's inbound window and attempt transfers from each RP1 master to addresses outside it; make the model behave as the board does | — | the result is recorded in the claim index and D12 takes one branch | M |
@@ -648,7 +662,7 @@ lost. It is the smallest change that makes every later kernel row possible.
 |-----|------|-------|-----------|------|
 | VM7.1 | Model: the VCPU object. The guest's EL1 register file as an enumerated type, the virtual processor identity, the bound thread and guest space as code words; every field held by value; its lock kind | VM6 | the object is carved; reading a field allocates nothing | L |
 | VM7.2 | Binding: a VCPU binds to one thread and one guest space, in one operation; binding is symmetric; unbinding and every teardown path | VM7.1 | `vcpuBindingSymmetric` preserved by bind, unbind, delete, suspend and revoke | M |
-| VM7.3 | The fixed trap configuration: the guest values of `HCR_EL2`, `MDCR_EL2`, `CPTR_EL2` and `CNTHCTL_EL2` are constants of the model, chosen so a guest reaches no debug, performance-monitor, implementation-defined or EL2 state | VM7.1 | `guestTrapConfigurationFixed`: no operation changes them; the rationale for each bit is beside its definition | M |
+| VM7.3 | The fixed trap configuration: the guest values of `HCR_EL2`, `MDCR_EL2`, `CPTR_EL2` and `CNTHCTL_EL2` are constants of the model, chosen so a guest reaches no debug register and no performance-monitor, implementation-defined or EL2 state. One bit, `MDCR_EL2.TDE`, is chosen per VM when it is created, and is clear unless the VM is debugged (D22, X12) | VM7.1 | `guestTrapConfigurationFixed`: no operation changes them; the rationale for each bit is beside its definition | M |
 | VM7.4 | Where a thread may return: a thread with a bound VCPU may be resumed at EL1 or EL0 in AArch64; no thread may ever be resumed at EL2, and none in AArch32 | VM7.2 | `noReturnToHypervisorLevel` is a conjunct of the bundle, preserved by every register write an invocation or a fault reply can make | M |
 | VM7.5 | Reading and writing a VCPU's registers, in batches named by a mask so a monitor sets up or inspects a VCPU in one call, with field validation, under VM7.4 | VM7.4 | each is total; a write that would break VM7.4 is refused | M |
 | VM7.6 | The world switch in the model: which hardware state each core holds for which VCPU; saving, loading and the lazy case where a VCPU stays loaded across a native kernel path | VM7.2 | `worldSwitch_restores`: what a VCPU observes after being switched out and in is what it had | L |
@@ -711,7 +725,7 @@ May run beside VM4–VM9 (§6). Needs only the kernel as it is, plus X2.
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM11.1 | The manifest: subjects, domains and permitted flows, memory regions, virtual machines and their VCPUs with budgets and cores, interrupts, channels, devices, images with their hashes. A fixed binary layout; a readable source form compiled by an in-tree host tool | VM10 | the layout is specified in Lean and the host tool is not trusted: only the binary form is ever validated | M |
+| VM11.1 | The manifest: subjects, domains and permitted flows, memory regions, virtual machines and their VCPUs with budgets and cores, interrupts, channels, devices, images with their hashes, and whether a virtual machine is debugged from outside (D22; no, unless it says so). A fixed binary layout; a readable source form compiled by an in-tree host tool | VM10 | the layout is specified in Lean and the host tool is not trusted: only the binary form is ever validated | M |
 | VM11.2 | Specification: `Manifest.wellFormed` (regions disjoint; each interrupt and device has one owner; budgets admissible per core; D5 and D12 respected; channels consistent with the flows) and `policyOf`, the authority each subject is meant to have | VM11.1 | `wellFormed` is decidable; each conjunct has a named refusal | L |
 | VM11.3 | The validator core | VM11.2 | `validate_iff_wellFormed`; total on arbitrary bytes | L |
 | VM11.4 | The plan core: from a valid manifest, the finite sequence of kernel calls that builds the system | VM11.3 | the plan's length is bounded by the manifest's size | L |

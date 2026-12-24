@@ -14,8 +14,9 @@ import Odo.Spec.Decode
 
 An exception taken from a guest carries a six-bit class (`ESR_EL2.EC`, Arm
 DDI 0487).  This module maps each of the 64 classes to an exit kind, under the
-one trap configuration the kernel fixes for every guest (seLe4n's
-`HYPERVISOR_SUPPORT_PLAN.md`, VZ4.4).
+trap configuration the kernel fixes for every guest (seLe4n's
+`HYPERVISOR_SUPPORT_PLAN.md`, VZ4.4).  One bit of it is the VM's to choose, when
+the VM is created: whether it is debugged from outside (decision D22).
 
 The configuration decides which classes a guest can raise:
 
@@ -29,7 +30,12 @@ The configuration decides which classes a guest can raise:
 | `0x18` | a system register or system instruction | `HCR_EL2.TID3`, `TACR`, `TSW`, `TIDCP`; `MDCR_EL2`; `CPTR_EL2`; `CNTHCTL_EL2` |
 | `0x20`, `0x24` | an instruction or data abort | stage 2 |
 | `0x2f` | a system error | `HCR_EL2.AMO` |
-| `0x30`, `0x32`, `0x34`, `0x38`, `0x3c` | breakpoint, step, watchpoint, `BKPT`, `BRK` | `MDCR_EL2.TDE` |
+| `0x30`, `0x32`, `0x34`, `0x38`, `0x3c` | breakpoint, step, watchpoint, `BKPT`, `BRK` | `MDCR_EL2.TDE`, set only for a debugged VM |
+
+A guest kernel's own `BRK`, which Linux uses for warnings and probes, therefore
+goes straight to that kernel.  The other debug exceptions are switched on in
+registers a guest cannot write (`Odo.Spec.SystemRegister`), so the kernel must
+hold `MDSCR_EL1` at zero while a guest that is not debugged runs.
 
 `HCR_EL2.RW` makes the guest's kernel AArch64, and its programs may still be
 AArch32.  The classes that remain are `unknown`: they are taken to the guest's
@@ -64,7 +70,8 @@ inductive Kind where
   | dataAbort
   /-- An asynchronous error from the memory system. -/
   | systemError
-  /-- A debug exception, which the guest's own kernel expects to handle. -/
+  /-- A debug exception in a debugged VM.  It is the debugger's if the debugger
+  planted it, and the guest's own kernel's otherwise. -/
   | debug
   /-- Any other class. -/
   | unknown
@@ -113,8 +120,13 @@ def Kind.handler : Kind → Handler
   | .wait | .fpAccess | .systemError => .kernel
   | _ => .monitor
 
-/-- The kind of the exit a syndrome describes. -/
-def kindOf (esr : UInt64) : Kind := .ofClass (field esr 26 6)
+/-- The kind of the exit a syndrome describes, for a VM that is `debugged` from
+outside or not.  A VM that is not debugged cannot raise a debug exit, so one
+that arrives all the same is `unknown`. -/
+def kindOf (debugged : Bool) (esr : UInt64) : Kind :=
+  match Kind.ofClass (field esr 26 6) with
+  | .debug => if debugged then .debug else .unknown
+  | k => k
 
 /-- Whether answering the exit in the guest's place means stepping over the
 instruction.  The guest's program counter still points at a trapped
@@ -132,7 +144,7 @@ def instructionLength (esr : UInt64) : Nat := if Decode.flag esr 25 then 4 else 
 /-- How far to move the guest's program counter once the exit is answered in
 its place. -/
 def advance (esr : UInt64) : Nat :=
-  if (kindOf esr).stepsOver then instructionLength esr else 0
+  if (Kind.ofClass (field esr 26 6)).stepsOver then instructionLength esr else 0
 
 /-- Over all 64 classes, a class has a named kind exactly when it is in that
 kind's list. -/
@@ -153,12 +165,29 @@ theorem Kind.ofClass_unknown_iff (c : Fin 64) :
     refine Decidable.byContradiction fun hu => ?_
     exact h _ ((Kind.ofClass_eq_iff c _ hu).mp rfl)
 
+/-- A debug exit is reported only for a debugged VM, and there for exactly the
+debug classes. -/
+theorem kindOf_eq_debug_iff (debugged : Bool) (esr : UInt64) :
+    kindOf debugged esr = .debug ↔
+      debugged = true ∧ field esr 26 6 ∈ Kind.classes .debug := by
+  have hc := Kind.ofClass_eq_iff ⟨field esr 26 6, Decode.field_lt esr 26 6⟩ .debug (by decide)
+  rw [← hc]
+  unfold kindOf
+  cases debugged <;> split <;> simp_all
+
+/-- Being debugged changes no other exit. -/
+theorem kindOf_eq_iff (debugged : Bool) (esr : UInt64) (k : Kind) (hd : k ≠ .debug)
+    (hu : k ≠ .unknown) :
+    kindOf debugged esr = k ↔ Kind.ofClass (field esr 26 6) = k := by
+  unfold kindOf
+  cases debugged <;> split <;> simp_all [eq_comm]
+
 /-- The data-abort decoder answers exactly the exits of kind `dataAbort`. -/
-theorem decode_isSome_iff (esr : UInt64) :
-    (Decode.decode esr).isSome ↔ kindOf esr = .dataAbort := by
+theorem decode_isSome_iff (debugged : Bool) (esr : UInt64) :
+    (Decode.decode esr).isSome ↔ kindOf debugged esr = .dataAbort := by
+  rw [kindOf_eq_iff debugged esr _ (by decide) (by decide)]
   have hc := Kind.ofClass_eq_iff ⟨field esr 26 6, Decode.field_lt esr 26 6⟩ .dataAbort (by decide)
   simp only [Kind.classes, List.mem_singleton] at hc
-  unfold kindOf
   rw [hc]
   unfold Decode.decode dataAbortLowerEl
   split <;> simp_all

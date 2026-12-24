@@ -19,7 +19,7 @@ support*) no isolation claim is made.
 | **A compromised monitor** | Every capability of its one VM | T5 (authority confined to the manifest's row), T6 (VM isolation) | Gap: VM11 (T5), VM20 (T6) |
 | **A compromised backend or driver** | Its device, and one channel per client VM | D10 (it sees only a restricted pool), T5; for a bus-mastering device, D12 | Gap: VM11, VM15; D12 waits for the hardware experiment VM4.9 |
 | **A hostile peer VM** | Itself, and any channel the manifest declares | T2, T6, and T7 for time | Gap: VM9, VM20.  Cache timing between domains stays a documented channel (*Side channels between guests*) |
-| **A malformed manifest** | Every byte the validator reads | The validator accepts exactly the well-formed manifests and is total on arbitrary bytes (VM11.3) | Gap: VM11.  No manifest exists yet |
+| **A malformed manifest** | Every byte the validator reads | The validator accepts exactly the well-formed manifests and is total on arbitrary bytes | `validate_iff_wellFormed`, and 4,205 manifests replayed.  Gap: VM11.7, no initialiser reads one yet.  A manifest that misnames a bus master is not caught (*Which devices master the bus*) |
 | **A supply-chain attacker** | Upstream packages, actions and downloads | D17's gate; pins by commit and SHA-256 | `check_dependency_policy.py`; `setup_env.sh` checks each archive's hash before using it; CI actions pinned by SHA |
 
 Out of scope: physical access to the board, its firmware and signed boot, and
@@ -45,6 +45,7 @@ faults in the hardware itself.
 | A program writes control sequences to the console | It can send only trace records, which the console writes as fixed-length lines of digits (`odo_rt::trace`) |
 | Guest RAM aliasing (one IPA, two frames; two guests, one frame) | Disjoint region map (`insert_preserves_disjoint`, `Disjoint.address_unique`); frame ownership by kernel capability |
 | A compromised monitor | One monitor per guest, holding only that guest's capabilities |
+| A guest is debugged without its owner's choice | Off unless the VM's row in the manifest asks (D22); a monitor already holds its guest's memory and registers, so a debugged VM gives its monitor nothing new, and gives other VMs nothing |
 | Resource exhaustion by a guest | Fixed capacities and explicit `CapacityExhausted` errors; memory reserved per domain, so one VM's use is neither a limit on nor visible to another (WS-MM, to be built); scheduling budgets are the kernel's |
 | Supply chain | No third-party crates or Lean packages (gated); seLe4n pinned by commit; CI actions pinned by SHA; toolchain archives pinned by SHA-256 |
 | Spec/code drift (false assurance) | The running core is the proved Lean code, so there is no second copy to drift; axiom audit |
