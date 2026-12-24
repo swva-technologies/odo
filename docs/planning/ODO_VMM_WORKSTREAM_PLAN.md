@@ -296,7 +296,9 @@ Reopening one changes the rows that cite it.
      a C compiler for Lean's output, Python and shell for gates, QEMU through
      rpi5_machine. A new tool needs a decision record. That is why D2's
      default is the form that needs none, and why this plan uses no external
-     fuzzing engine, model checker or lint framework.
+     fuzzing engine, model checker or lint framework. One tool comes from
+     PyPI: the Devicetree project's validator, which rpi5_machine uses too and
+     which VM12.9 asks for. Each of its files is held to a hash.
   4. **A gate enforces it**, reading `cargo metadata` and Lake's manifest:
      any dependency that is not an in-tree path or the pinned seLe4n commit
      fails the hygiene tier. D19 adds one named exception.
@@ -761,7 +763,7 @@ From here the tracks have joined: this phase needs VM3, VM9 and VM11.
 | VM12.6 | System register emulation (VM3.7) | VM12.4 | `classify_eq_spec`, `view_eq_spec`; a guest reads the identification values the specification lists | M |
 | VM12.7 | PSCI and SMCCC for one VCPU: version, features, system off and reset | VM3.6, VM12.4 | a guest's `SYSTEM_OFF` stops the VM cleanly | M |
 | VM12.8 | The guest image loader: the arm64 `Image` header as a core; placement of kernel, initramfs and device tree | VM12.2 | placements are in guest RAM, aligned and disjoint, by theorem (`place_good`, `layout_eq_spec`) | M |
-| VM12.9 | The device tree builder: a core that emits the guest's tree from its manifest row | VM12.8 | the output is structurally well formed by theorem, and passes rpi5_machine's schema check in CI | L |
+| VM12.9 | The device tree builder: a core that emits the guest's tree from its manifest row | VM12.8 | the output is structurally well formed by theorem, and passes rpi5_machine's schema check in CI (`read_words`, `words_eq`; `scripts/check_device_tree.py`) | L |
 | VM12.10 | A development console: transmit-only emulation of one UART data register, enabled per VM in the manifest and absent from release manifests | VM12.4 | a bare-metal guest prints through it | S |
 | VM12.11 | Counters: exits by kind, per VCPU, readable by the manager; the measurement harness (instruction counts under rpi5_machine) | VM12.4 | a baseline is recorded for the conformance guests | M |
 | VM12.12 | Gate: rpi5_machine's bare-metal tests that need no interrupt controller run as guests | VM12.10 | the tests pass under Odo on `raspi5b` and `virt` | M |

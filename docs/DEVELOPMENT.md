@@ -24,7 +24,7 @@ into `.lake/packages/`.
 | `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, file names, shellcheck, rustfmt |
 | `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
 | `test_tier2_tests.sh` | 2 | `cargo test`, the runtime's memory code in Miri, `test_gates.py` |
-| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, how the example components stop and that they have no formatting code |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings |
 | `test_fast.sh` | 0–1 | |
 | `test_smoke.sh` | 0–2 | minimum before a PR |
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
@@ -60,7 +60,10 @@ Building the Rust workspace needs the Lean toolchain, because the faces' build
 scripts run Lake.  Tier 3 needs `qemu-system-aarch64` (Debian and Ubuntu:
 `qemu-system-arm`) and `qemu-aarch64` (`qemu-user`).  Tier 2 needs the second
 too, for the gates' own tests.  Tier 2 also installs, with `rustup`, the nightly
-toolchain that `scripts/check_undefined_behavior.sh` pins, which has Miri.
+toolchain that `scripts/check_undefined_behavior.sh` pins, which has Miri.  Tier 3
+downloads, the first time, the device tree validator and Linux's bindings, at the
+versions `scripts/check_device_tree.py` pins; it needs Python 3.12 or later with
+`venv`, a C compiler and Git.
 
 ## 4. Writing a component
 

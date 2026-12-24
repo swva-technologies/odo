@@ -283,6 +283,26 @@ example {ram : Region} (hbase : ram.base.toNat % 4096 = 0) (hsize : ram.size.toN
         .error w ∧ w.toNat = Refinement.KernelImage.refusalWord e :=
   Refinement.KernelImage.layout_eq_spec hbase hsize hend word1 word2 word7 file initramfs tree
 
+-- A reader of the flattened format gets back any tree that was written, and what
+-- the core emits is the tree the specification gives the guest.
+example {n : Spec.DeviceTree.Node} (h : n.Valid) :
+    Spec.DeviceTree.read (Spec.DeviceTree.write n) = some n := Spec.DeviceTree.read_write h
+example {g : Spec.Board.Guest} (h : g.Valid) :
+    Refinement.DeviceTree.words g = Spec.DeviceTree.write (Spec.Board.tree g) :=
+  Refinement.DeviceTree.words_eq h
+example {g : Spec.Board.Guest} (h : g.Valid) :
+    Spec.DeviceTree.read (Refinement.DeviceTree.words g) = some (Spec.Board.tree g) :=
+  Refinement.DeviceTree.read_words h
+example {g : Spec.Board.Guest} (h : g.Valid) :
+    (Refinement.DeviceTree.lengthOf g).toNat =
+      4 * (Spec.DeviceTree.write (Spec.Board.tree g)).length ∧
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 3384 := Refinement.DeviceTree.length_eq h
+example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
+    (hc : g.commandLine.length < 2 ^ 64) :
+    g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧
+      Core.DeviceTree.fits g.ramSize g.initramfsStart g.initramfsEnd = 1 ∧
+      (0 : UInt8) ∉ g.commandLine := Refinement.DeviceTree.valid_iff hp hc
+
 -- The core that hands a guest an exception does what the processor would.
 example (status table : UInt64) : (Core.Exception.vector status table).toNat =
     Spec.Exception.vector status table := Refinement.Exception.vector_eq_spec status table

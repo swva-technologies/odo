@@ -1,0 +1,55 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+/-
+  Odo - a verified virtual machine monitor for the seLe4n microkernel.
+  Copyright (C) 2026  Adam Hall
+  This program comes with ABSOLUTELY NO WARRANTY.
+  This is free software, and you are welcome to redistribute it
+  under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
+-/
+
+import Odo.Spec.Board
+
+/-!
+# Whole device tree vectors
+
+Prints guests, and the device tree the specification gives each, for
+`rust/odo-core-image`.  This file does not import the core.  A line is decimal
+numbers: how many processors; the RAM's size; the addresses where the initial
+file system begins and ends; the length of the command line and its bytes; then 0
+if there is no such guest, or 1, the number of 32-bit words in the tree and those
+words.
+-/
+
+open Odo.Spec.Board
+
+/-- Prints a guest and its tree. -/
+def say (g : Guest) : IO Unit :=
+  let answer := if g.Valid then
+      let words := Odo.Spec.DeviceTree.write (tree g)
+      1 :: words.length :: words.map UInt32.toNat
+    else [0]
+  IO.println (" ".intercalate ((g.processors :: g.ramSize.toNat :: g.initramfsStart.toNat ::
+    g.initramfsEnd.toNat :: g.commandLine.length :: g.commandLine.map UInt8.toNat ++ answer).map
+      toString))
+
+/-- A command line of `n` bytes, none of them zero. -/
+def line (n : Nat) : List UInt8 := (List.range n).map fun i => .ofNat (1 + i * 37 % 255)
+
+/-- Entry point: prints every vector. -/
+def main : IO Unit := do
+  let g : Guest := ⟨2, 0x10000000, 0x42000000, 0x42123456, text "console=hvc0 root=/dev/vda"⟩
+  for processors in List.range 10 do
+    for n in List.range 10 do
+      say { g with processors := processors, commandLine := line n }
+  for n in [100, 2045, 2046, 2047, 2048] do
+    say { g with processors := 8, commandLine := line n }
+  -- A zero anywhere in the command line.
+  for i in List.range g.commandLine.length do
+    say { g with commandLine := g.commandLine.set i 0 }
+  for ram in [0, 0xfff, 0x1000, 0x10000001, 0x2123000, 0x2124000, 0xffbffff000, 0xffc0000000,
+      0xffc0001000, 0xfffffffffffff000] do
+    say { g with ramSize := ram }
+  for (start, stop) in [(0x40000000, 0x40000000), (0x3fffffff, 0x40000000), (0, 0),
+      (0x40000000, 0x50000000), (0x50000000, 0x50000000), (0x4fffffff, 0x50000001),
+      (0x42000001, 0x42000000), (0x42000000, 0xffffffffffffffff)] do
+    say { g with initramfsStart := start, initramfsEnd := stop }

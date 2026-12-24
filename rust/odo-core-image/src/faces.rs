@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Replays the vectors that go through a core's whole Rust face: the core, and
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
-//! `WholeBundleVectors`, `WholePowerVectors` and `WholeKernelImageVectors`).
+//! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors` and
+//! `WholeDeviceTreeVectors`).
 
 use core::ptr;
 use core::str::Split;
 
 use odo_core_bundle::{Bundle, Kind};
+use odo_core_device_tree::{length, write, Guest, LONGEST};
 use odo_core_elf::{Permission, Program};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
@@ -25,7 +27,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 4] = [
+pub(crate) const FACES: [Face; 5] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -41,6 +43,10 @@ pub(crate) const FACES: [Face; 4] = [
     Face {
         name: "whole kernel placements",
         replay: placements,
+    },
+    Face {
+        name: "whole device trees",
+        replay: trees,
     },
 ];
 
@@ -261,5 +267,44 @@ fn placements() -> Result<usize, Failure> {
             Err(Refusal::DoesNotFit) => [0, 4, 0, 0],
         };
         Some(ours == line.take()?)
+    })
+}
+
+/// Writes each guest's device tree.
+fn trees() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholedevicetree.vectors"));
+    let mut text = [0; 2048];
+    each(VECTORS, 149, |line| {
+        let [processors, ram_size, start, end] = line.take()?;
+        let command_line = text.get_mut(..line.size()?)?;
+        for byte in command_line.iter_mut() {
+            *byte = u8::try_from(line.next()?).ok()?;
+        }
+        let guest = Guest {
+            processors,
+            ram_size,
+            initramfs: Ipa::new(start)..Ipa::new(end),
+            command_line,
+        };
+        let mut buffer = [0x99; LONGEST];
+        let tree = write(&guest, &mut buffer);
+        if line.next()? == 0 {
+            return Some(tree.is_err());
+        }
+        let count = line.size()?;
+        let Ok(tree) = tree else {
+            return Some(false);
+        };
+        let (words, rest) = tree.as_chunks::<4>();
+        let mut agrees = rest.is_empty()
+            && words.len() == count
+            && length(processors, command_line) == Ok(tree.len());
+        for i in 0..count {
+            let word = line.next()?;
+            agrees &= words
+                .get(i)
+                .is_some_and(|bytes| u64::from(u32::from_be_bytes(*bytes)) == word);
+        }
+        Some(agrees)
     })
 }

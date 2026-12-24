@@ -40,6 +40,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "WholePower",
         "KernelImage",
         "WholeKernelImage",
+        "DeviceTree",
+        "WholeDeviceTree",
     ] {
         // Builds what the generator imports as well.
         lake(&root, &["build", &format!("tests.{core}Vectors")])?;
@@ -54,6 +56,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Where each core's build script wrote the declaration of its functions.
     for core in [
         "ODO_CORE_BUNDLE",
+        "ODO_CORE_DEVICE_TREE",
         "ODO_CORE_ELF",
         "ODO_CORE_EXCEPTION",
         "ODO_CORE_KERNEL_IMAGE",

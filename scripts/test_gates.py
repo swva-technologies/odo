@@ -355,6 +355,13 @@ CASES = [
     ("rust", "a kernel header read at the wrong word", REPLAY,
      edit("rust/odo-core-kernel-image/src/lib.rs", "[1, 2, 7].map(", "[1, 2, 6].map("),
      "whole kernel placements: Err(DiffersAt("),
+    ("rust", "a device tree whose processors all have the same number", REPLAY,
+     edit("Odo/Core/DeviceTree.lean", "else if k == 104 then i\n", "else if k == 104 then 0\n"),
+     "device tree: Err(DiffersAt("),
+    ("rust", "a command line cut to whole words", REPLAY,
+     edit("rust/odo-core-device-tree/src/lib.rs", "command_line.chunks(4)",
+          "command_line.chunks_exact(4)"),
+     "whole device trees: Err(DiffersAt("),
     ("rust", "a core's raw function called around its Rust face", SERVING,
      append(START, "\n/// Planted.\npub fn planted() -> u64 {\n"
             "    odo_core_message::linked::odo_core_message_detail(0)\n}\n"),

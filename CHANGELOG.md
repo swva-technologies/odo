@@ -3,6 +3,22 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.16 — The guest's device tree (WS-VM VM12.9)
+
+- `Odo.Spec.DeviceTree`: the flattened device tree's binary format, with a reader.
+  `read_write` proves that the reader gets back any tree that was written.
+- `Odo.Spec.Board`: the board every guest runs on, as its device tree describes
+  it.  It has RAM, processors and power calls so far; each device joins it with
+  the code that emulates it.
+- `Odo.Core.DeviceTree`, `Odo.Refinement.DeviceTree` and `odo-core-device-tree`:
+  the core that writes the tree, one word at a time and with nothing kept between
+  two.  `words_eq` proves every word for every guest.
+- 11,816 word vectors and 149 whole trees are replayed on the host and on the
+  target, where a word of the strings costs 52 instructions.
+- Tier 3 checks three trees against Linux's bindings, with the validator
+  rpi5_machine uses.  It comes from PyPI, each file held to a hash, and is no part
+  of what is built.
+
 ## v0.1.15 — Tighter use of Rust and Lean
 
 - The specification's answers about whole program files, boot bundles, guests

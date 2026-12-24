@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Rust face of the proved core that writes a guest's device tree,
+//! `Odo.Core.DeviceTree`.
+//!
+//! A guest learns what its board has from this tree alone.  [`write`] asks the
+//! core for each word in turn.  `Odo.Refinement.DeviceTree.words_eq` proves the
+//! words to be those of the tree `Odo.Spec.Board` gives the guest, and
+//! `read_words` that a reader of the format finds that tree in them.
+
+#![no_std]
+#![deny(clippy::arithmetic_side_effects)]
+
+use core::ops::Range;
+
+use odo_types::Ipa;
+
+/// The linked core, declared by the build script.
+#[allow(unsafe_code)]
+mod linked {
+    include!(concat!(env!("OUT_DIR"), "/extern.rs"));
+}
+
+/// No tree is longer than this, in bytes (`length_eq`).
+pub const LONGEST: usize = 3384;
+
+/// Where a guest's RAM begins.
+pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
+
+/// Why a guest's tree is not written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The board has 1 to 8 processors, and an arm64 kernel keeps at most 2047
+    /// bytes of command line.
+    TooMany,
+    /// The command line has a zero, which would end it early.
+    ZeroInCommandLine,
+    /// The RAM is not whole pages below 2^40, or does not hold the initial file
+    /// system.
+    Memory,
+    /// The buffer is shorter than the tree.
+    NoRoom,
+}
+
+/// What differs between guests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Guest<'a> {
+    /// How many processors it has.
+    pub processors: u64,
+    /// The size of its RAM, which begins at [`RAM_BASE`], in bytes.
+    pub ram_size: u64,
+    /// Where its initial file system is.  Empty if there is none, and in RAM all
+    /// the same.
+    pub initramfs: Range<Ipa>,
+    /// The kernel's command line, without a zero at its end.
+    pub command_line: &'a [u8],
+}
+
+/// How long the tree is, in bytes, for a guest with this many processors and this
+/// command line.  It does not depend on where anything is, so the tree can be
+/// given its place before it is written.
+///
+/// # Errors
+///
+/// [`Refusal::TooMany`].
+pub fn length(processors: u64, command_line: &[u8]) -> Result<usize, Refusal> {
+    let text = u64::try_from(command_line.len()).map_err(|_| Refusal::TooMany)?;
+    match linked::odo_core_device_tree_length(processors, text) {
+        0 => Err(Refusal::TooMany),
+        length => usize::try_from(length).map_err(|_| Refusal::TooMany),
+    }
+}
+
+/// Writes a guest's tree at the start of `buffer`, and gives the part it takes.
+///
+/// # Errors
+///
+/// Why there is no such guest (`valid_iff`), or [`Refusal::NoRoom`].  The buffer
+/// is then as it was.
+pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Refusal> {
+    let Guest {
+        processors,
+        ram_size,
+        ref initramfs,
+        command_line,
+    } = *guest;
+    let (start, end) = (initramfs.start.raw(), initramfs.end.raw());
+    let length = length(processors, command_line)?;
+    if command_line.contains(&0) {
+        return Err(Refusal::ZeroInCommandLine);
+    }
+    if linked::odo_core_device_tree_fits(ram_size, start, end) != 1 {
+        return Err(Refusal::Memory);
+    }
+    let tree = buffer.get_mut(..length).ok_or(Refusal::NoRoom)?;
+    let text = u64::try_from(command_line.len()).map_err(|_| Refusal::TooMany)?;
+    let (words, _) = tree.as_chunks_mut::<4>();
+    for (n, bytes) in (0..).zip(words) {
+        let word = linked::odo_core_device_tree_word(n, processors, text, ram_size, start, end);
+        *bytes = match u32::try_from(word) {
+            Ok(word) => word.to_be_bytes(),
+            // Past the 32-bit words, a place in the command line.
+            Err(_) => text_word(command_line, word & 0xffff_ffff),
+        };
+    }
+    Ok(tree)
+}
+
+/// Word `k` of the command line and the zeros after it.
+#[inline]
+fn text_word(command_line: &[u8], k: u64) -> [u8; 4] {
+    let mut word = [0; 4];
+    let part = usize::try_from(k)
+        .ok()
+        .and_then(|k| command_line.chunks(4).nth(k))
+        .unwrap_or(&[]);
+    for (to, from) in word.iter_mut().zip(part) {
+        *to = *from;
+    }
+    word
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GUEST: Guest<'_> = Guest {
+        processors: 2,
+        ram_size: 0x1000_0000,
+        initramfs: Ipa::new(0x4200_0000)..Ipa::new(0x4212_3456),
+        command_line: b"console=hvc0",
+    };
+
+    #[test]
+    fn a_tree_has_its_header_and_its_length() {
+        let mut buffer = [0x55; LONGEST];
+        let tree = write(&GUEST, &mut buffer).unwrap();
+        assert_eq!(Ok(tree.len()), length(2, GUEST.command_line));
+        assert_eq!(tree[..4], [0xd0, 0x0d, 0xfe, 0xed]);
+        assert_eq!(tree[4..8], u32::try_from(tree.len()).unwrap().to_be_bytes());
+        assert!(tree.windows(13).any(|part| part == b"console=hvc0\0"));
+        let end = tree.len();
+        assert!(buffer[end..].iter().all(|byte| *byte == 0x55));
+    }
+
+    #[test]
+    fn the_longest_tree_fits_exactly() {
+        let guest = Guest {
+            processors: 8,
+            command_line: &[b'a'; 2047],
+            ..GUEST
+        };
+        let mut buffer = [0; LONGEST];
+        assert_eq!(write(&guest, &mut buffer).map(<[u8]>::len), Ok(LONGEST));
+        assert_eq!(
+            write(&guest, &mut buffer[1..]).map(<[u8]>::len),
+            Err(Refusal::NoRoom)
+        );
+    }
+
+    #[test]
+    fn each_refusal_is_named() {
+        let refusal = |guest: Guest<'_>| write(&guest, &mut [0; LONGEST]).err();
+        for processors in [0, 9, u64::MAX] {
+            assert_eq!(
+                refusal(Guest {
+                    processors,
+                    ..GUEST
+                }),
+                Some(Refusal::TooMany)
+            );
+        }
+        let command_line = &[b'a'; 2048];
+        assert_eq!(
+            refusal(Guest {
+                command_line,
+                ..GUEST
+            }),
+            Some(Refusal::TooMany)
+        );
+        let command_line = b"quiet\0";
+        assert_eq!(
+            refusal(Guest {
+                command_line,
+                ..GUEST
+            }),
+            Some(Refusal::ZeroInCommandLine)
+        );
+        let ram_size = 0x200_0000;
+        assert_eq!(refusal(Guest { ram_size, ..GUEST }), Some(Refusal::Memory));
+    }
+}

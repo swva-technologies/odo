@@ -14,6 +14,7 @@ use odo_core_system_register as _;
 #[allow(unsafe_code, dead_code)]
 mod linked {
     include!(env!("ODO_CORE_BUNDLE_EXTERN"));
+    include!(env!("ODO_CORE_DEVICE_TREE_EXTERN"));
     include!(env!("ODO_CORE_ELF_EXTERN"));
     include!(env!("ODO_CORE_EXCEPTION_EXTERN"));
     include!(env!("ODO_CORE_KERNEL_IMAGE_EXTERN"));
@@ -46,7 +47,7 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 10] = [
+pub(crate) const CORES: [Core; 11] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -210,6 +211,31 @@ pub(crate) const CORES: [Core; 10] = [
             0x200_0000,
             0x644d_5241,
             0x1ff_0000,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+    },
+    Core {
+        name: "device tree",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
+        fewest: 11816,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(linked::odo_core_device_tree_length(a, b)),
+            1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_device_tree_fits(a, b, c)),
+            _ => None,
+        },
+        // A word of the strings, which the most comparisons come before.
+        accepted: [
+            340,
+            8,
+            61,
+            0x1000_0000,
+            0x4200_0000,
+            0x4212_3456,
             0,
             0,
             0,

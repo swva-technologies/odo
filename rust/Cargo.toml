@@ -22,6 +22,7 @@ resolver = "2"
 members = [
     "odo-core-bundle",
     "odo-core-decode",
+    "odo-core-device-tree",
     "odo-core-elf",
     "odo-core-exception",
     "odo-core-image",
@@ -40,7 +41,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.15"
+version = "0.1.16"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
@@ -51,6 +52,7 @@ rust-version = "1.94"
 [workspace.dependencies]
 odo-core-bundle = { path = "odo-core-bundle" }
 odo-core-decode = { path = "odo-core-decode" }
+odo-core-device-tree = { path = "odo-core-device-tree" }
 odo-core-elf = { path = "odo-core-elf" }
 odo-core-exception = { path = "odo-core-exception" }
 odo-core-kernel-image = { path = "odo-core-kernel-image" }
