@@ -44,9 +44,11 @@ the tree and requires the gate to report it.  A new gate gets a case in its
    cites in `tests/TheoremSurface.lean`, and add the component to
    `docs/spec/ODO_SPEC.md` §2.
 3. The core, `Odo/Core/Foo.lean`, its proof, `Odo/Refinement/Foo.lean`, and
-   its Rust face, `rust/odo-core-foo`.  Follow `Decode`: the core exports one
-   function on machine words, and the face's `build.rs` compiles it, links it
-   alone and declares it.  Add the face to `OPENERS` in
+   its Rust face, `rust/odo-core-foo`.  Follow `Decode`, or `Elf` for a core
+   that is called once per record of a table: the core exports functions on
+   machine words, and the face's build script names them to
+   `rust/core-build/link.rs`, which compiles them, links them alone and
+   declares them.  If the input is a guest's, add the face to `OPENERS` in
    `scripts/check_dependency_policy.py`.
 4. `tests/FooVectors.lean`: chosen and pseudo-random inputs with the
    specification's answers.  Add it to `OdoAudit` in `lakefile.toml`, and add
@@ -54,16 +56,27 @@ the tree and requires the gate to report it.  A new gate gets a case in its
 
 Building the Rust workspace needs the Lean toolchain, because the faces' build
 scripts run Lake.  Tier 3 needs `qemu-system-aarch64` (Debian and Ubuntu:
-`qemu-system-arm`).
+`qemu-system-arm`) and `qemu-aarch64` (`qemu-user`).  Tier 2 needs the second
+too, for the gates' own tests.
 
-## 4. Bumping seLe4n
+## 4. Writing a component
+
+A component is a binary crate that depends on `odo-rt`, declares its main
+function with `odo_rt::entry!`, and has a build script that prints
+`cargo::rustc-link-arg-bins=-Tcomponent.ld`.  `rust/odo-rt/examples/` holds the
+smallest ones.
+
+`scripts/make_bundle.py OUTPUT component=FILE …` packs built components into a
+boot bundle.
+
+## 5. Bumping seLe4n
 
 Change `rev` under `[[require]]` in `lakefile.toml`, run
-`lake update seLe4n`, and update the commit in every Rust crate that uses a
-`sele4n-*` crate (none does yet).  `scripts/check_dependency_policy.py` fails
+`lake update seLe4n`, and update the commit of the `sele4n-*` crates in
+`rust/Cargo.toml`.  `scripts/check_dependency_policy.py` fails
 until all of them agree.
 
-## 5. Versioning
+## 6. Versioning
 
 ```bash
 python3 scripts/version_sync.py bump 0.1.1
@@ -72,7 +85,7 @@ python3 scripts/version_sync.py check
 
 Then add the `CHANGELOG.md` entry.
 
-## 6. Running on the emulated Pi 5
+## 7. Running on the emulated Pi 5
 
 [rpi5_machine](https://github.com/hatter6822/rpi5_machine) provides the
 `raspi5b` QEMU machine the seLe4n kernel boots on; Odo runs on it once

@@ -41,14 +41,14 @@ def run(*command: str) -> str:
     return done.stdout
 
 
-def artifacts(kind: str, *arguments: str) -> list[str]:
-    """Builds, and returns the `kind` files Cargo reports for the target."""
+def artifacts(kinds: set[str], *arguments: str) -> list[str]:
+    """Builds, and returns the files of those kinds Cargo reports for the target."""
     out = run("cargo", "build", "--workspace", "--locked", "--target", TARGET,
               "--message-format=json-render-diagnostics", *arguments)
     return [
         name
         for message in map(json.loads, out.splitlines())
-        if message["reason"] == "compiler-artifact" and message["target"]["kind"] == [kind]
+        if message["reason"] == "compiler-artifact" and kinds.issuperset(message["target"]["kind"])
         for name in message["filenames"]
         if not name.endswith(".rmeta")
     ]
@@ -82,11 +82,12 @@ def main() -> int:
                       "lib/rustlib", host, "bin/llvm-nm")
     # Libraries first: a program that needs an allocator and has none does not
     # link, and the library's symbols say which crate is to blame.
-    libraries = artifacts("lib", "--lib", "--target-dir", "target/no-allocation",
+    libraries = artifacts({"lib"}, "--lib", "--target-dir", "target/no-allocation",
                           "--config", 'build.rustflags=["-Clink-dead-code"]')
     if not judge("libraries", libraries, nm):
         return 1
-    return 0 if judge("programs", artifacts("bin", "--bins", "--release"), nm) else 1
+    programs = artifacts({"bin", "example"}, "--bins", "--examples", "--release")
+    return 0 if judge("programs", programs, nm) else 1
 
 
 if __name__ == "__main__":

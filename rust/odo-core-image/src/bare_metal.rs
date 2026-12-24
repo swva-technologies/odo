@@ -11,11 +11,15 @@ use core::fmt::{self, Write};
 use core::hint::black_box;
 use core::panic::PanicInfo;
 
-use crate::{direct, linked, replay_all};
+use crate::{direct, linked, replay_all, words};
 
 /// The most instructions one call may add to the same decoder written directly
 /// in Rust.
 const BUDGET: u64 = 16;
+
+/// The most instructions a call to `accept` may cost.  It runs a few times
+/// when the system starts, so this only catches a core compiled badly.
+const ACCEPT_BUDGET: u64 = 64;
 
 /// Calls per measurement; the count is exact, so this only has to cover each
 /// path in the vectors' proportions.
@@ -57,6 +61,30 @@ extern "C" fn image_main() -> ! {
     if base == 0 || core > rust + BUDGET * CALLS {
         let _ = writeln!(out, "decode: over budget, or nothing was counted");
         exit(1);
+    }
+    for core in &words::CORES {
+        match core.replay(core.call) {
+            Ok(count) => {
+                let _ = writeln!(
+                    out,
+                    "{}: {count} vectors agree with the specification",
+                    core.name
+                );
+            }
+            Err(failure) => {
+                let _ = writeln!(out, "{}: {failure:?}", core.name);
+                exit(1);
+            }
+        }
+        // A call of no function costs what passing the inputs does.
+        let [none, accept] =
+            [u64::MAX, 1].map(|f| count(|_| (core.call)(black_box(f), black_box(core.accepted))));
+        let cost = accept.saturating_sub(none);
+        let _ = writeln!(out, "{}: {} instructions per call", core.name, Tenths(cost));
+        if cost == 0 || cost > ACCEPT_BUDGET * CALLS {
+            let _ = writeln!(out, "{}: over budget, or nothing was counted", core.name);
+            exit(1);
+        }
     }
     exit(0)
 }

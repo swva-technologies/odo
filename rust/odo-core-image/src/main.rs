@@ -11,6 +11,7 @@
 
 mod direct;
 mod replay;
+mod words;
 
 #[cfg(target_os = "none")]
 mod bare_metal;
@@ -37,6 +38,13 @@ fn replay_all() -> Result<usize, Failure> {
 fn main() -> Result<(), Failure> {
     let count = replay_all()?;
     println!("decode: {count} vectors agree with the specification");
+    for core in &words::CORES {
+        let count = core.replay(core.call)?;
+        println!(
+            "{}: {count} vectors agree with the specification",
+            core.name
+        );
+    }
     Ok(())
 }
 
@@ -47,6 +55,25 @@ mod tests {
     #[test]
     fn linked_core_agrees_with_the_specification() {
         assert_eq!(replay_all(), Ok(FEWEST));
+    }
+
+    #[test]
+    fn linked_cores_on_words_agree_with_their_specifications() {
+        for core in &words::CORES {
+            let count = core.replay(core.call);
+            assert!(count.is_ok(), "{}: {count:?}", core.name);
+        }
+    }
+
+    #[test]
+    fn a_wrong_answer_is_caught() {
+        for core in &words::CORES {
+            // Wrong only where the core accepts.
+            let wrong = |function, inputs| {
+                (core.call)(function, inputs).map(|w| if w == 0 { 0 } else { w ^ 1 })
+            };
+            assert!(matches!(core.replay(wrong), Err(Failure::DiffersAt(_))));
+        }
     }
 
     #[test]

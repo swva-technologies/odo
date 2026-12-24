@@ -13,12 +13,14 @@ pub(crate) const FEWEST: usize = 4672;
 type Answer = [u64; 12];
 
 /// Why a replay stopped.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
     /// A line is not a vector; the count of good ones before it.
     Malformed(usize),
     /// The decoder and the specification differ on this syndrome.
     Differs(u64),
+    /// The core and the specification differ on the vector after this many.
+    DiffersAt(usize),
 }
 
 /// Compares `decode` with the specification on every vector and returns how

@@ -41,7 +41,7 @@ faults in the hardware itself.
 | Threat | Response |
 |---|---|
 | Guest-controlled input reaches a parser | Every parser is a proved core: written in Lean, total, allocation-free, with explicit errors, proved against its specification |
-| Memory corruption in the monitor | `unsafe` only to declare a linked core, in the bare-metal test program and in the runtime crate to come; overflow checks on in release; no global allocator, and no allocation on a guest exit or an I/O path (D18) |
+| Memory corruption in the monitor | `unsafe` only to declare a linked core, in the bare-metal test program, and in the entry and shared-memory modules of the runtime, by the compiler's own census; overflow checks on in release; no global allocator, and no allocation on a guest exit or an I/O path (D18) |
 | Guest RAM aliasing (one IPA, two frames; two guests, one frame) | Disjoint region map (`insert_preserves_disjoint`, `Disjoint.address_unique`); frame ownership by kernel capability |
 | A compromised monitor | One monitor per guest, holding only that guest's capabilities |
 | Resource exhaustion by a guest | Fixed capacities and explicit `CapacityExhausted` errors; memory reserved per domain, so one VM's use is neither a limit on nor visible to another (WS-MM, to be built); scheduling budgets are the kernel's |

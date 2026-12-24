@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Rust face of the proved syndrome decoder, `Odo.Core.Decode`.
 //!
-//! The decoder is Lean code, compiled and linked by `build.rs`.
+//! The decoder is Lean code, compiled and linked by `rust/core-build`.
 //! `Odo.Refinement.Decode.decode_eq_spec` proves that it meets the
 //! specification `Odo.Spec.Decode`, whose types this crate mirrors.  Nothing
 //! here decides anything: [`decode`] calls the core and reads the fields of
@@ -12,9 +12,9 @@
 
 use odo_untrusted::{open, Untrusted};
 
-/// The linked core, declared by `build.rs` from the signature it also asserts
-/// on the C function.
-#[allow(unsafe_code)]
+/// The linked core, declared by the build script from the signature it also
+/// asserts on the C function.
+#[allow(unsafe_code, unreachable_pub)]
 mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
 }

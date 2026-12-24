@@ -201,6 +201,52 @@ example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
     (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :
     p.source = guest ∧ p.length < 2 ^ 32 := Spec.VirtioDevice.parseSocket_sound h
 
+-- The linked file header core answers as the specification does.
+example (h : Spec.Elf.Header) (length : UInt64) :
+    (let w := Core.Elf.segments h.identity h.padding h.machine h.table h.sizes h.counts length
+     if w = 0 then none else some w.toNat) = Spec.Elf.segments? h length :=
+  Refinement.Elf.segments_eq_spec h length
+
+-- The loop over the linked segment core accepts what the specification does.
+example (length lowest : UInt64) (hs : List Spec.Elf.ProgramHeader) :
+    Refinement.Elf.scan length lowest hs =
+      (Spec.Elf.scan length.toNat lowest.toNat hs).isSome :=
+  Refinement.Elf.scan_eq_spec length lowest hs
+
+-- Every segment of an accepted program file is inside the file and the user
+-- address space, and no address is on a page of two of them.
+example {length lowest : Nat} {hs : List Spec.Elf.ProgramHeader} {ss : List Spec.Elf.Segment}
+    (h : Spec.Elf.scan length lowest hs = some ss) :
+    (∀ s ∈ ss, s.offset + s.fileBytes ≤ length ∧ s.fileBytes ≤ s.bytes ∧
+        s.address % 4096 = 0 ∧ s.address + s.bytes ≤ 2 ^ 47) ∧
+      ss.Pairwise fun a b => ∀ x, ¬ (a.address ≤ x ∧
+        x < (a.address + a.bytes + 4095) / 4096 * 4096 ∧ b.address ≤ x ∧
+        x < (b.address + b.bytes + 4095) / 4096 * 4096) :=
+  ⟨fun s hs =>
+    let l := ((Spec.Elf.scan_sound h).1 s hs).1
+    ⟨l.inFile, l.fits, l.aligned, Nat.le_trans (Spec.Elf.le_pageUp _) l.inRange⟩,
+    Spec.Elf.scan_pages_disjoint h⟩
+
+-- The linked bundle cores answer as the specification does.
+example (h : Spec.Bundle.Header) (length : UInt64) :
+    (let w := Core.Bundle.items h.magic h.count h.total h.reserved length
+     if w = 0 then none else some w.toNat) = Spec.Bundle.items? h length :=
+  Refinement.Bundle.items_eq_spec h length
+example (total lowest : UInt64) (es : List Spec.Bundle.Entry) :
+    Refinement.Bundle.scan total lowest es =
+      (Spec.Bundle.scan total.toNat lowest.toNat es).isSome :=
+  Refinement.Bundle.scan_eq_spec total lowest es
+
+-- Every item of an accepted bundle is inside it, past the table, and ends
+-- before any later one begins.  A truncated bundle is refused.
+example {total lowest : Nat} {es : List Spec.Bundle.Entry} {is : List Spec.Bundle.Item}
+    (h : Spec.Bundle.scan total lowest es = some is) :
+    (∀ i ∈ is, lowest ≤ i.offset ∧ 0 < i.length ∧ i.offset + i.length ≤ total ∧
+        i.offset % 4096 = 0) ∧
+      is.Pairwise fun a b => a.offset + a.length ≤ b.offset := Spec.Bundle.scan_sound h
+example {h : Spec.Bundle.Header} {length : UInt64} (ht : length.toNat < h.total.toNat) :
+    Spec.Bundle.items? h length = none := Spec.Bundle.items?_truncated ht
+
 -- A seLe4n thread backs at most one vCPU.
 example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}
     {t : SeLe4n.ThreadId} (hv : a.vcpuThreads[v.val.toNat]? = some t)

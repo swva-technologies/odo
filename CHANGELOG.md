@@ -3,6 +3,33 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.7 — Program files and the boot bundle (WS-VM VM10.6, VM10.7)
+
+- `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` and `odo-core-elf`: which
+  program files Odo loads.  Accepted segments are in the file, share no page and
+  are never both writable and executable.
+- `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` and
+  `odo-core-bundle`: the one file Odo starts from.  `scripts/make_bundle.py`
+  writes it.
+- Both cores take words and are called once per record, so they read no memory
+  and allocate nothing.  An accepted segment costs 39 instructions and an
+  accepted item 20.
+- `rust/core-build` is the build script every core's Rust face shares.
+
+## v0.1.6 — The runtime begins (WS-VM VM10.1, VM10.2, VM10.5)
+
+- `odo-rt`: what a component links to run as a seLe4n user program.
+  - `entry!` declares its main function and stack.  The stack is the lowest
+    thing in the image, so overrunning it faults.
+  - A component that returns or panics executes a breakpoint, which seLe4n
+    delivers to its fault handler; the number says which it was.
+  - `SlotTable` hands out empty capability slots of one object kind.
+  - `SharedRegion` is the one way to memory another domain can write.
+- Odo's Rust now uses seLe4n's user crates, at the commit Lake pins.
+- `scripts/check_unsafe_census.py` holds `unsafe` and volatile accesses to
+  named files, from the compiler's reports; `scripts/check_component_stops.py`
+  runs three small components under QEMU's user emulator (`qemu-user`).
+
 ## v0.1.5 — Interrupts, system registers and virtio (WS-VM VM3.3, VM3.4, VM3.7 to VM3.10)
 
 - `Odo.Spec.Distributor`, `Odo.Spec.Delivery`: the GICv2 distributor's register
