@@ -16,7 +16,7 @@ use odo_core_memory_map::Use;
 use odo_types::Ipa;
 
 use crate::replay::Failure;
-use crate::{direct, exit_of, exits, hashes, linked, manifests, maps, replay_all, words};
+use crate::{direct, exit_of, exits, faces, hashes, linked, manifests, maps, replay_all, words};
 
 /// The most instructions one call may add to the same decoder written directly
 /// in Rust.
@@ -118,6 +118,9 @@ extern "C" fn image_main() -> ! {
     let search_cost = search_cost();
     within(&mut out, "whole memory maps", search_cost, SEARCH_BUDGET);
     check_hashes(&mut out);
+    for face in &faces::FACES {
+        agreed(&mut out, face.name, (face.replay)());
+    }
     exit(0)
 }
 

@@ -16,7 +16,9 @@
 //!
 //! A core's functions take and return 64-bit words.  [`Function`] produces both
 //! the Rust declaration and a C assertion on the function Lean generated, so
-//! the two sides of the call cannot disagree.
+//! the two sides of the call cannot disagree.  Only the core's Rust face and
+//! `odo-core-image`, which replays the specification against the functions
+//! themselves, include it.
 
 use core::error::Error;
 use std::env;
@@ -41,7 +43,7 @@ impl Function {
     /// Its declaration in Rust.
     fn declaration(&self) -> String {
         format!(
-            "    /// The core's function.\n    pub safe fn {}({}: u64) -> u64;\n",
+            "    /// The core's function.\n    pub(crate) safe fn {}({}: u64) -> u64;\n",
             self.symbol,
             self.parameters.join(": u64, ")
         )
@@ -92,8 +94,10 @@ fn build(module: &str, functions: &[Function]) -> Result<(), Box<dyn Error>> {
     let toolchain = Path::new(prefix.trim());
 
     let declarations: String = functions.iter().map(Function::declaration).collect();
+    let declaration = out.join("extern.rs");
+    println!("cargo::metadata=extern={}", declaration.display());
     fs::write(
-        out.join("extern.rs"),
+        &declaration,
         format!(
             "// SAFETY: a C assertion made from the same signature holds each function to\n\
              // it.  The functions are pure: they take and return machine words, have no\n\

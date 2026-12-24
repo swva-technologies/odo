@@ -3,6 +3,21 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.15 — Tighter use of Rust and Lean
+
+- The specification's answers about whole program files, boot bundles, guests
+  making power calls and kernel placements are replayed through the Rust around
+  each core, on the host and on the target.  Before, only the core's single calls
+  were.  All 35,574 agree.
+- A core's linked functions are private to its Rust face.  `odo-core-image`, which
+  replays vectors against them, includes their declarations itself.
+- `odo_rt::events` reads message words with seLe4n's `MessageInfo`, takes the reply
+  object as a type of its own, and does not compile with an endpoint capability
+  that lacks the right it needs.
+- Tier 2 runs the runtime's shared-memory and slot tests in Miri, which stops at
+  undefined behavior.  It found none.
+- The threat model now says that the Rust around a core is tested and not proved.
+
 ## v0.1.14 — Power calls and kernel placement (WS-VM VM12.7, VM12.8, VM14.3)
 
 - `Odo.Core.Power`, `Odo.Refinement.Power` and `odo-core-power`: the calls that

@@ -16,12 +16,6 @@ mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
 }
 
-/// The core's two functions on plain words, for the replay of the
-/// specification's vectors.
-pub mod words {
-    pub use super::linked::{odo_core_elf_accept as accept, odo_core_elf_segments as segments};
-}
-
 /// The size of the file header, where the program headers start.
 const FILE_HEADER: usize = 64;
 /// The size of a program header.
@@ -76,7 +70,15 @@ impl<'a> Program<'a> {
     pub fn new(file: &'a [u8]) -> Result<Self, Refused> {
         let at = |offset| word(file, offset).ok_or(Refused);
         let length = u64::try_from(file.len()).map_err(|_| Refused)?;
-        let count = words::segments(at(0)?, at(8)?, at(16)?, at(32)?, at(48)?, at(56)?, length);
+        let count = linked::odo_core_elf_segments(
+            at(0)?,
+            at(8)?,
+            at(16)?,
+            at(32)?,
+            at(48)?,
+            at(56)?,
+            length,
+        );
         if count == 0 {
             return Err(Refused);
         }
@@ -124,7 +126,7 @@ impl<'a> Iterator for Segments<'a> {
         let [kind, offset, address, file_bytes, bytes] =
             [at(0)?, at(8)?, at(16)?, at(32)?, at(40)?];
         let length = u64::try_from(self.file.len()).ok()?;
-        let next = words::accept(
+        let next = linked::odo_core_elf_accept(
             self.lowest,
             length,
             kind,

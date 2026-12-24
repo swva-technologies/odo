@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.14`
+**Version:** `0.1.15`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -111,7 +111,14 @@ compiler in Lean's own toolchain, and links the result alone.  That link fails
 if the core refers to anything outside itself, so a core cannot reach Lean's
 allocator, and it fails if the core reads a constant that only Lean's module
 initialiser would set.  The Rust declaration and a C assertion on the function
-are made from one signature.
+are made from one signature.  The declared functions are private to the core's
+Rust face, so other code gets the face's types and checks.
+
+**Around a core.**  Where a face loops over a table or makes several calls, the
+proof covers a Lean form of those steps.  The specification's answers about
+whole inputs (program files, bundles, manifests, messages to hash, memory maps,
+guests making power calls, kernel placements) are replayed through the face
+itself, on the host and on the target.
 
 **What a call costs.**  On an emulated Cortex-A76 with exact instruction
 counting, a call to the linked decoder, with its answer unpacked, takes 44.0

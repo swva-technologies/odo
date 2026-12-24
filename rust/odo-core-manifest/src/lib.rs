@@ -20,19 +20,6 @@ mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
 }
 
-/// The core's functions on plain words, for the replay of the specification's
-/// vectors.
-pub mod words {
-    pub use super::linked::{
-        odo_core_manifest_begin as begin, odo_core_manifest_channel as channel,
-        odo_core_manifest_domain as domain, odo_core_manifest_flow as flow,
-        odo_core_manifest_image as image, odo_core_manifest_interrupt as interrupt,
-        odo_core_manifest_machine as machine, odo_core_manifest_program as program,
-        odo_core_manifest_region as region, odo_core_manifest_share as share,
-        odo_core_manifest_table as table, odo_core_manifest_vcpu as vcpu,
-    };
-}
-
 /// A table of the manifest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Table {
@@ -124,12 +111,12 @@ impl<'a> Manifest<'a> {
         }
         let length = u64::try_from(memory.len() / 8).map_err(|_| Refusal::Layout)?;
         let header = |i| word(memory, i).ok_or(Refusal::Layout);
-        let mut start = answer(words::begin(header(0)?, length))?;
+        let mut start = answer(linked::odo_core_manifest_begin(header(0)?, length))?;
         let mut places = [Place::default(); 9];
         for (place, (table, i)) in places.iter_mut().zip((0..).zip(1..)) {
             let rows = header(i)?;
             *place = Place { start, rows };
-            start = answer(words::table(table, start, rows, length))?;
+            start = answer(linked::odo_core_manifest_table(table, start, rows, length))?;
         }
         Ok(Self { memory, places })
     }
@@ -138,32 +125,32 @@ impl<'a> Manifest<'a> {
     fn check(&self) -> Result<(), Refusal> {
         let [domains, images, programs, machines, _, regions, ..] = TABLES.map(|t| self.rows(t));
         self.each(Table::Domains, 0, |_, [label, reach]| {
-            words::domain(domains, label, reach)
+            linked::odo_core_manifest_domain(domains, label, reach)
         })?;
         for a in 0..domains {
             let [label, reach] = self.row(Table::Domains, a).ok_or(Refusal::Layout)?;
             for b in 0..domains {
                 let [other] = self.row(Table::Domains, b).ok_or(Refusal::Layout)?;
-                answer(words::flow(label, reach, b, other))?;
+                answer(linked::odo_core_manifest_flow(label, reach, b, other))?;
             }
         }
         self.each(Table::Images, 0, |lowest, [item]| {
-            words::image(lowest, item)
+            linked::odo_core_manifest_image(lowest, item)
         })?;
         let used = self.each(Table::Programs, 0, |used, [d, i, c, p, budget, period]| {
-            words::program(used, domains, images, d, i, c, p, budget, period)
+            linked::odo_core_manifest_program(used, domains, images, d, i, c, p, budget, period)
         })?;
         self.each(Table::Machines, 0, |lowest, [monitor, image, flags]| {
-            words::machine(lowest, programs, images, monitor, image, flags)
+            linked::odo_core_manifest_machine(lowest, programs, images, monitor, image, flags)
         })?;
         self.each(Table::Vcpus, used, |used, [m, c, p, budget, period]| {
-            words::vcpu(used, machines, m, c, p, budget, period)
+            linked::odo_core_manifest_vcpu(used, machines, m, c, p, budget, period)
         })?;
         self.each(
             Table::Regions,
             0,
             |lowest, [base, length, usage, guest, owner]| {
-                words::region(
+                linked::odo_core_manifest_region(
                     lowest, programs, machines, base, length, usage, guest, owner,
                 )
             },
@@ -178,7 +165,7 @@ impl<'a> Manifest<'a> {
                 0
             };
             let owner_label = self.label(self.keeper(guest, owner));
-            words::share(
+            linked::odo_core_manifest_share(
                 lowest,
                 programs,
                 regions,
@@ -193,11 +180,11 @@ impl<'a> Manifest<'a> {
             )
         })?;
         self.each(Table::Interrupts, 0, |lowest, [number, guest, owner]| {
-            words::interrupt(lowest, programs, machines, number, guest, owner)
+            linked::odo_core_manifest_interrupt(lowest, programs, machines, number, guest, owner)
         })?;
         self.each(Table::Channels, 0, |lowest, [source, target, signal]| {
             let labels = [source, target].map(|p| self.label(p));
-            words::channel(
+            linked::odo_core_manifest_channel(
                 lowest, programs, source, target, signal, labels[0], labels[1],
             )
         })?;

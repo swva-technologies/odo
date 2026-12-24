@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+# Tells a dependent's build script where the core's declaration is.
+links = "odo_core_bundle"
 
 [dependencies]
 

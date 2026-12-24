@@ -31,6 +31,8 @@ BUILD = ["lake", "build"]
 AUDIT = ["lake", "build", "OdoAudit"]
 MODULES = ["lake", "lean", "tests/ModuleAudit.lean"]
 CARGO_BUILD = ["cargo", "build", "--workspace", "--locked"]
+SERVING = ["cargo", "build", "--locked", "-p", "odo-rt", "--example", "serving"]
+MIRI = ["./scripts/check_undefined_behavior.sh"]
 REPLAY = ["cargo", "test", "--locked", "-p", "odo-core-image"]
 ALLOCATION = ["python3", "scripts/check_no_allocation.py"]
 CENSUS = ["python3", "scripts/check_unsafe_census.py"]
@@ -340,6 +342,30 @@ CASES = [
     ("rust", "an initial file system too far from its kernel", REPLAY,
      edit("Odo/Core/KernelImage.lean", "0x40000000) ≤ 0x800000000", "0x40000000) ≤ 0x900000000"),
      "kernel image: Err(DiffersAt("),
+    ("rust", "a loader that lets a program's segments overlap", REPLAY,
+     edit("rust/odo-core-elf/src/lib.rs", "self.lowest = next;", "self.lowest = next.min(0x1000);"),
+     "whole program files: Err(DiffersAt("),
+    ("rust", "a bundle whose first item may cover the table", REPLAY,
+     edit("rust/odo-core-bundle/src/lib.rs", "saturating_add(32)", "saturating_mul(0)"),
+     "whole bundles: Err(DiffersAt("),
+    ("rust", "a processor started with the wrong context", REPLAY,
+     edit("rust/odo-core-power/src/lib.rs", "linked::odo_core_power_argument(x0, x3)",
+          "linked::odo_core_power_argument(x0, x2)"),
+     "whole power calls: Err(DiffersAt("),
+    ("rust", "a kernel header read at the wrong word", REPLAY,
+     edit("rust/odo-core-kernel-image/src/lib.rs", "[1, 2, 7].map(", "[1, 2, 6].map("),
+     "whole kernel placements: Err(DiffersAt("),
+    ("rust", "a core's raw function called around its Rust face", SERVING,
+     append(START, "\n/// Planted.\npub fn planted() -> u64 {\n"
+            "    odo_core_message::linked::odo_core_message_detail(0)\n}\n"),
+     "module `linked` is private"),
+    ("rust", "a program that sends without the right to write", SERVING,
+     edit("rust/odo-rt/examples/serving.rs", "Console::new(Cap::<_, ReadWrite>",
+          "Console::new(Cap::<_, sele4n_sys::cap::ReadOnly>"),
+     "a sender must be able to write"),
+    ("rust", "shared memory accessed past its end", MIRI,
+     edit("rust/odo-rt/src/shared.rs", "if end > self.bytes {", "if offset > self.bytes {"),
+     "Undefined Behavior"),
 ]
 
 

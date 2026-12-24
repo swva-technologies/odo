@@ -16,12 +16,6 @@ mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
 }
 
-/// The core's two functions on plain words, for the replay of the
-/// specification's vectors.
-pub mod words {
-    pub use super::linked::{odo_core_bundle_accept as accept, odo_core_bundle_items as items};
-}
-
 /// The size of the bundle's header, and of a line of its table.
 const LINE: usize = 32;
 
@@ -68,7 +62,7 @@ impl<'a> Bundle<'a> {
         let at = |offset| word(memory, offset).ok_or(Refused);
         let length = u64::try_from(memory.len()).map_err(|_| Refused)?;
         let total = at(16)?;
-        let count = words::items(at(0)?, at(8)?, total, at(24)?, length);
+        let count = linked::odo_core_bundle_items(at(0)?, at(8)?, total, at(24)?, length);
         if count == 0 {
             return Err(Refused);
         }
@@ -118,7 +112,8 @@ impl<'a> Iterator for Items<'a> {
         let left = self.left.checked_sub(1)?;
         let at = |offset| word(self.memory, self.line.checked_add(offset)?);
         let [kind, offset, length, reserved] = [at(0)?, at(8)?, at(16)?, at(24)?];
-        let next = words::accept(self.lowest, self.total, kind, offset, length, reserved);
+        let next =
+            linked::odo_core_bundle_accept(self.lowest, self.total, kind, offset, length, reserved);
         if next == 0 {
             return None;
         }

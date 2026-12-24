@@ -31,19 +31,13 @@
 
 use odo_core_message::Frame;
 use odo_types::Untrusted;
-use sele4n_abi::SyscallResponse;
+use sele4n_abi::{MessageInfo, SyscallResponse};
 use sele4n_sys::cap::{Cap, CapRights, Endpoint};
 use sele4n_sys::ipc::{self, IpcMessage};
-use sele4n_types::{Badge, CPtr, KernelError, KernelResult};
+use sele4n_types::{AccessRight, Badge, CPtr, KernelError, KernelResult};
 
 /// The badge bit that tells a signal from a call.
 const SIGNAL: u64 = 1 << 63;
-
-/// How many bits of the message-info word lie below the label.
-const LABEL_SHIFT: u32 = 12;
-
-/// The bits of the message-info word that hold the length.
-const LENGTH: u64 = 0x7f;
 
 /// Who called: the number its endpoint capability was minted with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +99,23 @@ pub trait Handler {
     fn signalled(&mut self, signals: Signals);
 }
 
+/// A capability to a reply object, which the kernel ties to the caller being
+/// answered.
+///
+/// It can be neither copied nor used by two servers at once: the second would
+/// answer the first one's caller.
+#[derive(Debug)]
+pub struct ReplyObject(CPtr);
+
+impl ReplyObject {
+    /// The reply object that the capability at `address` is to.
+    #[inline]
+    #[must_use]
+    pub const fn new(address: CPtr) -> Self {
+        Self(address)
+    }
+}
+
 /// The two waits the loop makes; the tests stand in for the kernel here.
 trait Kernel {
     /// Waits.
@@ -116,18 +127,25 @@ trait Kernel {
 /// The capabilities a server waits with.
 struct Port {
     endpoint: CPtr,
-    reply: CPtr,
+    reply: ReplyObject,
 }
 
 impl Kernel for Port {
     #[inline]
     fn wait(&mut self) -> KernelResult<(u64, Frame)> {
-        received(ipc::endpoint_receive_with_reply(self.endpoint, self.reply)?)
+        received(ipc::endpoint_receive_with_reply(
+            self.endpoint,
+            self.reply.0,
+        )?)
     }
 
     #[inline]
     fn answer_and_wait(&mut self, answer: &IpcMessage) -> KernelResult<(u64, Frame)> {
-        received(ipc::endpoint_reply_recv(self.endpoint, self.reply, answer)?)
+        received(ipc::endpoint_reply_recv(
+            self.endpoint,
+            self.reply.0,
+            answer,
+        )?)
     }
 }
 
@@ -144,21 +162,27 @@ fn received((badge, response): (Badge, SyscallResponse)) -> KernelResult<(u64, F
 /// The frame as `sele4n-sys` sends it.
 #[inline]
 fn outgoing(frame: &Frame) -> KernelResult<IpcMessage> {
-    let length = u8::try_from(frame.info & LENGTH).map_err(|_| KernelError::InvalidMessageInfo)?;
-    IpcMessage::new_with_length(frame.words, length, frame.info >> LABEL_SHIFT)
+    let info = MessageInfo::decode(frame.info)?;
+    IpcMessage::new_with_length(frame.words, info.length(), info.label())
         .ok_or(KernelError::InvalidMessageInfo)
 }
 
-/// Serves the endpoint for ever.  `reply` is a reply object of the server's
-/// own, which the kernel ties to whoever is being answered.
+/// Serves the endpoint for ever.  Waiting takes the right to read, and a
+/// capability without it does not compile.
 ///
 /// It returns only if the handler answers with a frame that is not a message
 /// of the kernel's, whose error it gives.
 pub fn serve<R: CapRights>(
     endpoint: &Cap<Endpoint, R>,
-    reply: CPtr,
+    reply: ReplyObject,
     handler: &mut impl Handler,
 ) -> KernelError {
+    const {
+        assert!(
+            R::RIGHTS.contains(AccessRight::Read),
+            "a server must be able to read"
+        );
+    };
     let mut port = Port {
         endpoint: endpoint.cptr(),
         reply,
@@ -187,7 +211,8 @@ fn run(
     }
 }
 
-/// Calls a server and waits for its answer.
+/// Calls a server and waits for its answer.  It takes the right to write, and a
+/// capability without it does not compile.
 ///
 /// # Errors
 ///
@@ -197,11 +222,18 @@ pub fn call<R: CapRights>(
     server: &Cap<Endpoint, R>,
     message: &Frame,
 ) -> KernelResult<Untrusted<Frame>> {
+    const {
+        assert!(
+            R::RIGHTS.contains(AccessRight::Write),
+            "a sender must be able to write"
+        );
+    };
     let (_, frame) = received(ipc::endpoint_call(server.cptr(), &outgoing(message)?)?)?;
     Ok(Untrusted::new(frame))
 }
 
-/// Sends a message for which no answer is wanted, waiting until it is taken.
+/// Sends a message for which no answer is wanted, waiting until it is taken.  It
+/// takes the right to write, as [`call`] does.
 ///
 /// # Errors
 ///
@@ -209,6 +241,12 @@ pub fn call<R: CapRights>(
 /// report whether it delivered one.
 #[inline]
 pub fn send<R: CapRights>(server: &Cap<Endpoint, R>, message: &Frame) -> KernelResult<()> {
+    const {
+        assert!(
+            R::RIGHTS.contains(AccessRight::Write),
+            "a sender must be able to write"
+        );
+    };
     ipc::endpoint_send(server.cptr(), &outgoing(message)?)
 }
 
@@ -235,11 +273,12 @@ pub(crate) mod tests {
                 .get(self.next)
                 .ok_or(KernelError::ObjectNotFound)?;
             self.next += 1;
-            let delivered = frame.map(|sent| Frame {
-                info: sent.info & LENGTH,
-                ..sent
-            });
-            Ok((*badge, delivered.unwrap_or(outgoing)))
+            let Some(sent) = frame else {
+                return Ok((*badge, outgoing));
+            };
+            let length = MessageInfo::decode(sent.info)?.length();
+            let info = MessageInfo::new(length, 0, 0)?.encode()?;
+            Ok((*badge, Frame { info, ..*sent }))
         }
     }
 
@@ -253,7 +292,7 @@ pub(crate) mod tests {
 
         fn answer_and_wait(&mut self, answer: &IpcMessage) -> KernelResult<(u64, Frame)> {
             let frame = Frame {
-                info: answer.label << LABEL_SHIFT | u64::from(answer.length()),
+                info: MessageInfo::new(answer.length(), 0, answer.label)?.encode()?,
                 words: answer.regs,
             };
             self.answers[self.next - 1] = Some(frame);

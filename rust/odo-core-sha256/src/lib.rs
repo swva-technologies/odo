@@ -18,17 +18,6 @@ mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
 }
 
-/// The core's functions on plain words, for the replay of the specification's
-/// vectors.
-pub mod words {
-    pub use super::linked::{
-        odo_core_sha256_add as add, odo_core_sha256_blocks as blocks,
-        odo_core_sha256_expand as expand, odo_core_sha256_initial as initial,
-        odo_core_sha256_input as input, odo_core_sha256_output as output,
-        odo_core_sha256_round as round,
-    };
-}
-
 /// A hash as the manifest holds it: word `i` is bytes `8 i` to `8 i + 7`, the
 /// lowest first.
 pub type Digest = [u64; 4];
@@ -64,25 +53,25 @@ pub fn digest_of(length: u64, mut load: impl FnMut(u64) -> u64) -> Option<Digest
         return None;
     }
     let present = length.div_ceil(8);
-    let mut hash = [0, 1, 2, 3].map(|i| words::initial(i));
-    for block in 0..words::blocks(length) {
+    let mut hash = [0, 1, 2, 3].map(|i| linked::odo_core_sha256_initial(i));
+    for block in 0..linked::odo_core_sha256_blocks(length) {
         let window = [0, 1, 2, 3, 4, 5, 6, 7].map(|j| {
             // The length is below 2^61, so this is exact.
             let i = block.wrapping_mul(8).wrapping_add(j);
             let word = if i < present { load(i) } else { 0 };
-            words::input(word, i, length)
+            linked::odo_core_sha256_input(word, i, length)
         });
         let after = rounds(hash, window);
         for (word, more) in hash.iter_mut().zip(after) {
-            *word = words::add(more, *word);
+            *word = linked::odo_core_sha256_add(more, *word);
         }
     }
     let [ae, bf, cg, dh] = hash;
     Some([
-        words::output(ae, bf, 0),
-        words::output(cg, dh, 0),
-        words::output(ae, bf, 1),
-        words::output(cg, dh, 1),
+        linked::odo_core_sha256_output(ae, bf, 0),
+        linked::odo_core_sha256_output(cg, dh, 0),
+        linked::odo_core_sha256_output(ae, bf, 1),
+        linked::odo_core_sha256_output(cg, dh, 1),
     ])
 }
 
@@ -91,11 +80,11 @@ fn rounds(mut hash: [u64; 4], mut window: [u64; 8]) -> [u64; 4] {
     for step in 0..32 {
         let [p0, p1, p2, p3, p4, p5, p6, p7] = window;
         let [ae, bf, cg, dh] = hash;
-        let first = words::round(ae, bf, cg, dh, 2 * step, p0);
-        let second = words::round(first, ae, bf, cg, 2 * step + 1, p0);
+        let first = linked::odo_core_sha256_round(ae, bf, cg, dh, 2 * step, p0);
+        let second = linked::odo_core_sha256_round(first, ae, bf, cg, 2 * step + 1, p0);
         hash = [second, first, ae, bf];
         let next = if step < 24 {
-            words::expand(p0, p1, p4, p5, p7)
+            linked::odo_core_sha256_expand(p0, p1, p4, p5, p7)
         } else {
             0
         };

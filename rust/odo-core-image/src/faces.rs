@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Replays the vectors that go through a core's whole Rust face: the core, and
+//! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
+//! `WholeBundleVectors`, `WholePowerVectors` and `WholeKernelImageVectors`).
+
+use core::ptr;
+use core::str::Split;
+
+use odo_core_bundle::{Bundle, Kind};
+use odo_core_elf::{Permission, Program};
+use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
+use odo_core_memory_map::{MemoryMap, Use};
+use odo_core_power::{Call, Outcome, Processors};
+use odo_types::{Ipa, Untrusted, VcpuId};
+
+use crate::replay::Failure;
+
+/// A core's Rust face and its replay.
+pub(crate) struct Face {
+    /// What is replayed.
+    pub(crate) name: &'static str,
+    /// Compares it with the specification on every vector and returns how many
+    /// there were.
+    pub(crate) replay: fn() -> Result<usize, Failure>,
+}
+
+/// Every face replayed here.
+pub(crate) const FACES: [Face; 4] = [
+    Face {
+        name: "whole program files",
+        replay: programs,
+    },
+    Face {
+        name: "whole bundles",
+        replay: bundles,
+    },
+    Face {
+        name: "whole power calls",
+        replay: power,
+    },
+    Face {
+        name: "whole kernel placements",
+        replay: placements,
+    },
+];
+
+/// The numbers of a line.
+struct Numbers<'a>(Split<'a, char>);
+
+impl Numbers<'_> {
+    /// The next one.
+    fn next(&mut self) -> Option<u64> {
+        self.0.next()?.parse().ok()
+    }
+
+    /// The next `N`.
+    fn take<const N: usize>(&mut self) -> Option<[u64; N]> {
+        let mut numbers = [0; N];
+        for number in &mut numbers {
+            *number = self.next()?;
+        }
+        Some(numbers)
+    }
+
+    /// The next one, as a position or a length.
+    fn size(&mut self) -> Option<usize> {
+        usize::try_from(self.next()?).ok()
+    }
+
+    /// The next one, as a processor.
+    fn processor(&mut self) -> Option<VcpuId> {
+        u32::try_from(self.next()?).ok().map(VcpuId::new)
+    }
+
+    /// Fills the start of `memory` with the words the line gives, and gives the
+    /// part of it that the reader is to have.
+    fn memory<'m>(&mut self, memory: &'m mut [u8]) -> Option<&'m [u8]> {
+        let length = self.size()?;
+        let words = self.size()?;
+        memory.fill(0);
+        for i in 0..words {
+            let word = self.next()?.to_le_bytes();
+            let start = i.checked_mul(word.len())?;
+            memory
+                .get_mut(start..)?
+                .first_chunk_mut()
+                .map(|bytes| *bytes = word)?;
+        }
+        memory.get(..length)
+    }
+}
+
+/// Follows every line of `vectors`.  `agrees` says whether the answer to a line
+/// is the specification's, or `None` if the line is malformed.
+fn each(
+    vectors: &str,
+    fewest: usize,
+    mut agrees: impl FnMut(&mut Numbers<'_>) -> Option<bool>,
+) -> Result<usize, Failure> {
+    let mut count = 0;
+    for line in vectors.lines() {
+        let mut numbers = Numbers(line.split(' '));
+        if !agrees(&mut numbers).ok_or(Failure::Malformed(count))? {
+            return Err(Failure::DiffersAt(count));
+        }
+        if numbers.0.next().is_some() {
+            return Err(Failure::Malformed(count));
+        }
+        count += 1;
+    }
+    // The generator lost some.
+    if count < fewest {
+        return Err(Failure::Malformed(count));
+    }
+    Ok(count)
+}
+
+/// Whether `part` is the `length` bytes at `offset` of `whole`, and not a copy.
+fn is_part(part: &[u8], whole: &[u8], offset: usize, length: usize) -> Option<bool> {
+    let expected = whole.get(offset..offset.checked_add(length)?)?;
+    Some(ptr::eq(part, expected))
+}
+
+/// Loads each program file.
+fn programs() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholeelf.vectors"));
+    let mut memory = [0; 2048];
+    each(VECTORS, 2591, |line| {
+        let file = line.memory(&mut memory)?;
+        let answer = Program::new(file);
+        if line.next()? == 0 {
+            return Some(answer.is_err());
+        }
+        let [entry, count] = line.take()?;
+        let Ok(program) = answer else {
+            return Some(false);
+        };
+        let mut segments = program.segments();
+        let mut agrees = program.entry == entry;
+        for _ in 0..count {
+            let [permission, address] = line.take()?;
+            let (offset, length, bytes) = (line.size()?, line.size()?, line.next()?);
+            let Some(segment) = segments.next() else {
+                return Some(false);
+            };
+            let ours = match segment.permission {
+                Permission::Read => 0,
+                Permission::Execute => 1,
+                Permission::Write => 2,
+            };
+            agrees &= (ours, segment.address, segment.bytes) == (permission, address, bytes)
+                && is_part(segment.contents, file, offset, length)?;
+        }
+        Some(agrees && segments.next().is_none())
+    })
+}
+
+/// Reads each bundle.
+fn bundles() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholebundle.vectors"));
+    let mut memory = [0; 0x4000];
+    each(VECTORS, 1118, |line| {
+        let memory = line.memory(&mut memory)?;
+        let answer = Bundle::new(memory);
+        if line.next()? == 0 {
+            return Some(answer.is_err());
+        }
+        let count = line.next()?;
+        let Ok(bundle) = answer else {
+            return Some(false);
+        };
+        let mut items = bundle.items();
+        let mut agrees = true;
+        for _ in 0..count {
+            let kind = line.next()?;
+            let (offset, length) = (line.size()?, line.size()?);
+            let Some(item) = items.next() else {
+                return Some(false);
+            };
+            let ours = match item.kind {
+                Kind::Component => 0,
+                Kind::Guest => 1,
+                Kind::Manifest => 2,
+            };
+            agrees &= ours == kind && is_part(item.contents, memory, offset, length)?;
+        }
+        Some(agrees && items.next().is_none())
+    })
+}
+
+/// What an untrusted value is.  This program may not open one, so it asks for a
+/// buffer of that length in `all`, a map of RAM that has room for nearly any.
+fn read(all: &MemoryMap<1>, value: Untrusted<u64>) -> Option<u64> {
+    let buffer = all.buffer(Untrusted::new(Ipa::new(0)), value).ok()?;
+    Some(buffer.length())
+}
+
+/// Follows each guest's power calls.
+fn power() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholepower.vectors"));
+    let mut map = MemoryMap::<1>::new();
+    map.add(Use::Ram, Ipa::new(0x4000_0000), 0x1_0000)
+        .map_err(|_| Failure::Malformed(0))?;
+    let mut all = MemoryMap::<1>::new();
+    all.add(Use::Ram, Ipa::new(0), !0xfff)
+        .map_err(|_| Failure::Malformed(0))?;
+    let mut guest = Processors::new(1).map_err(|_| Failure::Malformed(0))?;
+    each(VECTORS, 14207, |line| {
+        match line.next()? {
+            0 => guest = Processors::new(line.processor()?.raw()).ok()?,
+            1 => {
+                let caller = line.processor()?;
+                let [x0, x1, x2, x3] = line.take()?.map(Untrusted::new);
+                let outcome = guest.call(&map, caller, Call { x0, x1, x2, x3 });
+                let ours = match outcome {
+                    Outcome::Answer(value) => [0, value, 0, 0],
+                    Outcome::Start {
+                        target,
+                        entry,
+                        context,
+                    } => [1, target.raw().into(), entry.raw(), read(&all, context)?],
+                    Outcome::Suspend => [2, 0, 0, 0],
+                    Outcome::Stop => [3, 0, 0, 0],
+                    Outcome::Shutdown => [4, 0, 0, 0],
+                    Outcome::Reset => [5, 0, 0, 0],
+                };
+                return Some(ours == line.take()?);
+            }
+            2 => guest.arrived(line.processor()?),
+            3 => guest.woken(line.processor()?),
+            _ => return None,
+        }
+        Some(true)
+    })
+}
+
+/// Places each guest's images.
+fn placements() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholekernelimage.vectors"));
+    each(VECTORS, 17658, |line| {
+        let [base, size, word1, word2, word7, kernel, initramfs, tree] = line.take()?;
+        // Words that are not read hold what must not matter.
+        let mut header = [0x99; HEADER_LENGTH];
+        for (i, word) in [(1, word1), (2, word2), (7, word7)] {
+            header
+                .chunks_exact_mut(8)
+                .nth(i)?
+                .copy_from_slice(&word.to_le_bytes());
+        }
+        let lengths = Lengths {
+            kernel,
+            initramfs,
+            tree,
+        };
+        let ours = match place(Ipa::new(base), size, &header, lengths) {
+            Ok(l) => [1, l.kernel.raw(), l.initramfs.raw(), l.tree.raw()],
+            Err(Refusal::NotAnImage) => [0, 0, 0, 0],
+            Err(Refusal::NoSize) => [0, 1, 0, 0],
+            Err(Refusal::Misaligned) => [0, 2, 0, 0],
+            Err(Refusal::TreeTooLong) => [0, 3, 0, 0],
+            Err(Refusal::DoesNotFit) => [0, 4, 0, 0],
+        };
+        Some(ours == line.take()?)
+    })
+}
