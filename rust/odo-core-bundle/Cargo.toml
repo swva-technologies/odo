@@ -1,0 +1,16 @@
+[package]
+name = "odo-core-bundle"
+description = "Rust face of the proved core that indexes the boot bundle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+odo-core-elf = { workspace = true }
+
+[lints]
+workspace = true

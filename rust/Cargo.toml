@@ -20,7 +20,9 @@
 [workspace]
 resolver = "2"
 members = [
+    "odo-core-bundle",
     "odo-core-decode",
+    "odo-core-elf",
     "odo-core-image",
     "odo-rt",
     "odo-types",
@@ -30,7 +32,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.6"
+version = "0.1.7"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
@@ -39,7 +41,9 @@ repository = "https://github.com/swva-technologies/odo"
 rust-version = "1.94"
 
 [workspace.dependencies]
+odo-core-bundle = { path = "odo-core-bundle" }
 odo-core-decode = { path = "odo-core-decode" }
+odo-core-elf = { path = "odo-core-elf" }
 odo-rt = { path = "odo-rt" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.6`
+**Version:** `0.1.7`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -48,9 +48,10 @@ subvert its own monitor into misusing the authority it holds.
 | Trapped system registers | — | `Odo.Spec.SystemRegister` | specification |
 | Virtio: transport, split queue, device formats | — | `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
 | Data-abort syndrome decoder | `odo-core-decode` | `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Decode` | proved, linked and measured |
+| Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
+| Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
-| Runtime (entry, panic, kernel ABI) | `odo-rt` | — | planned, VM10 |
 | Monitor | `odo-vmm` | — | planned, VM12 |
 
 Every component that decides on guest-controlled input is a **proved core**,

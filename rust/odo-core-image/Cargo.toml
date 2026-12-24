@@ -9,7 +9,9 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+odo-core-bundle = { workspace = true }
 odo-core-decode = { workspace = true }
+odo-core-elf = { workspace = true }
 odo-types = { workspace = true }
 
 [lints]

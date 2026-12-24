@@ -287,6 +287,13 @@ CASES = [
      "FAIL overflowing"),
     ("rust", "a core that answers wrongly", REPLAY,
      edit(CORE, "else 0x1ffc1c0", "else 0x1ff81c0"), "Differs("),
+    ("rust", "a core that accepts overlapping segments", REPLAY,
+     edit("Odo/Core/Elf.lean", "decide (lowest ≤ address)", "decide (lowest ≤ address + 0x1000)"),
+     "elf: Err(DiffersAt("),
+    ("rust", "a core whose bound wraps", REPLAY,
+     edit("Odo/Core/Bundle.lean", "decide (length ≤ total) &&\n      decide (offset ≤ total - length)",
+          "decide (offset + length ≤ total)"),
+     "bundle: Err(DiffersAt("),
 ]
 
 

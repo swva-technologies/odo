@@ -44,9 +44,11 @@ the tree and requires the gate to report it.  A new gate gets a case in its
    cites in `tests/TheoremSurface.lean`, and add the component to
    `docs/spec/ODO_SPEC.md` §2.
 3. The core, `Odo/Core/Foo.lean`, its proof, `Odo/Refinement/Foo.lean`, and
-   its Rust face, `rust/odo-core-foo`.  Follow `Decode`: the core exports one
-   function on machine words, and the face's `build.rs` compiles it, links it
-   alone and declares it.  Add the face to `OPENERS` in
+   its Rust face, `rust/odo-core-foo`.  Follow `Decode`, or `Elf` for a core
+   that is called once per record of a table: the core exports functions on
+   machine words, and the face's build script names them to
+   `rust/core-build/link.rs`, which compiles them, links them alone and
+   declares them.  If the input is a guest's, add the face to `OPENERS` in
    `scripts/check_dependency_policy.py`.
 4. `tests/FooVectors.lean`: chosen and pseudo-random inputs with the
    specification's answers.  Add it to `OdoAudit` in `lakefile.toml`, and add
@@ -63,6 +65,9 @@ A component is a binary crate that depends on `odo-rt`, declares its main
 function with `odo_rt::entry!`, and has a build script that prints
 `cargo::rustc-link-arg-bins=-Tcomponent.ld`.  `rust/odo-rt/examples/` holds the
 smallest ones.
+
+`scripts/make_bundle.py OUTPUT component=FILE …` packs built components into a
+boot bundle.
 
 ## 5. Bumping seLe4n
 

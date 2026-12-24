@@ -7,7 +7,7 @@ source comment that defers work cites a row here by its title.
 
 | ID | Title | Status | Plan |
 |---|---|---|---|
-| WS-VM | The Odo VMM | VM1, VM2 and VM3 are complete: the first proved core is linked and measured, and the guest architecture is specified.  VM10 (the runtime) is in progress: VM10.1, VM10.2 and VM10.5 have landed (v0.1.6).  VM10.8 waits for X2 | [`ODO_VMM_WORKSTREAM_PLAN.md`](planning/ODO_VMM_WORKSTREAM_PLAN.md); decisions in [`DECISIONS.md`](DECISIONS.md) |
+| WS-VM | The Odo VMM | VM1, VM2 and VM3 are complete: the first proved core is linked and measured, and the guest architecture is specified.  VM10 (the runtime) is in progress: VM10.1, VM10.2, VM10.5, VM10.6 and VM10.7 have landed (v0.1.7).  VM10.8 waits for X2 | [`ODO_VMM_WORKSTREAM_PLAN.md`](planning/ODO_VMM_WORKSTREAM_PLAN.md); decisions in [`DECISIONS.md`](DECISIONS.md) |
 | WS-MM | Memory: grants, slot pools and the region heap | MM1.1 and MM1.2 have landed; MM1.3 waits for Topomalloc (X7) | [`ODO_MEMORY_PLAN.md`](planning/ODO_MEMORY_PLAN.md) |
 
 ## Needs from outside Odo
