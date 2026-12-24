@@ -334,6 +334,12 @@ CASES = [
     ("rust", "a guest shown a performance monitor", REPLAY,
      edit("Odo/Core/SystemRegister.lean", "0x101006", "0x101106"),
      "system register: Err(DiffersAt("),
+    ("rust", "a processor that is on before it has run", REPLAY,
+     edit("Odo/Core/Power.lean", "set states count target 3", "set states count target 1"),
+     "power: Err(DiffersAt("),
+    ("rust", "an initial file system too far from its kernel", REPLAY,
+     edit("Odo/Core/KernelImage.lean", "0x40000000) ≤ 0x800000000", "0x40000000) ≤ 0x900000000"),
+     "kernel image: Err(DiffersAt("),
 ]
 
 

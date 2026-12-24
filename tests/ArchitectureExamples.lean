@@ -61,6 +61,15 @@ example : Timer.Timer.delay ⟨true, true, 900⟩ 1000 = none := by decide
 example : (Timer.Timer.reset.writeRemaining 1000 0xffffffff).compare = 999 := by decide
 example : Timer.Timer.readControl ⟨true, false, 900⟩ 1000 = 5 := by decide
 
+-- A kernel of 32 MiB and a byte that wants 512 KiB below it, in RAM that begins
+-- 1 MiB above a 2 MiB boundary: it goes to the next boundary, and the initial file
+-- system and the device tree each to the page after what comes before.
+example : KernelImage.place ⟨⟨0x40100000⟩, 0x10000000⟩ ⟨0x644d5241, 0x80000, 0x2000001⟩
+    0x1ff0000 0x123456 0x4000 matches .ok ⟨0x180000, 0x2181000, 0x22a5000⟩ := by decide
+-- The magic number is `ARM` and `0x64`, read as a little-endian word.
+example : ['A'.toNat, 'R'.toNat, 'M'.toNat, 0x64].foldr (fun b n => b + 256 * n) 0 =
+    0x644d5241 := by decide
+
 /-- Two processors, the first running. -/
 def two : Power.State := [.on, .off]
 

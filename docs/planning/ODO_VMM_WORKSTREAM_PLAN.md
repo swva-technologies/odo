@@ -760,7 +760,7 @@ From here the tracks have joined: this phase needs VM3, VM9 and VM11.
 | VM12.5 | Exception injection: the guest-visible state of a synchronous exception delivered to the guest's EL1, as a core | VM12.4 | the state matches the architecture's exception-entry rules, by theorem over a specification of them (`vector_eq_spec`, `status_eq_spec`, `syndrome_eq_spec`) | M |
 | VM12.6 | System register emulation (VM3.7) | VM12.4 | `classify_eq_spec`, `view_eq_spec`; a guest reads the identification values the specification lists | M |
 | VM12.7 | PSCI and SMCCC for one VCPU: version, features, system off and reset | VM3.6, VM12.4 | a guest's `SYSTEM_OFF` stops the VM cleanly | M |
-| VM12.8 | The guest image loader: the arm64 `Image` header as a core; placement of kernel, initramfs and device tree | VM12.2 | placements are in guest RAM, aligned and disjoint, by theorem | M |
+| VM12.8 | The guest image loader: the arm64 `Image` header as a core; placement of kernel, initramfs and device tree | VM12.2 | placements are in guest RAM, aligned and disjoint, by theorem (`place_good`, `layout_eq_spec`) | M |
 | VM12.9 | The device tree builder: a core that emits the guest's tree from its manifest row | VM12.8 | the output is structurally well formed by theorem, and passes rpi5_machine's schema check in CI | L |
 | VM12.10 | A development console: transmit-only emulation of one UART data register, enabled per VM in the manifest and absent from release manifests | VM12.4 | a bare-metal guest prints through it | S |
 | VM12.11 | Counters: exits by kind, per VCPU, readable by the manager; the measurement harness (instruction counts under rpi5_machine) | VM12.4 | a baseline is recorded for the conformance guests | M |
@@ -783,7 +783,7 @@ From here the tracks have joined: this phase needs VM3, VM9 and VM11.
 |-----|------|-------|-----------|------|
 | VM14.1 | One handler thread and fault endpoint per VCPU; the per-VM passive server owning the shared cores (D9) | VM13, X3 | no state is shared between handler threads except through the server | M |
 | VM14.2 | Scheduling: each VCPU's budget, period, priority and core from the manifest | VM14.1 | a VCPU's consumed time, read from its scheduling context, never exceeds its budget per period under load from another VM | M |
-| VM14.3 | PSCI processor power states: on, off, suspend, affinity information, with the races the specification defines | VM3.6, VM14.1 | `psci_eq_spec`; turning on a processor that is on returns the specified code | M |
+| VM14.3 | PSCI processor power states: on, off, suspend, affinity information, with the races the specification defines | VM3.6, VM14.1 | `step_eq_spec`; turning on a processor that is on returns the specified code | M |
 | VM14.4 | Interrupts between VCPUs, and injection into a VCPU running on another core | VM14.1 | a guest's inter-processor interrupts arrive under stress | M |
 | VM14.5 | Processor identity and topology shown to the guest | VM14.1 | Linux brings up every configured processor | S |
 | VM14.6 | Serialisation, stated: because the server takes one call at a time, a VM's trace is a sequential trace of core steps | VM14.1 | the statement is a Lean theorem over the server loop's model | M |
