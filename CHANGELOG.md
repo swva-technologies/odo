@@ -3,6 +3,19 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.33 — Each core has its own sum of budgets
+
+- The manifest requires the budgets on each core to fit in that core.  It required all
+  budgets together to fit in one core, so a system could use a quarter of a Raspberry
+  Pi 5.  This closes the registered debt.
+- `Odo.Spec.Manifest.Manifest.WellFormed.admitted` states the rule for every core and
+  replaces `core_admitted`.  The theorem that the validator accepts exactly the
+  well-formed manifests is proved again for it.
+- The validator still carries one word: it now has 16 bits for each core.  The proof
+  covers that no core's sum can run into its neighbour's.
+- The vectors have each core almost full in turn, and the example of a whole manifest
+  uses more than one core's time.
+
 ## v0.1.32 — Lean 4.37.1, with seLe4n v0.37.190 and Cada v0.8.1
 
 - Odo, seLe4n and Cada all build with Lean 4.37.1.  Both pins move: seLe4n from

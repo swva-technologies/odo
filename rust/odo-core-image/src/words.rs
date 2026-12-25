@@ -113,7 +113,7 @@ pub(crate) const CORES: [Core; 15] = [
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 39775,
+        fewest: 55841,
         call: |function, [a, b, c, d, e, f, g, h, i, j, k]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.32`
+**Version:** `0.1.33`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -264,9 +264,11 @@ another guest's memory (D5), and a machine's private memory is shared only if it
 is marked exposed (D10).  A device that masters the bus is never a machine's
 (D12).
 
-**Time.**  All budgets together must fit in one core.  That is the manifest's rule:
-the kernel takes each budget the manifest accepts (`Odo.System.budgeted_admitted`)
-and does not add them up.
+**Time.**  The budgets on each core must fit in that core (`WellFormed.admitted`),
+so four cores can be used in full.  That is the manifest's rule: the kernel takes
+each budget the manifest accepts (`Odo.System.budgeted_admitted`) and does not add
+them up.  The validator carries one word through the programs and the virtual CPUs,
+with 16 bits for what each core has given out.
 
 **Validation.**  The core checks one row at a time and the Rust face loops over
 the tables.  `validate_iff_wellFormed` covers the loops as they are written in

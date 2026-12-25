@@ -557,7 +557,7 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} {a b : Spec.
   w.region_unique ha hb hxa hxb
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (c : UInt64) :
     ((m.programs.filter (·.run.core == c)).map (·.run.share)).sum +
-      ((m.vcpus.filter (·.run.core == c)).map (·.run.share)).sum ≤ 1000 := w.core_admitted c
+      ((m.vcpus.filter (·.run.core == c)).map (·.run.share)).sum ≤ 1000 := w.admitted c
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {p q : Nat} {a b : Spec.Manifest.Program}
     (ha : m.programs[p]? = some a) (hb : m.programs[q]? = some b) {d : Spec.Manifest.Domain}
     (hd : m.domains[a.domain.toNat]? = some d) (h : d.reach.toNat.testBit b.domain.toNat = false) :

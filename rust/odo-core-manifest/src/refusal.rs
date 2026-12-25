@@ -29,7 +29,7 @@ pub enum Refusal {
     Placement,
     /// A budget that is empty, exceeds its period, or has too long a period.
     Budget,
-    /// The budgets together exceed one core.
+    /// The budgets of one core exceed it.
     Overcommitted,
     /// Two machines have one monitor, or machines are out of order.
     MonitorShared,
