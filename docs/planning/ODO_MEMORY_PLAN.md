@@ -4,7 +4,7 @@
 > **Status**: the live status is the workstream index in
 > `docs/REGISTERED_DEBT.md`.
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
-> Cada `fc3292a37e9702e712d22cbf645c7cafe82c7add` (`v0.6.3`). Cada is the new
+> Cada `9b0eec23b7e40c3e2cb78271de336e847590afca` (`v0.8.0`). Cada is the new
 > name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
 > Cada's (§6, needs Y1 to Y4 and Y7) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
@@ -252,7 +252,7 @@ Columns and sizes are the WS-VM plan's.
 
 ## 6. What the plan needs from outside
 
-Cada delivered Y1 to Y4 and Y7 at the commit this plan names. Every statement it
+Cada has delivered Y1 to Y4 and Y7, and the commit this plan names has them all. Every statement it
 promises is in its `lean/CadaAudit/Surface.lean`.
 
 | ID | Need | Where | Needed by |

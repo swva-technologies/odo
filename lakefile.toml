@@ -5,7 +5,7 @@
 # under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.1.22"
+version = "0.1.24"
 defaultTargets = ["Odo"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
@@ -33,7 +33,7 @@ rev = "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70"
 [[require]]
 name = "Cada"
 git = "https://github.com/swva-technologies/cada"
-rev = "fc3292a37e9702e712d22cbf645c7cafe82c7add"
+rev = "9b0eec23b7e40c3e2cb78271de336e847590afca"
 
 # The VMM's specifications, its proved cores (written in Lean) and the
 # refinement proofs between them.  Kernel-independent.

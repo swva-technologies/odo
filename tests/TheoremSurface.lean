@@ -622,6 +622,45 @@ example {demands : List Demand} {placed : List (Demand × Block)}
     (placed.map (·.1)).Perm demands ∧ (∀ p ∈ placed, p.2.order = p.1.order) ∧
       s.Invariant ∧ s.config = c ∧ s.live.Perm (placed.map (·.2)) := place_spec h
 
+-- `fits` says yes exactly when blocks of all the wanted orders are free together, in
+-- any arrangement, also when other blocks are already granted.
+example (hs : s.Invariant) (demands : List Demand) :
+    fits s demands = .ok () ↔ (∀ d ∈ demands, s.minOrder ≤ d.order) ∧
+      ∃ blocks : List Block, blocks.map (·.order) = demands.map (·.order) ∧
+        blocks.Pairwise Block.Disjoint ∧ ∀ b ∈ blocks, s.Available b := fits_ok_iff hs demands
+example (b : Block) : s.Available b ↔
+    b.Aligned ∧ (∃ r ∈ s.config.roots, b.Inside r) ∧ ∀ l ∈ s.live, b.Disjoint l := Iff.rfl
+
+-- After a yes, taking the blocks largest first is refused by nothing but the kernel, and
+-- a step it refuses loses nothing.
+example {κ : Type} (call : κ → Step → κ × Bool) (x : κ) (hs : s.Invariant) {d : Demand}
+    {rest : List Demand} (hd : ∀ e ∈ rest, e.order ≤ d.order) (h : fits s (d :: rest) = .ok ()) :
+    let r := drive call d.order (s.config.stepBound d.order) x s
+    r.state.Invariant ∧
+      ((∃ b, r.result = .ok b ∧ b.order = d.order ∧ r.state.live.Perm (b :: s.live) ∧
+          fits r.state rest = .ok ()) ∨
+        ∃ step, r.result = .error (.failed step) ∧ r.state.live = s.live ∧
+          fits r.state (d :: rest) = .ok ()) := fits_drive call x hs hd h
+example (hs : s.Invariant) {demands : List Demand}
+    (hd : demands.Pairwise fun a b => b.order ≤ a.order) (h : fits s demands = .ok ()) :
+    ∃ x, takeAll s demands = .ok x := fits_takeAll hs hd h
+
+-- The answer depends on the roots and the live blocks alone, and not on the list's order.
+example (hs : s.Invariant) (hs' : s'.Invariant) (hc : s'.config = s.config)
+    (hl : s'.live.Perm s.live) (demands : List Demand) : fits s' demands = fits s demands :=
+  fits_congr hs hs' hc hl demands
+example {as bs : List Demand} (h : as.Perm bs) : fits s as = fits s bs := fits_perm h
+
+-- A merge named in idle time can be made and touches no live block.  When none is named
+-- there is none to make, and with nothing live the tree is then as it started.
+example (hs : s.Invariant) {p : Block} (h : nextMerge s = some p) :
+    ∃ s', commit s (.merge p) = .ok s' ∧ s'.Invariant ∧ s'.config = s.config ∧
+      s'.live = s.live ∧ s'.nodes + 1 = s.nodes := nextMerge_step hs h
+example (h : nextMerge s = none) (p : Block) : commit s (.merge p) = .error .notFree :=
+  nextMerge_none h p
+example (hs : s.Invariant) (hl : s.live = []) (h : nextMerge s = none) :
+    start s.config = .ok s := nextMerge_restores hs hl h
+
 end GrantTree
 
 section GrantTreeThatRuns
@@ -660,6 +699,14 @@ example (len a n : UInt64) (s : Tail len) {c : BlockTree.Config}
     (q.mem.read 0 = 0 ∧ ∃ placed, BlockTree.place c ds = .ok (placed, q.state) ∧
         ∀ x ∈ placed, (q.mem.read (a.toNat + 2 * x.1.tag + 1)).toNat = x.2.offset) ∨
       (q.mem.read 0 ≠ 0 ∧ ∃ r, BlockTree.place c ds = .error r) := place_eq len a n s hp hf
+example : BlockTree.exec p.state .planMerge = ((planMerge p).state, (planMerge p).planMergeReply) :=
+  planMerge_eq p
+example (c : Wanted) (ds : List BlockTree.Demand) : Tallies c ds ↔
+    (∀ d ∈ ds, d.order < 64) ∧
+      ∀ k < 64, (c.mem.read k).toNat = (ds.filter fun d => d.order = k).length := Iff.rfl
+example (c : Wanted) {ds : List BlockTree.Demand} (h : Tallies c ds) :
+    BlockTree.fits p.state ds =
+      if fitsAll p c = 0 then .ok () else .error (refusalOf (fitsAll p c).toNat) := fits_eq p c h
 
 end GrantTreeThatRuns
 
@@ -688,6 +735,17 @@ example {s₁ s₂ : State} {h h' : Handle} (hk : s.kind = .tagged) (e : take s 
 example {kind : Kind} {n : Nat} (h : start kind n = .ok s) (reqs : List Request)
     (hr : releases s reqs < 2 ^ 48) : (run s reqs).retiredCount = 0 := no_retirement_before h reqs hr
 
+-- Emptying a pool leaves no slot held, and every handle from before is refused for ever.
+example : (releaseAll s).kind = s.kind ∧ (releaseAll s).capacity = s.capacity ∧
+    (releaseAll s).liveCount = 0 ∧
+    (releaseAll s).freeCount + (releaseAll s).retiredCount = s.capacity ∧
+    ∀ i, ¬ s.Live i → (releaseAll s).slots[i]? = s.slots[i]? := releaseAll_spec s
+example {s₁ : State} {h : Handle} (hk : s.kind = .tagged) (e : take s = .ok (h, s₁))
+    (before after : List Request) :
+    resolve (run (releaseAll (run s₁ before)) after) h = .error .stale ∧
+      releaseHandle (run (releaseAll (run s₁ before)) after) h = .error .stale :=
+  releaseAll_refuses hk e before after
+
 end SlotPool
 
 section SlotPoolThatRuns
@@ -707,6 +765,13 @@ example (h : UInt64) : Pool.exec p.state (.releaseHandle (.decode h.toNat)) =
     ((releaseHandle p h).state, (releaseHandle p h).releaseHandleReply) := releaseHandle_eq p h
 example (cs : List Call) : (cs.foldl Call.run p).state =
     Pool.run p.state (cs.map (Call.request p.limit)) := run_eq cs p
+example : Pool.exec p.state .releaseAll = ((releaseAll p).state, (releaseAll p).releaseAllReply) :=
+  releaseAll_eq p
+example {h : UInt64} {s : Pool.State} (e : Pool.take p.state = .ok (.decode h.toNat, s))
+    (before after : List Call) :
+    let q := before.foldl Call.run (take p)
+    (resolve (after.foldl Call.run (releaseAll q)) h).resolveReply = .refused .stale :=
+  releaseAll_handle_stale p e before after
 
 end SlotPoolThatRuns
 

@@ -3,6 +3,16 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.24 — Cada v0.8.0
+
+- The pin moves from Cada's `fc3292a` to `9b0eec2` for Cargo and Lake.  Every theorem
+  Odo cited is still there and no weaker: `tests/TheoremSurface.lean` keeps each
+  statement as it was.
+- That file also pins Cada's new theorems: `fits` says exactly whether a list of
+  blocks can be granted now, a merge named in idle time can be made and loses
+  nothing, and emptying a pool ends every handle issued before.
+- Nothing in Odo uses the new calls yet.
+
 ## v0.1.22 — Granted blocks are disjoint untypeds (WS-MM MM2.6)
 
 - `Odo.System.Grant`: `grantedUntypeds_disjoint` joins Cada's theorem that live
