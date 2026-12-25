@@ -145,7 +145,7 @@ def extra_package(packages):
 
 
 CADA = "https://github.com/swva-technologies/cada"
-CADA_COMMIT = "d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57"
+CADA_COMMIT = "5e2963147738e1ddf80be6a32d60bcbaa8d787b7"
 
 
 def cada_package(**changes):

@@ -33,7 +33,7 @@ rev = "7658450cab5090457613294821f0dc24953663a8"
 [[require]]
 name = "Cada"
 git = "https://github.com/swva-technologies/cada"
-rev = "d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57"
+rev = "5e2963147738e1ddf80be6a32d60bcbaa8d787b7"
 
 # The VMM's specifications, its proved cores (written in Lean) and the
 # refinement proofs between them.  Kernel-independent.
