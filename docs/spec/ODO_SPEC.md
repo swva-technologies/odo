@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.16`
+**Version:** `0.1.17`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -45,7 +45,8 @@ subvert its own monitor into misusing the authority it holds.
 | Power calls (PSCI 1.1, SMCCC 1.1) | `odo-core-power` | `Odo.Spec.Power`, `Odo.Core.Power`, `Odo.Refinement.Power` | proved, linked and measured |
 | Placement of a guest's kernel, initial file system and device tree | `odo-core-kernel-image` | `Odo.Spec.KernelImage`, `Odo.Core.KernelImage`, `Odo.Refinement.KernelImage` | proved and linked |
 | The guest's board and its device tree | `odo-core-device-tree` | `Odo.Spec.DeviceTree`, `Odo.Spec.Board`, `Odo.Core.DeviceTree`, `Odo.Refinement.DeviceTree` | proved, linked and measured |
-| Interrupt distributor and delivery (GICv2) | — | `Odo.Spec.Distributor`, `Odo.Spec.Delivery` | specification |
+| Interrupt distributor (GICv2) | `odo-core-distributor` | `Odo.Spec.Distributor`, `Odo.Core.Distributor`, `Odo.Refinement.Distributor` | proved, linked and measured |
+| Interrupt delivery (GICv2) | — | `Odo.Spec.Delivery` | specification |
 | Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio: transport, split queue, device formats | — | `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
@@ -118,7 +119,8 @@ Rust face, so other code gets the face's types and checks.
 **Around a core.**  Where a face loops over a table or makes several calls, the
 proof covers a Lean form of those steps.  The specification's answers about
 whole inputs (program files, bundles, manifests, messages to hash, memory maps,
-guests making power calls, kernel placements) are replayed through the face
+guests making power calls, kernel placements, guests using their interrupt
+distributor) are replayed through the face
 itself, on the host and on the target.
 
 **What a call costs.**  On an emulated Cortex-A76 with exact instruction
@@ -179,7 +181,15 @@ three trees in Tier 3.  The interrupt controller, the timer and the virtio
 devices join the tree with the code that emulates them.
 
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
-machine.  `Odo.Spec.Delivery` says which interrupt a processor is offered next
+machine.  The code keeps 32 interrupts to a bank of 13 words, because a guest
+reads and writes most of their state 32 at a time: an access changes one word,
+and a write that changes four interrupts takes 43 instructions.  Each processor
+has a bank of its own and shares the others, in an array fixed at start.
+`distributor_eq_spec` states that after any run of writes, interrupts raised,
+acknowledgements and deactivations, that memory stands for the specification's
+distributor, and every read of every register answers as it does.
+
+`Odo.Spec.Delivery` says which interrupt a processor is offered next
 and which unacknowledged offer is taken back.  The CPU interface is hardware.
 
 **System registers.**  `Odo.Spec.SystemRegister` lists every encoding that has

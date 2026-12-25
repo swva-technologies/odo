@@ -8,7 +8,7 @@
 Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
 and formalized in Lean 4, focused on security and performance.  It runs as a
 seLe4n userspace component.  First hardware target: Raspberry Pi 5.
-Lean 4.28.0 toolchain, Lake build system, version 0.1.16.
+Lean 4.28.0 toolchain, Lake build system, version 0.1.17.
 
 > The line above is a version site (`scripts/version_sync.py`); keep the
 > phrase `Lake build system, version <x.y.z>` intact on one line.
@@ -78,7 +78,8 @@ source ~/.elan/env && lake build                  # Lean default targets
 - **A core stands alone.**  It takes and returns machine words, is total on
   every input and allocates nothing.  `rust/core-build` links it by
   itself and fails if it refers to any other symbol or reads a constant that
-  Lean's module initialiser sets (make such a definition `@[inline]`).
+  Lean's module initialiser sets (make such a definition
+  `@[inline]`, or turn off `compiler.extract_closed` in the module).
 - **A core comes with vectors.**  `tests/<X>Vectors.lean` prints the
   specification's answers, and `odo-core-image` replays them against the
   linked code on the host and on the target, within an instruction budget.  A
