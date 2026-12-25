@@ -75,6 +75,9 @@ smallest ones, and `serving.rs` there traces its start and then serves calls.
 State whose size is fixed at the start goes in an `odo_pool::Pool`, or an
 `odo_rt::slots::SlotTable` for capabilities.  `pooling.rs` in the examples uses both.
 A component makes one `odo_pool::Life`, from the number of its start.
+A table made with `SlotTable::with_runs` also hands out consecutive slots, for a system
+call that makes several objects; keep one that must always have a run for runs of one
+length.
 
 A server implements `odo_rt::events::Handler`.  Whoever creates it mints its
 clients' badges with `Client::badge` and its signals' with `Signals::badge`, and

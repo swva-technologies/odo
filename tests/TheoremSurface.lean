@@ -756,6 +756,30 @@ example (h : nextMerge s = none) (p : Block) : commit s (.merge p) = .error .not
 example (hs : s.Invariant) (hl : s.live = []) (h : nextMerge s = none) :
     start s.config = .ok s := nextMerge_restores hs hl h
 
+-- Every block there is, divided or not, is counted: a split makes two more and a merge
+-- ends two, and there is a most that can be divided.
+example (s : State) : s.blocks.length = 2 * s.nodes + s.roots.length := blocks_length s
+example (hs : s.Invariant) {b : Block} (h : commit s (.split b) = .ok s') :
+    s'.nodes = s.nodes + 1 := commit_nodes hs h
+example (hs : s.Invariant) {b : Block} (h : commit s (.merge b) = .ok s') :
+    s'.nodes + 1 = s.nodes := commit_nodes hs h
+example (hs : s.Invariant) : s.nodes ≤ s.config.maxNodes := nodes_le hs
+
+-- `splits` is exact: each planned step is a take, or a split that leaves one fewer.  It
+-- answers whenever `fits` does, once no merge is left to make.
+example (hs : s.Invariant) {d : Demand} {ds : List Demand} {n : Nat}
+    (h : splits s (d :: ds) = .ok n) :
+    (∃ b s', plan s d.order = .ok (.take b) ∧ commit s (.take b) = .ok s' ∧
+      b.order = d.order ∧ splits s' ds = .ok n) ∨
+    ∃ b s' m, plan s d.order = .ok (.split b) ∧ commit s (.split b) = .ok s' ∧
+      n = m + 1 ∧ splits s' (d :: ds) = .ok m := splits_step hs h
+example (hs : s.Invariant) {demands : List Demand} {n : Nat} (h : splits s demands = .ok n) :
+    ∃ placed s', takeAll s demands = .ok (placed, s') ∧ s'.nodes = s.nodes + n :=
+  splits_takeAll hs h
+example (hs : s.Invariant) (hm : nextMerge s = none) {demands : List Demand}
+    (h : fits s demands = .ok ()) : ∃ n, splits s demands = .ok n := splits_of_merged hs hm h
+example {as bs : List Demand} (h : as.Perm bs) : splits s as = splits s bs := splits_perm h
+
 end GrantTree
 
 section GrantTreeThatRuns
@@ -803,6 +827,13 @@ example (c : Wanted) {ds : List BlockTree.Demand} (h : Tallies c ds) :
     BlockTree.fits p.state ds =
       if fitsAll p c = 0 then .ok () else .error (refusalOf (fitsAll p c).toNat) := fits_eq p c h
 
+-- The same numbers give the splits, and one more call the blocks that are divided.
+example (c : Wanted) {ds : List BlockTree.Demand} (h : Tallies c ds) :
+    BlockTree.splits p.state ds =
+      if (splitsAll p c).toNat < 2 ^ 63 then .ok (splitsAll p c).toNat
+      else .error (refusalOf ((splitsAll p c).toNat - 2 ^ 63)) := splits_eq p c h
+example : (dividedAll p).toNat = p.state.nodes := divided_eq p
+
 end GrantTreeThatRuns
 
 section SlotPool
@@ -819,23 +850,37 @@ example {h : Handle} (e : take s = .ok (h, s')) : (¬ ∃ g, s.slots[h.index]? =
 example : s.freeCount + s.liveCount + s.retiredCount = s.slots.length := counts_conserved s
 
 -- A handle given back is refused for ever, and never issued again.
-example {h : Handle} (hk : s.kind = .tagged) (hh : s.Holds h) (e : release s h.index = .ok s')
+example {h : Handle} {l : Nat} (hk : s.kind = .tagged l) (hh : s.Holds h) (e : release s h.index = .ok s')
     (reqs : List Request) : resolve (run s' reqs) h = .error .stale ∧
       releaseHandle (run s' reqs) h = .error .stale := stale_refused hk hh e reqs
-example {s₁ s₂ : State} {h h' : Handle} (hk : s.kind = .tagged) (e : take s = .ok (h, s₁))
+example {s₁ s₂ : State} {h h' : Handle} {l : Nat} (hk : s.kind = .tagged l)
+    (e : take s = .ok (h, s₁))
     (reqs : List Request) (e' : take (run s₁ reqs) = .ok (h', s₂)) : h ≠ h' :=
   handles_never_repeat hk e reqs e'
 
--- No slot is out of service before 2^48 releases.
-example {kind : Kind} {n : Nat} (h : start kind n = .ok s) (reqs : List Request)
+-- With every generation there is, no slot is out of service before 2^48 releases.
+example {n : Nat} (h : start (.tagged (2 ^ 48 - 1)) n = .ok s) (reqs : List Request)
     (hr : releases s reqs < 2 ^ 48) : (run s reqs).retiredCount = 0 := no_retirement_before h reqs hr
+
+-- A run is slots side by side in one group of 64, none of them held before, and no other
+-- slot changes.  It is refused only for its length or when no group has such a run.
+example (n i : Nat) : s.FreeRun n i ↔
+    i % 64 + n ≤ 64 ∧ ∀ t < n, (s.slots[i + t]?).any Slot.isFree = true := Iff.rfl
+example {n : Nat} {hs : List Handle} (e : takeRun s n = .ok (hs, s')) :
+    ∃ i, hs.map (·.index) = List.range' i n ∧ i % 64 + n ≤ 64 ∧
+      (∀ h ∈ hs, ¬ s.Live h.index ∧ s'.Holds h) ∧
+      (∀ j, j < i ∨ i + n ≤ j → s'.slots[j]? = s.slots[j]?) ∧ ∀ j < i, ¬ s.FreeRun n j :=
+  takeRun_spec e
+example (n : Nat) (r : Refusal) : takeRun s n = .error r ↔
+    (¬ (0 < n ∧ n ≤ 64) ∧ r = .badRun) ∨
+      ((0 < n ∧ n ≤ 64) ∧ (∀ i, ¬ s.FreeRun n i) ∧ r = .exhausted) := takeRun_refuses_iff s n r
 
 -- Emptying a pool leaves no slot held, and every handle from before is refused for ever.
 example : (releaseAll s).kind = s.kind ∧ (releaseAll s).capacity = s.capacity ∧
     (releaseAll s).liveCount = 0 ∧
     (releaseAll s).freeCount + (releaseAll s).retiredCount = s.capacity ∧
     ∀ i, ¬ s.Live i → (releaseAll s).slots[i]? = s.slots[i]? := releaseAll_spec s
-example {s₁ : State} {h : Handle} (hk : s.kind = .tagged) (e : take s = .ok (h, s₁))
+example {s₁ : State} {h : Handle} {l : Nat} (hk : s.kind = .tagged l) (e : take s = .ok (h, s₁))
     (before after : List Request) :
     resolve (run (releaseAll (run s₁ before)) after) h = .error .stale ∧
       releaseHandle (run (releaseAll (run s₁ before)) after) h = .error .stale :=
@@ -849,11 +894,14 @@ open Cada Cada.Core.Pool
 variable (p : Core.Pool.Pool)
 
 -- Each call, and any sequence of them, does what the specification does.
-example (c b : UInt64) (s : Storage c b) : Pool.start .tagged c.toNat = .ok (start c b s).state ∧
-    (start c b s).limit = b.toNat := start_eq c b s
+example (c b f l : UInt64) (s : Storage c b f l) :
+    Pool.start (.tagged l.toNat) c.toNat f.toNat = .ok (start c b f l s).state ∧
+      (start c b f l s).limit = b.toNat := start_eq c b f l s
 example : Pool.exec p.state .take = ((take p).state, (take p).takeReply) := take_eq p
 example (n : UInt64) : Pool.exec p.state (.takeMany (min n.toNat p.limit)) =
     ((takeMany p n).state, (takeMany p n).takeManyReply) := takeMany_eq p n
+example (n : UInt64) : Pool.exec p.state (.takeRun (if n.toNat ≤ p.limit then n.toNat else 0)) =
+    ((takeRun p n).state, (takeRun p n).takeRunReply) := takeRun_eq p n
 example (h : UInt64) : Pool.exec p.state (.resolve (.decode h.toNat)) =
     ((resolve p h).state, (resolve p h).resolveReply) := resolve_eq p h
 example (h : UInt64) : Pool.exec p.state (.releaseHandle (.decode h.toNat)) =
@@ -944,13 +992,16 @@ example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d e i j : Na
     a.block.offset + 2 ^ a.block.order ≤ b.block.offset ∨
       b.block.offset + 2 ^ b.block.order ≤ a.block.offset := grants_disjoint h reqs ha hb hne
 
--- Bytes, ids and slots are neither lost nor made.
+-- Bytes, ids and slots are neither lost nor made.  Each block, divided or not, has one id
+-- and one slot, and each split still to come has two set aside.
 example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {r : Reserve}
     (hr : (run s reqs)[d]? = some r) : ∃ a, domains[d]? = some a ∧
       (r.grants.map (2 ^ ·.block.order)).sum + (r.tree.free.map (2 ^ ·.order)).sum =
         (a.memory.roots.map (2 ^ ·.order)).sum ∧
-      (r.grants.map Grant.ids).sum + (r.pending.map Need.ids).sum + r.ids = a.ids ∧
-      (r.grants.map Grant.slots).sum + (r.pending.map Need.slots).sum + r.slots = a.slots :=
+      r.tree.blocks.length + (r.grants.map Grant.ids).sum + (r.pending.map Need.ids).sum +
+        2 * r.splits + r.ids = a.ids ∧
+      r.tree.blocks.length + (r.grants.map Grant.slots).sum + (r.pending.map Need.slots).sum +
+        2 * r.splits + r.slots = a.slots :=
   reserve_conserved h reqs hr
 
 -- What a call does and answers depends on its own domain's reserve alone.
@@ -965,6 +1016,14 @@ example (s : State) (d : Nat) (step : Step) : (exec s d (.abort step)).1 = s :=
   abort_unchanged s d step
 example {d : Nat} {req : Request} {e : Refusal} (h : (exec s d req).2 = .refused e) :
     (exec s d req).1 = s := refused_unchanged h
+
+-- The kernel is never asked for a split whose two halves have no id or slot left.
+example {r : Reserve} (h : r.Invariant) {b : Cada.Block}
+    (hs : (r.exec .next).2 = .step (.split b)) :
+    r.tree.blocks.length + 2 + (r.grants.map Grant.ids).sum + (r.pending.map Need.ids).sum ≤
+        r.allotment.ids ∧
+      r.tree.blocks.length + 2 + (r.grants.map Grant.slots).sum + (r.pending.map Need.slots).sum ≤
+        r.allotment.slots := Reserve.split_has_room h hs
 
 -- An admitted demand is never refused later, and can be finished.
 example {r : Reserve} (h : r.Invariant) (hp : r.pending ≠ []) :
@@ -991,33 +1050,49 @@ example (h : start domains = .ok s) (before : List (Nat × Request)) {d : Nat} {
       (exec (run (run s before) (a ++ (d, .commit (.revoke g.block)) :: b)) d
         (.commit (.reset g.block))).2 = .done := regrant_after_reset h before hg hr reqs ht hc
 
--- Returning everything restores what the domain can have.
+-- Returning everything restores the reserve the domain started with, whole.
 example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {first r : Reserve}
-    (hf : s[d]? = some first) (hr : (run s reqs)[d]? = some r) : ∃ r',
-    (run s (reqs ++ r.returnAll.map (d, ·)))[d]? = some r' ∧ r'.grants = [] ∧ r'.pending = [] ∧
-      (r'.tree.free.map (2 ^ ·.order)).sum = (first.tree.free.map (2 ^ ·.order)).sum ∧
-      r'.ids = first.ids ∧ r'.slots = first.slots ∧
-      ∀ needs, (∃ x, r'.ask needs = .ok x) ↔ ∃ x, first.ask needs = .ok x :=
-  returnAll_restores h reqs hf hr
+    (hf : s[d]? = some first) (hr : (run s reqs)[d]? = some r) :
+    (run s (reqs ++ r.returnAll.map (d, ·)))[d]? = some first := returnAll_restores h reqs hf hr
 
 -- A demand is refused only when it has to be, also when blocks are already granted.
 example {r : Reserve} (h : r.Invariant) (hp : r.pending = []) (needs : List Need) :
     (∃ r', r.ask needs = .ok r') ↔
-      (needs.map Need.ids).sum ≤ r.ids ∧ (needs.map Need.slots).sum ≤ r.slots ∧
+      (needs.map Need.ids).sum + 2 * splitsFor r.tree (demands needs) ≤ r.ids ∧
+      (needs.map Need.slots).sum + 2 * splitsFor r.tree (demands needs) ≤ r.slots ∧
       (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
       ∃ blocks : List Cada.Block, blocks.map (·.order) = needs.map (·.order) ∧
         blocks.Pairwise Cada.Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b :=
   Reserve.ask_accepts_iff h hp needs
 
+-- `splitsFor` is the exact number of splits when `tidy` has no merge to name.
+example {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
+    (ht : r.tidy = .error .nothingToMerge) (needs : List Need) :
+    (∃ r', r.ask needs = .ok r') ↔
+      ∃ n, Cada.BlockTree.splits r.tree (demands needs) = .ok n ∧
+        (needs.map Need.ids).sum + 2 * n ≤ r.ids ∧ (needs.map Need.slots).sum + 2 * n ≤ r.slots :=
+  Reserve.ask_accepts_iff_tidy h hp ht needs
+
 -- With nothing granted, that is a count of bytes.
 example {r : Reserve} (h : r.Invariant) (hg : r.grants = []) (hp : r.pending = [])
     (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
-      (needs.map Need.ids).sum ≤ r.allotment.ids ∧
-      (needs.map Need.slots).sum ≤ r.allotment.slots ∧
+      r.tree.blocks.length + (needs.map Need.ids).sum + 2 * splitsFor r.tree (demands needs) ≤
+        r.allotment.ids ∧
+      r.tree.blocks.length + (needs.map Need.slots).sum + 2 * splitsFor r.tree (demands needs) ≤
+        r.allotment.slots ∧
       (∀ n ∈ needs, r.allotment.memory.minOrder ≤ n.order) ∧
       ∀ k, ((needs.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum ≤
         ((r.allotment.memory.roots.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum :=
   Reserve.ask_accepts_iff_counted h hg hp needs
+
+-- Cada's compiled calls make that count of splits.
+example (p : Cada.Core.BlockTree.BlockTree) (wanted : Cada.Core.BlockTree.Wanted)
+    {ds : List Cada.BlockTree.Demand} (h : Cada.Core.BlockTree.Tallies wanted ds) :
+    splitsFor p.state ds =
+      if (Cada.Core.BlockTree.splitsAll p wanted).toNat < 2 ^ 63 then
+        (Cada.Core.BlockTree.splitsAll p wanted).toNat
+      else p.state.config.maxNodes - (Cada.Core.BlockTree.dividedAll p).toNat :=
+  Refinement.Grant.splitsFor_runs p wanted h
 
 -- Cada's compiled block tree can hold the memory of every domain.
 example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {r : Reserve}
