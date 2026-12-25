@@ -42,6 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "WholePower",
         "KernelImage",
         "WholeKernelImage",
+        "WholeKernelLoad",
         "DeviceTree",
         "WholeDeviceTree",
         "Distributor",

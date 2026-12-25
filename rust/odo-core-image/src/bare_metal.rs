@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Entry, output, exit and instruction counting for the bare-metal form.
 //!
-//! It runs alone at EL1 with the MMU off, on a machine whose semihosting is
-//! enabled, and its count is exact when QEMU runs with `-icount`.
+//! It runs alone at EL1, on a machine whose semihosting is enabled, and its count is exact when QEMU runs with `-icount`.
 
 #![allow(unsafe_code)]
 
@@ -46,6 +45,9 @@ const OFFER_BUDGET: u64 = 640;
 /// path in the vectors' proportions.
 const CALLS: u64 = 1024;
 
+// The gzip decoder loads and stores eight bytes at any address, which needs normal memory
+// with the MMU on.  So one table maps the gibibyte that holds this program to itself, as
+// normal write-back memory.
 global_asm!(
     ".section .text.start, \"ax\"",
     ".global _start",
@@ -53,8 +55,33 @@ global_asm!(
     "adrp x0, __stack_top",
     "add x0, x0, :lo12:__stack_top",
     "mov sp, x0",
+    "adrp x0, __table",
+    "lsr x2, x0, #30", // The gibibyte that the program is in.
+    "lsl x1, x2, #30",
+    "add x1, x1, #0x701", // A block: normal, inner shareable, accessed, read and write.
+    "str x1, [x0, x2, lsl #3]",
+    "dsb sy",
+    "msr ttbr0_el1, x0",
+    "mov x0, #0xff", // Attribute 0: normal, write-back.
+    "msr mair_el1, x0",
+    "mov x0, #0x3519", // 39-bit addresses, 4 KiB granule, cacheable table walks.
+    "movk x0, #0x80, lsl #16", // No upper half.
+    "movk x0, #1, lsl #32", // 36-bit physical addresses.
+    "msr tcr_el1, x0",
+    "isb",
+    "tlbi vmalle1",
+    "dsb sy",
+    "isb",
+    "mov x0, #0x1805", // MMU and caches on, no check of alignment.
+    "movk x0, #0x30d0, lsl #16", // Bits that must be 1.
+    "msr sctlr_el1, x0",
+    "isb",
     "bl {main}",
     "b .",
+    ".section .bss.table, \"aw\", @nobits",
+    ".balign 4096",
+    "__table: .skip 4096",
+    ".text",
     main = sym image_main,
 );
 

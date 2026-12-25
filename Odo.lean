@@ -21,6 +21,7 @@ import Odo.Spec.GrantSafety
 import Odo.Spec.GuestMem
 import Odo.Spec.Lanes
 import Odo.Spec.KernelImage
+import Odo.Spec.KernelLoad
 import Odo.Spec.DeviceTree
 import Odo.Spec.Board
 import Odo.Spec.Manifest
@@ -56,6 +57,8 @@ import Odo.Refinement.Exception
 import Odo.Refinement.Exit
 import Odo.Refinement.Grant
 import Odo.Refinement.KernelImage
+import Odo.Refinement.KernelLoad
+import Odo.Refinement.KernelPeek
 import Odo.Refinement.Delivery
 import Odo.Refinement.DeviceTree
 import Odo.Refinement.Distributor

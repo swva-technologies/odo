@@ -3,6 +3,27 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.37 — Gzip kernels are unpacked into guest RAM (WS-VM VM12.8)
+
+- `odo-kernel-loader`: `load` hashes a kernel's file, unpacks it straight into guest RAM if
+  it is a gzip member or copies it if it is a plain `Image`, and says where the kernel, its
+  initial file system and its device tree go.  It has no `unsafe` and allocates nothing.
+- `Odo.Spec.KernelLoad` states what it does.  Five results are proved of a Lean form of its
+  steps, from Lean-gz's own theorem: the right bytes, a good layout, confinement to the
+  region and the work area, the frame around the kernel, and bounded work.  The Rust matches
+  that form by review and by replay.
+- 229 whole files are replayed on the host and on the emulated Cortex-A76, with guard bytes
+  around all that may be written: plain and gzip kernels, exact fits, and damaged, cut and
+  lengthened files.  8 planted faults cover the loader's own checks.
+- The first 64 bytes of a gzip kernel are unpacked into 65,600 bytes of room.  With less, the
+  decoder refuses files that are good, because it writes a match or a stored block whole or
+  not at all; `peek_agrees` proves that this is enough.  The work area is 90,624 bytes.
+- The bare-metal test program turns the MMU on, which the decoder's unaligned loads need.
+- The plan: T8 and VM18.4 now say that Odo hashes the kernel's file and that guest memory
+  holds what it unpacks to, with what the loader must keep others from writing.  VM18.5
+  unpacks again at each reset.  Two debt rows: the component that calls the loader, and how
+  it gets a slice of guest RAM.
+
 ## v0.1.36 — Lean-gz's gzip decoder is a dependency (WS-VM VM12.8)
 
 - Decision D23: Lean-gz's proved gzip decoder is a first-party dependency, pinned to one

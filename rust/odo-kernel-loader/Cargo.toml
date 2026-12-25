@@ -1,0 +1,18 @@
+[package]
+name = "odo-kernel-loader"
+description = "Checks a guest kernel's file against the manifest, unpacks it into guest RAM and places it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+lean-gz = { workspace = true }
+odo-core-kernel-image = { workspace = true }
+odo-core-sha256 = { workspace = true }
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

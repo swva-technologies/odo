@@ -2,8 +2,8 @@
 //! Replays the vectors that go through a core's whole Rust face: the core, and
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
-//! `WholeDeviceTreeVectors`, `WholeDistributorVectors`, `WholeTimerVectors`,
-//! `WholeVirtioTransportVectors` and `WholeVirtqueueVectors`).
+//! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
+//! `WholeTimerVectors`, `WholeVirtioTransportVectors` and `WholeVirtqueueVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -20,6 +20,7 @@ use odo_core_system_register::TimerRegister;
 use odo_core_timer::Timer;
 use odo_core_virtio_transport::{Device, Effect, Transport};
 use odo_core_virtqueue::{Chain, Rings, Virtqueue};
+use odo_kernel_loader::{load, Beside, Work};
 use odo_types::{Ipa, Untrusted, VcpuId};
 
 use crate::replay::Failure;
@@ -34,7 +35,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 9] = [
+pub(crate) const FACES: [Face; 10] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -50,6 +51,10 @@ pub(crate) const FACES: [Face; 9] = [
     Face {
         name: "whole kernel placements",
         replay: placements,
+    },
+    Face {
+        name: "whole kernel loads",
+        replay: loads,
     },
     Face {
         name: "whole device trees",
@@ -306,6 +311,108 @@ fn placements() -> Result<usize, Failure> {
             Err(Refusal::DoesNotFit) => [0, 4, 0, 0],
         };
         Some(ours == line.take()?)
+    })
+}
+
+/// The bytes before and after each memory that loading a kernel may write to.
+const GUARD: usize = 64;
+
+/// What memory holds before a kernel is loaded.  Neighbours differ.
+fn unwritten(at: usize) -> u8 {
+    at.to_le_bytes()[0].wrapping_mul(37) ^ 0x5a
+}
+
+/// Whether `memory`, which begins `at` bytes into the whole, is as it was.
+fn is_unwritten(memory: &[u8], at: usize) -> bool {
+    memory
+        .iter()
+        .zip(at..)
+        .all(|(byte, at)| *byte == unwritten(at))
+}
+
+/// The refusal's code in the vectors.
+fn code(refusal: odo_kernel_loader::Refusal) -> u64 {
+    use lean_gz::Refusal as Gzip;
+    use odo_kernel_loader::Refusal as Load;
+    match refusal {
+        Load::WrongHash => 1,
+        Load::TrailingBytes => 2,
+        Load::TooShort => 3,
+        Load::Moved => 4,
+        Load::Gzip(Gzip::Truncated) => 10,
+        Load::Gzip(Gzip::BadHeader) => 11,
+        Load::Gzip(Gzip::BadBlockType) => 12,
+        Load::Gzip(Gzip::BadStoredLength) => 13,
+        Load::Gzip(Gzip::BadCodeLengths) => 14,
+        Load::Gzip(Gzip::BadSymbol) => 15,
+        Load::Gzip(Gzip::DistanceTooFar) => 16,
+        Load::Gzip(Gzip::OutputFull) => 17,
+        Load::Gzip(Gzip::WrongChecksum) => 18,
+        Load::Gzip(Gzip::WrongLength) => 19,
+        Load::Image(Refusal::NotAnImage) => 30,
+        Load::Image(Refusal::NoSize) => 31,
+        Load::Image(Refusal::Misaligned) => 32,
+        Load::Image(Refusal::TreeTooLong) => 33,
+        Load::Image(Refusal::DoesNotFit) => 34,
+    }
+}
+
+/// Loads each kernel, and looks at all the memory around what it may write.
+#[expect(
+    clippy::large_stack_arrays,
+    reason = "the test program's stack has room for a guest's memory"
+)]
+fn loads() -> Result<usize, Failure> {
+    /// The work area between guards.
+    #[repr(C)]
+    struct Guarded {
+        before: [u8; GUARD],
+        work: Work,
+        after: [u8; GUARD],
+    }
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholekernelload.vectors"));
+    // Never cleared: what an earlier kernel left there must not matter.
+    let mut guarded = Guarded {
+        before: [0xa5; GUARD],
+        work: Work::new(),
+        after: [0xa5; GUARD],
+    };
+    let mut file = [0; 0x1100];
+    let mut kernel = [0; 0x1100];
+    let mut memory = [0; 0x5000 + 2 * GUARD];
+    each(VECTORS, 229, |line| {
+        let (base, size) = (Ipa::new(line.next()?), line.size()?);
+        let hash = line.take()?;
+        let file = line.memory(&mut file)?;
+        let [initramfs, tree] = line.take()?;
+        let start = GUARD.checked_add(line.size()?)?;
+        for (at, byte) in memory.iter_mut().enumerate() {
+            *byte = unwritten(at);
+        }
+        let ram = memory.get_mut(GUARD..)?.get_mut(..size)?;
+        let beside = Beside { initramfs, tree };
+        let answer = load(file, &hash, base, ram, beside, &mut guarded.work);
+        let (before, rest) = memory.split_at_checked(start)?;
+        let mut agrees = is_unwritten(before, 0)
+            && guarded.before == [0xa5; GUARD]
+            && guarded.after == [0xa5; GUARD];
+        if line.next()? == 0 {
+            let end = GUARD.checked_add(size)?;
+            agrees &= is_unwritten(memory.get(end..)?, end);
+            return Some(agrees && answer.map_err(code) == Err(line.next()?));
+        }
+        let addresses = line.take()?;
+        let kernel = line.memory(&mut kernel)?;
+        let Ok(loaded) = answer else {
+            return Some(false);
+        };
+        let l = loaded.layout;
+        let (ours, after) = rest.split_at_checked(kernel.len())?;
+        agrees &= [l.kernel.raw(), l.initramfs.raw(), l.tree.raw()] == addresses
+            && usize::try_from(loaded.length) == Ok(kernel.len())
+            && ours == kernel
+            && is_unwritten(after, start.checked_add(kernel.len())?);
+        Some(agrees)
     })
 }
 
