@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.36`
+**Version:** `0.1.38`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -297,6 +297,12 @@ step, and commits it only when the kernel has accepted it.  A refused step chang
 nothing (`abort_unchanged`), and an admitted demand can always be finished
 (`admitted_step`, `admitted_finishes`).
 
+**Divided memory.**  Every block of a domain's tree, divided or not, is an untyped
+object in the kernel with an id and a slot of its own, so a split makes two objects
+and a merge ends two.  A demand is admitted with two ids and two slots set aside for
+every split it can need (`splitsFor`), so the kernel is never asked for a split
+without room for its halves (`split_has_room`).
+
 **Safety.**  After any calls by any domains, valid or not, no two granted blocks
 share a byte (`grants_disjoint`), and a domain's bytes, ids and slots add up to its
 allotment (`reserve_conserved`).  A call's answer depends on its own domain's
@@ -304,16 +310,22 @@ reserve alone (`grantResult_local`, `run_local`), so one domain's use of memory
 tells another nothing through this interface.
 
 **Return.**  Granted memory is granted again only after the kernel has revoked and
-then reset it (`regrant_after_reset`).  Returning everything restores the reserve
-(`returnAll_restores`).
+then reset it (`regrant_after_reset`).  Returned memory stays divided until its
+blocks are merged, when a demand needs it or when nothing is waiting (`tidy`).
+Returning everything and making those merges gives the domain the reserve it started
+with (`returnAll_restores`).
 
 **Admission.**  A demand is refused only when it has to be, also when blocks are
 already granted.  With no demand waiting, `ask_accepts_iff` says that one is admitted
-exactly when its ids and slots are left and some arrangement of its blocks is free.
+exactly when its ids and slots are left, with those of the splits it can need, and some
+arrangement of its blocks is free.  Once `tidy` has no merge to name, that number of
+splits is the exact one (`ask_accepts_iff_tidy`).  When merges must come first, it is
+every split the tree still has room for.
 With nothing granted, `ask_accepts_iff_counted` says the same by counting bytes.
 
 **The code.**  `tree_runs` proves that calls of Cada's compiled block tree can bring
-it to every memory state a reserve reaches.  No Odo program holds reserves yet.
+it to every memory state a reserve reaches, and `splitsFor_runs` that its compiled
+calls count the splits as `ask` does.  No Odo program holds reserves yet.
 
 **In the kernel's terms.**  `grantedUntypeds_disjoint` applies Cada's theorem and
 concludes in the form of seLe4n's own `untypedRegionsDisjoint`: kernel untypeds that
@@ -328,6 +340,10 @@ compiled trees.  That the kernel's untypeds cover the granted blocks is a premis
 start.  Inside a component a held slot is a value with one holder.  Outside it a slot
 is a ticket of two words: the pool's name and Cada's handle.  Any two words may be
 asked about, and a ticket is good only for the holding it was made in.
+
+**Runs.**  A pool can be started to hand out runs too: slots side by side in one
+aligned group of 64, all of them or none.  `SlotTable::take_run` gives a kernel call
+that makes several objects its consecutive slots.
 
 **The pool's name.**  A handle from Cada counts how often its slot was given back,
 and a component that restarts counts from zero again.  So each pool has a name that no

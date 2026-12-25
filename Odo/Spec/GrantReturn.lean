@@ -15,12 +15,14 @@ import Cada.Theorems.Admission
 
 * `regrant_after_reset`: memory that was granted is granted again, to anybody, only
   after its revoke and then its reset were committed.
-* `returnAll_restores`: a domain that returns everything has all its bytes, ids and
-  slots again, and is admitted exactly the demands it was when it started, however
-  its memory has been divided meanwhile.
+* `returnAll_restores`: a domain that returns everything, and joins what was divided,
+  has the reserve it started with, so all its bytes, ids and slots again, and is admitted
+  exactly the demands it was then.
 * `ask_accepts_iff`: whatever is granted, a demand is admitted exactly when its ids and
-  its slots are left and some arrangement of its blocks is free, so it is refused only
-  when it has to be.
+  its slots are left, with two of each for every split it can need, and some arrangement
+  of its blocks is free, so it is refused only when it has to be.
+* `ask_accepts_iff_tidy`: once `tidy` has no merge to name, that number of splits is the
+  exact one, so nothing is set aside that will not be used.
 * `ask_accepts_iff_counted`: with nothing granted, the same by counting bytes.
 -/
 
@@ -77,7 +79,8 @@ theorem lost_by_reset {r : Reserve} (h : r.Invariant) {b : Block} (hb : r.Holds 
   | next => exact (same (by simp only [exec]; split <;> rfl)).elim
   | giveBack c => exact (same (by simp only [exec]; split <;> rfl)).elim
   | abort step => exact (same rfl).elim
-  | giveUp => exact (same rfl).elim
+  | giveUp => exact (same (giveUp_same r).2.1).elim
+  | tidy => exact (same (by simp only [exec]; split <;> rfl)).elim
   | commit step =>
     rcases hc : r.commit step with e | r'
     · exact (same (by simp [exec, hc])).elim
@@ -117,7 +120,8 @@ theorem revoked_by_revoke {r : Reserve} (h : r.Invariant) {b : Block} (hb : ¬ r
   | next => exact (same (by simp only [exec]; split <;> rfl)).elim
   | giveBack c => exact (same (by simp only [exec]; split <;> rfl)).elim
   | abort step => exact (same rfl).elim
-  | giveUp => exact (same rfl).elim
+  | giveUp => exact (same (giveUp_same r).2.1).elim
+  | tidy => exact (same (by simp only [exec]; split <;> rfl)).elim
   | commit step =>
     rcases hc : r.commit step with e | r'
     · exact (same (by simp [exec, hc])).elim
@@ -275,23 +279,54 @@ theorem takeAll_iff_fits {s : Cada.BlockTree.State} (hs : s.Invariant)
 
 namespace Reserve
 
-/-- **A demand is refused only when it has to be**, also when blocks are already
-granted.  With nothing waiting, `ask` admits it exactly when its ids and slots are left
-and some arrangement of its blocks is free. -/
-theorem ask_accepts_iff {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
-    (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
-      total Need.ids needs ≤ r.ids ∧ total Need.slots needs ≤ r.slots ∧
-      (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
-      ∃ blocks : List Block, blocks.map (·.order) = needs.map (·.order) ∧
-        blocks.Pairwise Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b := by
-  have hsort : (demands (largestFirst needs)).Pairwise fun a b => b.order ≤ a.order := by
+theorem demands_perm (needs : List Need) :
+    (demands (largestFirst needs)).Perm (demands needs) := (largestFirst_perm needs).map _
+
+/-- `largestFirst` puts the largest first. -/
+theorem largestFirst_sorted (needs : List Need) :
+    (demands (largestFirst needs)).Pairwise fun a b => b.order ≤ a.order := by
     refine List.pairwise_map.mpr ?_
     refine (List.pairwise_mergeSort (fun a b c h1 h2 => ?_) (fun a b => ?_) needs).imp ?_
     · simp only [decide_eq_true_eq] at *; omega
     · simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
     · exact fun h => by simpa using h
-  have hperm : (demands (largestFirst needs)).Perm (demands needs) :=
-    (largestFirst_perm needs).map _
+
+/-- The order of a demand does not matter to the splits it can need. -/
+theorem splitsFor_largestFirst (tree : Cada.BlockTree.State) (needs : List Need) :
+    splitsFor tree (demands (largestFirst needs)) = splitsFor tree (demands needs) := by
+  unfold splitsFor; rw [Cada.BlockTree.splits_perm (demands_perm needs)]
+
+/-- `ask` checks the memory, then the ids and then the slots. -/
+theorem ask_ok_iff {r : Reserve} (hp : r.pending = []) (needs : List Need) :
+    (∃ r', r.ask needs = .ok r') ↔
+      (∃ x, Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) = .ok x) ∧
+      total Need.ids needs + 2 * splitsFor r.tree (demands needs) ≤ r.ids ∧
+      total Need.slots needs + 2 * splitsFor r.tree (demands needs) ≤ r.slots := by
+  unfold ask
+  simp only [splitsFor_largestFirst]
+  rw [ite_eq_right (by simp [hp])]
+  rcases ht : Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) with e | x
+  · simp
+  simp only
+  split
+  · simp; omega
+  split
+  · simp; omega
+  · simp; omega
+
+/-- **A demand is refused only when it has to be**, also when blocks are already
+granted.  With nothing waiting, `ask` admits it exactly when its ids and slots are left,
+with two of each for every split it can need, and some arrangement of its blocks is
+free. -/
+theorem ask_accepts_iff {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
+    (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
+      total Need.ids needs + 2 * splitsFor r.tree (demands needs) ≤ r.ids ∧
+      total Need.slots needs + 2 * splitsFor r.tree (demands needs) ≤ r.slots ∧
+      (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
+      ∃ blocks : List Block, blocks.map (·.order) = needs.map (·.order) ∧
+        blocks.Pairwise Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b := by
+  have hsort := largestFirst_sorted needs
+  have hperm := demands_perm needs
   have key : (∃ x, Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) = .ok x) ↔
       (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
       ∃ blocks : List Block, blocks.map (·.order) = needs.map (·.order) ∧
@@ -299,17 +334,34 @@ theorem ask_accepts_iff {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
     rw [takeAll_iff_fits h.tree hsort, Cada.BlockTree.fits_perm hperm,
       Cada.BlockTree.fits_ok_iff h.tree]
     simp [demands, List.map_map, Function.comp_def]
-  rw [← key]
-  unfold ask
-  rw [ite_eq_right (by simp [hp])]
-  by_cases hi : r.ids < total Need.ids needs
-  · simp [hi, Nat.not_le.mpr hi]
-  by_cases hs : r.slots < total Need.slots needs
-  · simp [hi, hs, Nat.not_le.mpr hs]
-  rw [ite_eq_right hi, ite_eq_right hs]
-  rcases ht : Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) with e | x
-  · simp
-  · simp [Nat.not_lt.mp hi, Nat.not_lt.mp hs]
+  rw [← key, ask_ok_iff hp]
+  exact ⟨fun ⟨a, b, c⟩ => ⟨b, c, a⟩, fun ⟨b, c, a⟩ => ⟨a, b, c⟩⟩
+
+/-- Once `tidy` has no merge to name, a demand is admitted exactly when splits alone can
+serve it and its ids and slots are left with two of each for those splits and no more. -/
+theorem ask_accepts_iff_tidy {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
+    (ht : r.tidy = .error .nothingToMerge) (needs : List Need) :
+    (∃ r', r.ask needs = .ok r') ↔ ∃ n, Cada.BlockTree.splits r.tree (demands needs) = .ok n ∧
+      total Need.ids needs + 2 * n ≤ r.ids ∧ total Need.slots needs + 2 * n ≤ r.slots := by
+  have hm : Cada.BlockTree.nextMerge r.tree = none := by
+    unfold tidy at ht
+    rw [ite_eq_right (by simp [hp])] at ht
+    split at ht
+    · cases ht
+    · assumption
+  have hsort : (demands (largestFirst needs)).Pairwise fun a b => b.order ≤ a.order :=
+    largestFirst_sorted needs
+  rw [ask_ok_iff hp]
+  constructor
+  · rintro ⟨hx, h1, h2⟩
+    have := splitsFor_exact h.tree hm ((takeAll_iff_fits h.tree hsort).mp hx)
+    rw [splitsFor_largestFirst, Cada.BlockTree.splits_perm (demands_perm needs)] at this
+    exact ⟨_, this, h1, h2⟩
+  · rintro ⟨n, hn, h1, h2⟩
+    have hs : splitsFor r.tree (demands needs) = n := by simp [splitsFor, hn]
+    rw [← Cada.BlockTree.splits_perm (demands_perm needs)] at hn
+    obtain ⟨placed, s', hx, -⟩ := Cada.BlockTree.splits_takeAll h.tree hn
+    exact ⟨⟨_, hx⟩, by omega, by omega⟩
 
 end Reserve
 
@@ -318,16 +370,22 @@ end Reserve
 namespace Reserve
 
 /-- With nothing granted and nothing waiting, a demand is admitted exactly when its
-ids and slots were allotted, no block is below the smallest, and for every order
+ids and slots were allotted, beside those of the domain's blocks and of the blocks that
+splits can add, no block is below the smallest, and for every order
 the blocks of that order or more fit in the roots of that order or more. -/
 theorem ask_accepts_iff_counted {r : Reserve} (h : r.Invariant) (hg : r.grants = [])
     (hp : r.pending = []) (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
-      total Need.ids needs ≤ r.allotment.ids ∧ total Need.slots needs ≤ r.allotment.slots ∧
+      r.tree.blocks.length + total Need.ids needs + 2 * splitsFor r.tree (demands needs) ≤
+        r.allotment.ids ∧
+      r.tree.blocks.length + total Need.slots needs + 2 * splitsFor r.tree (demands needs) ≤
+        r.allotment.slots ∧
       (∀ n ∈ needs, r.allotment.memory.minOrder ≤ n.order) ∧
       ∀ k, total (2 ^ ·.order) (needs.filter (k ≤ ·.order)) ≤
         total (2 ^ ·.order) (r.allotment.memory.roots.filter (k ≤ ·.order)) := by
-  have hids : r.ids = r.allotment.ids := by simpa [hg, hp, total] using h.ids
-  have hslots : r.slots = r.allotment.slots := by simpa [hg, hp, total] using h.slots
+  have hids : r.tree.blocks.length + r.ids = r.allotment.ids := by
+    simpa [hg, hp, total, h.none_aside hp] using h.ids
+  have hslots : r.tree.blocks.length + r.slots = r.allotment.slots := by
+    simpa [hg, hp, total, h.none_aside hp] using h.slots
   have hlive : r.tree.live = [] := by simpa [hg] using h.live
   have hmin : r.tree.minOrder = r.allotment.memory.minOrder :=
     congrArg Cada.BlockTree.Config.minOrder h.config
@@ -371,22 +429,55 @@ theorem ask_accepts_iff_counted {r : Reserve} (h : r.Invariant) (hg : r.grants =
         rw [hmin]; exact h1 n (hperm.subset hn)
       · rw [hlive, h.config, hbytes]
         exact Nat.le_trans (Nat.le_of_eq (Nat.zero_add _)) (h2 k)
-  rw [← fits]
-  unfold ask
-  rw [ite_eq_right (by simp [hp])]
-  by_cases h1 : r.ids < total Need.ids needs
-  · rw [ite_eq_left h1]; simp; omega
-  by_cases h2 : r.slots < total Need.slots needs
-  · rw [ite_eq_right h1, ite_eq_left h2]; simp; omega
-  rw [ite_eq_right h1, ite_eq_right h2]
-  rcases hx : Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) with e | x
-  · simp
-  · simp only [Except.ok.injEq, exists_eq', true_iff, and_true]; omega
+  rw [← fits, ask_ok_iff hp]
+  constructor
+  · rintro ⟨a, b, c⟩; exact ⟨by omega, by omega, a⟩
+  · rintro ⟨b, c, a⟩; exact ⟨a, by omega, by omega⟩
 
-/-- The calls that return everything a domain holds, each after the kernel has
-accepted its step.  A block the kernel has revoked before is not revoked again. -/
-def returnAll (r : Reserve) : List Request :=
+/-- The calls that return every block a domain holds, each after the kernel has accepted
+its step.  A block the kernel has revoked before is not revoked again. -/
+def returns (r : Reserve) : List Request :=
   .giveUp :: r.grants.flatMap fun g => [.commit (.revoke g.block), .commit (.reset g.block)]
+
+/-- The merges that `tidy` names, one after the other, at most `n` of them. -/
+def merges : Nat → Reserve → List Request
+  | 0, _ => []
+  | n + 1, r => match r.tidy with
+    | .ok step => .commit step :: merges n (r.exec (.commit step)).1
+    | .error _ => []
+
+/-- The calls that return everything a domain holds, and then join what was divided. -/
+def returnAll (r : Reserve) : List Request :=
+  let r' := r.returns.foldl (fun r req => (r.exec req).1) r
+  r.returns ++ merges r'.tree.nodes r'
+
+/-- The merges join everything that can be joined, and touch no grant. -/
+theorem merges_spec : ∀ (n : Nat) {r : Reserve}, r.Invariant → r.pending = [] →
+    r.tree.nodes ≤ n → let r' := (merges n r).foldl (fun r req => (r.exec req).1) r
+    r'.Invariant ∧ r'.allotment = r.allotment ∧ r'.grants = r.grants ∧ r'.pending = [] ∧
+      Cada.BlockTree.nextMerge r'.tree = none
+  | 0, r, h, hp, hn => by
+    refine ⟨h, rfl, rfl, hp, ?_⟩
+    rcases hm : Cada.BlockTree.nextMerge r.tree with _ | b
+    · exact hm
+    · obtain ⟨_, -, -, -, -, h'⟩ := Cada.BlockTree.nextMerge_step h.tree hm
+      omega
+  | n + 1, r, h, hp, hn => by
+    unfold merges
+    rcases ht : r.tidy with e | step
+    · refine ⟨h, rfl, rfl, hp, ?_⟩
+      unfold tidy at ht
+      rw [ite_eq_right (by simp [hp])] at ht
+      split at ht
+      · cases ht
+      · assumption
+    · obtain ⟨b, rfl⟩ := tidy_ok ht
+      obtain ⟨r₁, h1, h2, h3, -, h4, h5, -, h6⟩ := join_spec h ht
+      have he : (r.exec (.commit (.merge b))).1 = r₁ := by
+        simp [exec, commit, plan, hp, ht, h1]
+      simp only [List.foldl_cons, he]
+      obtain ⟨g1, g2, g3, g4, g5⟩ := merges_spec n h2 h4 (by omega)
+      exact ⟨g1, g2.trans h3, g3.trans h5, g4, g5⟩
 
 theorem returnAll_empties : ∀ {bs : List Block} {r : Reserve}, r.Invariant → r.pending = [] →
     (r.grants.map (·.block)).Perm bs →
@@ -441,15 +532,13 @@ theorem returnAll_empties : ∀ {bs : List Block} {r : Reserve}, r.Invariant →
 end Reserve
 
 /-- **Returning everything restores the reserve.**  Once the kernel has accepted the
-return of all that a domain holds, all its bytes, ids and slots are left again, and
-it is admitted exactly the demands it was before anything was granted. -/
+return of all that a domain holds, and the merges after it, the domain's reserve is the
+one it started with: all its bytes, ids and slots are left again, and it is admitted
+exactly the demands it was before anything was granted. -/
 theorem returnAll_restores {domains : List Allotment} {s : State} (h : start domains = .ok s)
     (reqs : List (Nat × Request)) {d : Nat} {first r : Reserve} (hf : s[d]? = some first)
-    (hr : (run s reqs)[d]? = some r) : ∃ r',
-    (run s (reqs ++ r.returnAll.map (d, ·)))[d]? = some r' ∧ r'.grants = [] ∧ r'.pending = [] ∧
-      total (2 ^ ·.order) r'.tree.free = total (2 ^ ·.order) first.tree.free ∧
-      r'.ids = first.ids ∧ r'.slots = first.slots ∧
-      ∀ needs, (∃ x, r'.ask needs = .ok x) ↔ ∃ x, first.ask needs = .ok x := by
+    (hr : (run s reqs)[d]? = some r) :
+    (run s (reqs ++ r.returnAll.map (d, ·)))[d]? = some first := by
   obtain ⟨hs, -, hempty⟩ := start_spec h
   have hfm := List.mem_of_getElem? hf
   obtain ⟨fg, fp⟩ := hempty first hfm
@@ -466,37 +555,40 @@ theorem returnAll_restores {domains : List Allotment} {s : State} (h : start dom
     induction l with
     | nil => intro t q hq; exact hq
     | cons x l ih => intro t q hq; exact ih (by rw [exec_getElem?_self, hq]; rfl)
-  obtain ⟨i, a, g, p⟩ := Reserve.returnAll_empties (bs := r.grants.map (·.block))
-    (Reserve.giveUp_spec hi) rfl (.refl _)
-  refine ⟨_, by rw [run_append]; exact single _ hr, ?_⟩
-  have hform : r.returnAll.foldl (fun r req => (r.exec req).1) r =
+  rw [run_append, single _ hr]
+  congr 1
+  obtain ⟨u1, u2, u3, u4⟩ := Reserve.giveUp_same r
+  have hreturns : r.returns.foldl (fun r req => (r.exec req).1) r =
       ((r.grants.map (·.block)).flatMap fun b =>
         [Request.commit (.revoke b), .commit (.reset b)]).foldl
           (fun r req => (r.exec req).1) r.giveUp := by
     rw [List.flatMap_map]; rfl
-  rw [hform]
-  revert i a g p
-  generalize ((r.grants.map (·.block)).flatMap fun b =>
-    [Request.commit (.revoke b), .commit (.reset b)]).foldl
-      (fun r req => (r.exec req).1) r.giveUp = r'
-  intro i a g p
-  have a : r'.allotment = first.allotment := a.trans hall
-  have free : ∀ {q : Reserve}, q.Invariant → q.grants = [] →
-      total (2 ^ ·.order) q.tree.free = total (2 ^ ·.order) q.allotment.memory.roots := by
-    intro q hq hg
-    have hl : q.tree.live = [] := by simpa [hg] using hq.live
-    have := Cada.BlockTree.bytes_conserved hq.tree
-    rw [hl, hq.config] at this
-    simp only [Cada.bytes, List.map_nil, List.sum_nil, Nat.zero_add] at this
-    exact this
-  refine ⟨g, p, ?_, ?_, ?_, fun needs => ?_⟩
-  · rw [free i g, free fi fg, a]
-  · have h1 := i.ids; have h2 := fi.ids
-    rw [g, p, a] at h1; rw [fg, fp] at h2
+  obtain ⟨i, a, g, p⟩ := Reserve.returnAll_empties (bs := r.grants.map (·.block))
+    (Reserve.giveUp_spec hi) u3 (by rw [u2])
+  rw [← hreturns] at i a g p
+  unfold Reserve.returnAll
+  simp only [List.foldl_append]
+  generalize r.returns.foldl (fun r req => (r.exec req).1) r = q at i a g p ⊢
+  obtain ⟨j, b, k, l, m⟩ := Reserve.merges_spec q.tree.nodes i p (Nat.le_refl _)
+  generalize (Reserve.merges q.tree.nodes q).foldl (fun r req => (r.exec req).1) q = z at j b k l m ⊢
+  have b : z.allotment = first.allotment := b.trans (a.trans (u4.trans hall))
+  have k : z.grants = [] := k.trans g
+  have htree : z.tree = first.tree := by
+    have h1 := Cada.BlockTree.nextMerge_restores j.tree (by simpa [k] using j.live) m
+    rw [j.config, b, started h first hfm] at h1
+    injection h1 with h1; exact h1.symm
+  have hz := j.none_aside l
+  have hw := fi.none_aside fp
+  have hids : z.ids = first.ids := by
+    have h1 := j.ids; have h2 := fi.ids
+    rw [k, l, b, hz, htree] at h1; rw [fg, fp, hw] at h2
     omega
-  · have h1 := i.slots; have h2 := fi.slots
-    rw [g, p, a] at h1; rw [fg, fp] at h2
+  have hslots : z.slots = first.slots := by
+    have h1 := j.slots; have h2 := fi.slots
+    rw [k, l, b, hz, htree] at h1; rw [fg, fp, hw] at h2
     omega
-  · rw [Reserve.ask_accepts_iff_counted i g p, Reserve.ask_accepts_iff_counted fi fg fp, a]
+  obtain ⟨⟩ := z
+  obtain ⟨⟩ := first
+  simp_all
 
 end Odo.Spec.Grant

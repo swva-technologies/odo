@@ -4,7 +4,7 @@
 > **Status**: the live status is the workstream index in
 > `docs/REGISTERED_DEBT.md`.
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
-> Cada `d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57` (`v0.8.1`). Cada is the new
+> Cada `5e2963147738e1ddf80be6a32d60bcbaa8d787b7` (`v0.11.0`). Cada is the new
 > name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
 > Cada's (§6, needs Y1 to Y4 and Y7) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
@@ -101,7 +101,14 @@ No number in this plan is a speed claim. MM7 sets budgets from measurements.
   when the kernel has accepted it, so a refused call leaves the tree and the
   kernel in agreement.
 - **Return is revoke, reset, commit**, on the granted block itself. Buddies
-  merge only when a larger demand needs them, because each merge is a kernel call.
+  merge only when a larger demand needs them, or in idle time, because each merge is
+  a kernel call.
+- **Dividing memory costs objects.** Every block of a tree, divided or not, is an
+  untyped with an id and a slot of its own, so a split makes two objects and a merge
+  ends two. A demand is admitted with the ids and slots of every split it can need.
+  That is `splits`' exact count, unless merges must come first; then it is all that the
+  tree still has room for (`most_divided` less `divided`), and merging in idle time
+  first brings back the exact count.
 
 ### 4.2 Slot pools
 
@@ -115,6 +122,16 @@ No number in this plan is a speed claim. MM7 sets budgets from measurements.
   to rule out. A name that crosses a protection boundary is a checked handle,
   a 16-bit index with a 48-bit generation. A slot retires before its
   generation can wrap.
+- **A pool's name is a second word, not a range of generations.** Cada can start a
+  pool in a chosen range (`start_in`), so that a restart is told apart inside the
+  handle's own 48 bits. Starts, pools and releases would then share those bits: with
+  room for 65,536 starts of 256 pools, a slot retires after 2^24 releases, which is
+  under twelve hours at 400 a second. The starter would still have to supply a number.
+  The second word costs one comparison and leaves each slot 2^48 releases, so it
+  stays.
+- **A run of slots is for setup.** `take_run` gives a retype consecutive slots, or
+  none, from one aligned group of 64. Single takes can leave gaps, so a table that
+  must always have a run is kept for runs of one length.
 - **One owner thread** (D9). Requests from elsewhere arrive as messages, so
   the pool needs no atomic.
 - **One pool per client VM** in a shared backend, so a client exhausts only
@@ -177,13 +194,15 @@ where Odo keeps it.
 | A tree has at most 65,536 roots, and at most 30 orders between its smallest block and a root | the same |
 | One `take` can need many steps, each a kernel call: up to 511 merges to rebuild 1 GiB from 2 MiB blocks | the plan and commit steps (MM2.2), bounded per step at run time (MM6.1) |
 | Alignment is proved for offsets, so an address is aligned only as far as its base is | grants use physical addresses as offsets (MM2.2); the heap is told its region's alignment (MM5.2) |
-| No handle outlives its pool: none is kept after a new pool starts in the same memory. A slot retires after 2^48 releases | the pool in the runtime (MM4.1) |
+| No handle outlives its pool: none is kept after a new pool starts in the same memory. A slot retires after as many releases as its pool's range has generations, 2^48 for the whole range | the pool in the runtime (MM4.1) |
 | `take_many(k)` may return fewer than `k` | request tables (MM4.3) |
+| `take_run(n)` needs `n` free slots in one aligned group of 64, and `n` within the batch limit the pool started with | the slot table: its limit is set at the start, and a table that must always have a run is kept for runs of one length (MM4.2) |
+| `splits` refuses when merges must come first, although `fits` says yes | `ask` then sets aside all that the tree has room for (MM2.3); the manager merges between VMs (MM6.4) |
 | The heap's `free` takes an offset, and cannot tell an old owner from a new one at the same offset | an allocation is an owned value that freeing consumes (MM5.3) |
 | The heap's pages are at least 512 bytes | the region (MM5.2) |
 | A yes from `fits` holds while the blocks are taken largest first and nothing else is taken. Splits, merges and a step the kernel refuses do not change it | run-time admission: the demand it admitted is finished or given up before the reserve admits another (MM6.3) |
 | `plan_merge` changes nothing: make the kernel call, then commit the step. Merging early is optional, and a small request may then need splits again | the manager, between VMs (MM6.4) |
-| `fits`, `plan_merge` and `release_all` can pass over the whole tree or pool, so none is called on a guest exit or an I/O path | the gate over the linked call graph (MM4.5) |
+| `fits`, `splits`, `divided`, `plan_merge`, `take_run` and `release_all` can pass over the whole tree or pool, so none is called on a guest exit or an I/O path | the gate over the linked call graph (MM4.5) |
 | `release_all` ends every handle issued before it, but only in a pool whose memory is kept. A process that lost its pool's memory must not accept handles it issued before | the backend, when a client VM goes away (MM4.3); one that restarts takes no old handle, because each start has a number and a ticket carries it (MM4.1) |
 
 ## 5. The rows
@@ -204,7 +223,7 @@ Columns and sizes are the WS-VM plan's.
 |---|---|---|---|---|
 | MM2.1 | Pin Cada's specifications and restate in `tests/TheoremSurface.lean` each theorem Odo cites | MM1.3 | a weakened upstream theorem fails Odo's build | S |
 | MM2.2 | `Odo.Spec.Grant`: reserves, demands as vectors, and the plan, commit and abort steps over a block tree per reserve | MM2.1 | total; every refusal is named | M |
-| MM2.3 | Safety: grants are disjoint across domains; bytes, ids and slots are conserved; a step's result depends only on its own reserve; an aborted step changes nothing; admission is exact | MM2.2 | `grants_disjoint`, `reserve_conserved`, `grantResult_local`, `abort_unchanged`; `ask_accepts_iff`: a demand is refused only when it has to be, whatever is granted | M |
+| MM2.3 | Safety: grants are disjoint across domains; bytes, ids and slots are conserved, those of divided blocks included; a step's result depends only on its own reserve; an aborted step changes nothing; admission is exact | MM2.2 | `grants_disjoint`, `reserve_conserved`, `grantResult_local`, `abort_unchanged`; `ask_accepts_iff`: a demand is refused only when it has to be, whatever is granted; `split_has_room`: no split is asked for without two ids and two slots left | M |
 | MM2.4 | Return: a block is granted again only after its revoke and reset committed, and returning everything restores the reserve | MM2.3 | `regrant_after_reset`, `returnAll_restores` | M |
 | MM2.5 | The demand of a VM: frames, tables, objects and slots from its manifest row, in `Odo.System` against seLe4n's own constants | MM2.2, and seLe4n's vCPU and stage-2 objects (WS-VZ), whose sizes are part of the demand | `vmDemand_covers`: no kernel call in the VM's plan is refused for want of memory, ids or slots | M |
 | MM2.6 | The two libraries in one proof (D21): a theorem in `Odo.System` that takes a grant state reached by any run of the block tree and concludes that the seLe4n untypeds at two domains' blocks have disjoint regions, in seLe4n's own terms | MM2.4, Y7 | `grantedUntypeds_disjoint`; its proof applies Cada's theorem and mentions no Odo copy of the block tree | M |
@@ -226,7 +245,7 @@ Columns and sizes are the WS-VM plan's.
 | MM4.2 | The capability slot table (VM10.2) stands on it | MM4.1, VM10.2 | VM10.2's acceptance holds; no second free-slot search exists in the tree | S |
 | MM4.3 | Request tables sized from the negotiated queue, one per client; a descriptor head already in flight is refused before a slot is taken; when a client VM goes away, its table is emptied in place with Cada's `release_all` | MM4.1, VM15.2 | `requestPool_never_exhausted` for queues within the manifest's bound; a handle issued before the client went away is refused | M |
 | MM4.4 | Contents: a slot is initialised when taken, and a buffer that held one client's data is never handed to another | MM4.3 | by type: a pool's storage names its client | S |
-| MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol, and not the pool's `release_all` | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
+| MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol, and not the pool's `take_run` or `release_all` | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
 
 ### MM5 — The region heap
 
@@ -243,7 +262,7 @@ Columns and sizes are the WS-VM plan's.
 |---|---|---|---|---|
 | MM6.1 | Destroy returns the VM's grants: revoke, reset, commit, one bounded step at a time, resumable by the manager | MM3.4, VM18.6 | a stop at any step resumes to the same final state | M |
 | MM6.2 | Refinement of the return against seLe4n's revoke and reset | MM6.1 | `returnedGrant_unreachable`, used by `destroyedVm_unreachable` | L |
-| MM6.3 | Templates draw from their own reserve. Cada's `fits` answers `ask` in the code that runs, before the first kernel call and with other VMs' blocks already granted | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants; the code admits exactly what `ask` admits (`takeAll_iff_fits`, `fits_eq`) | M |
+| MM6.3 | Templates draw from their own reserve. Cada's `fits` and `splits` answer `ask` in the code that runs, before the first kernel call and with other VMs' blocks already granted | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants; the code admits exactly what `ask` admits (`takeAll_iff_fits`, `fits_eq`, `splitsFor_runs`), which needs Y8 | M |
 | MM6.4 | Soak: create, run and destroy at mixed sizes. Between VMs the manager makes the merges that Cada's `plan_merge` names, one kernel call each | MM6.3, VM18.10 | bytes, ids, slots and the largest free order all return to their boot values | M |
 
 ### MM7 — Budgets
@@ -262,12 +281,13 @@ promises is in its `lean/CadaAudit/Surface.lean`.
 | ID | Need | Where | Needed by |
 |---|---|---|---|
 | Y1 | A Lake library and `no_std` crates that depend on nothing but Lean's core and `Std`, with the specifications and theorem statements | Cada: the library `Cada`; `cada-pool`, `cada-tree`, `cada-heap` | MM1.3 |
-| Y2 | The slot pool core, proved, with its Rust face, and `release_all` | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.1 |
-| Y3 | The block tree core, with plan and commit, `place`, `fits` and `plan_merge` | Cada: `Cada.Core.BlockTree`, `cada-tree` | MM3.2 |
+| Y2 | The slot pool core, proved, with its Rust face, `take_run` and `release_all` | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.1 |
+| Y3 | The block tree core, with plan and commit, `place`, `fits`, `splits` and `plan_merge` | Cada: `Cada.Core.BlockTree`, `cada-tree` | MM3.2 |
 | Y4 | The region heap as a composition of the two | Cada: `Cada.Core.Heap`, `cada-heap` | MM5.2 |
 | Y5 | 2 MiB frames for guest and native mappings, cleared in bounded units | seLe4n WS-VZ, Odo VM6.11 to VM6.13 | VM12 |
 | Y6 | Disjointness of untypeds at every nesting depth | seLe4n debt rows 24 and 27 | MM3.4 |
 | Y7 | Theorems that Odo's isolation theorem can apply (D21): importable from Y1's library under seLe4n's exact Lean toolchain; covering every run of operations from the initial state, which `start_spec` and `exec_invariant` do together; in plain numbers (offset and order), so they join to seLe4n's untyped regions, with the owner of each block kept by Odo (MM2.2); with the refinement theorem that ties each to the compiled core exported beside it; and resting on `propext`, `Classical.choice` and `Quot.sound` alone | Cada: `Cada.BlockTree`, `Cada.Pool`, `Cada.Heap` and the refinement theorems of each core | MM2.6 |
+| Y8 | A theorem that `most_divided` answers the specification's `Config.maxNodes`. It is computed in Rust beside the core, so the count `ask` falls back on is not proved for the code that runs | Cada: `cada-tree` | MM6.3 |
 
 The capability slot table (VM10.2) was written before Cada's pool, over a fixed
 array of its own, and MM4.2 replaces that.

@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Cada.Refinement.BlockTree
+import Cada.Refinement.Division
 import Odo.Spec.GrantSafety
 
 /-!
@@ -17,6 +17,9 @@ import Odo.Spec.GrantSafety
 `tree_runs` says that Cada's compiled tree can hold the same memory: started on a
 domain's allotment, some sequence of its calls leaves it in the state the domain's
 reserve is in, whatever calls the domains have made.
+
+`splitsFor_runs` says that `ask`'s count of splits is what Cada's compiled `splits` and
+`divided` answer.
 
 Every step is one call, `cada_tree_commit`, and Cada's `run_eq` says what a sequence
 of them does.
@@ -45,12 +48,16 @@ theorem exec_tree (r : Reserve) (req : Request) : (r.exec req).1.tree = r.tree �
     · cases h
     · rename_i ht
       rw [ht]
-      split at h <;> cases h <;> rfl
+      split at h <;> cases h
+      · rw [(Reserve.settle_same _).1]
+      · rfl
+      · rfl
   cases req with
   | ask needs =>
     left; simp only [Reserve.exec]; split
     · rename_i h
       unfold Reserve.ask at h
+      simp only at h
       repeat' split at h
       all_goals cases h
       rfl
@@ -58,7 +65,8 @@ theorem exec_tree (r : Reserve) (req : Request) : (r.exec req).1.tree = r.tree �
   | next => left; simp only [Reserve.exec]; split <;> rfl
   | giveBack b => left; simp only [Reserve.exec]; split <;> rfl
   | abort step => exact .inl rfl
-  | giveUp => exact .inl rfl
+  | giveUp => exact .inl (Reserve.giveUp_same r).1
+  | tidy => left; simp only [Reserve.exec]; split <;> rfl
   | commit step =>
     rcases hc : r.commit step with e | r'
     · left; simp [Reserve.exec, hc]
@@ -81,10 +89,12 @@ theorem exec_tree (r : Reserve) (req : Request) : (r.exec req).1.tree = r.tree �
       · rename_i ht; cases hc; exact ⟨_, ht⟩
     | _ =>
       right
-      simp only [Reserve.commit] at hc
-      repeat' split at hc
-      all_goals try cases hc
-      exact ⟨_, adv hc⟩
+      rcases Reserve.commit_cases (by simp) (by simp) hc with ⟨s, -, -, h⟩ | ⟨b, -, -, h⟩
+      · exact ⟨s, adv h⟩
+      · unfold Reserve.join at h
+        split at h
+        · cases h
+        · rename_i ht; cases h; exact ⟨_, ht⟩
 
 /-- Every accepted commit is a call of the compiled tree: its block's offset and
 order fit in words. -/
@@ -171,5 +181,21 @@ theorem tree_runs {domains : List Allotment} {s : State} (h : start domains = .o
     rw [hconfig, ← ha, hfirst] at hs; injection hs with hs; exact hs.symm
   rw [Cada.Core.BlockTree.run_eq, hpt]
   exact hc
+
+/-- **The count of splits that runs is the one that `ask` makes.**  Give Cada's compiled
+`splits` how many blocks are wanted of each order.  Its answer is `splitsFor`'s, or it is
+a refusal, and then `splitsFor` is what is left of the most that can be divided. -/
+theorem splitsFor_runs (p : Cada.Core.BlockTree.BlockTree) (wanted : Cada.Core.BlockTree.Wanted)
+    {ds : List Cada.BlockTree.Demand} (h : Cada.Core.BlockTree.Tallies wanted ds) :
+    splitsFor p.state ds =
+      if (Cada.Core.BlockTree.splitsAll p wanted).toNat < 2 ^ 63 then
+        (Cada.Core.BlockTree.splitsAll p wanted).toNat
+      else p.state.config.maxNodes - (Cada.Core.BlockTree.dividedAll p).toNat := by
+  unfold splitsFor
+  rw [Cada.Core.BlockTree.splits_eq p wanted h, Cada.Core.BlockTree.divided_eq,
+    Cada.Core.BlockTree.splitsReply]
+  by_cases hw : (Cada.Core.BlockTree.splitsAll p wanted).toNat < 2 ^ 63
+  · simp only [ite_eq_left hw]
+  · simp only [ite_eq_right hw]
 
 end Odo.Refinement.Grant

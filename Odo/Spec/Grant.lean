@@ -8,7 +8,7 @@
 -/
 
 import Odo.Prelude
-import Cada.Theorems.Placement
+import Cada.Theorems.Division
 
 /-!
 # Grants: specification
@@ -37,6 +37,13 @@ of its reset and not before.
 
 Ids and slots are counted here, not named: a reserve says how many a domain has
 left.  Which ones they are is the kernel's to say.
+
+Each block of the tree, divided or not, is an untyped object in the kernel, with an
+id and a slot of its own, so each `split` makes two objects and each `merge` ends two.
+`ask` counts the splits that its demand can need and sets their ids and slots aside
+too, so the kernel has no reason to refuse a step for want of either.  Memory that has
+come back stays divided until its blocks are merged: `tidy` names those merges, for
+when nothing is waiting.
 -/
 
 namespace Odo.Spec.Grant
@@ -47,9 +54,9 @@ open Cada (Block)
 structure Allotment where
   /-- Its memory: the roots, by increasing address, and the smallest block. -/
   memory : Cada.BlockTree.Config
-  /-- How many kernel objects it may have. -/
+  /-- How many kernel objects it may have, with the untypeds that its memory is. -/
   ids : Nat
-  /-- How many capability slots. -/
+  /-- How many capability slots, with those of its untypeds. -/
   slots : Nat
   deriving DecidableEq, Repr
 
@@ -81,14 +88,18 @@ structure Reserve where
   allotment : Allotment
   /-- Its memory, as divided now. -/
   tree : Cada.BlockTree.State
-  /-- Ids neither granted nor promised to an admitted demand. -/
+  /-- Ids that no block of the tree and no grant has, and that nothing admitted was
+  promised. -/
   ids : Nat
-  /-- Slots neither granted nor promised. -/
+  /-- Slots, likewise. -/
   slots : Nat
   /-- The blocks in use. -/
   grants : List Grant
   /-- What was admitted and is not granted yet, largest first. -/
   pending : List Need
+  /-- How many more splits the admitted demand can need.  Two ids and two slots are set
+  aside for each. -/
+  splits : Nat
   deriving DecidableEq, Repr
 
 /-- Why a call was refused. -/
@@ -111,6 +122,8 @@ inductive Refusal where
   | noSlots
   /-- Nothing admitted is waiting. -/
   | nothingPending
+  /-- There are no two free halves to join. -/
+  | nothingToMerge
   /-- The block is not granted. -/
   | notGranted
   /-- The step is not the one to take now. -/
@@ -145,6 +158,8 @@ inductive Request where
   | abort (step : Step)
   /-- Drop what is left of the admitted demand. -/
   | giveUp
+  /-- Is there a merge to make while nothing is waiting? -/
+  | tidy
   deriving DecidableEq, Repr
 
 /-- An answer. -/
@@ -182,12 +197,23 @@ def demands (needs : List Need) : List Cada.BlockTree.Demand := needs.map fun n 
 def largestFirst (needs : List Need) : List Need :=
   needs.mergeSort fun a b => decide (b.order ≤ a.order)
 
+/-- How many splits it can take to serve the demands from this tree.  It is the exact
+number when no merge is needed, and always so when `tidy` has no merge to name.
+Otherwise it is every split that the tree still has room for. -/
+def splitsFor (tree : Cada.BlockTree.State) (ds : List Cada.BlockTree.Demand) : Nat :=
+  match Cada.BlockTree.splits tree ds with
+  | .ok n => n
+  | .error _ => tree.config.maxNodes - tree.nodes
+
 namespace Reserve
 
-/-- A domain's reserve before anything is asked of it. -/
+/-- A domain's reserve before anything is asked of it.  Its roots are objects already. -/
 def start (a : Allotment) : Except Refusal Reserve :=
   match Cada.BlockTree.start a.memory with
-  | .ok tree => .ok ⟨a, tree, a.ids, a.slots, [], []⟩
+  | .ok tree =>
+    if a.ids < a.memory.roots.length then .error .noIds
+    else if a.slots < a.memory.roots.length then .error .noSlots
+    else .ok ⟨a, tree, a.ids - a.memory.roots.length, a.slots - a.memory.roots.length, [], [], 0⟩
   | .error r => .error (refusalOf r)
 
 /-- The block tree's next step towards the first need that is waiting. -/
@@ -201,18 +227,29 @@ def plan (r : Reserve) : Except Refusal Cada.BlockTree.Step :=
 /-- The grant of block `b`. -/
 def grant? (r : Reserve) (b : Block) : Option Grant := r.grants.find? (·.block = b)
 
-/-- Admits a demand: ids, slots and memory are all checked, and the ids and the
-slots are set aside, before the first kernel call. -/
+/-- Admits a demand: memory, ids and slots are all checked, and the ids and the slots
+are set aside, with those of the blocks it can have to divide, before the first kernel
+call. -/
 def ask (r : Reserve) (needs : List Need) : Except Refusal Reserve :=
+  let splits := splitsFor r.tree (demands (largestFirst needs))
   if r.pending ≠ [] then .error .busy
-  else if r.ids < total Need.ids needs then .error .noIds
-  else if r.slots < total Need.slots needs then .error .noSlots
   else match Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) with
     | .error e => .error (refusalOf e)
-    | .ok _ => .ok { r with
-        ids := r.ids - total Need.ids needs
-        slots := r.slots - total Need.slots needs
-        pending := largestFirst needs }
+    | .ok _ =>
+      if r.ids < total Need.ids needs + 2 * splits then .error .noIds
+      else if r.slots < total Need.slots needs + 2 * splits then .error .noSlots
+      else .ok { r with
+        ids := r.ids - (total Need.ids needs + 2 * splits)
+        slots := r.slots - (total Need.slots needs + 2 * splits)
+        pending := largestFirst needs
+        splits }
+
+/-- The next merge to make while nothing is waiting. -/
+def tidy (r : Reserve) : Except Refusal Step :=
+  if r.pending ≠ [] then .error .busy
+  else match Cada.BlockTree.nextMerge r.tree with
+    | some b => .ok (.merge b)
+    | none => .error .nothingToMerge
 
 /-- The next step in returning block `b`. -/
 def giveBack (r : Reserve) (b : Block) : Except Refusal Step :=
@@ -223,15 +260,30 @@ def giveBack (r : Reserve) (b : Block) : Except Refusal Step :=
     else if r.pending ≠ [] then .error .busy
     else .ok (.reset b)
 
-/-- Applies a planned step of the block tree. -/
+/-- Once nothing is waiting, what was set aside for splits is left again. -/
+def settle (r : Reserve) : Reserve :=
+  if r.pending = [] then
+    { r with ids := r.ids + 2 * r.splits, slots := r.slots + 2 * r.splits, splits := 0 }
+  else r
+
+/-- Applies a planned step of the block tree.  A split uses two of the ids and slots that
+were set aside, and a merge sets the two it ends aside again. -/
 def advance (r : Reserve) (step : Cada.BlockTree.Step) : Except Refusal Reserve :=
   match r.pending, Cada.BlockTree.commit r.tree step with
   | [], _ => .error .nothingPending
   | _, .error e => .error (refusalOf e)
   | n :: rest, .ok tree => match step with
-    | .take b => .ok { r with
-        tree, pending := rest, grants := ⟨b, n.ids, n.slots, false⟩ :: r.grants }
-    | _ => .ok { r with tree }
+    | .take b => .ok (settle { r with
+        tree, pending := rest, grants := ⟨b, n.ids, n.slots, false⟩ :: r.grants })
+    | .split _ => .ok { r with tree, splits := r.splits - 1 }
+    | .merge _ => .ok { r with tree, splits := r.splits + 1 }
+    | .release _ => .error .notPlanned
+
+/-- Joins the two free halves of block `b` while nothing is waiting. -/
+def join (r : Reserve) (b : Block) : Except Refusal Reserve :=
+  match Cada.BlockTree.commit r.tree (.merge b) with
+  | .error e => .error (refusalOf e)
+  | .ok tree => .ok { r with tree, ids := r.ids + 2, slots := r.slots + 2 }
 
 /-- Records that the kernel revoked block `b`. -/
 def markRevoked (r : Reserve) (b : Block) : Reserve :=
@@ -258,13 +310,15 @@ def commit (r : Reserve) (step : Step) : Except Refusal Reserve :=
     | .error e, _ => .error e
     | _, none => .error .notGranted
   | step => match r.plan with
-    | .error e => .error e
     | .ok s => if stepOf s = step then r.advance s else .error .notPlanned
+    | .error e => match step, r.tidy with
+      | .merge b, .ok s => if s = .merge b then r.join b else .error .notPlanned
+      | _, _ => .error e
 
 /-- Drops what is left of an admitted demand, and frees what was set aside for it.
 The blocks already granted stay so. -/
 def giveUp (r : Reserve) : Reserve :=
-  { r with
+  settle { r with
     ids := r.ids + total Need.ids r.pending
     slots := r.slots + total Need.slots r.pending
     pending := [] }
@@ -285,6 +339,9 @@ def exec (r : Reserve) : Request → Reserve × Reply
     | .error e => (r, .refused e)
   | .abort _ => (r, .done)
   | .giveUp => (r.giveUp, .done)
+  | .tidy => match r.tidy with
+    | .ok s => (r, .step s)
+    | .error e => (r, .refused e)
 
 /-- What every reserve that can be reached satisfies. -/
 structure Invariant (r : Reserve) : Prop where
@@ -294,10 +351,15 @@ structure Invariant (r : Reserve) : Prop where
   config : r.tree.config = r.allotment.memory
   /-- What is granted is what is live. -/
   live : r.tree.live.Perm (r.grants.map (·.block))
-  /-- No id is lost or made. -/
-  ids : r.ids + total Grant.ids r.grants + total Need.ids r.pending = r.allotment.ids
+  /-- No id is lost or made: each block of the tree has one. -/
+  ids : r.tree.blocks.length + total Grant.ids r.grants + total Need.ids r.pending +
+    2 * r.splits + r.ids = r.allotment.ids
   /-- No slot is lost or made. -/
-  slots : r.slots + total Grant.slots r.grants + total Need.slots r.pending = r.allotment.slots
+  slots : r.tree.blocks.length + total Grant.slots r.grants + total Need.slots r.pending +
+    2 * r.splits + r.slots = r.allotment.slots
+  /-- What is set aside covers every split that what was admitted can need. -/
+  enough : Cada.BlockTree.splits r.tree (demands r.pending) = .ok r.splits ∨
+    r.pending ≠ [] ∧ r.splits + r.tree.nodes = r.tree.config.maxNodes
   /-- What was admitted fits. -/
   fits : ∃ x, Cada.BlockTree.takeAll r.tree (demands r.pending) = .ok x
 
