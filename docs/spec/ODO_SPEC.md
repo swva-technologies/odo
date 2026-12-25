@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.20`
+**Version:** `0.1.21`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -54,6 +54,7 @@ subvert its own monitor into misusing the authority it holds.
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
 | Messages between Odo's programs | `odo-core-message` | `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message`, `Odo.System.Delivery` | proved and linked |
 | Manifest validator | `odo-core-manifest`; written by `scripts/make_manifest.py` | `Odo.Spec.Manifest`, `Odo.Core.Manifest`, `Odo.Refinement.Manifest`, `Odo.System.Manifest` | proved and linked |
+| Memory grants | — | `Odo.Spec.Grant`, `Odo.Spec.GrantSafety`, `Odo.Spec.GrantReturn`, `Odo.Refinement.Grant` | specified and proved, over Cada's block tree; no code yet |
 | SHA-256 | `odo-core-sha256` | `Odo.Spec.Sha256`, `Odo.Core.Sha256`, `Odo.Refinement.Sha256` | proved and linked |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
@@ -234,7 +235,37 @@ the core and the loops around it, as they are written in Lean, for every message
 the standard allows.  An image is read once, where it lies.  Nothing hashes an
 image at run time yet: that is VM11.7 and VM18.4.
 
-## 7. Assurance
+## 7. Memory grants
+
+`Odo.Spec.Grant` says which domain owns which physical block.  Each domain has a
+reserve, built from its own allotment of memory, kernel object ids and capability
+slots.  The memory is one of Cada's proved block trees over physical addresses, and
+Cada's theorems are applied to it directly.
+
+**Steps.**  A demand is admitted whole or refused whole, before any kernel call.
+Then each change is one step, which is one kernel call: the reserve names the
+step, and commits it only when the kernel has accepted it.  A refused step changes
+nothing (`abort_unchanged`), and an admitted demand can always be finished
+(`admitted_step`, `admitted_finishes`).
+
+**Safety.**  After any calls by any domains, valid or not, no two granted blocks
+share a byte (`grants_disjoint`), and a domain's bytes, ids and slots add up to its
+allotment (`reserve_conserved`).  A call's answer depends on its own domain's
+reserve alone (`grantResult_local`, `run_local`), so one domain's use of memory
+tells another nothing through this interface.
+
+**Return.**  Granted memory is granted again only after the kernel has revoked and
+then reset it (`regrant_after_reset`).  Returning everything restores the reserve
+(`returnAll_restores`).
+
+**Admission.**  A demand that is admitted fits.  While nothing is granted the
+converse holds too: `ask_accepts_iff` says exactly which demands are admitted.  With
+blocks already granted, a refusal is not proved to be necessary.
+
+**The code.**  `tree_runs` proves that calls of Cada's compiled block tree can bring
+it to every memory state a reserve reaches.  No Odo program holds reserves yet.
+
+## 8. Assurance
 
 - Lean: no `sorry`; no axioms beyond `propext`, `Classical.choice`,
   `Quot.sound` (`tests/AxiomAudit.lean`).

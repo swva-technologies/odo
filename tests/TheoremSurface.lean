@@ -755,3 +755,96 @@ example (hs : h.Stands s) (cs : List Call) : (cs.foldl Call.run h).Stands
     (cs.foldl (fun s c => (Heap.exec s c.request).1) s) := run_eq hs cs
 
 end RegionHeapThatRuns
+
+/-! ## Grants -/
+
+section Grants
+open Odo.Spec.Grant
+
+variable {domains : List Allotment} {s : State}
+
+-- After any calls by any domains, no two granted blocks share a byte.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d e i j : Nat} {a b : Grant}
+    (ha : (held (run s reqs) d)[i]? = some a) (hb : (held (run s reqs) e)[j]? = some b)
+    (hne : d ≠ e ∨ i ≠ j) :
+    a.block.offset + 2 ^ a.block.order ≤ b.block.offset ∨
+      b.block.offset + 2 ^ b.block.order ≤ a.block.offset := grants_disjoint h reqs ha hb hne
+
+-- Bytes, ids and slots are neither lost nor made.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {r : Reserve}
+    (hr : (run s reqs)[d]? = some r) : ∃ a, domains[d]? = some a ∧
+      (r.grants.map (2 ^ ·.block.order)).sum + (r.tree.free.map (2 ^ ·.order)).sum =
+        (a.memory.roots.map (2 ^ ·.order)).sum ∧
+      (r.grants.map Grant.ids).sum + (r.pending.map Need.ids).sum + r.ids = a.ids ∧
+      (r.grants.map Grant.slots).sum + (r.pending.map Need.slots).sum + r.slots = a.slots :=
+  reserve_conserved h reqs hr
+
+-- What a call does and answers depends on its own domain's reserve alone.
+example {s t : State} {d : Nat} (h : s[d]? = t[d]?) (req : Request) :
+    (exec s d req).2 = (exec t d req).2 ∧ (exec s d req).1[d]? = (exec t d req).1[d]? ∧
+      ∀ e, d ≠ e → (exec s d req).1[e]? = s[e]? := grantResult_local h req
+example (s : State) (reqs : List (Nat × Request)) (d : Nat) :
+    (run s reqs)[d]? = (run s (reqs.filter (·.1 = d)))[d]? := run_local s reqs d
+
+-- A step the kernel refused, and a refused call, change nothing.
+example (s : State) (d : Nat) (step : Step) : (exec s d (.abort step)).1 = s :=
+  abort_unchanged s d step
+example {d : Nat} {req : Request} {e : Refusal} (h : (exec s d req).2 = .refused e) :
+    (exec s d req).1 = s := refused_unchanged h
+
+-- An admitted demand is never refused later, and can be finished.
+example {r : Reserve} (h : r.Invariant) (hp : r.pending ≠ []) :
+    ∃ step, r.exec .next = (r, .step step) ∧ (r.exec (.commit step)).2 = .done :=
+  Reserve.admitted_step h hp
+example {r : Reserve} (h : r.Invariant) : ∃ steps : List Step,
+    let r' := steps.foldl (fun r step => (r.exec (.commit step)).1) r
+    r'.pending = [] ∧ r'.grants.map (fun g => (⟨g.block.order, g.ids, g.slots⟩ : Need)) =
+      r.pending.reverse ++ r.grants.map (fun g => ⟨g.block.order, g.ids, g.slots⟩) :=
+  Reserve.admitted_finishes h
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) :
+    ∀ r ∈ run s reqs, r.Invariant := (run_invariant (start_spec h).1 reqs).1.each
+
+-- Granted memory is granted again only after its revoke and then its reset.
+example (h : start domains = .ok s) (before : List (Nat × Request)) {d : Nat} {g : Grant}
+    (hg : g ∈ held (run s before) d) (hr : g.revoked = false) (reqs : List (Nat × Request))
+    {e : Nat} {c : Cada.Block}
+    (ht : (exec (run (run s before) reqs) e (.commit (.take c))).2 = .done)
+    (hc : ¬ (c.offset + 2 ^ c.order ≤ g.block.offset ∨
+      g.block.offset + 2 ^ g.block.order ≤ c.offset)) :
+    ∃ a b z, reqs = a ++ (d, .commit (.revoke g.block)) :: b ++
+        (d, .commit (.reset g.block)) :: z ∧
+      (exec (run (run s before) a) d (.commit (.revoke g.block))).2 = .done ∧
+      (exec (run (run s before) (a ++ (d, .commit (.revoke g.block)) :: b)) d
+        (.commit (.reset g.block))).2 = .done := regrant_after_reset h before hg hr reqs ht hc
+
+-- Returning everything restores what the domain can have.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {first r : Reserve}
+    (hf : s[d]? = some first) (hr : (run s reqs)[d]? = some r) : ∃ r',
+    (run s (reqs ++ r.returnAll.map (d, ·)))[d]? = some r' ∧ r'.grants = [] ∧ r'.pending = [] ∧
+      (r'.tree.free.map (2 ^ ·.order)).sum = (first.tree.free.map (2 ^ ·.order)).sum ∧
+      r'.ids = first.ids ∧ r'.slots = first.slots ∧
+      ∀ needs, (∃ x, r'.ask needs = .ok x) ↔ ∃ x, first.ask needs = .ok x :=
+  returnAll_restores h reqs hf hr
+
+-- With nothing granted, a demand is refused only when it has to be.
+example {r : Reserve} (h : r.Invariant) (hg : r.grants = []) (hp : r.pending = [])
+    (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
+      (needs.map Need.ids).sum ≤ r.allotment.ids ∧
+      (needs.map Need.slots).sum ≤ r.allotment.slots ∧
+      (∀ n ∈ needs, r.allotment.memory.minOrder ≤ n.order) ∧
+      ∀ k, ((needs.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum ≤
+        ((r.allotment.memory.roots.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum :=
+  Reserve.ask_accepts_iff h hg hp needs
+
+-- Cada's compiled block tree can hold the memory of every domain.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {r : Reserve}
+    (hr : (run s reqs)[d]? = some r) {smallest count words : UInt64}
+    (memory : Cada.Core.BlockTree.Roots words)
+    (hstart : (Cada.Core.BlockTree.start smallest count words memory).read 0 = 0)
+    (hconfig : Cada.Core.BlockTree.configIn memory.mem smallest count = r.allotment.memory) :
+    ∃ (p : Cada.Core.BlockTree.BlockTree) (calls : List Cada.Core.BlockTree.Call),
+      p.mem = Cada.Core.BlockTree.start smallest count words memory ∧
+      (calls.foldl Cada.Core.BlockTree.Call.run p).state = r.tree :=
+  Refinement.Grant.tree_runs h reqs hr memory hstart hconfig
+
+end Grants

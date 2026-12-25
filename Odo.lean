@@ -15,6 +15,9 @@ import Odo.Spec.Distributor
 import Odo.Spec.Elf
 import Odo.Spec.Exception
 import Odo.Spec.Exit
+import Odo.Spec.Grant
+import Odo.Spec.GrantReturn
+import Odo.Spec.GrantSafety
 import Odo.Spec.GuestMem
 import Odo.Spec.Lanes
 import Odo.Spec.KernelImage
@@ -47,6 +50,7 @@ import Odo.Refinement.Decode
 import Odo.Refinement.Elf
 import Odo.Refinement.Exception
 import Odo.Refinement.Exit
+import Odo.Refinement.Grant
 import Odo.Refinement.KernelImage
 import Odo.Refinement.DeviceTree
 import Odo.Refinement.Manifest
