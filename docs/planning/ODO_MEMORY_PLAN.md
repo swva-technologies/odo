@@ -181,6 +181,10 @@ where Odo keeps it.
 | `take_many(k)` may return fewer than `k` | request tables (MM4.3) |
 | The heap's `free` takes an offset, and cannot tell an old owner from a new one at the same offset | an allocation is an owned value that freeing consumes (MM5.3) |
 | The heap's pages are at least 512 bytes | the region (MM5.2) |
+| A yes from `fits` holds while the blocks are taken largest first and nothing else is taken. Splits, merges and a step the kernel refuses do not change it | run-time admission: the demand it admitted is finished or given up before the reserve admits another (MM6.3) |
+| `plan_merge` changes nothing: make the kernel call, then commit the step. Merging early is optional, and a small request may then need splits again | the manager, between VMs (MM6.4) |
+| `fits`, `plan_merge` and `release_all` can pass over the whole tree or pool, so none is called on a guest exit or an I/O path | the gate over the linked call graph (MM4.5) |
+| `release_all` ends every handle issued before it, but only in a pool whose memory is kept. A process that lost its pool's memory must not accept handles it issued before | the backend, when a client VM goes away (MM4.3); one that restarts takes no old handle (MM4.1) |
 
 ## 5. The rows
 
@@ -218,11 +222,11 @@ Columns and sizes are the WS-VM plan's.
 
 | Row | Work | Needs | Done when | Size |
 |---|---|---|---|---|
-| MM4.1 | The pool in the runtime: storage given at start, owned slots, checked handles | Y2, VM10.1 | compile-fail tests for a double release and a copied slot; a stale handle is refused | M |
+| MM4.1 | The pool in the runtime: storage given at start, owned slots, checked handles | Y2, VM10.1 | compile-fail tests for a double release and a copied slot; a stale handle is refused; a component that restarts refuses every handle issued before | M |
 | MM4.2 | The capability slot table (VM10.2) stands on it | MM4.1, VM10.2 | VM10.2's acceptance holds; no second free-slot search exists in the tree | S |
-| MM4.3 | Request tables sized from the negotiated queue, one per client; a descriptor head already in flight is refused before a slot is taken | MM4.1, VM15.2 | `requestPool_never_exhausted` for queues within the manifest's bound | M |
+| MM4.3 | Request tables sized from the negotiated queue, one per client; a descriptor head already in flight is refused before a slot is taken; when a client VM goes away, its table is emptied in place with Cada's `release_all` | MM4.1, VM15.2 | `requestPool_never_exhausted` for queues within the manifest's bound; a handle issued before the client went away is refused | M |
 | MM4.4 | Contents: a slot is initialised when taken, and a buffer that held one client's data is never handed to another | MM4.3 | by type: a pool's storage names its client | S |
-| MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
+| MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol, and not the pool's `release_all` | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
 
 ### MM5 — The region heap
 
@@ -239,8 +243,8 @@ Columns and sizes are the WS-VM plan's.
 |---|---|---|---|---|
 | MM6.1 | Destroy returns the VM's grants: revoke, reset, commit, one bounded step at a time, resumable by the manager | MM3.4, VM18.6 | a stop at any step resumes to the same final state | M |
 | MM6.2 | Refinement of the return against seLe4n's revoke and reset | MM6.1 | `returnedGrant_unreachable`, used by `destroyedVm_unreachable` | L |
-| MM6.3 | Templates draw from their own reserve | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants | M |
-| MM6.4 | Soak: create, run and destroy at mixed sizes | MM6.3, VM18.10 | bytes, ids, slots and the largest free order all return to their boot values | M |
+| MM6.3 | Templates draw from their own reserve. Cada's `fits` answers `ask` in the code that runs, before the first kernel call and with other VMs' blocks already granted | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants; the code admits exactly what `ask` admits (`takeAll_iff_fits`, `fits_eq`) | M |
+| MM6.4 | Soak: create, run and destroy at mixed sizes. Between VMs the manager makes the merges that Cada's `plan_merge` names, one kernel call each | MM6.3, VM18.10 | bytes, ids, slots and the largest free order all return to their boot values | M |
 
 ### MM7 — Budgets
 
@@ -258,8 +262,8 @@ promises is in its `lean/CadaAudit/Surface.lean`.
 | ID | Need | Where | Needed by |
 |---|---|---|---|
 | Y1 | A Lake library and `no_std` crates that depend on nothing but Lean's core and `Std`, with the specifications and theorem statements | Cada: the library `Cada`; `cada-pool`, `cada-tree`, `cada-heap` | MM1.3 |
-| Y2 | The slot pool core, proved, with its Rust face | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.1 |
-| Y3 | The block tree core, with plan and commit, and `place` | Cada: `Cada.Core.BlockTree`, `cada-tree` | MM3.2 |
+| Y2 | The slot pool core, proved, with its Rust face, and `release_all` | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.1 |
+| Y3 | The block tree core, with plan and commit, `place`, `fits` and `plan_merge` | Cada: `Cada.Core.BlockTree`, `cada-tree` | MM3.2 |
 | Y4 | The region heap as a composition of the two | Cada: `Cada.Core.Heap`, `cada-heap` | MM5.2 |
 | Y5 | 2 MiB frames for guest and native mappings, cleared in bounded units | seLe4n WS-VZ, Odo VM6.11 to VM6.13 | VM12 |
 | Y6 | Disjointness of untypeds at every nesting depth | seLe4n debt rows 24 and 27 | MM3.4 |
