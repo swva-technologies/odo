@@ -48,6 +48,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         "WholeDistributor",
         "Timer",
         "WholeTimer",
+        "VirtioTransport",
+        "WholeVirtioTransport",
+        "Virtqueue",
+        "WholeVirtqueue",
     ];
     // Builds what the generators import as well.
     let targets = cores.map(|core| format!("tests.{core}Vectors"));
@@ -76,6 +80,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "ODO_CORE_SHA256",
         "ODO_CORE_SYSTEM_REGISTER",
         "ODO_CORE_TIMER",
+        "ODO_CORE_VIRTIO_TRANSPORT",
+        "ODO_CORE_VIRTQUEUE",
     ] {
         let declaration = env::var(format!("DEP_{core}_EXTERN"))?;
         println!("cargo::rustc-env={core}_EXTERN={declaration}");

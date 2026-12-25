@@ -26,6 +26,8 @@ mod linked {
     include!(env!("ODO_CORE_SHA256_EXTERN"));
     include!(env!("ODO_CORE_SYSTEM_REGISTER_EXTERN"));
     include!(env!("ODO_CORE_TIMER_EXTERN"));
+    include!(env!("ODO_CORE_VIRTIO_TRANSPORT_EXTERN"));
+    include!(env!("ODO_CORE_VIRTQUEUE_EXTERN"));
 }
 
 /// The words a vector gives, and zeros; a function ignores those it does not
@@ -49,7 +51,7 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 13] = [
+pub(crate) const CORES: [Core; 15] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -297,6 +299,45 @@ pub(crate) const CORES: [Core; 13] = [
         },
         // Reads the control register of a timer whose line is up.
         accepted: [2, 1, 100, 200, 0, 0, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "virtio transport",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/virtiotransport.vectors")),
+        fewest: 79135,
+        call: |function, [a, b, c, d, e, f, g, h, i, ..]| match function {
+            0 => Some(linked::odo_core_transport_place(a, b)),
+            1 => Some(linked::odo_core_transport_read(a, b, c, d, e, f, g, h, i)),
+            2 => Some(linked::odo_core_transport_write(a, b, c, d, e, f)),
+            3 => Some(linked::odo_core_transport_status(a, b, c, d, e)),
+            4 => Some(linked::odo_core_transport_area(a, b, c, d)),
+            5 => Some(linked::odo_core_transport_enable(a, b, c, d)),
+            6 => Some(linked::odo_core_transport_hears(a, b)),
+            7 => Some(linked::odo_core_transport_signal(a, b)),
+            8 => Some(linked::odo_core_transport_renew(a)),
+            9 => Some(linked::odo_core_transport_reset(a)),
+            10 => Some(linked::odo_core_transport_line(a)),
+            _ => None,
+        },
+        // Reads a register that is not there, which every other one comes before.
+        accepted: [0x100, 4, 15, 0, 0, 2, 0, 256, 0, 0, 0],
+    },
+    Core {
+        name: "virtqueue",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/virtqueue.vectors")),
+        fewest: 17351,
+        call: |function, [a, b, c, ..]| match function {
+            0 => Some(linked::odo_core_virtqueue_waiting(a, b, c)),
+            1 => Some(linked::odo_core_virtqueue_check(a, b)),
+            2 => Some(linked::odo_core_virtqueue_admit(a, b, c)),
+            3 => Some(linked::odo_core_virtqueue_mark(a, b)),
+            4 => Some(linked::odo_core_virtqueue_next(a)),
+            5 => Some(linked::odo_core_virtqueue_slot(a, b)),
+            6 => Some(linked::odo_core_virtqueue_advance(a)),
+            7 => Some(linked::odo_core_virtqueue_element(a, b)),
+            _ => None,
+        },
+        // A buffer to write, after another.
+        accepted: [0x7_0003_0000_1000, 0x2_0000_1000, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     },
 ];
 

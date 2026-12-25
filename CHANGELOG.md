@@ -3,6 +3,34 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.29 — Buffers from a virtio queue (WS-VM VM15.2, VM15.8)
+
+- `Odo.Core.Virtqueue` and `odo-core-virtqueue`: how a device takes chains of buffers
+  from a split queue and gives them back.  The guest can rewrite the queue at any moment,
+  so each word is read once and what was read is what is checked and used.
+- `Odo.Refinement.Virtqueue`: `take_eq_spec`, `walk_eq_spec` and `give_eq_spec` prove the
+  answers to be the specification's, whatever each read returned.  `walk_bounded`: a walk
+  reads no more descriptors than the queue has.
+- 17,351 word vectors and 4,004 lines of whole runs, whose memory answers every read
+  afresh, are replayed on the host and on the target.  Checking a descriptor costs 17
+  instructions.  A planted walker that reads a descriptor twice is caught.
+- `Odo.Spec.Virtqueue`: the rings (`take`, `give`), and a queue whose driver published
+  more chains than it holds is refused.
+
+## v0.1.28 — A virtio device's registers (WS-VM VM15.1)
+
+- `Odo.Core.VirtioTransport` and `odo-core-virtio-transport`: the window of registers
+  through which a guest's driver finds a device, agrees features with it and gives it
+  queues.
+- `Odo.Refinement.VirtioTransport`: `transport_eq_spec` proves every effect, register
+  and queue to be the specification's after any run of a driver's writes and the
+  device's own events.  `enabled_is_valid`: a queue the core calls enabled has a size
+  within its limit and lies in the guest's RAM.
+- 79,135 word vectors and 39,492 lines of whole runs are replayed on the host and on
+  the target, where a read costs at most 36 instructions.
+- `Odo.Spec.VirtioTransport`: the configuration's generation is the 32-bit number its
+  register shows, and a queue's three areas have a name, `Queue.areas`.
+
 ## v0.1.27 — Which interrupt a processor is offered, and its physical timer (WS-VM VM13.2, VM13.4)
 
 - `Odo.Core.Distributor` and `odo-core-distributor` choose the interrupt a processor

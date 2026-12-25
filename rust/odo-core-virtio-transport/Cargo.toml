@@ -1,0 +1,19 @@
+[package]
+name = "odo-core-virtio-transport"
+description = "Rust face of the proved core of a virtio device's registers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+# Tells a dependent's build script where the core's declaration is.
+links = "odo_core_virtio_transport"
+
+[dependencies]
+odo-core-decode = { workspace = true }
+odo-core-memory-map = { workspace = true }
+odo-types = { workspace = true }
+odo-untrusted = { workspace = true }
+
+[lints]
+workspace = true

@@ -36,6 +36,8 @@ members = [
     "odo-core-sha256",
     "odo-core-system-register",
     "odo-core-timer",
+    "odo-core-virtio-transport",
+    "odo-core-virtqueue",
     "odo-rt",
     "odo-types",
     "odo-untrusted",
@@ -44,7 +46,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.27"
+version = "0.1.29"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
@@ -67,6 +69,8 @@ odo-core-power = { path = "odo-core-power" }
 odo-core-sha256 = { path = "odo-core-sha256" }
 odo-core-system-register = { path = "odo-core-system-register" }
 odo-core-timer = { path = "odo-core-timer" }
+odo-core-virtio-transport = { path = "odo-core-virtio-transport" }
+odo-core-virtqueue = { path = "odo-core-virtqueue" }
 odo-rt = { path = "odo-rt" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }

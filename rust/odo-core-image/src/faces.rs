@@ -2,7 +2,8 @@
 //! Replays the vectors that go through a core's whole Rust face: the core, and
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
-//! `WholeDeviceTreeVectors`, `WholeDistributorVectors` and `WholeTimerVectors`).
+//! `WholeDeviceTreeVectors`, `WholeDistributorVectors`, `WholeTimerVectors`,
+//! `WholeVirtioTransportVectors` and `WholeVirtqueueVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -17,6 +18,8 @@ use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
 use odo_core_system_register::TimerRegister;
 use odo_core_timer::Timer;
+use odo_core_virtio_transport::{Device, Effect, Transport};
+use odo_core_virtqueue::{Chain, Rings, Virtqueue};
 use odo_types::{Ipa, Untrusted, VcpuId};
 
 use crate::replay::Failure;
@@ -31,7 +34,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 7] = [
+pub(crate) const FACES: [Face; 9] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -60,6 +63,14 @@ pub(crate) const FACES: [Face; 7] = [
         name: "whole timer runs",
         replay: timers,
     },
+    Face {
+        name: "whole virtio transport runs",
+        replay: transports,
+    },
+    Face {
+        name: "whole virtqueue runs",
+        replay: queues,
+    },
 ];
 
 /// The numbers of a line.
@@ -80,6 +91,11 @@ impl Numbers<'_> {
         Some(numbers)
     }
 
+    /// The next one, in fewer bits.
+    fn short<T: TryFrom<u64>>(&mut self) -> Option<T> {
+        self.next()?.try_into().ok()
+    }
+
     /// The next one, as a position or a length.
     fn size(&mut self) -> Option<usize> {
         usize::try_from(self.next()?).ok()
@@ -88,6 +104,17 @@ impl Numbers<'_> {
     /// The next one, as a processor.
     fn processor(&mut self) -> Option<VcpuId> {
         u32::try_from(self.next()?).ok().map(VcpuId::new)
+    }
+
+    /// The next one, as the width of an access in bytes.
+    fn width(&mut self) -> Option<Width> {
+        match self.next()? {
+            1 => Some(Width::Byte),
+            2 => Some(Width::Half),
+            4 => Some(Width::Word),
+            8 => Some(Width::Double),
+            _ => None,
+        }
     }
 
     /// Fills the start of `memory` with the words the line gives, and gives the
@@ -347,13 +374,7 @@ fn distributors() -> Result<usize, Failure> {
         let cpu = line.processor()?;
         if kind == 1 || kind == 2 {
             let offset = Untrusted::new(line.next()?);
-            let width = match line.next()? {
-                1 => Width::Byte,
-                2 => Width::Half,
-                4 => Width::Word,
-                8 => Width::Double,
-                _ => return None,
-            };
+            let width = line.width()?;
             let value = line.next()?;
             return Some(if kind == 1 {
                 guest.read(cpu, offset, width) == Ok(value)
@@ -437,4 +458,230 @@ fn timers() -> Result<usize, Failure> {
         }
         Some(true)
     })
+}
+
+/// Follows each driver's use of a device's registers.
+fn transports() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholevirtiotransport.vectors"));
+    let new = |id, vendor, offered, required, limits| {
+        Transport::<3>::new(Device {
+            id,
+            vendor,
+            offered,
+            required,
+            limits,
+        })
+    };
+    let mut map = MemoryMap::<1>::new();
+    let mut device = new(0, 0, 0, 0, [0; 3]);
+    each(VECTORS, 39492, |line| {
+        match line.next()? {
+            0 => {
+                let [base, size] = line.take()?;
+                map = MemoryMap::new();
+                map.add(Use::Ram, Ipa::new(base), size).ok()?;
+                let mut short = || u32::try_from(line.next()?).ok();
+                let (id, vendor) = (short()?, short()?);
+                let [offered, required] = line.take()?;
+                let mut limits = [0; 3];
+                for limit in &mut limits {
+                    *limit = u32::try_from(line.next()?).ok()?;
+                }
+                device = new(id, vendor, offered, required, limits);
+            }
+            1 => {
+                let offset = Untrusted::new(line.next()?);
+                let width = line.width()?;
+                let value = Untrusted::new(line.next()?);
+                let effect = device.write(&map, offset, width, value);
+                let expected = match line.next()? {
+                    0 => Effect::None,
+                    1 => Effect::Reset,
+                    2 => Effect::Start,
+                    3 => Effect::Notify(line.size()?),
+                    _ => return None,
+                };
+                return Some(effect == expected);
+            }
+            2 => {
+                let offset = Untrusted::new(line.next()?);
+                let width = line.width()?;
+                return Some(device.read(offset, width) == line.next()?);
+            }
+            3 => match line.next()? {
+                0 => device.used_buffer(),
+                1 => device.configuration_changed(),
+                2 => device.broken(),
+                _ => return None,
+            },
+            4 => {
+                let [up, features] = line.take()?;
+                let mut agrees = (u64::from(device.line()), device.features()) == (up, features);
+                for index in 0..3 {
+                    let enabled = line.next()? == 1;
+                    let queue = device.queue(index);
+                    agrees &= queue.is_some() == enabled;
+                    if enabled {
+                        let expected: [u64; 4] = line.take()?;
+                        agrees &= queue.is_some_and(|q| {
+                            let areas = [q.descriptors, q.available, q.used].map(Ipa::raw);
+                            let [table, available, used] = areas;
+                            [q.size.into(), table, available, used] == expected
+                        });
+                    }
+                }
+                return Some(agrees);
+            }
+            _ => return None,
+        }
+        Some(true)
+    })
+}
+
+/// The most descriptors a queue of the vectors has.
+const LARGEST: usize = 128;
+
+/// A guest's memory that answers each read with what the next one of a line did, and
+/// notes whether every access is the one the line gives.
+struct Script {
+    published: u16,
+    /// The place of the available ring that is read, and what it holds.
+    head: (usize, u16),
+    /// Each descriptor's entry, address and detail.
+    descriptors: [(usize, [u64; 2]); LARGEST],
+    count: usize,
+    /// How many descriptors were read, and how many heads.
+    read: (usize, usize),
+    /// The element written and its place, and the index written after it.
+    written: (Option<(usize, u64)>, Option<u16>),
+    agrees: bool,
+}
+
+impl Script {
+    const NOTHING: Self = Self {
+        published: 0,
+        head: (0, 0),
+        descriptors: [(0, [0; 2]); LARGEST],
+        count: 0,
+        read: (0, 0),
+        written: (None, None),
+        agrees: true,
+    };
+}
+
+impl Rings for Script {
+    fn published(&mut self) -> Untrusted<u16> {
+        Untrusted::new(self.published)
+    }
+
+    fn head(&mut self, place: usize) -> Untrusted<u16> {
+        self.read.1 += 1;
+        self.agrees &= self.head.0 == place;
+        Untrusted::new(self.head.1)
+    }
+
+    fn descriptor(&mut self, entry: usize) -> [Untrusted<u64>; 2] {
+        let planned = self.descriptors.get(..self.count).unwrap_or_default();
+        let next = planned.get(self.read.0).copied();
+        self.read.0 += 1;
+        let (expected, words) = next.unwrap_or((usize::MAX, [0; 2]));
+        self.agrees &= expected == entry;
+        words.map(Untrusted::new)
+    }
+
+    fn put(&mut self, place: usize, element: u64) {
+        self.agrees &= self.written == (None, None);
+        self.written.0 = Some((place, element));
+    }
+
+    fn publish(&mut self, index: u16) {
+        self.agrees &= self.written.0.is_some();
+        self.written.1 = Some(index);
+    }
+}
+
+/// Follows each device's use of a queue in hostile memory.
+fn queues() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholevirtqueue.vectors"));
+    let mut map = MemoryMap::<3>::new();
+    let mut queue = Virtqueue::<LARGEST, 2>::new(1).ok_or(Failure::Malformed(0))?;
+    let mut chains = [const { Chain::new() }; 2];
+    let mut rings = Script::NOTHING;
+    each(VECTORS, 4004, |line| {
+        let kind = line.next()?;
+        if kind == 0 {
+            queue = Virtqueue::new(line.short()?)?;
+            chains = [const { Chain::new() }; 2];
+            map = MemoryMap::new();
+            for _ in 0..3 {
+                let used_for = if line.next()? == 0 {
+                    Use::Ram
+                } else {
+                    Use::Rom
+                };
+                let [base, size] = line.take()?;
+                map.add(used_for, Ipa::new(base), size).ok()?;
+            }
+            return Some(true);
+        }
+        let chain = chains.get_mut(line.size()?)?;
+        (rings.read, rings.written, rings.agrees) = ((0, 0), (None, None), true);
+        if kind == 2 {
+            queue.give(&mut rings, chain, line.short()?);
+            let expected = if line.next()? == 0 {
+                (None, None)
+            } else {
+                (Some((line.size()?, line.next()?)), Some(line.short()?))
+            };
+            return Some(rings.agrees && rings.written == expected && !chain.is_held());
+        }
+        rings.published = line.short()?;
+        let place = line.size()?;
+        rings.head = (place, line.short()?);
+        rings.count = line.size()?;
+        for descriptor in rings.descriptors.get_mut(..rings.count)? {
+            *descriptor = (line.size()?, line.take()?);
+        }
+        let answer = queue.take(&map, &mut rings, chain);
+        let heads = usize::from(place < LARGEST);
+        let mut agrees = rings.agrees && rings.read == (rings.count, heads);
+        match line.next()? {
+            0 => agrees &= answer == Ok(false) && !chain.is_held(),
+            1 => {
+                agrees &= answer == Ok(true) && chain.is_held();
+                let mut elements = chain.elements();
+                for _ in 0..line.next()? {
+                    let expected: [u64; 4] = line.take()?;
+                    agrees &= elements.next().is_some_and(|element| {
+                        let buffer = &element.buffer;
+                        let index = u64::try_from(buffer.index()).unwrap_or(u64::MAX);
+                        let writable = element.writable.into();
+                        [index, buffer.offset(), buffer.length(), writable] == expected
+                    });
+                }
+                agrees &= elements.next().is_none();
+            }
+            2 => {
+                let number = line.next()?;
+                agrees &= answer.is_err_and(|refusal| refused(refusal) == number);
+                agrees &= !chain.is_held();
+            }
+            _ => return None,
+        }
+        Some(agrees)
+    })
+}
+
+/// The number of a refused chain's reason.
+const fn refused(refusal: odo_core_virtqueue::Refusal) -> u64 {
+    use odo_core_virtqueue::Refusal;
+    match refusal {
+        Refusal::EntryOutOfRange => 0,
+        Refusal::Cycle => 1,
+        Refusal::Indirect => 2,
+        Refusal::Order => 3,
+        Refusal::OutOfBounds => 4,
+        Refusal::TooLong => 5,
+        Refusal::Overrun => 6,
+    }
 }

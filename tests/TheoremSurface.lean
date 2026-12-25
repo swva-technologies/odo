@@ -388,6 +388,51 @@ example {m : Spec.MemoryMap.Map} {d : Spec.VirtioTransport.Device} {s : Spec.Vir
     s.phase = .live ∧ ∃ q, s.queues[i]? = some q ∧ q.ready = true :=
   Spec.VirtioTransport.notify_only_live h
 
+-- After any run, the linked transport is the specification's, and a queue it calls
+-- enabled is one the device can use.
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (Refinement.MemoryMap.mapOf table)) (hcap : table.length < 65536)
+    (f : Refinement.VirtioTransport.Fixed) (events : List Refinement.VirtioTransport.Event) :
+    let w := (Refinement.VirtioTransport.Words.new f).run table f events
+    let s := Refinement.VirtioTransport.specRun table f (.reset f.device 0) events
+    w.2 = s.2 ∧ (∀ offset width, (w.1.read f offset width).toNat =
+        Spec.VirtioTransport.read f.device s.1 offset.toNat width) ∧
+      w.1.line = s.1.line ∧ w.1 = Refinement.VirtioTransport.wordsOf s.1 :=
+  Refinement.VirtioTransport.transport_eq_spec o hcap f events
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (Refinement.MemoryMap.mapOf table)) (hcap : table.length < 65536)
+    (f : Refinement.VirtioTransport.Fixed) (events : List Refinement.VirtioTransport.Event)
+    {i : Nat} {w : Refinement.VirtioTransport.Slot}
+    (hw : ((Refinement.VirtioTransport.Words.new f).run table f events).1.queues[i]? = some w)
+    (hr : 0x100000000 ≤ w.shape) :
+    ∃ q limit, w = Refinement.VirtioTransport.slotOf q ∧ f.limits[i]? = some limit ∧
+      q.valid (Refinement.MemoryMap.mapOf table) limit.toNat = true :=
+  Refinement.VirtioTransport.enabled_is_valid o hcap f events hw hr
+
+-- The linked walk of a virtqueue is the specification's whatever each read returned, reads
+-- no more descriptors than the queue has, and so takes only sound chains.
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (Refinement.MemoryMap.mapOf table)) (hcap : table.length < 65536)
+    {count : Nat} {size : UInt64} (hs : size.toNat ≤ 64 * count)
+    (words : Refinement.Virtqueue.Words) (head : UInt64) :
+    (Refinement.Virtqueue.walk table count size words head).1 =
+      Spec.Virtqueue.walk (Refinement.MemoryMap.mapOf table) size.toNat
+        (Refinement.Virtqueue.readsOf words) head.toNat :=
+  Refinement.Virtqueue.walk_eq_spec o hcap hs words head
+example (table : List Refinement.MemoryMap.Line) {count : Nat} {size : UInt64}
+    (hs : size.toNat ≤ 64 * count) (words : Refinement.Virtqueue.Words) (head : UInt64) :
+    (Refinement.Virtqueue.walk table count size words head).2 ≤ size.toNat :=
+  (Refinement.Virtqueue.walk_bounded table hs words head).1
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (Refinement.MemoryMap.mapOf table)) (hcap : table.length < 65536)
+    {count : Nat} {p : Spec.Virtqueue.Position} (hs : p.size < 2 ^ 16) (hc : p.size ≤ 64 * count)
+    (published : UInt16) (heads : Nat → UInt16) (words : Refinement.Virtqueue.Words) :
+    (Refinement.Virtqueue.deviceOf p).take table count published heads words =
+      (Spec.Virtqueue.take (Refinement.MemoryMap.mapOf table) p published heads
+        (Refinement.Virtqueue.readsOf words)).map
+          fun (chain, p) => (chain, Refinement.Virtqueue.deviceOf p) :=
+  Refinement.Virtqueue.take_eq_spec o hcap hs hc published heads words
+
 -- An accepted descriptor chain is in bounds, acyclic and no longer than the
 -- queue, whatever each read of guest memory returned.
 example {m : Spec.MemoryMap.Map} (wf : Spec.MemoryMap.WellFormed m) {size : Nat}
