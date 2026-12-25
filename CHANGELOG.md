@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.1.23 — Which interrupt a processor is offered, and its physical timer (WS-VM VM13.2, VM13.4)
+## v0.1.27 — Which interrupt a processor is offered, and its physical timer (WS-VM VM13.2, VM13.4)
 
 - `Odo.Core.Distributor` and `odo-core-distributor` choose the interrupt a processor
   is offered next, and say when an offer it has not acknowledged is taken back.  The
@@ -25,6 +25,34 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - The specification's vectors are kept until their Lean inputs change, by Lake's own
   record of them.  Every build made them again, and so did each of the gates' tests,
   which ran out of their 30 minutes on GitHub.
+
+## v0.1.26 — The memory plan uses Cada's new calls
+
+- The plan names each new call in the row that will use it: `release_all` when a
+  backend's client VM goes away (MM4.3), `fits` for admission at run time (MM6.3) and
+  `plan_merge` for joining returned memory between VMs (MM6.4).
+- §4.6 lists what each asks of its caller and the row that keeps it.  None of the
+  three may be called on a guest exit or an I/O path, and MM4.5's gate now covers
+  the pool's `release_all`.
+
+## v0.1.25 — A demand is refused only when it has to be
+
+- `ask_accepts_iff` now speaks of every reserve with no demand waiting, also one with
+  blocks already granted: `ask` admits a demand exactly when its ids and slots are left
+  and some arrangement of its blocks is free.  It rests on Cada's `fits_ok_iff`, and
+  removes the limit v0.1.21 named.
+- The earlier theorem, for a reserve with nothing granted, is
+  `ask_accepts_iff_counted`: there the arrangement is a count of bytes.
+
+## v0.1.24 — Cada v0.8.0
+
+- The pin moves from Cada's `fc3292a` to `9b0eec2` for Cargo and Lake.  Every theorem
+  Odo cited is still there and no weaker: `tests/TheoremSurface.lean` keeps each
+  statement as it was.
+- That file also pins Cada's new theorems: `fits` says exactly whether a list of
+  blocks can be granted now, a merge named in idle time can be made and loses
+  nothing, and emptying a pool ends every handle issued before.
+- Nothing in Odo uses the new calls yet.
 
 ## v0.1.22 — Granted blocks are disjoint untypeds (WS-MM MM2.6)
 

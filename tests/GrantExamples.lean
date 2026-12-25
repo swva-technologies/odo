@@ -55,6 +55,11 @@ def served : List (Nat × Request) := asked ++
 #guard held (after served) 0 = [⟨block 2, 1, 2, false⟩, ⟨⟨0x40000000, 22⟩, 3, 4, false⟩]
 #guard ((after served)[0]?.map fun r => (r.ids, r.slots, r.pending)) = some (6, 14, [])
 
+-- With blocks granted, what still fits is admitted and what does not is refused.
+#guard answer served 0 (.ask [⟨21, 1, 1⟩]) = .done
+#guard answer served 0 (.ask [⟨21, 1, 1⟩, ⟨21, 1, 1⟩]) = .refused .noMemory
+#guard answer served 0 (.ask [⟨22, 1, 1⟩]) = .refused .noMemory
+
 -- A refused call leaves the same step to take, and a stale answer does nothing.
 #guard after (asked ++ [(0, .abort (.split ⟨0x40000000, 23⟩))]) = after asked
 #guard answer served 0 (.commit (.take (block 2))) = .refused .nothingPending
