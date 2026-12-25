@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.1.18 — Which interrupt a processor is offered (WS-VM VM13.2)
+## v0.1.23 — Which interrupt a processor is offered (WS-VM VM13.2)
 
 - `Odo.Core.Distributor` and `odo-core-distributor` choose the interrupt a processor
   is offered next, and say when an offer it has not acknowledged is taken back.  The
