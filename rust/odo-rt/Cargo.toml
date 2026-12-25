@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 odo-core-message = { workspace = true }
+odo-pool = { workspace = true }
 odo-types = { workspace = true }
 sele4n-abi = { workspace = true }
 sele4n-sys = { workspace = true }

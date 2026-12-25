@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.33`
+**Version:** `0.1.34`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -39,6 +39,7 @@ subvert its own monitor into misusing the authority it holds.
 |---|---|---|---|
 | Typed identifiers, errors | `odo-types` | `Odo.Prelude` | present |
 | Component runtime: entry, stop, capability slots, shared memory, event loop, trace | `odo-rt` | none; it decides nothing about a guest | present; no component uses it yet |
+| Slot pools | `odo-pool` | Cada's `Cada.Core.Pool`, `Cada.Refinement.Pool` | proved in Cada and linked; the runtime's capability slots stand on it |
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
 | Guest address map, access resolution and device lookup | `odo-core-memory-map` | `Odo.Spec.MemoryMap`, `Odo.Core.MemoryMap`, `Odo.Refinement.MemoryMap` | proved, linked and measured |
 | Generic timer | `odo-core-timer` | `Odo.Spec.Timer`, `Odo.Core.Timer`, `Odo.Refinement.Timer` | proved, linked and measured |
@@ -321,7 +322,20 @@ cover two granted blocks have disjoint regions, after any calls.
 compiled trees.  That the kernel's untypeds cover the granted blocks is a premise
 (`Covers`), which the boot plan has to show (MM3.4).
 
-## 8. Assurance
+## 8. Slot pools
+
+`odo-pool` is a fixed number of slots over Cada's proved pool, in memory given at the
+start.  Inside a component a held slot is a value with one holder.  Outside it a slot
+is a ticket of two words: the pool's name and Cada's handle.  Any two words may be
+asked about, and a ticket is good only for the holding it was made in.
+
+**The pool's name.**  A handle from Cada counts how often its slot was given back,
+and a component that restarts counts from zero again.  So each pool has a name that no
+other has: 48 bits that number the component's start, then 16 that number its pools.
+That is one comparison in Rust, beside the proof.  Whoever starts a component gives
+each start a new number; until a manager does (VM18.7), that is a registered debt.
+
+## 9. Assurance
 
 - Lean: no `sorry`; no axioms beyond `propext`, `Classical.choice`,
   `Quot.sound` (`tests/AxiomAudit.lean`).

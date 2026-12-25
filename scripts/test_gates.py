@@ -31,6 +31,7 @@ BUILD = ["lake", "build"]
 AUDIT = ["lake", "build", "OdoAudit"]
 MODULES = ["lake", "lean", "tests/ModuleAudit.lean"]
 CARGO_BUILD = ["cargo", "build", "--workspace", "--locked"]
+POOL = ["cargo", "test", "--locked", "-p", "odo-pool"]
 SERVING = ["cargo", "build", "--locked", "-p", "odo-rt", "--example", "serving"]
 MIRI = ["./scripts/check_undefined_behavior.sh"]
 REPLAY = ["cargo", "test", "--locked", "-p", "odo-core-image"]
@@ -210,8 +211,8 @@ def component(body):
 #[allow(clippy::missing_errors_doc)]
 pub fn planted(
     s: Slot<sele4n_sys::cap::Endpoint>,
-    t: &mut SlotTable<sele4n_sys::cap::Endpoint, 4>,
-    n: &mut SlotTable<sele4n_sys::cap::Notification, 4>,
+    t: &mut SlotTable<'_, sele4n_sys::cap::Endpoint>,
+    n: &mut SlotTable<'_, sele4n_sys::cap::Notification>,
     call: fn(Cap<sele4n_sys::cap::Endpoint, sele4n_sys::cap::ReadOnly>),
 ) {{
     {body}
@@ -360,6 +361,11 @@ CASES = [
     ("rust", "a core whose type is not the declared one", CARGO_BUILD,
      edit(CORE, "def decode (esr : UInt64) :", "def decode (esr : UInt64) (_ : UInt64) :"),
      "odo_core_decode is not uint64_t(uint64_t)"),
+    ("rust", "a restarted component that takes a ticket from before", POOL,
+     edit("rust/odo-pool/src/lib.rs",
+          "        if pool != self.name {\n            return Err(OdoError::NotFound);\n        }\n",
+          "        let _ = pool;\n"),
+     "a_component_that_restarts_refuses_every_ticket_from_before ... FAILED"),
     ("rust", "a slot given to a table of another kind", CARGO_BUILD,
      component("let _ = (n.give_back(s), t, call);"),
      "expected `Slot<Notification>`, found `Slot<Endpoint>`"),

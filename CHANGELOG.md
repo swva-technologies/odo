@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.34 — Slot pools over Cada's proved core (WS-MM MM4.1, MM4.2)
+
+- `odo-pool`: a fixed number of slots in memory given at the start.  A held slot is a
+  value that cannot be copied or given back twice.  Its name outside the component is a
+  ticket, which is refused once the slot is given back, in any other pool, and after the
+  component restarts.
+- `odo_rt::slots` stands on it, and its own list of free slots is gone.  A slot table
+  takes its memory and its capacity when it starts, and a slot of another table is
+  refused by its table's name, not by its address.
+- The first of Cada's cores is linked into Odo.  `odo-rt`'s new example `pooling` runs it
+  on the target (Tier 3), and a planted fault checks the restart rule.
+- The slot table's tests no longer run in Miri: they call the linked core now, and the
+  module has no `unsafe` code.
+
 ## v0.1.33 — Each core has its own sum of budgets
 
 - The manifest requires the budgets on each core to fit in that core.  It required all

@@ -50,6 +50,7 @@ def stops_at(tools: pathlib.Path, program: pathlib.Path) -> tuple[str, str]:
 
 EXPECTED = {
     "empty": ("SIGTRAP", "brk #0xd00"),
+    "pooling": ("SIGTRAP", "brk #0xd00"),
     "panicking": ("SIGTRAP", "brk #0xd01"),
     "overflowing": ("SIGSEGV", "just below the image"),
 }

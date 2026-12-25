@@ -1,0 +1,17 @@
+[package]
+name = "odo-pool"
+description = "Fixed-size slot pools over Cada's proved core, with names that end with the pool and the program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+cada-pool = { workspace = true }
+odo-types = { workspace = true }
+odo-untrusted = { workspace = true }
+
+[lints]
+workspace = true

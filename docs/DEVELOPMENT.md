@@ -72,6 +72,10 @@ function with `odo_rt::entry!`, and has a build script that prints
 `cargo::rustc-link-arg-bins=-Tcomponent.ld`.  `rust/odo-rt/examples/` holds the
 smallest ones, and `serving.rs` there traces its start and then serves calls.
 
+State whose size is fixed at the start goes in an `odo_pool::Pool`, or an
+`odo_rt::slots::SlotTable` for capabilities.  `pooling.rs` in the examples uses both.
+A component makes one `odo_pool::Life`, from the number of its start.
+
 A server implements `odo_rt::events::Handler`.  Whoever creates it mints its
 clients' badges with `Client::badge` and its signals' with `Signals::badge`, and
 makes it passive in the three steps that module describes.
