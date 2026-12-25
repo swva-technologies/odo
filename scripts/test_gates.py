@@ -34,6 +34,7 @@ CARGO_BUILD = ["cargo", "build", "--workspace", "--locked"]
 POOL = ["cargo", "test", "--locked", "-p", "odo-pool"]
 SERVING = ["cargo", "build", "--locked", "-p", "odo-rt", "--example", "serving"]
 MIRI = ["./scripts/check_undefined_behavior.sh"]
+LOADER = ["cargo", "test", "--locked", "-p", "odo-kernel-loader"]
 REPLAY = ["cargo", "test", "--locked", "-p", "odo-core-image"]
 ALLOCATION = ["python3", "scripts/check_no_allocation.py"]
 CENSUS = ["python3", "scripts/check_unsafe_census.py"]
@@ -45,8 +46,9 @@ PRELUDE = "Odo/Prelude.lean"
 TYPES = "rust/odo-types/src/lib.rs"
 CORE = "Odo/Core/Decode.lean"
 START = "rust/odo-rt/src/start.rs"
+LOAD = "rust/odo-kernel-loader/src/lib.rs"
 CADA_HEAP = ".lake/packages/Cada/lean/Cada/Refinement/Heap.lean"
-LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Refinement/Gzip.lean"
+LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Theorems/RoundTrip.lean"
 
 
 def edit(path, old, new):
@@ -348,9 +350,8 @@ CASES = [
      "Odo/Spec/GrantSafety.lean"),
     ("lean", "a cited theorem of Lean-gz's weakened", AUDIT,
      both(editable("LeanGz"),
-          edit(LEAN_GZ_PROOF, "theorem gunzip_keeps : Gzip.Promise gunzipDecoder",
-               "theorem gunzip_keeps (_ : ∀ input : List UInt8, input.length < 2 ^ 20) :\n"
-               "    Gzip.Promise gunzipDecoder")),
+          edit(LEAN_GZ_PROOF, "    (h : bytes.length ≤ capacity) :\n    gunzip capacity",
+               "    (h : bytes.length ≤ capacity) (_ : rest = []) :\n    gunzip capacity")),
      "tests/TheoremSurface.lean"),
     ("lean", "a specification importing the kernel", MODULES,
      planted_module("Odo.Spec.Planted", "SeLe4n.Prelude"),
@@ -526,6 +527,31 @@ CASES = [
     ("rust", "a kernel header read at the wrong word", REPLAY,
      edit("rust/odo-core-kernel-image/src/lib.rs", "[1, 2, 7].map(", "[1, 2, 6].map("),
      "whole kernel placements: Err(DiffersAt("),
+    ("rust", "a kernel whose hash is compared only in part", REPLAY,
+     edit(LOAD, "digest(file).as_ref() != Some(hash)",
+          "digest(file).is_none_or(|ours| ours[..3] != hash[..3])"),
+     "whole kernel loads: Err(DiffersAt("),
+    ("rust", "a gzip member taken for a plain kernel", REPLAY,
+     edit(LOAD, "file.starts_with(&[0x1f, 0x8b])", "file.starts_with(&[0x1f, 0x8b, 9])"),
+     "whole kernel loads: Err(DiffersAt("),
+    ("rust", "too little room for a kernel's first bytes", REPLAY,
+     edit(LOAD, "const PEEK_ROOM: usize = 65_600;", "const PEEK_ROOM: usize = 65;"),
+     "whole kernel loads: Err(DiffersAt("),
+    ("rust", "a short kernel placed by an earlier one's header", REPLAY,
+     edit(LOAD, "if written == limit", "if written <= limit"),
+     "whole kernel loads: Err(DiffersAt("),
+    ("rust", "bytes after a gzip member let through", REPLAY,
+     edit(LOAD, "if consumed == length_of(file)", "if consumed <= length_of(file)"),
+     "whole kernel loads: Err(DiffersAt("),
+    ("rust", "a kernel not placed again by its real length", REPLAY,
+     edit(LOAD, "header, length, beside)?;", "header, length_of(header), beside)?;"),
+     "whole kernel loads: Err(DiffersAt("),
+    ("rust", "a header read past the kernel's end", LOADER,
+     edit(LOAD, ".get(..length)?", ".get(..length.max(HEADER_LENGTH))?"),
+     "a_header_that_the_kernel_does_not_fill_is_refused ... FAILED"),
+    ("rust", "a kernel accepted away from its address", LOADER,
+     edit(LOAD, "layout.kernel)? != start", "layout.kernel)? > start"),
+     "a_kernel_away_from_the_address_its_header_asks_for_is_refused ... FAILED"),
     ("rust", "a device tree whose processors all have the same number", REPLAY,
      edit("Odo/Core/DeviceTree.lean", "else if k == 104 then i\n", "else if k == 104 then 0\n"),
      "device tree: Err(DiffersAt("),

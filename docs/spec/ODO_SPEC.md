@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.38`
+**Version:** `0.1.39`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -45,6 +45,7 @@ subvert its own monitor into misusing the authority it holds.
 | Generic timer | `odo-core-timer` | `Odo.Spec.Timer`, `Odo.Core.Timer`, `Odo.Refinement.Timer` | proved, linked and measured |
 | Power calls (PSCI 1.1, SMCCC 1.1) | `odo-core-power` | `Odo.Spec.Power`, `Odo.Core.Power`, `Odo.Refinement.Power` | proved, linked and measured |
 | Placement of a guest's kernel, initial file system and device tree | `odo-core-kernel-image` | `Odo.Spec.KernelImage`, `Odo.Core.KernelImage`, `Odo.Refinement.KernelImage` | proved and linked |
+| Loading a guest's kernel, plain or gzip | `odo-kernel-loader`, over Lean-gz's decoder | `Odo.Spec.KernelLoad`, `Odo.Refinement.KernelLoad`, `Odo.Refinement.KernelPeek` | its steps are proved in a Lean form, and replayed; no component calls it yet |
 | The guest's board and its device tree | `odo-core-device-tree` | `Odo.Spec.DeviceTree`, `Odo.Spec.Board`, `Odo.Core.DeviceTree`, `Odo.Refinement.DeviceTree` | proved, linked and measured |
 | Interrupt distributor (GICv2) | `odo-core-distributor` | `Odo.Spec.Distributor`, `Odo.Core.Distributor`, `Odo.Refinement.Distributor` | proved, linked and measured |
 | Interrupt delivery (GICv2) | `odo-core-distributor` | `Odo.Spec.Delivery`, `Odo.Core.Distributor`, `Odo.Refinement.Delivery` | proved, linked and measured |
@@ -178,6 +179,25 @@ apart, inside the region and aligned as the protocol wants, and
 to refuse.  A kernel whose header does not say how much memory it needs is
 refused.
 
+**Loading a kernel.**  `Odo.Spec.KernelLoad` takes the kernel's file as the bundle
+holds it, an arm64 `Image` or one inside a gzip member, which an arm64 kernel cannot
+unpack itself (D23).  The file is hashed first, and nothing is read from one whose
+hash is not the manifest's.  A gzip kernel's first 64 bytes are unpacked into a work
+area and say where the kernel goes; it is unpacked there, straight into guest RAM,
+with the region's end as the limit, and all three images are placed again by the
+header and the length that are now in RAM.  A file with bytes after its gzip member
+is refused.  `right_bytes`, `confined`, `frame` and `bounded` in
+`Odo.Refinement.KernelLoad` state what an accepted file leaves in RAM, what any file
+may change, and how much work it may cost.  They are about a Lean form of the steps,
+which applies Lean-gz's, SHA-256's and placement's own theorems.  That the Rust
+makes the same steps in the same order is by review and by replay of 229 whole files.
+
+The first 64 bytes need 65,600 bytes of room, because the decoder writes a match or a
+stored block whole or not at all.  `peek_agrees` proves that no kernel is refused for
+want of it.  With the decoder's own 25,024 bytes that makes the work area 90,624
+bytes, which the caller gives.  After a refusal guest RAM may hold part of a kernel,
+so the guest must not start and its memory must be scrubbed.
+
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors and power calls.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
@@ -281,7 +301,8 @@ cryptography in Odo (D13).  `Odo.Spec.Sha256` is the function of FIPS 180-4 for
 whole bytes.  Its two tables are proved to be the roots of primes the standard
 defines them as, and it gives the hashes NIST publishes.  `sha256_eq_spec` proves
 the core and the loops around it, as they are written in Lean, for every message
-the standard allows.  An image is read once, where it lies.  Nothing hashes an
+the standard allows.  An image is read once, where it lies.  `odo-kernel-loader`
+hashes a guest's kernel before it reads anything else of it.  No component hashes an
 image at run time yet: that is VM11.7 and VM18.4.
 
 ## 7. Memory grants

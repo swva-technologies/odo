@@ -20,6 +20,7 @@ support*) no isolation claim is made.
 | **A compromised backend or driver** | Its device, and one channel per client VM | D10 (it sees only a restricted pool), T5; for a bus-mastering device, D12 | Gap: VM11, VM15; D12 waits for the hardware experiment VM4.9 |
 | **A hostile peer VM** | Itself, and any channel the manifest declares | T2, T6, and T7 for time | Gap: VM9, VM20.  Cache timing between domains stays a documented channel (*Side channels between guests*) |
 | **A malformed manifest** | Every byte the validator reads | The validator accepts exactly the well-formed manifests and is total on arbitrary bytes | `validate_iff_wellFormed`, and 4,205 manifests replayed.  Gap: VM11.7, no initialiser reads one yet.  A manifest that misnames a bus master is not caught (*Which devices master the bus*) |
+| **A malformed or altered guest kernel** | Every byte of the kernel's file, plain or gzip | The file is hashed before anything else is read from it; a file with the right hash is still untrusted input: it can change only its own guest's RAM and the loader's work area, in bounded work | `right_bytes`, `confined`, `bounded`, and 229 files replayed.  Gap: VM18.4, no component loads a kernel yet |
 | **A supply-chain attacker** | Upstream packages, actions and downloads | D17's gate; pins by commit and SHA-256 | `check_dependency_policy.py`; `setup_env.sh` checks each archive's hash before using it; CI actions pinned by SHA |
 
 Out of scope: physical access to the board, its firmware and signed boot, and
@@ -37,6 +38,15 @@ faults in the hardware itself.
   correct.
 - The Rust around each proved core makes the calls the proofs assume, in their
   order.  That is reviewed and tested, not proved.
+- For Lean-gz's decoder (D23), as its hand-back lists: that its specification says what
+  RFC 1951 and RFC 1952 mean, by review and comparison with zlib; the loads and stores in
+  its `Core/Memory.lean`, each one line of C beside a Lean definition; that a C pointer
+  to the caller's memory stands for the model's value; and the `unsafe` call in its Rust
+  face.  It loads and stores eight bytes at any address, so all memory it is given must
+  be normal memory, with the MMU on.  Its stack use and instruction counts are
+  measured, not proved, and it has not run on a real board.
+- Nothing else writes a kernel's file while it is loaded, nor the kernel from then until
+  the guest's first instruction.  VM18.4 must prove this (T8).
 
 ## Design responses
 

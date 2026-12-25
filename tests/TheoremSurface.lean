@@ -1063,6 +1063,80 @@ example (bytes rest : List UInt8) (h : bytes.length ≤ capacity) :
 
 end GzipDecoder
 
+/-! ## Loading a guest's kernel -/
+
+section KernelLoad
+open Odo.Spec.KernelLoad Odo.Refinement.KernelLoad
+open Odo.Spec.KernelImage (Layout)
+
+variable {ram : Region} {hash : List UInt64} {load : Nat → UInt64} {file : List UInt8}
+  {initramfs tree : UInt64} {m : Memory} {l : Layout} {length : Nat}
+
+-- What a caller may hand over: whole pages, whose end is an address, in one slice.
+example (base : ram.base.toNat % 4096 = 0) (size : ram.size.toNat % 4096 = 0)
+    (last : ram.base.toNat + ram.size.toNat < 2 ^ 64) (slice : ram.size.toNat < 2 ^ 63) :
+    Real ram := ⟨base, size, last, slice⟩
+
+-- What a file with the manifest's hash is, and what a kernel of a file is.
+example : HasHash file hash ↔ file.length < 2 ^ 61 ∧
+    (List.range 4).map (Spec.Sha256.digest file).manifestWord = hash := Iff.rfl
+example {kernel : List UInt8} {room : Nat} (gzip : file.take 2 = [0x1f, 0x8b]) :
+    IsKernelOf kernel file room ↔
+      LeanGz.gunzip room file = ⟨kernel.toArray, .ok file.length⟩ := by
+  simp [IsKernelOf, isGzip, gzip]
+example {kernel : List UInt8} {room : Nat} (plain : file.take 2 ≠ [0x1f, 0x8b]) :
+    IsKernelOf kernel file room ↔ kernel = file := by
+  simp [IsKernelOf, isGzip, plain]
+
+-- The steps accept what the specification accepts, and refuse the rest for its reason.
+example (real : Real ram) (hload : Refinement.Sha256.Loads load file) :
+    (run ram hash load file initramfs tree m).answer =
+      match Spec.KernelLoad.load ram hash file initramfs.toNat tree.toNat with
+      | .ok l => .ok (l.layout, l.kernel.length)
+      | .error e => .error e := run_eq_spec real hload
+
+-- 1 and 2.  An accepted file has the manifest's hash, RAM holds the kernel it is, and the
+-- layout is what Linux's boot protocol asks for that kernel.
+example (real : Real ram) (hload : Refinement.Sha256.Loads load file)
+    (h : (run ram hash load file initramfs tree m).answer = .ok (l, length)) :
+    HasHash file hash ∧ ∃ kernel : List UInt8, kernel.length = length ∧
+      IsKernelOf kernel file (ram.size.toNat - l.kernel) ∧
+      (∀ p, p < length →
+        (run ram hash load file initramfs tree m).after.ram (l.kernel + p) = kernel.getD p 0) ∧
+      l.Good ram (headerOf kernel) length initramfs.toNat tree.toNat := right_bytes real hload h
+
+-- 3.  Accepted or refused, only RAM from the kernel's address on changes, the decoder's
+-- 3128 words and the 65,600 bytes for the kernel's first ones.
+example (real : Real ram) (hload : Refinement.Sha256.Loads load file) :
+    let after := (run ram hash load file initramfs tree m).after
+    (∀ p, after.ram p ≠ m.ram p → ∃ l, early ram file initramfs.toNat tree.toNat = .ok l ∧
+      l.kernel ≤ p ∧ p < ram.size.toNat) ∧
+    (∀ i, 3128 ≤ i → after.work i = m.work i) ∧ ∀ p, 65600 ≤ p → after.peek p = m.peek p :=
+  confined real hload
+
+-- 4.  Around an accepted kernel, RAM is as it was.
+example (real : Real ram) (hload : Refinement.Sha256.Loads load file)
+    (h : (run ram hash load file initramfs tree m).answer = .ok (l, length)) {p : Nat}
+    (hp : p < l.kernel ∨ l.kernel + length ≤ p) :
+    (run ram hash load file initramfs tree m).after.ram p = m.ram p := frame real hload h hp
+
+-- 5.  Each of the two decodes is bounded.
+example (real : Real ram) (hload : Refinement.Sha256.Loads load file) :
+    let o := run ram hash load file initramfs tree m
+    o.peekRounds ≤ 1024 * file.length + 4 * 64 + 8192 ∧
+      o.unpackRounds ≤ 1024 * file.length + 4 * ram.size.toNat + 8192 := bounded real hload
+
+-- No kernel that unpacks is refused for want of room for its first bytes, and none moves
+-- when it is placed again.
+example {room : Nat} {kernel : List UInt8} (h : unpack room file = .ok kernel)
+    (hl : 64 ≤ kernel.length) : peek file = .ok (kernel.take 64) :=
+  Refinement.KernelPeek.peek_agrees h hl
+example (initramfs tree : Nat) :
+    Spec.KernelLoad.load ram hash file initramfs tree ≠ .error .moved :=
+  Refinement.KernelPeek.never_moved ram hash file initramfs tree
+
+end KernelLoad
+
 /-! ## Grants -/
 
 section Grants

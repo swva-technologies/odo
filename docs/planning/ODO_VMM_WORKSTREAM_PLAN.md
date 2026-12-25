@@ -425,18 +425,26 @@ closes it. All are zero-`sorry`, zero-`axiom`.
   its proof applying seLe4n's trace non-interference theorem (T2), Cada's
   allocator theorems (the memory plan's §4.5), T5 and the backends' refinement
   theorems (T3). Its only hypotheses are a manifest the validator accepts and
-  the named hardware contracts. *Its native form VM11, whole VM20.*
+  the named hardware contracts. What loading a guest's kernel contributes is
+  `Odo.Refinement.KernelLoad.confined`: whatever the file holds, the loader
+  changes only that VM's region of RAM and its own work area. *Its native form
+  VM11, whole VM20.*
 - **T7. Temporal isolation (Odo over seLe4n).** Each VCPU receives its
   configured budget in every period regardless of what other VMs do,
   inherited from seLe4n's `refill_window_bound`. *VM20.*
 - **T8. Measured start (Odo).** A VM's first instruction runs only after the
-  hash of every image loaded into it equals the manifest's. *VM18.*
+  hash of every image loaded into it equals the manifest's. The hash is of the
+  image's *file*. Where the file is a gzip kernel (D23), guest memory holds what
+  the measured file unpacks to, by a proved decoder, and not the measured bytes.
+  So the theorem has two obligations of the loader: between hashing and
+  unpacking nothing else may write the file, and between unpacking and the first
+  instruction nothing else may write the kernel. *VM18.*
 
 ### 5.3 What is proved, what is checked, what is trusted
 
 | Tier | What | How it is assured |
 |------|------|-------------------|
-| **Proved** | The kernel. The proved cores: syndrome and instruction decode, the device bus's address decode, the guest-memory range translator, the distributor, the PSCI state machine, the system-register emulation table, the virtio-mmio transport, the virtqueue walker, each device's configuration-space machine, the ELF and device-tree codecs, the manifest validator, SHA-256 | Lean theorems (T1–T8). A core allocates nothing and has no `unsafe` |
+| **Proved** | The kernel. The proved cores: syndrome and instruction decode, the device bus's address decode, the guest-memory range translator, the distributor, the PSCI state machine, the system-register emulation table, the virtio-mmio transport, the virtqueue walker, each device's configuration-space machine, the ELF and device-tree codecs, the manifest validator, SHA-256. Lean-gz's gzip decoder (D23) | Lean theorems (T1–T8). A core allocates nothing and has no `unsafe` |
 | **Checked** | The shells: volatile guest-memory copies, register access, syscall stubs, ring memory shared with another domain, the run loops that call cores in order | Small and decision-free by construction (below); one `unsafe` idiom per module with its safety argument; differential tests against the specifications' executable forms; in-tree generators that drive shells and cores with adversarial inputs, with the Lean specification as the oracle (VM20) |
 | **Trusted** | `rustc` and LLVM; Lean's compiler and the C compiler behind it (or, under D2's alternative, the Rust-to-Lean translator); the Lean kernel; the hardware meeting the stage-2 and GIC contracts; the Pi 5 firmware and its signed boot | Stated in `docs/CLAIM_EVIDENCE_INDEX.md`, each with what would falsify it |
 
@@ -469,6 +477,7 @@ Odo/
 │   ├── odo-core-*          the cores' Rust faces (decode, guestmem, vgic,
 │   │                       psci, sysreg, virtio-mmio, virtqueue, manifest,
 │   │                       sha256, …)
+│   ├── odo-kernel-loader   hashes, unpacks and places a guest's kernel
 │   ├── odo-vmm             the monitor: shells and the run loop
 │   ├── odo-virtio-*        device backends
 │   ├── odo-driver-*        native drivers
@@ -776,7 +785,7 @@ From here the tracks have joined: this phase needs VM3, VM9 and VM11.
 | VM12.5 | Exception injection: the guest-visible state of a synchronous exception delivered to the guest's EL1, as a core | VM12.4 | the state matches the architecture's exception-entry rules, by theorem over a specification of them (`vector_eq_spec`, `status_eq_spec`, `syndrome_eq_spec`) | M |
 | VM12.6 | System register emulation (VM3.7) | VM12.4 | `classify_eq_spec`, `view_eq_spec`; a guest reads the identification values the specification lists | M |
 | VM12.7 | PSCI and SMCCC for one VCPU: version, features, system off and reset | VM3.6, VM12.4 | a guest's `SYSTEM_OFF` stops the VM cleanly | M |
-| VM12.8 | The guest image loader: the arm64 `Image` header as a core; placement of kernel, initramfs and device tree | VM12.2 | placements are in guest RAM, aligned and disjoint, by theorem (`place_good`, `layout_eq_spec`) | M |
+| VM12.8 | The guest image loader: the arm64 `Image` header as a core; placement of kernel, initramfs and device tree; the kernel's file hashed, unpacked with Lean-gz's decoder if it is a gzip member (D23), and put in guest RAM (`odo-kernel-loader`) | VM12.2, VM11.9, X15 | placements are in guest RAM, aligned and disjoint, by theorem (`place_good`, `layout_eq_spec`). An accepted file has the manifest's hash, RAM holds the kernel it unpacks to and the layout is right for that kernel (`right_bytes`); only the region and the work area change (`confined`); RAM around an accepted kernel is as it was (`frame`); the work is bounded (`bounded`) | M |
 | VM12.9 | The device tree builder: a core that emits the guest's tree from its manifest row | VM12.8 | the output is structurally well formed by theorem, and passes rpi5_machine's schema check in CI (`read_words`, `words_eq`; `scripts/check_device_tree.py`) | L |
 | VM12.10 | A development console: transmit-only emulation of one UART data register, enabled per VM in the manifest and absent from release manifests | VM12.4 | a bare-metal guest prints through it | S |
 | VM12.11 | Counters: exits by kind, per VCPU, readable by the manager; the measurement harness (instruction counts under rpi5_machine) | VM12.4 | a baseline is recorded for the conformance guests | M |
@@ -861,8 +870,8 @@ a gate with Linux as the guest.
 | VM18.1 | The manager and its protocol: start, pause, resume, reset, shut down, destroy, each authorised by a capability naming one VM | VM17 | a manager capability for VM *a* cannot affect VM *b* | M |
 | VM18.2 | Pause and resume, by suspending and resuming the VCPUs' threads | VM18.1 | a paused guest's virtual time does not advance | S |
 | VM18.3 | The architectural reset state of a VCPU and of each device core, as specifications the cores' reset functions are proved against | VM18.1 | `reset_eq_spec` for each | M |
-| VM18.4 | Measured start (T8): images are hashed in place in guest memory after loading, compared with the manifest, and only then is the VCPU made runnable | VM11.9, VM18.3 | `firstStep_after_measurement`; an image altered in the bundle does not run | M |
-| VM18.5 | Reset: stop, scrub, reload, measure, start | VM18.4 | a guest's `SYSTEM_RESET` returns it to its boot state with no memory surviving | M |
+| VM18.4 | Measured start (T8): the kernel's file is hashed where it lies in the bundle, before it is unpacked or copied (`odo_kernel_loader::load`); the other images are hashed in place in guest memory after loading; each hash is compared with the manifest's, and only then is the VCPU made runnable. The proof discharges T8's two obligations: nothing else can write the kernel's file between hashing and unpacking, nor the kernel in guest memory between unpacking and the first instruction. After any refusal the VM does not start and its memory is scrubbed | VM11.9, VM18.3 | `firstStep_after_measurement`; an image altered in the bundle does not run | M |
+| VM18.5 | Reset: stop, scrub, reload, measure, start. The kernel is hashed and unpacked again from the bundle, never kept from the start before | VM18.4 | a guest's `SYSTEM_RESET` returns it to its boot state with no memory surviving | M |
 | VM18.6 | Destroy: revoke the VM's untyped subtree | VM18.1 | `destroyedVm_unreachable`, from seLe4n's revocation theorems: no capability to the VM's memory remains, and it is zeroed before reuse | M |
 | VM18.7 | Crash containment: a monitor's own fault, or a guest's watchdog, reaches the manager, which applies the manifest's restart policy with a bounded rate and gives each start of a component a number it had in no earlier one (`odo_pool::Life`) | VM18.5 | killing a monitor affects its VM alone; the restart count is bounded per interval | M |
 | VM18.8 | Templates: VMs created at run time from templates and resource pools the manifest declares, with T5 extended by induction over the manager's operations | VM18.6 | `managerPreservesConfinement` | L |
