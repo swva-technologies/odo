@@ -55,8 +55,8 @@ FIRST_PARTY = {
 }
 GIT_SOURCE = re.compile(r"git\+([^?#]+)\?rev=([0-9a-f]{40})(?:#([0-9a-f]{40}))?")
 OPENERS = {
-    "odo-types", "odo-core-decode", "odo-core-exception", "odo-core-memory-map",
-    "odo-core-message", "odo-core-power", "odo-core-system-register",
+    "odo-types", "odo-core-decode", "odo-core-distributor", "odo-core-exception",
+    "odo-core-memory-map", "odo-core-message", "odo-core-power", "odo-core-system-register",
 }
 
 

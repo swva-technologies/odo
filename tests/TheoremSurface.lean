@@ -193,6 +193,20 @@ example (s : Spec.Distributor.Distributor) (cpu value : Nat) (r : Spec.Distribut
     (s.writeRegister cpu value r).get c n = s.get c n :=
   Spec.Distributor.writeRegister_private s cpu value r hr hc hn
 
+-- After any run of writes and events, the linked core's distributor is the
+-- specification's, and every read answers alike.
+example {processors blocks : Nat} (hp : 1 ≤ processors ∧ processors ≤ 8)
+    (hb : 1 ≤ blocks ∧ blocks ≤ 32) (events : List (Nat × Refinement.Distributor.Event))
+    (he : ∀ e ∈ events, Refinement.Distributor.Possible processors e) :
+    let m := events.foldl (fun m e => m.step e.1 e.2)
+      (Refinement.Distributor.Banks.reset processors blocks)
+    let s := events.foldl (fun s e => Refinement.Distributor.specStep s e.1 e.2)
+      (.reset processors (32 * blocks))
+    m.distributor = s ∧ ∀ cpu < processors, ∀ offset, ∀ bytes ∈ ([1, 2, 4, 8] : List UInt64),
+      (m.readAt cpu offset bytes).toNat =
+        s.read cpu offset.toNat (Refinement.Distributor.widthOf bytes) :=
+  Refinement.Distributor.distributor_eq_spec hp hb events he
+
 -- The interrupt offered next is the most urgent one that is enabled and pending.
 example {s : Spec.Distributor.Distributor} {cpu : Nat} {held : List Spec.Delivery.Held} {n : Nat}
     (h : Spec.Delivery.select s cpu held = some n) :

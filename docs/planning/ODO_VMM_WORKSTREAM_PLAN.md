@@ -773,7 +773,7 @@ From here the tracks have joined: this phase needs VM3, VM9 and VM11.
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM13.1 | The distributor core (VM3.3), with state in fixed arrays sized by the manifest's interrupt count | VM12 | `distributor_eq_spec` | L |
+| VM13.1 | The distributor core (VM3.3), with state in fixed arrays sized by the manifest's interrupt count | VM12 | `distributor_eq_spec`, over runs of any length | L |
 | VM13.2 | Delivery: choose what each VCPU should see (VM3.4) and inject it; the kernel's overflow set and maintenance fault (VM9.3, VM9.4) | VM13.1 | `delivery_eq_spec`; a level interrupt lowered before acknowledgement is withdrawn | L |
 | VM13.3 | Software-generated interrupts | VM13.2 | a guest's SGI to itself arrives | S |
 | VM13.4 | The emulated physical timer, on the per-VCPU deadline of VM9.6 | VM3.5, VM13.2 | `deadline_correct` holds of the linked core | M |

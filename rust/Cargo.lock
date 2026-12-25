@@ -24,6 +24,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "odo-core-distributor"
+version = "0.1.21"
+dependencies = [
+ "odo-core-decode",
+ "odo-types",
+ "odo-untrusted",
+]
+
+[[package]]
 name = "odo-core-elf"
 version = "0.1.21"
 
@@ -41,6 +50,7 @@ dependencies = [
  "odo-core-bundle",
  "odo-core-decode",
  "odo-core-device-tree",
+ "odo-core-distributor",
  "odo-core-elf",
  "odo-core-exception",
  "odo-core-kernel-image",

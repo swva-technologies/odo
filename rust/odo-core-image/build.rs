@@ -42,6 +42,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "WholeKernelImage",
         "DeviceTree",
         "WholeDeviceTree",
+        "Distributor",
+        "WholeDistributor",
     ] {
         // Builds what the generator imports as well.
         lake(&root, &["build", &format!("tests.{core}Vectors")])?;
@@ -57,6 +59,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for core in [
         "ODO_CORE_BUNDLE",
         "ODO_CORE_DEVICE_TREE",
+        "ODO_CORE_DISTRIBUTOR",
         "ODO_CORE_ELF",
         "ODO_CORE_EXCEPTION",
         "ODO_CORE_KERNEL_IMAGE",

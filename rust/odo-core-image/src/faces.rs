@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Replays the vectors that go through a core's whole Rust face: the core, and
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
-//! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors` and
-//! `WholeDeviceTreeVectors`).
+//! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
+//! `WholeDeviceTreeVectors` and `WholeDistributorVectors`).
 
 use core::ptr;
 use core::str::Split;
 
 use odo_core_bundle::{Bundle, Kind};
+use odo_core_decode::Width;
 use odo_core_device_tree::{length, write, Guest, LONGEST};
+use odo_core_distributor::Distributor;
 use odo_core_elf::{Permission, Program};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
@@ -27,7 +29,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 5] = [
+pub(crate) const FACES: [Face; 6] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -47,6 +49,10 @@ pub(crate) const FACES: [Face; 5] = [
     Face {
         name: "whole device trees",
         replay: trees,
+    },
+    Face {
+        name: "whole distributor runs",
+        replay: distributors,
     },
 ];
 
@@ -306,5 +312,52 @@ fn trees() -> Result<usize, Failure> {
                 .is_some_and(|bytes| u64::from(u32::from_be_bytes(*bytes)) == word);
         }
         Some(agrees)
+    })
+}
+
+/// Follows each guest's use of its interrupt distributor.
+fn distributors() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholedistributor.vectors"));
+    // Eight processors' own banks and eight shared ones.
+    type Largest = Distributor<16>;
+    let mut guest = Largest::new(1, 32).map_err(|_| Failure::Malformed(0))?;
+    let mut interrupts = 32;
+    each(VECTORS, 14988, |line| {
+        let kind = line.next()?;
+        if kind == 0 {
+            let processors = line.processor()?.raw();
+            interrupts = u32::try_from(line.next()?).ok()?;
+            guest = Largest::new(processors, interrupts).ok()?;
+            return Some(true);
+        }
+        let cpu = line.processor()?;
+        if kind == 1 || kind == 2 {
+            let offset = Untrusted::new(line.next()?);
+            let width = match line.next()? {
+                1 => Width::Byte,
+                2 => Width::Half,
+                4 => Width::Word,
+                8 => Width::Double,
+                _ => return None,
+            };
+            let value = line.next()?;
+            return Some(if kind == 1 {
+                guest.read(cpu, offset, width) == Ok(value)
+            } else {
+                guest
+                    .write(cpu, offset, width, Untrusted::new(value))
+                    .is_ok()
+            });
+        }
+        // An event of an interrupt that is not there is refused, and the reads that
+        // follow show that nothing changed.
+        let interrupt = u32::try_from(line.next()?).ok()?;
+        let event = match kind {
+            3 => guest.set_line(cpu, interrupt, line.next()? == 1),
+            4 => guest.acknowledged(cpu, interrupt, line.processor()?),
+            5 => guest.deactivated(cpu, interrupt),
+            _ => return None,
+        };
+        Some(event.is_ok() == (interrupt < interrupts))
     })
 }
