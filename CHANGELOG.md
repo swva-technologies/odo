@@ -3,6 +3,17 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.30 — Proofs ready for Lean 4.37.1
+
+- seLe4n is moving from Lean 4.28.0 to 4.37.1, and Odo moves with it.  Six modules'
+  proofs are written in forms that both versions accept: `Odo.Spec.{GrantReturn, Manifest}` and
+  `Odo.Refinement.{Delivery, DistributorBits, DistributorRegisters, Sha256}`.  No code
+  that runs changes, and no specification.
+- Two checks that Lean's kernel evaluates (`register_near`, and one in
+  `DistributorRegisters`) are stated with `List.all`, because the newer kernel runs
+  out of memory on the decision of a bounded `∀` over them.
+- `docs/REGISTERED_DEBT.md`: what the move itself still needs.
+
 ## v0.1.29 — Buffers from a virtio queue (WS-VM VM15.2, VM15.8)
 
 - `Odo.Core.Virtqueue` and `odo-core-virtqueue`: how a device takes chains of buffers

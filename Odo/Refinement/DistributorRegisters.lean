@@ -137,12 +137,12 @@ private theorem four_read (cpu b : UInt64) (hc : cpu.toNat < 8) (hb : b = 1 ∨ 
     (four ((1 : UInt64) <<< cpu) &&& Core.Distributor.span b).toNat < 2 ^ (8 * b.toNat) ∧
       ∀ i < b.toNat, lane 8 (four ((1 : UInt64) <<< cpu) &&& Core.Distributor.span b).toNat i =
         2 ^ cpu.toNat := by
-  have key : ∀ c : Fin 8, ∀ b ∈ ([1, 4] : List UInt64),
-      (four ((1 : UInt64) <<< UInt64.ofNat c) &&& Core.Distributor.span b).toNat <
-        2 ^ (8 * b.toNat) ∧
-      ∀ i < b.toNat, lane 8 (four ((1 : UInt64) <<< UInt64.ofNat c) &&&
-        Core.Distributor.span b).toNat i = 2 ^ c.val := by decide +kernel
-  have := key ⟨_, hc⟩ b (by simpa using hb)
+  have key : ((List.range 8).all fun c => ([1, 4] : List UInt64).all fun b =>
+      let w := (four ((1 : UInt64) <<< UInt64.ofNat c) &&& Core.Distributor.span b).toNat
+      decide (w < 2 ^ (8 * b.toNat)) && (List.range b.toNat).all fun i =>
+        lane 8 w i == 2 ^ c) = true := by decide +kernel
+  have := List.all_eq_true.mp (List.all_eq_true.mp key _ (List.mem_range.mpr hc)) b
+    (by simpa using hb)
   simpa using this
 
 /-- The pending interrupts of a block, one bit each. -/

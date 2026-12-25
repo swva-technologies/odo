@@ -442,8 +442,10 @@ theorem reverse_toNat (w : UInt32) : (Core.Sha256.reverse w).toNat =
     show (16 : UInt32).toNat % 32 = 16 from rfl, show (8 : UInt32).toNat % 32 = 8 from rfl]
   generalize w.toNat = n at hw
   have h0 : n * 2 ^ 24 % 2 ^ 32 = 2 ^ 24 * (n % 2 ^ 8) := by omega
-  have h1 : n / 2 ^ 8 * 2 ^ 24 % 2 ^ 32 / 2 ^ 8 = 2 ^ 16 * (n / 2 ^ 8 % 2 ^ 8) := by omega
-  have h2 : n / 2 ^ 16 * 2 ^ 24 % 2 ^ 32 / 2 ^ 16 = 2 ^ 8 * (n / 2 ^ 16 % 2 ^ 8) := by omega
+  have h1 : n / 2 ^ 8 * 2 ^ 24 % 2 ^ 32 / 2 ^ 8 = 2 ^ 16 * (n / 2 ^ 8 % 2 ^ 8) := by
+    rw [show 2 ^ 32 = 2 ^ 8 * 2 ^ 24 from rfl, Nat.mul_mod_mul_right]; omega
+  have h2 : n / 2 ^ 16 * 2 ^ 24 % 2 ^ 32 / 2 ^ 16 = 2 ^ 8 * (n / 2 ^ 16 % 2 ^ 8) := by
+    rw [show 2 ^ 32 = 2 ^ 8 * 2 ^ 24 from rfl, Nat.mul_mod_mul_right]; omega
   have h3 : n / 2 ^ 24 = n / 2 ^ 24 % 2 ^ 8 := by omega
   rw [h0, h1, h2]
   conv => lhs; rw [h3]

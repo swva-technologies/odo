@@ -147,7 +147,7 @@ theorem forwardedAt_testBit {m : Banks} (h : m.Valid) {cpu block i : Nat} (hc : 
   | true =>
     simp only [if_true, Bool.true_and]
     have hpend := hbits i hi
-    simp only at hpend
+    simp -failIfUnchanged only at hpend
     generalize Core.Distributor.pending _ _ _ _ _ _ = pend at *
     generalize m.word (m.bank cpu block) = w at *
     have hready : (pend &&& w 0 &&& (w 3 ^^^ 0xffffffffffffffff)).toNat.testBit i =
@@ -330,7 +330,7 @@ private theorem urgent_eq {s : Distributor} {cpu : Nat} {held : List Held}
     rw [hb, selectBelow_skip 8]
     intro i hi
     have := congrArg (Nat.testBit · i) (congrArg UInt64.toNat (beq_iff_eq.mp hz))
-    simp only at this
+    simp -failIfUnchanged only at this
     rw [UInt64.toNat_and, Nat.testBit_and, shr_testBit _ (by omega), hs, clear_testBit,
       hready i hi, show (0xff : UInt64).toNat = 2 ^ 8 - 1 from rfl,
       Nat.testBit_two_pow_sub_one] at this

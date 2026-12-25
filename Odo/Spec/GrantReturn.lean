@@ -370,7 +370,7 @@ theorem ask_accepts_iff_counted {r : Reserve} (h : r.Invariant) (hg : r.grants =
         obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hx
         rw [hmin]; exact h1 n (hperm.subset hn)
       · rw [hlive, h.config, hbytes]
-        simpa using h2 k
+        exact Nat.le_trans (Nat.le_of_eq (Nat.zero_add _)) (h2 k)
   rw [← fits]
   unfold ask
   rw [if_neg (by simp [hp])]
@@ -487,7 +487,8 @@ theorem returnAll_restores {domains : List Allotment} {s : State} (h : start dom
     have hl : q.tree.live = [] := by simpa [hg] using hq.live
     have := Cada.BlockTree.bytes_conserved hq.tree
     rw [hl, hq.config] at this
-    simpa [Cada.bytes] using this
+    simp only [Cada.bytes, List.map_nil, List.sum_nil, Nat.zero_add] at this
+    exact this
   refine ⟨g, p, ?_, ?_, ?_, fun needs => ?_⟩
   · rw [free i g, free fi fg, a]
   · have h1 := i.ids; have h2 := fi.ids
