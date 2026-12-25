@@ -206,4 +206,66 @@ one latches its rise. -/
 def risen (latch line edge i level : UInt64) : UInt64 :=
   latch ||| (level <<< i &&& edge &&& (line ^^^ 0xffffffffffffffff))
 
+/-! ## Delivery -/
+
+/-- `byte` in each of eight places. -/
+@[inline] def eight (byte : UInt64) : UInt64 := byte * 0x0101010101010101
+
+/-- Which of eight targets go to processor `cpu`: those whose lowest bit is its. -/
+@[inline] def aimed (targets cpu : UInt64) : UInt64 :=
+  let own := (1 : UInt64) <<< cpu
+  occupied ((targets ^^^ eight own) &&& eight (own * 2 - 1)) ^^^ 0xff
+
+/-- Which interrupts of a block are forwarded to processor `cpu`, from those that
+are pending and its bank's words 0, 3 and 9 to 12. -/
+@[export odo_core_distributor_forwarded]
+def forwarded (block pending enabled active targets0 targets1 targets2 targets3 cpu
+    processors : UInt64) : UInt64 :=
+  let ready := pending &&& enabled &&& (active ^^^ 0xffffffffffffffff)
+  if ready == 0 || block == 0 || processors == 1 then ready
+  else
+    ready &&& (aimed targets0 cpu ||| aimed targets1 cpu <<< 8 ||| aimed targets2 cpu <<< 16 |||
+      aimed targets3 cpu <<< 24)
+
+/-- The better of `best` and interrupt `first + i`, if `ready` has its bit. -/
+@[inline] def pick (ready priorities first i best : UInt64) : UInt64 :=
+  let key := (priorities >>> (8 * i) &&& 0xff) * 1024 + (first + i)
+  if ready >>> i &&& 1 == 1 && key < best then key else best
+
+/-- The most urgent interrupt so far, after the eight from `first`, which must be a
+multiple of 8.  An interrupt is written as its priority times 1024 and its number,
+so the smaller is the more urgent; all ones is none.  `forwarded` and `held` have a
+bit for each interrupt of the block, and `priorities` are those of the eight. -/
+@[export odo_core_distributor_urgent]
+def urgent (forwarded held priorities first best : UInt64) : UInt64 :=
+  let ready := (forwarded &&& (held ^^^ 0xffffffffffffffff)) >>> (first &&& 31)
+  if ready &&& 0xff == 0 then best
+  else
+    let best := pick ready priorities first 0 best
+    let best := pick ready priorities first 1 best
+    let best := pick ready priorities first 2 best
+    let best := pick ready priorities first 3 best
+    let best := pick ready priorities first 4 best
+    let best := pick ready priorities first 5 best
+    let best := pick ready priorities first 6 best
+    pick ready priorities first 7 best
+
+/-- Who sent software-generated interrupt `n`, the lowest of several, from the word
+of the bank its senders are in. -/
+@[export odo_core_distributor_sender]
+def sender (senders n processors : UInt64) : UInt64 :=
+  let who := senders >>> (8 * (n &&& 7)) &&& everyone processors
+  let one := who &&& (0 - who)
+  (if one &&& 0xaa == 0 then 0 else 1) + (if one &&& 0xcc == 0 then 0 else 2) +
+    (if one &&& 0xf0 == 0 then 0 else 4)
+
+/-- Whether an offer of interrupt `n` that the guest has not acknowledged must be
+taken back, 1 or 0.  `forwarded` has a bit for each interrupt of its block, and
+`priorities` and `senders` are the words that hold its priority and senders. -/
+@[export odo_core_distributor_stale]
+def stale (n source priority forwarded priorities senders : UInt64) : UInt64 :=
+  let i := 8 * (n &&& 7)
+  if forwarded >>> (n &&& 31) &&& 1 == 1 && priorities >>> i &&& 0xff == priority &&
+    (16 ≤ n || source < 8 && senders >>> (i + source) &&& 1 == 1) then 0 else 1
+
 end Odo.Core.Distributor

@@ -7,13 +7,15 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
+import Odo.Spec.Delivery
 import Odo.Spec.Distributor
 
 /-!
 # Whole interrupt distributor vectors
 
 Prints runs of accesses and events, and what the specification's distributor
-reads, for `rust/odo-core-image`.  This file does not import the core.  A line is
+reads, offers and takes back, for `rust/odo-core-image`.  This file does not import
+the core.  A line is
 decimal numbers, the first of which says what the rest are:
 
 | First | Rest |
@@ -24,9 +26,11 @@ decimal numbers, the first of which says what the rest are:
 | 3 | a processor, an interrupt and its line's level |
 | 4 | a processor, the interrupt it acknowledges and who sent that |
 | 5 | a processor and the interrupt it deactivates |
+| 6 | a processor, and 1 with the next offer's interrupt, sender and priority, or 0 |
+| 7 | a processor, how far back it got an offer it holds, and if that is taken back |
 -/
 
-open Odo.Spec.Decode Odo.Spec.Distributor
+open Odo.Spec.Decode Odo.Spec.Delivery Odo.Spec.Distributor
 
 /-- Prints a line. -/
 def say (numbers : List Nat) : IO Unit :=
@@ -56,6 +60,37 @@ def readAll (d : Distributor) (cpu : Nat) : IO Unit := do
       read d cpu (0x400 + 32 * block + 4 * four) .word
       read d cpu (0x800 + 32 * block + 4 * four) .word
 
+/-- The same distributor, held as a table.  Each step wraps the state in one more
+function, and a long chain of them is slow to read. -/
+def settled (d : Distributor) : Distributor :=
+  let own := (Array.range d.processors).map fun b => (Array.range 32).map (d.irq b)
+  let shared := (Array.range d.lines).map (d.irq 0)
+  { d with irq := fun b n =>
+      if n < 32 then ((own.getD b #[]).getD n (Irq.reset n))
+      else shared.getD n (Irq.reset n) }
+
+/-- `cpu` is offered interrupts until it holds six or there is none, and what it holds
+unacknowledged is taken back where it must be.  Answers what it then holds, newest
+first. -/
+def deliver (d : Distributor) (cpu : Nat) (held : List Held) : IO (List Held) := do
+  let mut kept : List Held := []
+  let mut place := held.length
+  for h in held.reverse do
+    place := place - 1
+    let back := stale d cpu { h with progress := .pending }
+    say [7, cpu, place, back.toNat]
+    unless back do kept := h :: kept
+  for _ in List.range (6 - kept.length) do
+    match select d cpu kept with
+    | none =>
+      say [6, cpu, 0]
+      break
+    | some n =>
+      let h := offer d cpu n
+      say [6, cpu, 1, h.number, h.source, h.priority]
+      kept := h :: kept
+  return kept
+
 /-- Offsets worth a write, each with a number below 1024 mixed in. -/
 def offsets (r : Nat) : List Nat :=
   let few := r % 16 * 4
@@ -70,8 +105,23 @@ def main : IO Unit := do
     say [0, processors, lines]
     let mut d := Distributor.reset processors lines
     readAll d 0
-    for _ in List.range 6 do
-      for _ in List.range 60 do
+    let mut held : List (List Held) := List.replicate processors []
+    for round in List.range 6 do
+      if round % 2 = 1 then
+        -- What a guest does when it starts: everything is on, and goes somewhere.
+        let mut writes := [(0, 1)]
+        for block in List.range (lines / 32) do
+          writes := (0x100 + 4 * block, 2 ^ 32 - 1) :: writes
+          for four in List.range 8 do
+            seed := seed * 6364136223846793005 + 1442695040888963407
+            let drawn := (seed >>> 32).toNat
+            writes := (0x400 + 32 * block + 4 * four, drawn &&& 0xf0f0f0f0) ::
+              (0x800 + 32 * block + 4 * four, drawn ||| 0x01020408) :: writes
+        for (offset, value) in writes do
+          say [2, 0, offset, 4, value]
+          d := d.write 0 offset .word value
+      for step in List.range 60 do
+        if step % 10 = 0 then d := settled d
         let mut drawn : List Nat := []
         for _ in List.range 5 do
           seed := seed * 6364136223846793005 + 1442695040888963407
@@ -102,5 +152,7 @@ def main : IO Unit := do
           d := d.write cpu offset width value
           read d cpu offset width
           read d (e % processors) (offset / 4 * 4) .word
+        if f % 4 = 0 then
+          held := held.set cpu (← deliver d cpu (held.getD cpu []))
       for cpu in List.range processors do
         if cpu < 3 then readAll d cpu

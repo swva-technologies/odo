@@ -3,6 +3,29 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.27 — Which interrupt a processor is offered, and its physical timer (WS-VM VM13.2, VM13.4)
+
+- `Odo.Core.Distributor` and `odo-core-distributor` choose the interrupt a processor
+  is offered next, and say when an offer it has not acknowledged is taken back.  The
+  kernel's half, which puts offers in list registers, waits for the monitor.
+- `Odo.Refinement.Delivery`: `delivery_eq_spec` proves both to be the
+  specification's answers after any run of writes and events, whatever the processor
+  holds.  `Odo.Spec.Delivery.lowered_is_withdrawn` states that a level-sensitive
+  interrupt whose line drops before it is acknowledged is taken back.
+- 94,172 word vectors and 18,344 lines of whole runs are replayed on the host and on
+  the target, where choosing among 256 interrupts costs 495 instructions.  A budget
+  now holds it to 640.
+- `Odo.Core.Timer`, `Odo.Refinement.Timer` and `odo-core-timer`: the physical timer
+  a guest's processor sees, which the monitor emulates.  `timer_eq_spec` proves its
+  registers, interrupt line and deadline over any run of writes.
+- `deadline_correct`: the linked core's line is up at the deadline it gives and at no
+  tick before.  Waking the processor then waits for the kernel's deadline (VM9.6).
+- 11,092 word vectors and 6,086 lines of whole runs are replayed on the host and on
+  the target, where a read costs 13 instructions.
+- The specification's vectors are kept until their Lean inputs change, by Lake's own
+  record of them.  Every build made them again, and so did each of the gates' tests,
+  which ran out of their 30 minutes on GitHub.
+
 ## v0.1.26 — The memory plan uses Cada's new calls
 
 - The plan names each new call in the row that will use it: `release_all` when a

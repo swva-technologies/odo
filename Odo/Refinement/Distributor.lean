@@ -325,17 +325,14 @@ private theorem specStep_processors (s : Distributor) (cpu : Nat) (e : Event) :
     · next r _ => cases r <;> rfl
   | _ => rfl
 
-/-- **The face's distributor is the specification's.**  After reset and any run of
-writes and events, by any of the guest's processors, the memory the face keeps
-stands for the distributor the specification reaches by the same run, and every
-read of every register, at any offset and width, answers alike. -/
-theorem distributor_eq_spec {processors blocks : Nat} (hp : 1 ≤ processors ∧ processors ≤ 8)
+/-- The memory the face keeps, after any run, stands for the specification's
+distributor after the same run. -/
+theorem run_eq {processors blocks : Nat} (hp : 1 ≤ processors ∧ processors ≤ 8)
     (hb : 1 ≤ blocks ∧ blocks ≤ 32) (events : List (Nat × Event))
     (he : ∀ e ∈ events, Possible processors e) :
     let m := events.foldl (fun m e => m.step e.1 e.2) (Banks.reset processors blocks)
-    let s := events.foldl (fun s e => specStep s e.1 e.2) (.reset processors (32 * blocks))
-    m.distributor = s ∧ ∀ cpu < processors, ∀ offset, ∀ bytes ∈ accessBytes,
-      (m.readAt cpu offset bytes).toNat = s.read cpu offset.toNat (widthOf bytes) := by
+    m.Valid ∧ m.processors = processors ∧ m.distributor =
+      events.foldl (fun s e => specStep s e.1 e.2) (.reset processors (32 * blocks)) := by
   have run : ∀ (events : List (Nat × Event)) (m : Banks) (s : Distributor), m.Valid →
       m.processors = processors → m.distributor = s → (∀ e ∈ events, Possible processors e) →
       let m := events.foldl (fun m e => m.step e.1 e.2) m
@@ -352,7 +349,20 @@ theorem distributor_eq_spec {processors blocks : Nat} (hp : 1 ≤ processors ∧
         rw [hd, specStep_processors]
       exact this.trans hm
   obtain ⟨hv, hs⟩ := reset_eq hp hb
-  obtain ⟨h, hm, hd⟩ := run events _ _ hv rfl hs he
+  exact run events _ _ hv rfl hs he
+
+/-- **The face's distributor is the specification's.**  After reset and any run of
+writes and events, by any of the guest's processors, the memory the face keeps
+stands for the distributor the specification reaches by the same run, and every
+read of every register, at any offset and width, answers alike. -/
+theorem distributor_eq_spec {processors blocks : Nat} (hp : 1 ≤ processors ∧ processors ≤ 8)
+    (hb : 1 ≤ blocks ∧ blocks ≤ 32) (events : List (Nat × Event))
+    (he : ∀ e ∈ events, Possible processors e) :
+    let m := events.foldl (fun m e => m.step e.1 e.2) (Banks.reset processors blocks)
+    let s := events.foldl (fun s e => specStep s e.1 e.2) (.reset processors (32 * blocks))
+    m.distributor = s ∧ ∀ cpu < processors, ∀ offset, ∀ bytes ∈ accessBytes,
+      (m.readAt cpu offset bytes).toNat = s.read cpu offset.toNat (widthOf bytes) := by
+  obtain ⟨h, hm, hd⟩ := run_eq hp hb events he
   refine ⟨hd, fun cpu hc offset bytes hbytes => ?_⟩
   rw [← hd]
   exact read_eq h (Nat.lt_of_lt_of_eq hc hm.symm) offset hbytes

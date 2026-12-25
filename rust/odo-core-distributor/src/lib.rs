@@ -4,13 +4,17 @@
 //!
 //! A guest's interrupt controller is a `GICv2`.  [`Distributor`] is the half of it
 //! that every processor shares: which interrupts are enabled, pending and active,
-//! how urgent each is and where it goes.  Interrupts are kept 32 to a bank of
+//! how urgent each is and where it goes.  It also says which interrupt a processor
+//! is to be offered next, as an [`Offer`], and which offer is to be taken back; the
+//! other half, which shows offers to the guest, is hardware.  Interrupts are kept 32 to a bank of
 //! words, in an array whose size the caller fixes, so an access changes one word.
 //!
 //! `Odo.Refinement.Distributor` states the calls each function here makes, as
 //! `readAt`, `writeAt`, `lineTo`, `acknowledge` and `deactivate`, and proves that
-//! they do what `Odo.Spec.Distributor` says.  `odo-core-image` replays whole runs
-//! of accesses and events through this face.
+//! they do what `Odo.Spec.Distributor` says.  `Odo.Refinement.Delivery` does the same
+//! for offers, as `offerNext` and `staleAt`, and `Odo.Spec.Delivery`.
+//! `odo-core-image` replays whole runs of accesses, events and offers through this
+//! face.
 
 #![no_std]
 
@@ -34,12 +38,28 @@ const IMPLEMENTER: u64 = 0x43b;
 type Bank = [u64; 13];
 
 /// Where a bank keeps who is latched pending, whose line is up, who is active,
-/// who is edge-triggered and the first of who sent what.
+/// who is edge-triggered, the first of how urgent each is and the first of who sent
+/// what.
 const LATCH: usize = 1;
 const LINE: usize = 2;
 const ACTIVE: usize = 3;
 const EDGE: usize = 4;
+const PRIORITIES: usize = 5;
 const SENDERS: usize = 9;
+
+/// No interrupt, as the core writes it.
+const NOTHING: u64 = u64::MAX;
+
+/// An interrupt that a processor is offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// The interrupt.
+    pub interrupt: u32,
+    /// Who sent it, if it is below 16; processor 0 for the rest.
+    pub source: VcpuId,
+    /// How urgent it is: 0 is the most.
+    pub priority: u8,
+}
 
 /// The interrupt distributor of one guest, in `BANKS` banks of 32 interrupts: one
 /// for each processor's own 32, and one for each 32 that they share.
@@ -234,6 +254,113 @@ impl<const BANKS: usize> Distributor<BANKS> {
         Ok(())
     }
 
+    /// What processor `cpu` is to be offered next, if anything: the most urgent
+    /// interrupt that is not among those it holds, the lowest number among equals.
+    /// It holds an offer until it deactivates the interrupt or the offer is
+    /// taken back.
+    ///
+    /// # Errors
+    ///
+    /// [`OdoError::InvalidRange`] if there is no such processor.
+    pub fn next_offer(&self, cpu: VcpuId, held: &[Offer]) -> Result<Option<Offer>, OdoError> {
+        let cpu = self.processor(cpu)?;
+        let mut best = NOTHING;
+        for block in 0..self.blocks {
+            let Some(bank) = self.bank(cpu, block) else {
+                continue;
+            };
+            let forwarded = self.forwarded(cpu, block, bank);
+            if forwarded == 0 {
+                continue;
+            }
+            let mut holding = 0;
+            for offer in held {
+                if u64::from(offer.interrupt / TO_A_BANK) == block {
+                    let i = u64::from(offer.interrupt % TO_A_BANK);
+                    holding = linked::odo_core_distributor_put(holding, i, 1);
+                }
+            }
+            let first = block * u64::from(TO_A_BANK);
+            for (first, priorities) in (first..).step_by(8).zip(&bank[PRIORITIES..SENDERS]) {
+                best = linked::odo_core_distributor_urgent(
+                    forwarded,
+                    holding,
+                    *priorities,
+                    first,
+                    best,
+                );
+            }
+        }
+        if best == NOTHING {
+            return Ok(None);
+        }
+        let interrupt = best % 1024;
+        let source = if interrupt < 16 {
+            let word = if interrupt < 8 { SENDERS } else { SENDERS + 1 };
+            let senders = self.bank(cpu, 0).and_then(|bank| bank.get(word).copied());
+            let senders = senders.unwrap_or(0);
+            linked::odo_core_distributor_sender(senders, interrupt, self.processors)
+        } else {
+            0
+        };
+        Ok(Some(Offer {
+            interrupt: u32::try_from(interrupt).map_err(|_| OdoError::InvalidRange)?,
+            source: VcpuId::new(u32::try_from(source).map_err(|_| OdoError::InvalidRange)?),
+            priority: u8::try_from(best / 1024).map_err(|_| OdoError::InvalidRange)?,
+        }))
+    }
+
+    /// Whether an offer that processor `cpu` holds and has not acknowledged must be
+    /// taken back, because it would no longer be made.  A line that dropped is the
+    /// usual reason.
+    ///
+    /// # Errors
+    ///
+    /// [`OdoError::InvalidRange`] if there is no such processor.
+    pub fn takes_back(&self, cpu: VcpuId, offer: &Offer) -> Result<bool, OdoError> {
+        let cpu = self.processor(cpu)?;
+        let block = u64::from(offer.interrupt / TO_A_BANK);
+        let Some(bank) = self.bank(cpu, block) else {
+            return Ok(true);
+        };
+        let [_, _, _, _, _, p0, p1, p2, p3, s0, s1, s2, s3] = *bank;
+        let (priorities, senders) = match offer.interrupt % TO_A_BANK / 8 {
+            0 => (p0, s0),
+            1 => (p1, s1),
+            2 => (p2, s2),
+            _ => (p3, s3),
+        };
+        Ok(linked::odo_core_distributor_stale(
+            offer.interrupt.into(),
+            offer.source.raw().into(),
+            offer.priority.into(),
+            self.forwarded(cpu, block, bank),
+            priorities,
+            senders,
+        ) == 1)
+    }
+
+    /// Which interrupts of a block, whose bank is `bank`, go to processor `cpu` now.
+    fn forwarded(&self, cpu: u64, block: u64, bank: &Bank) -> u64 {
+        let [enabled, latch, line, active, edge, _, _, _, _, t0, t1, t2, t3] = *bank;
+        if !self.enabled || enabled == 0 {
+            return 0;
+        }
+        let pending = linked::odo_core_distributor_pending(block, latch, line, edge, t0, t1);
+        linked::odo_core_distributor_forwarded(
+            block,
+            pending,
+            enabled,
+            active,
+            t0,
+            t1,
+            t2,
+            t3,
+            cpu,
+            self.processors,
+        )
+    }
+
     /// A processor that exists.
     fn processor(&self, cpu: VcpuId) -> Result<u64, OdoError> {
         let cpu = u64::from(cpu.raw());
@@ -372,6 +499,44 @@ mod tests {
     }
 
     #[test]
+    fn the_most_urgent_is_offered_and_a_dropped_line_withdraws_it() {
+        let mut d = two();
+        write(&mut d, FIRST, 0, 1);
+        // Interrupts 40 and 41, both to the second processor, and 41 the more urgent.
+        write(&mut d, FIRST, 0x104, 3 << 8);
+        write(&mut d, FIRST, 0x828, 0x0202);
+        write(&mut d, FIRST, 0x428, 0x40_80);
+        d.set_line(FIRST, 40, true).unwrap();
+        d.set_line(FIRST, 41, true).unwrap();
+        assert_eq!(d.next_offer(FIRST, &[]), Ok(None));
+        let first = d.next_offer(SECOND, &[]).unwrap().unwrap();
+        assert_eq!((first.interrupt, first.priority), (41, 0x40));
+        let second = d.next_offer(SECOND, &[first]).unwrap().unwrap();
+        assert_eq!((second.interrupt, second.priority), (40, 0x80));
+        assert_eq!(d.next_offer(SECOND, &[first, second]), Ok(None));
+        assert_eq!(d.takes_back(SECOND, &first), Ok(false));
+        d.set_line(FIRST, 41, false).unwrap();
+        assert_eq!(d.takes_back(SECOND, &first), Ok(true));
+        assert_eq!(d.takes_back(SECOND, &second), Ok(false));
+    }
+
+    #[test]
+    fn senders_of_one_interrupt_are_offered_one_at_a_time() {
+        let mut d = two();
+        write(&mut d, FIRST, 0, 1);
+        write(&mut d, FIRST, 0xf00, 2 << 16 | 9);
+        write(&mut d, SECOND, 0xf00, 2 << 16 | 9);
+        for sender in [FIRST, SECOND] {
+            let offer = d.next_offer(SECOND, &[]).unwrap().unwrap();
+            assert_eq!((offer.interrupt, offer.source), (9, sender));
+            d.acknowledged(SECOND, 9, sender).unwrap();
+            assert_eq!(d.next_offer(SECOND, &[]), Ok(None));
+            d.deactivated(SECOND, 9).unwrap();
+        }
+        assert_eq!(d.next_offer(SECOND, &[]), Ok(None));
+    }
+
+    #[test]
     fn who_and_what_is_not_there_is_refused() {
         let mut d = two();
         let other = VcpuId::new(2);
@@ -382,5 +547,13 @@ mod tests {
         assert!(d.set_line(FIRST, 64, true).is_err());
         assert!(d.acknowledged(other, 40, FIRST).is_err());
         assert!(d.deactivated(FIRST, u32::MAX).is_err());
+        assert!(d.next_offer(other, &[]).is_err());
+        let offer = Offer {
+            interrupt: 64,
+            source: FIRST,
+            priority: 0,
+        };
+        assert!(d.takes_back(other, &offer).is_err());
+        assert_eq!(d.takes_back(FIRST, &offer), Ok(true));
     }
 }

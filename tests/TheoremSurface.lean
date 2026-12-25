@@ -227,6 +227,37 @@ example {s : Spec.Distributor.Distributor} {c d n : Nat} (hn : 32 ≤ n)
     (hc : Spec.Delivery.forwards s c n = true) (hd : Spec.Delivery.forwards s d n = true) :
     c = d := Spec.Delivery.shared_goes_to_one hn hc hd
 
+-- After any run, the linked core offers and withdraws what the specification does.
+example {processors blocks : Nat} (hp : 1 ≤ processors ∧ processors ≤ 8)
+    (hb : 1 ≤ blocks ∧ blocks ≤ 32) (events : List (Nat × Refinement.Distributor.Event))
+    (he : ∀ e ∈ events, Refinement.Distributor.Possible processors e) {cpu : Nat}
+    (hc : cpu < processors) (held : List Spec.Delivery.Held) :
+    let m := events.foldl (fun m e => m.step e.1 e.2)
+      (Refinement.Distributor.Banks.reset processors blocks)
+    let s := events.foldl (fun s e => Refinement.Distributor.specStep s e.1 e.2)
+      (.reset processors (32 * blocks))
+    m.offerNext cpu held = (Spec.Delivery.select s cpu held).map (Spec.Delivery.offer s cpu) ∧
+      ∀ h : Spec.Delivery.Held, h.source < 2 ^ 64 ∧ h.priority < 2 ^ 64 →
+        m.staleAt cpu h = Spec.Delivery.stale s cpu h :=
+  Refinement.Distributor.delivery_eq_spec hp hb events he hc held
+
+-- A level interrupt whose line drops before it is acknowledged is withdrawn.
+example {s : Spec.Distributor.Distributor} {cpu : Nat} {h : Spec.Delivery.Held}
+    (hp : h.progress = .pending) (hs : Spec.Distributor.isSgi h.number = false)
+    (hn : h.number < s.lines) (hl : (s.get cpu h.number).latch = false)
+    (he : (s.get cpu h.number).edge = false) :
+    Spec.Delivery.stale (s.setLine cpu h.number false) cpu h = true :=
+  Spec.Delivery.lowered_is_withdrawn hp hs hn hl he
+
+-- After any run of writes, the linked timer's line is up at its deadline and at no tick
+-- before, and is never up if it has none.
+example (offset : UInt64) (writes : List Refinement.Timer.Write) (now : UInt64) :
+    let w := Refinement.Timer.Words.run offset writes
+    (∀ d, w.delay now offset = some d → w.line (now + d) offset = true ∧
+      ∀ k < d, w.line (now + k) offset = false) ∧
+    (w.delay now offset = none → ∀ system, w.line system offset = false) :=
+  Refinement.Timer.deadline_correct offset writes now
+
 -- At most one rule covers a system register encoding.
 example {e : Spec.SystemRegister.Encoding} {i j : Nat} (hi : i < Spec.SystemRegister.rules.length)
     (hj : j < Spec.SystemRegister.rules.length)

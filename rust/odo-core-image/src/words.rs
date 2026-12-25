@@ -25,6 +25,7 @@ mod linked {
     include!(env!("ODO_CORE_POWER_EXTERN"));
     include!(env!("ODO_CORE_SHA256_EXTERN"));
     include!(env!("ODO_CORE_SYSTEM_REGISTER_EXTERN"));
+    include!(env!("ODO_CORE_TIMER_EXTERN"));
 }
 
 /// The words a vector gives, and zeros; a function ignores those it does not
@@ -48,7 +49,7 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 12] = [
+pub(crate) const CORES: [Core; 13] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -247,8 +248,8 @@ pub(crate) const CORES: [Core; 12] = [
     Core {
         name: "distributor",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/distributor.vectors")),
-        fewest: 58268,
-        call: |function, [a, b, c, d, e, f, ..]| match function {
+        fewest: 94172,
+        call: |function, [a, b, c, d, e, f, g, h, i, j, ..]| match function {
             0 => Some(linked::odo_core_distributor_register(a, b)),
             1 => Some(linked::odo_core_distributor_write(a, b, c, d)),
             2 => Some(linked::odo_core_distributor_read(a, b, c, d)),
@@ -257,6 +258,12 @@ pub(crate) const CORES: [Core; 12] = [
             5 => Some(linked::odo_core_distributor_put(a, b, c)),
             6 => Some(linked::odo_core_distributor_risen(a, b, c, d, e)),
             7 => Some(linked::odo_core_distributor_type(a, b)),
+            8 => Some(linked::odo_core_distributor_forwarded(
+                a, b, c, d, e, f, g, h, i, j,
+            )),
+            9 => Some(linked::odo_core_distributor_urgent(a, b, c, d, e)),
+            10 => Some(linked::odo_core_distributor_sender(a, b, c)),
+            11 => Some(linked::odo_core_distributor_stale(a, b, c, d, e, f)),
             _ => None,
         },
         // Clears senders of an interrupt, which every other kind comes before.
@@ -273,6 +280,23 @@ pub(crate) const CORES: [Core; 12] = [
             0,
             0,
         ],
+    },
+    Core {
+        name: "timer",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/timer.vectors")),
+        fewest: 11092,
+        call: |function, [a, b, c, d, ..]| match function {
+            0 => Some(linked::odo_core_timer_count(a, b)),
+            1 => Some(linked::odo_core_timer_read(a, b, c, d)),
+            2 => Some(linked::odo_core_timer_control(a)),
+            3 => Some(linked::odo_core_timer_remaining(a, b)),
+            4 => Some(linked::odo_core_timer_line(a, b, c)),
+            5 => Some(linked::odo_core_timer_armed(a)),
+            6 => Some(linked::odo_core_timer_delay(a, b)),
+            _ => None,
+        },
+        // Reads the control register of a timer whose line is up.
+        accepted: [2, 1, 100, 200, 0, 0, 0, 0, 0, 0, 0],
     },
 ];
 

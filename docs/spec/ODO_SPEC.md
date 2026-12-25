@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.26`
+**Version:** `0.1.27`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -41,12 +41,12 @@ subvert its own monitor into misusing the authority it holds.
 | Component runtime: entry, stop, capability slots, shared memory, event loop, trace | `odo-rt` | none; it decides nothing about a guest | present; no component uses it yet |
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
 | Guest address map, access resolution and device lookup | `odo-core-memory-map` | `Odo.Spec.MemoryMap`, `Odo.Core.MemoryMap`, `Odo.Refinement.MemoryMap` | proved, linked and measured |
-| Generic timer | — | `Odo.Spec.Timer` | specification |
+| Generic timer | `odo-core-timer` | `Odo.Spec.Timer`, `Odo.Core.Timer`, `Odo.Refinement.Timer` | proved, linked and measured |
 | Power calls (PSCI 1.1, SMCCC 1.1) | `odo-core-power` | `Odo.Spec.Power`, `Odo.Core.Power`, `Odo.Refinement.Power` | proved, linked and measured |
 | Placement of a guest's kernel, initial file system and device tree | `odo-core-kernel-image` | `Odo.Spec.KernelImage`, `Odo.Core.KernelImage`, `Odo.Refinement.KernelImage` | proved and linked |
 | The guest's board and its device tree | `odo-core-device-tree` | `Odo.Spec.DeviceTree`, `Odo.Spec.Board`, `Odo.Core.DeviceTree`, `Odo.Refinement.DeviceTree` | proved, linked and measured |
 | Interrupt distributor (GICv2) | `odo-core-distributor` | `Odo.Spec.Distributor`, `Odo.Core.Distributor`, `Odo.Refinement.Distributor` | proved, linked and measured |
-| Interrupt delivery (GICv2) | — | `Odo.Spec.Delivery` | specification |
+| Interrupt delivery (GICv2) | `odo-core-distributor` | `Odo.Spec.Delivery`, `Odo.Core.Distributor`, `Odo.Refinement.Delivery` | proved, linked and measured |
 | Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio: transport, split queue, device formats | — | `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
@@ -155,6 +155,11 @@ interrupt reaches a guest through the virtual interrupt interface.
 
 **Time.**  `Odo.Spec.Timer` describes one timer of a virtual CPU.  Its deadline
 is a number of ticks from now, so it stays right when the counter wraps.
+The virtual timer is hardware; the core emulates the physical one.  After any run of
+writes, `timer_eq_spec` states that it answers every register, the interrupt line and
+the deadline as the specification does, and `deadline_correct` that its line is up at
+the deadline and at no tick before.  A read takes 13 instructions.  Setting the
+deadline is the kernel's part.
 
 **Power.**  `Odo.Spec.Power` is the state machine behind `CPU_ON`, `CPU_OFF`,
 `CPU_SUSPEND` and the system calls.  A suspend request is a wait for an
@@ -184,14 +189,21 @@ devices join the tree with the code that emulates them.
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
 machine.  The code keeps 32 interrupts to a bank of 13 words, because a guest
 reads and writes most of their state 32 at a time: an access changes one word,
-and a write that changes four interrupts takes 43 instructions.  Each processor
+and a write that changes four interrupts takes at most 55 instructions.  Each processor
 has a bank of its own and shares the others, in an array fixed at start.
 `distributor_eq_spec` states that after any run of writes, interrupts raised,
 acknowledgements and deactivations, that memory stands for the specification's
 distributor, and every read of every register answers as it does.
 
 `Odo.Spec.Delivery` says which interrupt a processor is offered next
-and which unacknowledged offer is taken back.  The CPU interface is hardware.
+and which unacknowledged offer is taken back.  The code finds what may be offered
+32 interrupts at a time and compares them as one number each, the priority and then
+the interrupt.  `delivery_eq_spec` states that after any run, and whatever the
+processor holds, it offers and takes back what the specification does;
+`lowered_is_withdrawn`, that a level-sensitive interrupt whose line drops before it
+is acknowledged is taken back.  Choosing takes 495 instructions for a guest with 256
+interrupts, two of them waiting.  Putting an offer in a list register, and the CPU
+interface that shows it to the guest, are the kernel's and the hardware's.
 
 **System registers.**  `Odo.Spec.SystemRegister` lists every encoding that has
 an answer; the rest are undefined.  An identification register shows only

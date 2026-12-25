@@ -2,7 +2,7 @@
 //! Replays the vectors that go through a core's whole Rust face: the core, and
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
-//! `WholeDeviceTreeVectors` and `WholeDistributorVectors`).
+//! `WholeDeviceTreeVectors`, `WholeDistributorVectors` and `WholeTimerVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -10,11 +10,13 @@ use core::str::Split;
 use odo_core_bundle::{Bundle, Kind};
 use odo_core_decode::Width;
 use odo_core_device_tree::{length, write, Guest, LONGEST};
-use odo_core_distributor::Distributor;
+use odo_core_distributor::{Distributor, Offer};
 use odo_core_elf::{Permission, Program};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
+use odo_core_system_register::TimerRegister;
+use odo_core_timer::Timer;
 use odo_types::{Ipa, Untrusted, VcpuId};
 
 use crate::replay::Failure;
@@ -29,7 +31,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 6] = [
+pub(crate) const FACES: [Face; 7] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -53,6 +55,10 @@ pub(crate) const FACES: [Face; 6] = [
     Face {
         name: "whole distributor runs",
         replay: distributors,
+    },
+    Face {
+        name: "whole timer runs",
+        replay: timers,
     },
 ];
 
@@ -322,12 +328,20 @@ fn distributors() -> Result<usize, Failure> {
     type Largest = Distributor<16>;
     let mut guest = Largest::new(1, 32).map_err(|_| Failure::Malformed(0))?;
     let mut interrupts = 32;
-    each(VECTORS, 14988, |line| {
+    // What each processor holds, oldest first, and how many.
+    let none = Offer {
+        interrupt: 0,
+        source: VcpuId::new(0),
+        priority: 0,
+    };
+    let mut held = [([none; 6], 0_usize); 8];
+    each(VECTORS, 18344, |line| {
         let kind = line.next()?;
         if kind == 0 {
             let processors = line.processor()?.raw();
             interrupts = u32::try_from(line.next()?).ok()?;
             guest = Largest::new(processors, interrupts).ok()?;
+            held = [([none; 6], 0); 8];
             return Some(true);
         }
         let cpu = line.processor()?;
@@ -349,6 +363,30 @@ fn distributors() -> Result<usize, Failure> {
                     .is_ok()
             });
         }
+        if kind == 6 || kind == 7 {
+            let (offers, count) = held.get_mut(usize::try_from(cpu.raw()).ok()?)?;
+            if kind == 6 {
+                let answer = guest.next_offer(cpu, offers.get(..*count)?).ok()?;
+                if line.next()? == 0 {
+                    return Some(answer.is_none());
+                }
+                let offer = Offer {
+                    interrupt: u32::try_from(line.next()?).ok()?,
+                    source: line.processor()?,
+                    priority: u8::try_from(line.next()?).ok()?,
+                };
+                *offers.get_mut(*count)? = offer;
+                *count += 1;
+                return Some(answer == Some(offer));
+            }
+            let place = count.checked_sub(line.size()?.checked_add(1)?)?;
+            let back = guest.takes_back(cpu, offers.get(place)?).ok()?;
+            if back {
+                offers.get_mut(place..*count)?.rotate_left(1);
+                *count -= 1;
+            }
+            return Some(back == (line.next()? == 1));
+        }
         // An event of an interrupt that is not there is refused, and the reads that
         // follow show that nothing changed.
         let interrupt = u32::try_from(line.next()?).ok()?;
@@ -359,5 +397,44 @@ fn distributors() -> Result<usize, Failure> {
             _ => return None,
         };
         Some(event.is_ok() == (interrupt < interrupts))
+    })
+}
+
+/// Follows each guest's use of its physical timer.
+fn timers() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholetimer.vectors"));
+    const REGISTERS: [TimerRegister; 4] = [
+        TimerRegister::Count,
+        TimerRegister::Remaining,
+        TimerRegister::Control,
+        TimerRegister::Compare,
+    ];
+    let mut timer = Timer::new(0);
+    each(VECTORS, 6086, |line| {
+        match line.next()? {
+            0 => timer = Timer::new(line.next()?),
+            1 => {
+                let register = *REGISTERS.get(line.size()?)?;
+                let value = Untrusted::new(line.next()?);
+                timer.write(register, value, line.next()?);
+            }
+            2 => {
+                let system = line.next()?;
+                let registers = line.take()?;
+                let up = line.next()? == 1;
+                let delay = if line.next()? == 1 {
+                    Some(line.next()?)
+                } else {
+                    None
+                };
+                return Some(
+                    REGISTERS.map(|register| timer.read(register, system)) == registers
+                        && timer.line(system) == up
+                        && timer.delay(system) == delay,
+                );
+            }
+            _ => return None,
+        }
+        Some(true)
     })
 }

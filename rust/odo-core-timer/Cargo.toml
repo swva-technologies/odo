@@ -1,0 +1,17 @@
+[package]
+name = "odo-core-timer"
+description = "Rust face of the proved core of a guest's timer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+# Tells a dependent's build script where the core's declaration is.
+links = "odo_core_timer"
+
+[dependencies]
+odo-core-system-register = { workspace = true }
+odo-untrusted = { workspace = true }
+
+[lints]
+workspace = true
