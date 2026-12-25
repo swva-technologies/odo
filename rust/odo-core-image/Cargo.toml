@@ -12,6 +12,7 @@ publish = false
 odo-core-bundle = { workspace = true }
 odo-core-decode = { workspace = true }
 odo-core-device-tree = { workspace = true }
+odo-core-distributor = { workspace = true }
 odo-core-elf = { workspace = true }
 odo-core-exception = { workspace = true }
 odo-core-kernel-image = { workspace = true }

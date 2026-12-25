@@ -15,6 +15,7 @@ use odo_core_system_register as _;
 mod linked {
     include!(env!("ODO_CORE_BUNDLE_EXTERN"));
     include!(env!("ODO_CORE_DEVICE_TREE_EXTERN"));
+    include!(env!("ODO_CORE_DISTRIBUTOR_EXTERN"));
     include!(env!("ODO_CORE_ELF_EXTERN"));
     include!(env!("ODO_CORE_EXCEPTION_EXTERN"));
     include!(env!("ODO_CORE_KERNEL_IMAGE_EXTERN"));
@@ -47,7 +48,7 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 11] = [
+pub(crate) const CORES: [Core; 12] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -236,6 +237,36 @@ pub(crate) const CORES: [Core; 11] = [
             0x1000_0000,
             0x4200_0000,
             0x4212_3456,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+    },
+    Core {
+        name: "distributor",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/distributor.vectors")),
+        fewest: 58268,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(linked::odo_core_distributor_register(a, b)),
+            1 => Some(linked::odo_core_distributor_write(a, b, c, d)),
+            2 => Some(linked::odo_core_distributor_read(a, b, c, d)),
+            3 => Some(linked::odo_core_distributor_pending(a, b, c, d, e, f)),
+            4 => Some(linked::odo_core_distributor_recipients(a, b, c)),
+            5 => Some(linked::odo_core_distributor_put(a, b, c)),
+            6 => Some(linked::odo_core_distributor_risen(a, b, c, d, e)),
+            7 => Some(linked::odo_core_distributor_type(a, b)),
+            _ => None,
+        },
+        // Clears senders of an interrupt, which every other kind comes before.
+        accepted: [
+            0x0404_0900_000b,
+            0xffff_ffff_ffff,
+            0x0102_0304,
+            8,
+            0,
+            0,
             0,
             0,
             0,
