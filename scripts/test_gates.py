@@ -92,14 +92,17 @@ def outside_crate(tree):
     relock(tree)
 
 
-def optional_dependency(tree):
+def optional_dependency(crate, rev=None):
     """One that Cargo leaves out of the resolved graph: its feature is off."""
-    edit("rust/odo-types/Cargo.toml", "[dependencies]\n",
-         f'[dependencies]\ncada-image = {{ git = "{CADA}", rev = "{CADA_COMMIT}", '
-         "optional = true }\n")(tree)
-    metadata = ["cargo", "metadata", "--format-version", "1", "--no-deps"]
-    saved = subprocess.run(metadata, cwd=tree / "rust", check=True, capture_output=True, text=True)
-    (tree / "saved-metadata.json").write_text(saved.stdout)
+    def change(tree):
+        edit("rust/odo-types/Cargo.toml", "[dependencies]\n",
+             f'[dependencies]\n{crate} = {{ git = "{CADA}", rev = "{rev or CADA_COMMIT}", '
+             "optional = true }\n")(tree)
+        metadata = ["cargo", "metadata", "--format-version", "1", "--no-deps"]
+        saved = subprocess.run(
+            metadata, cwd=tree / "rust", check=True, capture_output=True, text=True)
+        (tree / "saved-metadata.json").write_text(saved.stdout)
+    return change
 
 
 def shell_opens_untrusted(tree):
@@ -231,7 +234,10 @@ CASES = [
     ("hygiene", "another crate of Cada's", SAVED_METADATA,
      cada_crates("cada-tree", "cada-image"), "cada-image: third-party dependency"),
     ("hygiene", "another crate of Cada's, declared and left out of the graph", SAVED_METADATA,
-     optional_dependency, "odo-types: declares a third-party dependency, cada-image"),
+     optional_dependency("cada-image"),
+     "odo-types: declares a third-party dependency, cada-image"),
+    ("hygiene", "Cada's core at another commit, declared and left out of the graph", SAVED_METADATA,
+     optional_dependency("cada-tree", rev="0" * 40), "Cada is not at the one commit allowed"),
     ("hygiene", "Cada's cores at another commit", SAVED_METADATA,
      cada_crates("cada-tree", rev="0" * 40), "Cada is not at the one commit allowed"),
     ("hygiene", "Cargo and Lake pin different Cadas", SAVED_METADATA,
