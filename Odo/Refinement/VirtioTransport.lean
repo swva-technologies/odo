@@ -239,7 +239,7 @@ private theorem low_eq (old : Nat) (h : old < 2 ^ 64) (value : UInt64) :
   have := value.toNat_lt
   simp only [Core.VirtioTransport.low, setHalf, UInt64.toNat_add, UInt64.toNat_mul,
     UInt64.toNat_div, UInt64.toNat_mod, toNat_ofNat h, UInt64.reduceToNat, Bool.false_eq_true,
-    if_false]
+    ite_false]
   omega
 
 private theorem high_eq (old : Nat) (h : old < 2 ^ 64) (value : UInt64) :
@@ -247,12 +247,12 @@ private theorem high_eq (old : Nat) (h : old < 2 ^ 64) (value : UInt64) :
   apply ofNat_toNat
   have := value.toNat_lt
   simp only [Core.VirtioTransport.high, setHalf, UInt64.toNat_add, UInt64.toNat_mul,
-    UInt64.toNat_mod, toNat_ofNat h, UInt64.reduceToNat, if_true]
+    UInt64.toNat_mod, toNat_ofNat h, UInt64.reduceToNat, ite_true]
   omega
 
 private theorem setHalf_lt (old : Nat) (h : old < 2 ^ 64) (b : Bool) (v : Nat) :
     setHalf old b v < 2 ^ 64 := by
-  cases b <;> simp only [setHalf, Bool.false_eq_true, if_false, if_true] <;> omega
+  cases b <;> simp only [setHalf, Bool.false_eq_true, ite_false, ite_true] <;> omega
 
 private theorem pair_low {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) :
     UInt64.ofNat (a + 2 ^ 32 * b) % 0x100000000 = .ofNat a := by
@@ -272,11 +272,11 @@ private theorem pair_position {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) :
 
 private theorem setLow_pair {a b : Nat} (ha : a < 2 ^ 32) (v : Nat) :
     setHalf (a + 2 ^ 32 * b) false v = v % 2 ^ 32 + 2 ^ 32 * b := by
-  simp only [setHalf, Bool.false_eq_true, if_false]; omega
+  simp only [setHalf, Bool.false_eq_true, ite_false]; omega
 
 private theorem setHigh_pair {a b : Nat} (ha : a < 2 ^ 32) (v : Nat) :
     setHalf (a + 2 ^ 32 * b) true v = a + 2 ^ 32 * (v % 2 ^ 32) := by
-  simp only [setHalf, if_true]; omega
+  simp only [setHalf, ite_true]; omega
 
 private theorem ofNat_eq_iff {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     UInt64.ofNat a = .ofNat b ↔ a = b :=
@@ -353,7 +353,7 @@ private theorem area_eq {size limit a r : Nat} (hs : size < 2 ^ 32) (hl : limit 
   by_cases hpow : size &&& (size - 1) = 0
   · have hk : (decide (0 < size) && decide (size ≤ limit) && size &&& (size - 1) == 0) = true := by
       simp [Nat.pos_of_ne_zero hz, Nat.not_lt.mp hlt, hpow]
-    rw [if_neg (by simp [hz, hlt, hpow])]
+    rw [ite_eq_right (by simp [hz, hlt, hpow])]
     simp only [hk, Bool.true_and]
     match i with
     | 0 =>
@@ -396,7 +396,7 @@ private theorem usableArea_eq {table : List Line} (o : Ordered (mapOf table))
     · have hne : (UInt64.ofNat (extent size i).2 != 0) = true := by
         rw [bne_iff_ne]
         exact fun h => (h0.resolve_right (by simp [hk])) ((ofNat_eq_iff hn (by omega)).mp h)
-      simp only [Bool.and_self, if_true, hne, Bool.true_and]
+      simp only [Bool.and_self, ite_true, hne, Bool.true_and]
       exact isSome_eq o hcap a hn
 
 /-- The three areas are usable exactly when the specification's queue is valid. -/
@@ -546,14 +546,14 @@ private theorem writeStatus_eq (d : Device) (f : Fixed) (hd : d = f.device) (s :
   simp only [Core.VirtioTransport.status, lowByte_eq, writeStatus, accepts_eq, h1, h2, h3]
   by_cases hz : value.toNat % 256 = 0
   · simp [hz, statusAnswer]
-  rw [if_neg (by simpa using hz), if_neg hz,
+  rw [ite_eq_right (by simpa using hz), ite_eq_right hz,
     show (UInt64.ofNat p.bits + 128) = .ofNat (p.bits + 128) by rw [UInt64.ofNat_add]; rfl]
   simp only [kf]
   by_cases hf : driverBits value.toNat = p.bits + 128
   · simp [hf, statusAnswer]
-  rw [if_neg (by simpa using hf), if_neg hf]
+  rw [ite_eq_right (by simpa using hf), ite_eq_right hf]
   cases hs : (fl || n)
-  · simp only [Bool.false_eq_true, if_false]
+  · simp only [Bool.false_eq_true, ite_false]
     cases p
     · have := h4 (.inl rfl)
       simp only [Phase.bits, Phase.next, Option.getD_some] at this ⊢
@@ -875,7 +875,7 @@ private theorem status_eq {s : State} {f : Fixed} (h : Fits f s) (value : UInt64
       · simp [Fixed.device, h.count]
       · intro i _ _; simp only [List.getElem_map]; rfl
     simp only [statusAnswer, ht, hq]
-    rw [if_pos (by decide)]
+    rw [ite_eq_left (by decide)]
     refine ⟨Prod.ext ?_ rfl, Nat.zero_lt_succ _, half_lt 0, half_lt 0, half_lt 0, h.generation,
       Nat.mod_lt 0 (by decide), ?_, fun q hm => ?_⟩
     · simp [wordsOf, State.reset, State.status, Phase.bits]
@@ -897,11 +897,11 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
     (wordsOf s).write table f offset width value = (wordsOf r.1, r.2) ∧ Fits f r.1 := by
   by_cases hw : width = .word
   case neg =>
-    simp only [Words.write, place_word offset width hw, Spec.VirtioTransport.write, if_pos hw]
+    simp only [Words.write, place_word offset width hw, Spec.VirtioTransport.write, ite_eq_left hw]
     exact ⟨rfl, h⟩
   subst hw
   generalize hn : offset.toNat = n
-  simp only [Spec.VirtioTransport.write, ne_eq, not_true_eq_false, if_false]
+  simp only [Spec.VirtioTransport.write, ne_eq, not_true_eq_false, ite_false]
   have at_ : ∀ k : Nat, k < 2 ^ 64 → n = k → offset = .ofNat k :=
     fun k _ hk => ofNat_toNat (hn.trans hk)
   have h32 := half_lt value.toNat
@@ -945,7 +945,7 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
         have hr : q.ready.toNat < 2 ^ 32 := by cases q.ready <;> decide
         simp only [put_eq h hq 0x38 value _ false (by simp)]
         split
-        · simp only [slotOf, Bool.false_eq_true, if_false, low_eq _ (pair_lt hq.size hr),
+        · simp only [slotOf, Bool.false_eq_true, ite_false, low_eq _ (pair_lt hq.size hr),
             setLow_pair hq.size]
         · rfl)
       (fun q hq => { hq with size := h32 })
@@ -983,7 +983,7 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
       (fun q hq => by
         simp only [put_eq h hq 0x80 value _ false (by simp)]
         split
-        · simp only [slotOf, Bool.false_eq_true, if_false, low_eq _ hq.descriptors]
+        · simp only [slotOf, Bool.false_eq_true, ite_false, low_eq _ hq.descriptors]
         · rfl)
       (fun q hq => { hq with descriptors := setHalf_lt _ hq.descriptors false _ })
     exact ⟨Prod.ext hw rfl, hf⟩
@@ -994,7 +994,7 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
       (fun q hq => by
         simp only [put_eq h hq 0x84 value _ true (by simp)]
         split
-        · simp only [slotOf, if_true, high_eq _ hq.descriptors]
+        · simp only [slotOf, ite_true, high_eq _ hq.descriptors]
         · rfl)
       (fun q hq => { hq with descriptors := setHalf_lt _ hq.descriptors true _ })
     exact ⟨Prod.ext hw rfl, hf⟩
@@ -1005,7 +1005,7 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
       (fun q hq => by
         simp only [put_eq h hq 0x90 value _ false (by simp)]
         split
-        · simp only [slotOf, Bool.false_eq_true, if_false, low_eq _ hq.available]
+        · simp only [slotOf, Bool.false_eq_true, ite_false, low_eq _ hq.available]
         · rfl)
       (fun q hq => { hq with available := setHalf_lt _ hq.available false _ })
     exact ⟨Prod.ext hw rfl, hf⟩
@@ -1016,7 +1016,7 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
       (fun q hq => by
         simp only [put_eq h hq 0x94 value _ true (by simp)]
         split
-        · simp only [slotOf, if_true, high_eq _ hq.available]
+        · simp only [slotOf, ite_true, high_eq _ hq.available]
         · rfl)
       (fun q hq => { hq with available := setHalf_lt _ hq.available true _ })
     exact ⟨Prod.ext hw rfl, hf⟩
@@ -1027,7 +1027,7 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
       (fun q hq => by
         simp only [put_eq h hq 0xa0 value _ false (by simp)]
         split
-        · simp only [slotOf, Bool.false_eq_true, if_false, low_eq _ hq.used]
+        · simp only [slotOf, Bool.false_eq_true, ite_false, low_eq _ hq.used]
         · rfl)
       (fun q hq => { hq with used := setHalf_lt _ hq.used false _ })
     exact ⟨Prod.ext hw rfl, hf⟩
@@ -1038,7 +1038,7 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
       (fun q hq => by
         simp only [put_eq h hq 0xa4 value _ true (by simp)]
         split
-        · simp only [slotOf, if_true, high_eq _ hq.used]
+        · simp only [slotOf, ite_true, high_eq _ hq.used]
         · rfl)
       (fun q hq => { hq with used := setHalf_lt _ hq.used true _ })
     exact ⟨Prod.ext hw rfl, hf⟩
@@ -1089,11 +1089,11 @@ theorem read_eq {s : State} {f : Fixed} (h : Fits f s) (offset : UInt64) (width 
       Spec.VirtioTransport.read f.device s offset.toNat width := by
   by_cases hw : width = .word
   case neg =>
-    simp only [Words.read, Core.VirtioTransport.read, Spec.VirtioTransport.read, if_pos hw]
+    simp only [Words.read, Core.VirtioTransport.read, Spec.VirtioTransport.read, ite_eq_left hw]
     cases width <;> first | rfl | exact absurd rfl hw
   subst hw
   generalize hn : offset.toNat = n
-  simp only [Spec.VirtioTransport.read, ne_eq, not_true_eq_false, if_false]
+  simp only [Spec.VirtioTransport.read, ne_eq, not_true_eq_false, ite_false]
   have at_ : ∀ k : Nat, k < 2 ^ 64 → n = k → offset = .ofNat k :=
     fun k _ hk => ofNat_toNat (hn.trans hk)
   have hr : (wordsOf s).read f offset .word = Core.VirtioTransport.read offset 4 (wordsOf s).status

@@ -57,20 +57,22 @@ def main : IO Unit := do
   for index in List.range 65536 do
     if index % 97 = 0 || 65500 < index then
       let p : Position := ⟨256, 0, UInt16.ofNat index, 0⟩
-      say 6 [index] (give p 0 0).2.given.toNat
+      say 6 [index] (give p 0 0).2.returned.toNat
   for head in indices do
     for written in ([0, 1, 0x1000, 0x7fffffff, 0x80000000, 0xffffffff] : List UInt32) do
       say 7 [head.toNat, written.toNat] (give ⟨8, 0, 0, 0⟩ head.toNat written).1.element
   -- Who is told.  The core's count of chains stops at 2^16.
-  let counts : List Nat := [0, 1, 2, 3, 7, 8, 0xff, 0x7fff, 0x8000, 0xfffe, 0xffff, 0x10000, 0x10001,
+  let counts : List Nat := [0, 1, 2, 3, 7, 8, 0xff, 0x7fff, 0x8000, 0xfffe, 0xffff, 0x10000,
+    0x10001,
     0x18000, 0x20000]
   for owed in counts do
     say 8 [min owed (2 ^ 16)] (min (give ⟨8, 0, 0, owed⟩ 0 0).2.owed (2 ^ 16))
-    for given in indices do
-      let p : Position := ⟨8, 0, given, owed⟩
-      let near := counts.flatMap fun k => [given - UInt16.ofNat k, given - UInt16.ofNat (k + 1)]
+    for returned in indices do
+      let p : Position := ⟨8, 0, returned, owed⟩
+      let near := counts.flatMap fun k => [returned - UInt16.ofNat k,
+        returned - UInt16.ofNat (k + 1)]
       for asked in indices ++ near do
-        let words := [asked.toNat, given.toNat, min owed (2 ^ 16)]
+        let words := [asked.toNat, returned.toNat, min owed (2 ^ 16)]
         say 9 (0 :: words) (signal p (.flags asked)).1.toNat
         say 9 (1 :: words) (signal p (.index asked)).1.toNat
   -- Descriptors, after every kind of buffer.

@@ -149,7 +149,7 @@ structure Position where
   /-- How many chains it took, modulo 2^16. -/
   taken : UInt16
   /-- How many it gave back, modulo 2^16. -/
-  given : UInt16
+  returned : UInt16
   /-- How many of those it gave back since it last asked whether to interrupt. -/
   owed : Nat
   deriving DecidableEq, Repr
@@ -188,8 +188,8 @@ structure Return where
 
 /-- Gives back the chain that started at `head`, after writing `written` bytes to it. -/
 def give (p : Position) (head : Nat) (written : UInt32) : Return × Position :=
-  (⟨slot p.size p.given, head + 2 ^ 32 * written.toNat, p.given + 1⟩,
-    { p with given := p.given + 1, owed := p.owed + 1 })
+  (⟨slot p.size p.returned, head + 2 ^ 32 * written.toNat, p.returned + 1⟩,
+    { p with returned := p.returned + 1, owed := p.owed + 1 })
 
 /-! ## Who is told, and when
 
@@ -209,7 +209,7 @@ inductive Wish where
 /-- Whether to interrupt the driver for the chains given back since this was last asked. -/
 def signal (p : Position) (wish : Wish) : Bool × Position :=
   (match wish with
-    | .index event => decide ((event - (p.given - .ofNat p.owed)).toNat < p.owed)
+    | .index event => decide ((event - (p.returned - .ofNat p.owed)).toNat < p.owed)
     | .flags word => decide (0 < p.owed) && word &&& 1 == 0,
     { p with owed := 0 })
 
@@ -379,9 +379,9 @@ theorem crosses_iff (old event : UInt16) (moved : Nat) (h : moved < 2 ^ 16) :
 driver named is among those given back since this was last asked, however many they are. -/
 theorem signal_iff (p : Position) (event : UInt16) :
     (signal p (.index event)).1 = true ↔
-      ∃ k < p.owed, p.given - .ofNat p.owed + .ofNat k = event := by
+      ∃ k < p.owed, p.returned - .ofNat p.owed + .ofNat k = event := by
   simp only [signal, decide_eq_true_eq]
-  generalize p.given - .ofNat p.owed = old
+  generalize p.returned - .ofNat p.owed = old
   constructor
   · intro h
     refine ⟨_, h, ?_⟩
@@ -393,9 +393,9 @@ theorem signal_iff (p : Position) (event : UInt16) :
 
 /-- For fewer than 2^16 chains that is the test the virtio standard gives. -/
 theorem signal_eq_crosses (p : Position) (event : UInt16) (h : p.owed < 2 ^ 16) :
-    (signal p (.index event)).1 = crosses event (p.given - .ofNat p.owed) p.given := by
+    (signal p (.index event)).1 = crosses event (p.returned - .ofNat p.owed) p.returned := by
   rw [Bool.eq_iff_iff]
-  have := crosses_iff (p.given - .ofNat p.owed) event p.owed h
+  have := crosses_iff (p.returned - .ofNat p.owed) event p.owed h
   rw [UInt16.sub_add_cancel] at this
   rw [this, signal, decide_eq_true_eq]
 

@@ -59,7 +59,8 @@ def main : IO Unit := do
           (header.set i (header.getD i 0 ^^^ ((1 : UInt64) <<< .ofNat bit)) ++ entries.flatten)
     for i in List.range count do
       let e := entry i
-      for bad in [e.set 0 0, e.set 0 4, e.set 1 (e.getD 1 0 - 0x1000), e.set 1 (e.getD 1 0 + 0x1000),
+      for bad in [e.set 0 0, e.set 0 4, e.set 1 (e.getD 1 0 - 0x1000),
+        e.set 1 (e.getD 1 0 + 0x1000),
           e.set 1 (e.getD 1 0 + 8), e.set 2 0, e.set 2 1, e.set 2 0x1000, e.set 2 0x1001,
           e.set 2 0xffffffffffffffff, e.set 3 1] do
         say 0x4000 (header ++ (entries.set i bad).flatten)

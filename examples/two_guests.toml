@@ -29,7 +29,7 @@ console = { item = 3, file = "console.elf" }
 disk = { item = 4, file = "disk.elf" }
 linux = { item = 5, file = "Image" }
 
-# Budgets and periods are in ticks.  All of them together must fit in one core.
+# Budgets and periods are in ticks.  Those on one core must fit in it.
 [programs]
 clock = { domain = "clock", image = "clock", core = 0, priority = 200, budget = 540, period = 540000 }
 console = { domain = "console", image = "console", core = 0, priority = 50, budget = 5400, period = 540000 }

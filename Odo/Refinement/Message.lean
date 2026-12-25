@@ -89,9 +89,9 @@ theorem accessOk_eq (detail value : UInt64) :
   by_cases e1 : d = 257
   · simp [e1, fits, Spec.Decode.Width.bytes]
   by_cases e2 : d = 258
-  · simp [e2, fits, Spec.Decode.Width.bytes]
+  · simp [e2, fits, Spec.Decode.Width.bytes]; rfl
   by_cases e4 : d = 260
-  · simp [e4, fits, Spec.Decode.Width.bytes]
+  · simp [e4, fits, Spec.Decode.Width.bytes]; rfl
   by_cases e8 : d = 264
   · simp [e8, fits, Spec.Decode.Width.bytes, hv]
   · simp [d1, d2, d4, d8, e1, e2, e4, e8]
@@ -132,10 +132,11 @@ theorem kind_eq_spec (f : Frame) :
   have he' : (w >>> 32 - 1 < 5) ↔ (error? high).isSome = true := by
     rw [← he, decide_eq_true_iff]
   simp only [he']
-  split
-  · unfold Spec.Message.read
+  by_cases hi : i = 4
+  · simp only [hi, ite_true]
+    unfold Spec.Message.read
     by_cases l1 : low = 1
-    · simp only [l1, if_true]
+    · simp only [l1, ite_true]
       unfold accessTest
       cases hd : direction? high with
       | none => simp
@@ -159,6 +160,6 @@ theorem kind_eq_spec (f : Frame) :
     by_cases l5 : low = 5
     · simp [l5, Message.kind]
     · simp [l1, l2, l3, l4, l5]
-  · rfl
+  · simp [hi]
 
 end Odo.Refinement.Message

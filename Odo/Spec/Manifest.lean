@@ -47,8 +47,8 @@ Choices:
   that declare no flow between them therefore have none.  With the kernel's
   four labels at most two domains can be apart in both directions, and a
   manifest that asks for a third is refused as `undeclaredFlow`.
-* **All budgets together fit in one core**, which is what the kernel admits
-  today.  Each core's own share then fits too.
+* **The budgets of each core fit in that core.**  The kernel checks each budget
+  alone and leaves the sum to whoever hands them out.
 * **Guest memory belongs to one machine** (decision D5), because a region has
   one owner and only programs can be given a share.  A program other than the
   machine's monitor sees guest memory only if the region is marked shareable,
@@ -87,7 +87,7 @@ inductive Refusal where
   | placement
   /-- A budget that is empty, exceeds its period, or has too long a period. -/
   | budget
-  /-- The budgets together exceed what the kernel admits. -/
+  /-- The budgets of one core exceed it. -/
   | overcommitted
   /-- Two machines have one monitor, or machines are out of order. -/
   | monitorShared
@@ -321,7 +321,7 @@ gives what it leaves in turn.
 -/
 
 /-- `rest`, if `p` holds. -/
-def need (p : Prop) [Decidable p] (r : Refusal) (rest : Except Refusal Nat) :
+@[macro_inline] def need (p : Prop) [Decidable p] (r : Refusal) (rest : Except Refusal Nat) :
     Except Refusal Nat :=
   if p then rest else .error r
 
@@ -342,7 +342,7 @@ def Manifest.keeper (m : Manifest) (guest owner : UInt64) : Nat :=
     | some k => k.monitor.toNat
   else owner.toNat
 
-/-- The share of one core's time in thousandths, rounded up as the kernel does. -/
+/-- The share of one core's time in thousandths, rounded up. -/
 def Run.share (r : Run) : Nat :=
   if r.period.toNat = 0 then 0
   else (r.budget.toNat * 1000 + r.period.toNat - 1) / r.period.toNat
@@ -413,10 +413,14 @@ def Manifest.pairs (m : Manifest) : List (Domain × Domain × Nat) :=
 def image (lowest : Nat) (i : Image) : Except Refusal Nat :=
   need (i.item.toNat < 256 ∧ lowest ≤ i.item.toNat) .imageItem <| .ok (i.item.toNat + 1)
 
-/-- What something is given to run with, after `used` thousandths. -/
+/-- The thousandths of a core given out, in `used`, which has 16 bits for each. -/
+def usedOn (used core : Nat) : Nat := used / 65536 ^ core % 65536
+
+/-- What something is given to run with, after what `used` says of every core. -/
 def run (used : Nat) (r : Run) : Except Refusal Nat :=
   need r.Placed .placement <| need r.Budgeted .budget <|
-  need (used + r.share ≤ 1000) .overcommitted <| .ok (used + r.share)
+  need (usedOn used r.core.toNat + r.share ≤ 1000) .overcommitted <|
+  .ok (used + r.share * 65536 ^ r.core.toNat)
 
 /-- One program. -/
 def Manifest.program (m : Manifest) (used : Nat) (p : Program) : Except Refusal Nat :=
@@ -521,8 +525,10 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
   monitorsOnce : m.machines.Pairwise fun a b => a.monitor.toNat < b.monitor.toNat
   /-- Every virtual CPU has a machine and can run. -/
   vcpus : ∀ v ∈ m.vcpus, v.machine.toNat < m.machines.length ∧ v.run.Placed ∧ v.run.Budgeted
-  /-- The kernel admits all the budgets. -/
-  admitted : (m.programs.map (·.run.share)).sum + (m.vcpus.map (·.run.share)).sum ≤ 1000
+  /-- Each core's budgets fit in it. -/
+  admitted : ∀ core : UInt64,
+    ((m.programs.filter (·.run.core == core)).map (·.run.share)).sum +
+      ((m.vcpus.filter (·.run.core == core)).map (·.run.share)).sum ≤ 1000
   /-- Every region has an owner and is made of pages. -/
   regions : ∀ r ∈ m.regions, r.use.toNat < 4 ∧ m.Owned r.guest r.owner ∧ r.Shaped
   /-- No machine is given a device that masters the bus. -/
@@ -593,28 +599,95 @@ theorem pass_ordered {α : Type} {step : Nat → α → Except Refusal Nat} {P :
       obtain ⟨n, h⟩ := (ih (last x)).mpr ⟨fun y hy => ⟨(h1 y hy).1, h2 y hy⟩, h3⟩
       exact ⟨n, last x, ⟨hp, hc, rfl⟩, h⟩
 
-/-- A pass that adds up accepts rows whose sum stays within the limit, and
-leaves the sum. -/
-theorem pass_sum {α : Type} {step : Nat → α → Except Refusal Nat} {P : α → Prop} {cost : α → Nat}
-    (hs : ∀ c x n, step c x = .ok n ↔ P x ∧ c + cost x ≤ 1000 ∧ n = c + cost x)
-    (xs : List α) (c n : Nat) (hc : c ≤ 1000) :
-    xs.foldlM step c = .ok n ↔
-      (∀ x ∈ xs, P x) ∧ c + (xs.map cost).sum ≤ 1000 ∧ n = c + (xs.map cost).sum := by
-  induction xs generalizing c with
-  | nil => simp [pure, Except.pure, hc, eq_comm]
+/-- No core of `used` has more than its time, and there are only four. -/
+def Kept (used : Nat) : Prop :=
+  used < 2 ^ 64 ∧ ∀ core < 4, usedOn used core ≤ 1000
+
+/-- Nothing is given out at first. -/
+theorem kept_zero : Kept 0 := ⟨by decide, fun c _ => by simp [usedOn]⟩
+
+/-- What one core is given is added to that core alone. -/
+theorem Kept.add {used core share : Nat} (h : Kept used) (hc : core < 4)
+    (hs : usedOn used core + share ≤ 1000) :
+    Kept (used + share * 65536 ^ core) ∧ ∀ c < 4,
+      usedOn (used + share * 65536 ^ core) c = usedOn used c + if core = c then share else 0 := by
+  obtain ⟨h64, hk⟩ := h
+  have k0 := hk 0 (by decide)
+  have k1 := hk 1 (by decide)
+  have k2 := hk 2 (by decide)
+  have k3 := hk 3 (by decide)
+  unfold usedOn at *
+  have key : ∀ c < 4, (used + share * 65536 ^ core) / 65536 ^ c % 65536 =
+      used / 65536 ^ c % 65536 + if core = c then share else 0 := by
+    intro c hc'
+    have h1 : core = 0 ∨ core = 1 ∨ core = 2 ∨ core = 3 := by omega
+    have h2 : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 := by omega
+    rcases h1 with rfl | rfl | rfl | rfl <;> rcases h2 with rfl | rfl | rfl | rfl <;>
+      simp only [Nat.reducePow, Nat.reduceEqDiff, ite_true, ite_false] at * <;> omega
+  refine ⟨⟨?_, fun c hc' => ?_⟩, key⟩
+  · have h1 : core = 0 ∨ core = 1 ∨ core = 2 ∨ core = 3 := by omega
+    rcases h1 with rfl | rfl | rfl | rfl <;> simp only [Nat.reducePow] at * <;> omega
+  · show (used + share * 65536 ^ core) / 65536 ^ c % 65536 ≤ 1000
+    rw [key c hc']
+    split
+    · next e => subst e; exact hs
+    · exact hk c hc'
+
+/-- A pass that gives out budgets accepts rows when each core's fit in it, and
+leaves what every core has given out. -/
+theorem pass_cores {α : Type} {step : Nat → α → Except Refusal Nat} {P : α → Prop}
+    {core : α → UInt64} {cost : α → Nat} (hp : ∀ x, P x → (core x).toNat < 4)
+    (hs : ∀ u x n, step u x = .ok n ↔ P x ∧ usedOn u (core x).toNat + cost x ≤ 1000 ∧
+      n = u + cost x * 65536 ^ (core x).toNat)
+    (xs : List α) (u : Nat) (hu : Kept u) :
+    (∀ n, xs.foldlM step u = .ok n → (∀ x ∈ xs, P x) ∧ Kept n ∧ ∀ c : UInt64, c.toNat < 4 →
+      usedOn n c.toNat = usedOn u c.toNat + ((xs.filter (core · == c)).map cost).sum) ∧
+    ((∀ x ∈ xs, P x) → (∀ c : UInt64, c.toNat < 4 →
+      usedOn u c.toNat + ((xs.filter (core · == c)).map cost).sum ≤ 1000) →
+        ∃ n, xs.foldlM step u = .ok n) := by
+  induction xs generalizing u with
+  | nil =>
+    refine ⟨fun n h => ?_, fun _ _ => ⟨u, rfl⟩⟩
+    cases h
+    exact ⟨by simp, hu, by simp⟩
   | cons x xs ih =>
-    simp only [List.foldlM_cons, bind_eq_ok, hs, List.forall_mem_cons, List.map_cons, List.sum_cons]
+    have sum : ∀ c : UInt64, (((x :: xs).filter (core · == c)).map cost).sum =
+        (if (core x).toNat = c.toNat then cost x else 0) +
+          ((xs.filter (core · == c)).map cost).sum := by
+      intro c
+      rw [List.filter_cons]
+      by_cases h : core x = c
+      · simp [h]
+      · simp [h, UInt64.toNat_inj]
+    simp only [List.foldlM_cons, bind_eq_ok, hs, List.forall_mem_cons, sum]
     constructor
-    · rintro ⟨a, ⟨hp, hx, rfl⟩, h⟩
-      obtain ⟨h1, h2, h3⟩ := (ih _ hx).mp h
-      exact ⟨⟨hp, h1⟩, by omega, by omega⟩
-    · rintro ⟨⟨hp, h1⟩, h2, h3⟩
-      exact ⟨c + cost x, ⟨hp, by omega, rfl⟩,
-        (ih _ (by omega)).mpr ⟨h1, by omega, by omega⟩⟩
+    · rintro n ⟨a, ⟨px, hx, rfl⟩, h⟩
+      obtain ⟨ka, ha⟩ := hu.add (hp x px) hx
+      obtain ⟨h1, h2, h3⟩ := (ih _ ka).1 n h
+      exact ⟨⟨px, h1⟩, h2, fun c hc => by rw [h3 c hc, ha _ hc]; omega⟩
+    · rintro ⟨px, h1⟩ h2
+      have hx : usedOn u (core x).toNat + cost x ≤ 1000 := by
+        have := h2 (core x) (hp x px)
+        rw [ite_eq_left rfl] at this; omega
+      obtain ⟨ka, ha⟩ := hu.add (hp x px) hx
+      obtain ⟨n, h⟩ := (ih _ ka).2 h1 fun c hc => by
+        have := h2 c hc
+        rw [ha _ hc]; omega
+      exact ⟨n, _, ⟨px, hx, rfl⟩, h⟩
+
+/-- A core that no row names is given nothing. -/
+theorem sum_other {α : Type} {core : α → UInt64} (cost : α → Nat) {xs : List α}
+    (h : ∀ x ∈ xs, (core x).toNat < 4) {c : UInt64} (hc : ¬ c.toNat < 4) :
+    ((xs.filter (core · == c)).map cost).sum = 0 := by
+  rw [List.filter_eq_nil_iff.mpr]
+  · rfl
+  · intro x hx e
+    exact hc (beq_iff_eq.mp e ▸ h x hx)
 
 /-- What `run` accepts. -/
 theorem run_eq_ok {used n : Nat} {r : Run} :
-    run used r = .ok n ↔ (r.Placed ∧ r.Budgeted) ∧ used + r.share ≤ 1000 ∧ n = used + r.share := by
+    run used r = .ok n ↔ (r.Placed ∧ r.Budgeted) ∧ usedOn used r.core.toNat + r.share ≤ 1000 ∧
+      n = used + r.share * 65536 ^ r.core.toNat := by
   simp only [run, need_eq_ok, Except.ok.injEq]; grind
 
 /-- What `owned` accepts. -/
@@ -647,20 +720,23 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     (first := fun i => i.item.toNat) (last := fun i => i.item.toNat + 1)
     (by intro c x n; simp only [image, need_eq_ok, Except.ok.injEq]; grind)
     (by intros; exact Nat.le_succ _) m.images 0
-  have h4 := pass_sum (step := m.program)
+  have h4 := pass_cores (step := m.program)
     (P := fun p => p.domain.toNat < m.domains.length ∧ p.image.toNat < m.images.length ∧
-      p.run.Placed ∧ p.run.Budgeted) (cost := (·.run.share))
+      p.run.Placed ∧ p.run.Budgeted) (core := (·.run.core)) (cost := (·.run.share))
+    (fun _ h => h.2.2.1.1)
     (by intro c x n; simp [Manifest.program, need_eq_ok, run_eq_ok, and_assoc]) m.programs 0
+    kept_zero
   have h5 := pass_ordered (step := m.machine)
     (P := fun k => k.monitor.toNat < m.programs.length ∧ k.image.toNat < m.images.length ∧
       k.flags.toNat < 4)
     (first := fun k => k.monitor.toNat) (last := fun k => k.monitor.toNat + 1)
     (by intro c x n; simp only [Manifest.machine, need_eq_ok, Except.ok.injEq]; grind)
     (by intros; exact Nat.le_succ _) m.machines 0
-  have h6 := pass_sum (step := m.vcpu)
+  have h6 := pass_cores (step := m.vcpu)
     (P := fun v => v.machine.toNat < m.machines.length ∧ v.run.Placed ∧ v.run.Budgeted)
-    (cost := (·.run.share))
+    (core := (·.run.core)) (cost := (·.run.share)) (fun _ h => h.2.1.1)
     (by intro c x n; simp [Manifest.vcpu, need_eq_ok, run_eq_ok, and_assoc]) m.vcpus
+  have zero : ∀ c, usedOn 0 c = 0 := by intro c; simp [usedOn]
   have h7 := pass_ordered (step := m.region)
     (P := fun r => (r.use.toNat < 4 ∧ m.Owned r.guest r.owner ∧ r.Shaped) ∧
       (r.use = 3 → r.guest = 0))
@@ -684,7 +760,8 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   have h9 := pass_ordered (step := m.interrupt)
     (P := fun i => 32 ≤ i.number.toNat ∧ i.number.toNat < 512 ∧ m.Owned i.guest i.owner)
     (first := fun i => i.number.toNat) (last := fun i => i.number.toNat + 1)
-    (by intro c x n; simp only [Manifest.interrupt, need_eq_ok, owned_eq_ok, Except.ok.injEq]; grind)
+    (by intro c x n; simp only [Manifest.interrupt, need_eq_ok, owned_eq_ok,
+      Except.ok.injEq]; grind)
     (by intros; exact Nat.le_succ _) m.interrupts 0
   have h10 := pass_ordered (step := m.channel)
     (P := fun c => c.source.toNat < m.programs.length ∧ c.target.toNat < m.programs.length ∧
@@ -698,25 +775,39 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   simp only [bind_eq_ok]
   constructor
   · rintro ⟨n, _, c1, _, c2, _, c3, u, c4, _, c5, v, c6, _, c7, _, c8, _, c9, _, c10, _⟩
-    obtain ⟨p1, p2, rfl⟩ := (h4 u (by omega)).mp c4
-    obtain ⟨q1, q2, _⟩ := (h6 _ v p2).mp c6
+    obtain ⟨p1, p2, p3⟩ := h4.1 u c4
+    obtain ⟨q1, q2, q3⟩ := (h6 u p2).1 v c6
+    have fits : ∀ core : UInt64,
+        ((m.programs.filter (·.run.core == core)).map (·.run.share)).sum +
+          ((m.vcpus.filter (·.run.core == core)).map (·.run.share)).sum ≤ 1000 := by
+      intro c
+      by_cases hc : c.toNat < 4
+      · have e1 := p3 c hc
+        have e2 := q3 c hc
+        have e3 := q2.2 _ hc
+        rw [zero] at e1; omega
+      · rw [sum_other _ (fun p hp => (p1 p hp).2.2.1.1) hc,
+          sum_other _ (fun v hv => (q1 v hv).2.1.1) hc]
+        decide
     obtain ⟨i1, i2⟩ := h3.mp ⟨_, c3⟩
     obtain ⟨k1, k2⟩ := h5.mp ⟨_, c5⟩
     obtain ⟨r1, r2⟩ := h7.mp ⟨_, c7⟩
     obtain ⟨s1, s2⟩ := h8.mp ⟨_, c8⟩
     obtain ⟨t1, t2⟩ := h9.mp ⟨_, c9⟩
     obtain ⟨e1, e2⟩ := h10.mp ⟨_, c10⟩
-    exact ⟨h1.mp ⟨_, c1⟩, h2.mp ⟨_, c2⟩, i1, i2, p1, k1, k2, q1, by omega,
+    exact ⟨h1.mp ⟨_, c1⟩, h2.mp ⟨_, c2⟩, i1, i2, p1, k1, k2, q1, fits,
       fun r hr => (r1 r hr).1, fun r hr => (r1 r hr).2, r2, s1, s2, t1, t2, e1, e2⟩
   · intro w
     obtain ⟨_, c1⟩ := h1.mpr w.labels
     obtain ⟨_, c2⟩ := h2.mpr w.flows
     obtain ⟨_, c3⟩ := h3.mpr ⟨w.items, w.itemsOnce⟩
     have ha := w.admitted
-    have c4 := (h4 _ (by omega)).mpr ⟨w.programs, by omega, rfl⟩
+    obtain ⟨u, c4⟩ := h4.2 w.programs fun c _ => by have := ha c; rw [zero]; omega
+    obtain ⟨_, p2, p3⟩ := h4.1 u c4
     obtain ⟨_, c5⟩ := h5.mpr ⟨w.machines, w.monitorsOnce⟩
-    have c6 := (h6 (0 + (m.programs.map (·.run.share)).sum) _ (by omega)).mpr
-      ⟨w.vcpus, by omega, rfl⟩
+    obtain ⟨_, c6⟩ := (h6 u p2).2 w.vcpus fun c hc => by
+      have := ha c
+      rw [p3 c hc, zero]; omega
     obtain ⟨_, c7⟩ := h7.mpr ⟨fun r hr => ⟨w.regions r hr, w.busMasters r hr⟩, w.disjoint⟩
     obtain ⟨_, c8⟩ := h8.mpr ⟨w.shares, w.sharesOnce⟩
     obtain ⟨_, c9⟩ := h9.mpr ⟨w.interrupts, w.interruptsOnce⟩
@@ -888,20 +979,5 @@ theorem Manifest.WellFormed.undeclared {m : Manifest} (w : m.WellFormed) {p q : 
   · simp [w.channel_flow.1 h1] at hn
   · simp [w.channel_flow.2 h1, flowsTo_refl] at hn
   · simp [w.channel_flow.2 h1, flowsTo_refl] at hn
-
-/-- Each core's own budgets stay within that core. -/
-theorem Manifest.WellFormed.core_admitted {m : Manifest} (w : m.WellFormed) (c : UInt64) :
-    ((m.programs.filter (·.run.core == c)).map (·.run.share)).sum +
-      ((m.vcpus.filter (·.run.core == c)).map (·.run.share)).sum ≤ 1000 := by
-  have part : ∀ {α : Type} (xs : List α) (f : α → Bool) (g : α → Nat),
-      ((xs.filter f).map g).sum ≤ (xs.map g).sum := by
-    intro α xs f g
-    induction xs with
-    | nil => simp
-    | cons x xs ih => simp only [List.filter_cons]; split <;> simp <;> omega
-  have h1 := part m.programs (·.run.core == c) (·.run.share)
-  have h2 := part m.vcpus (·.run.core == c) (·.run.share)
-  have := w.admitted
-  omega
 
 end Odo.Spec.Manifest

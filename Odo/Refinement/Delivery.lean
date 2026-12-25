@@ -145,7 +145,7 @@ theorem forwardedAt_testBit {m : Banks} (h : m.Valid) {cpu block i : Nat} (hc : 
   cases m.enabled with
   | false => simp
   | true =>
-    simp only [if_true, Bool.true_and]
+    simp only [ite_true, Bool.true_and]
     have hpend := hbits i hi
     simp -failIfUnchanged only at hpend
     generalize Core.Distributor.pending _ _ _ _ _ _ = pend at *
@@ -173,14 +173,15 @@ theorem forwardedAt_testBit {m : Banks} (h : m.Valid) {cpu block i : Nat} (hc : 
     · simp [hb0, hi]
     by_cases hp1 : m.processors = 1
     · simp [hp1, show ¬ 32 * block + i < 32 by omega, show cpu = 0 by omega]
-    simp only [hb0, hp1, decide_false, Bool.or_false, Bool.false_eq_true, if_false,
+    simp only [hb0, hp1, decide_false, Bool.or_false, Bool.false_eq_true, ite_false,
       show ¬ 32 * block + i < 32 by omega]
     rw [UInt64.toNat_and, Nat.testBit_and]
     congr 1
     simp only [or_testBit, shl_testBit _ (show (8 : UInt64).toNat < 64 by decide),
       shl_testBit _ (show (16 : UInt64).toNat < 64 by decide),
       shl_testBit _ (show (24 : UInt64).toNat < 64 by decide), aimed_testBit hp.2 hc,
-      irqOf, show (32 * block + i) % 32 = i by omega, show ¬ 32 * block + i < 32 by omega, if_false]
+      irqOf, show (32 * block + i) % 32 = i by omega, show ¬ 32 * block + i < 32 by omega,
+        ite_false]
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
     have : i / 8 = 0 ∨ i / 8 = 1 ∨ i / 8 = 2 ∨ i / 8 = 3 := by omega
     rcases this with hq | hq | hq | hq <;> rw [hq]
@@ -213,14 +214,15 @@ theorem heldAt_testBit (held : List Held) (block : Nat) {i : Nat} (hi : i < 32) 
       by_cases hb : h.number / 32 = block
       · have ht : (UInt64.ofNat (h.number % 32)).toNat = h.number % 32 :=
           UInt64.toNat_ofNat_of_lt' (show h.number % 32 < 2 ^ 64 by omega)
-        rw [if_pos hb, put_testBit _ (by omega) (.inr rfl), ht]
+        rw [ite_eq_left hb, put_testBit _ (by omega) (.inr rfl), ht]
         by_cases hn : i = h.number % 32
-        · rw [if_pos hn, show (h.number == 32 * block + i) = true from beq_iff_eq.mpr (by omega)]
+        · rw [ite_eq_left hn,
+            show (h.number == 32 * block + i) = true from beq_iff_eq.mpr (by omega)]
           simp
-        · rw [if_neg hn, show (h.number == 32 * block + i) = false from
+        · rw [ite_eq_right hn, show (h.number == 32 * block + i) = false from
             beq_eq_false_iff_ne.mpr (by omega)]
           simp
-      · rw [if_neg hb, show (h.number == 32 * block + i) = false from
+      · rw [ite_eq_right hb, show (h.number == 32 * block + i) = false from
           beq_eq_false_iff_ne.mpr (by omega)]
         simp
   simpa [heldAt] using gen held 0
@@ -446,12 +448,12 @@ theorem offerAt_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processor
   cases hsel : select m.distributor cpu held with
   | none =>
     rw [hsel] at hs
-    rw [if_pos (UInt64.toNat_inj.mp hs)]; rfl
+    rw [ite_eq_left (UInt64.toNat_inj.mp hs)]; rfl
   | some n =>
     rw [hsel] at hs
     have hn : n < 32 * m.blocks := (selected_is_highest_pending_enabled hsel).1
     have hlt := written_lt (priority_lt m cpu) (n := n) (by omega)
-    rw [if_neg (fun e => by rw [e] at hs; rw [← hs] at hlt; exact absurd hlt (by decide))]
+    rw [ite_eq_right (fun e => by rw [e] at hs; rw [← hs] at hlt; exact absurd hlt (by decide))]
     simp only [written] at hs
     have h1 : (m.selectAt cpu held).toNat % 1024 = n := by omega
     have h2 : (m.selectAt cpu held).toNat / 1024 = (m.distributor.get cpu n).priority := by omega
@@ -461,7 +463,7 @@ theorem offerAt_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processor
     split
     · next h16 =>
       rw [sender_eq _ h16 h.processors.2, get_eq h hc hn, show n / 32 = 0 by omega]
-      simp only [irqOf, Banks.bank, h16, if_true, Nat.mod_eq_of_lt (show n < 32 by omega)]
+      simp only [irqOf, Banks.bank, h16, ite_true, Nat.mod_eq_of_lt (show n < 32 by omega)]
       rfl
     · rfl
 
@@ -475,14 +477,14 @@ theorem staleAt_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processor
   cases x.progress with
   | active => rfl
   | pending =>
-    rw [if_neg (by decide)]
+    rw [ite_eq_right (by decide)]
     simp only [beq_self_eq_true, Bool.true_and]
     split
     · next hx =>
       have : forwards m.distributor cpu x.number = false := by
         unfold forwards Distributor.get Banks.distributor
         simp only
-        rw [if_neg (by omega)]
+        rw [ite_eq_right (by omega)]
         simp only [Irq.reset, Irq.pending]
         cases isSgi x.number <;> simp
       simp [this]
@@ -523,7 +525,7 @@ theorem staleAt_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processor
             UInt64.ofNat x.source) &&& 1 == 1)) =
           (irqOf w x.number).sources.testBit x.source := by
         intro h16
-        simp only [irqOf, h16, if_true, lane_testBit,
+        simp only [irqOf, h16, ite_true, lane_testBit,
           show x.number % 32 % 8 = x.number % 8 by omega]
         have hlt : decide (UInt64.ofNat x.source < 8) = decide (x.source < 8) := by
           simp only [UInt64.lt_iff_toNat_lt, hsrc]; rfl

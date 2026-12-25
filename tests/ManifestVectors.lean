@@ -70,11 +70,13 @@ def main : IO Unit := do
   for w in around [7, 9] do
     if let [lowest, item] := w then
       line 3 w (answer (image lowest.toNat ⟨item, 0, 0, 0, 0⟩))
-  for used in [0, 500, 749, 750, 751, 1000, 1001, 0xffffffffffffffff] do
+  -- What each core was given before, core 0 in the low 16 bits.
+  for used in [0, 500, 749, 750, 751, 1000, 0x2ee0000, 0x2ef0000, 0x2ee00000000, 0x3e803e802ee03e8,
+      0x3e802ee03e803e8, 0x2ee03e803e803e8, 0x3e803e803e803e8] do
     for w in around [1, 2, 3, 200, 250, 1000] do
       if let [domain, image, core, priority, budget, period] := w then
         let run := ⟨core, priority, budget, period⟩
-        if used = 750 then
+        if used = 750 || used = 0x3e803e802ee03e8 then
           line 4 ([used, 2, 3] ++ w)
             (answer ((stocked 2 3 0 0).program used.toNat ⟨domain, image, run⟩))
         if domain = 1 && image = 2 then

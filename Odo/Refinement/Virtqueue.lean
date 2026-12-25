@@ -89,7 +89,7 @@ structure Device where
   /-- The index of the next chain to take. -/
   taken : UInt64
   /-- The index of the next chain to give back. -/
-  given : UInt64
+  returned : UInt64
   /-- How many it gave back since it last asked whether to interrupt. -/
   owed : UInt64
 
@@ -109,13 +109,14 @@ def Device.take (table : List Line) (count : Nat) (d : Device) (published : UInt
 /-- Gives a chain back. -/
 def Device.give (d : Device) (head : UInt16) (written : UInt32) :
     UInt64 × UInt64 × UInt64 × Device :=
-  let index := Core.Virtqueue.advance d.given
-  (Core.Virtqueue.slot d.size d.given, Core.Virtqueue.element head.toUInt64 written.toUInt64, index,
-    { d with given := index, owed := Core.Virtqueue.owe d.owed })
+  let index := Core.Virtqueue.advance d.returned
+  (Core.Virtqueue.slot d.size d.returned, Core.Virtqueue.element head.toUInt64 written.toUInt64,
+    index,
+    { d with returned := index, owed := Core.Virtqueue.owe d.owed })
 
 /-- Asks whether to interrupt the driver. -/
 def Device.signal (d : Device) (named : Bool) (asked : UInt16) : Bool × Device :=
-  (Core.Virtqueue.signal (if named then 1 else 0) asked.toUInt64 d.given d.owed != 0,
+  (Core.Virtqueue.signal (if named then 1 else 0) asked.toUInt64 d.returned d.owed != 0,
     { d with owed := 0 })
 
 /-! ## Words -/
@@ -187,7 +188,7 @@ structure Keeps (count : Nat) (seen : List UInt64) (walk : UInt64) (sofar : List
 /-- A walk starts with nothing. -/
 private theorem marks_nil (count : Nat) : Marks count (List.replicate count 0) [] := by
   refine ⟨List.length_replicate, fun i hi => ?_⟩
-  rw [List.getElem?_replicate, if_pos (by omega)]
+  rw [List.getElem?_replicate, ite_eq_left (by omega)]
   exact Nat.zero_testBit _
 
 private theorem bits_eq (seen : List UInt64) (entry : UInt64) :
@@ -225,14 +226,15 @@ private theorem mark_eq {count : Nat} {seen : List UInt64} {sofar : List Buffer}
   have hp : (entry / 64).toNat = entry.toNat / 64 := by rw [UInt64.toNat_div]; rfl
   rw [hp, List.getElem?_set, List.any_cons, hb, ← h.met i hi]
   by_cases hw : entry.toNat / 64 = i / 64
-  · rw [if_pos hw, if_pos (by rw [h.length]; omega), Option.getD_some, Core.Virtqueue.mark,
+  · rw [ite_eq_left hw, ite_eq_left (by rw [h.length]; omega), Option.getD_some,
+      Core.Virtqueue.mark,
       UInt64.toNat_or, Nat.testBit_or, shl_testBit _ (by rw [low6]; omega), low6, bits_eq, hw,
       Bool.or_comm]
     congr 1
     rw [show (1 : UInt64).toNat = 2 ^ 0 from rfl, Nat.testBit_two_pow, Bool.eq_iff_iff]
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
     omega
-  · rw [if_neg hw]
+  · rw [ite_eq_right hw]
     have : (entry.toNat == i) = false := by
       rw [beq_eq_false_iff_ne]; omega
     rw [this, Bool.false_or]
@@ -280,10 +282,10 @@ private theorem check_eq {count : Nat} {seen : List UInt64} {walk : UInt64} {sof
   by_cases h0 : w.2.toNat.testBit 34
   · simp [h0]
   by_cases h1 : (!(descriptorOf w).writable && sofar.any (·.writable)) = true
-  · simp only [h0, h1, if_true]; rfl
+  · simp only [h0, h1, ite_true]; rfl
   by_cases h2 : 2 ^ 32 < w.2.toNat % 2 ^ 32 + total sofar
-  · simp only [h0, h1, h2, if_true]; rfl
-  · simp only [h0, h1, h2, if_false, Bool.false_eq_true]
+  · simp only [h0, h1, h2, ite_true]; rfl
+  · simp only [h0, h1, h2, ite_false, Bool.false_eq_true]
     rw [UInt64.toNat_add, hsum, hval]
     have : (descriptorOf w).writable.toNat < 2 := by cases (descriptorOf w).writable <;> decide
     omega
@@ -303,7 +305,7 @@ private theorem next_eq (w : UInt64 × UInt64) :
   cases (descriptorOf w).goesOn
   · simp
   · refine ⟨?_, fun _ => hd⟩
-    simp only [Bool.not_true, Bool.false_eq_true, if_false, Bool.true_eq_false, eq_iff_iff,
+    simp only [Bool.not_true, Bool.false_eq_true, ite_false, Bool.true_eq_false, eq_iff_iff,
       iff_false]
     intro he
     rw [he] at hd
@@ -321,25 +323,26 @@ theorem walkFrom_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : tabl
   | fuel + 1, seen, walk, sofar, entry, h => by
     have hc := check_eq h (words sofar.length entry.toNat)
     obtain ⟨hend, hnext⟩ := next_eq (words sofar.length entry.toNat)
-    simp only [walkFrom, Spec.Virtqueue.walkFrom, admit_eq h.marks hs, accept, readsOf] at hc ⊢
+    unfold walkFrom Spec.Virtqueue.walkFrom accept readsOf
+    generalize words sofar.length entry.toNat = w at *
+    simp only [admit_eq h.marks hs]
     by_cases h1 : size.toNat ≤ entry.toNat
     · simp [h1]
     by_cases h2 : sofar.any (·.entry == entry.toNat)
     · simp [h1, h2]
-    simp only [h1, h2, if_false]
-    generalize words sofar.length entry.toNat = w at *
+    simp only [h1, h2, ite_false]
     by_cases h3 : (descriptorOf w).indirect
-    · simp only [h3, if_true] at hc
+    · simp only [h3, ite_true] at hc
       simp [hc, h3, reason]
     by_cases h4 : (!(descriptorOf w).writable && sofar.any (·.writable)) = true
-    · simp only [h3, h4, if_true] at hc
-      simp only [Bool.false_eq_true, if_false] at hc
+    · simp only [h3, h4, ite_true] at hc
+      simp only [Bool.false_eq_true, ite_false] at hc
       simp [hc, h3, h4, reason]
     by_cases h5 : 2 ^ 32 < (descriptorOf w).length.toNat + total sofar
-    · simp only [h3, h4, h5, if_true] at hc
-      simp only [Bool.false_eq_true, if_false] at hc
+    · simp only [h3, h4, h5, ite_true] at hc
+      simp only [Bool.false_eq_true, ite_false] at hc
       simp [hc, h3, h4, h5, reason]
-    simp only [h3, h4, h5, if_false, Bool.false_eq_true] at hc ⊢
+    simp only [h3, h4, h5, ite_false, Bool.false_eq_true] at hc ⊢
     have hlen : (w.2 % 0x100000000).toNat = (descriptorOf w).length.toNat := by
       rw [(detail_parts w).1, UInt64.toNat_mod]; rfl
     have hw2 : (descriptorOf w).writable.toNat < 2 := by
@@ -353,7 +356,7 @@ theorem walkFrom_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : tabl
       rw [Bool.eq_iff_iff, decide_eq_true_eq, UInt64.le_iff_toNat_le, hc]
       simp only [UInt64.reduceToNat]
       cases (descriptorOf w).writable <;> simp <;> omega
-    rw [if_neg hok, buffer_eq_spec o hcap, hlen]
+    rw [ite_eq_right hok, buffer_eq_spec o hcap, hlen]
     change (match resolveRam (mapOf table) ⟨(descriptorOf w).address⟩
       (descriptorOf w).length.toNat with
       | .error _ => _
@@ -365,7 +368,7 @@ theorem walkFrom_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : tabl
       cases hg : (descriptorOf w).goesOn with
       | false => simp
       | true =>
-        simp only [Bool.true_eq_false, if_false, if_true]
+        simp only [Bool.true_eq_false, ite_false, ite_true]
         rw [← hnext hg]
         refine walkFrom_eq o hcap hs words fuel (Core.Virtqueue.next w.2) ⟨?_, ?_, ?_⟩
         · exact mark_eq h.marks (by omega) rfl
@@ -409,13 +412,14 @@ private theorem walkFrom_bounded (table : List Line) {count : Nat} {size : UInt6
     | succ fuel =>
       simp only [walkFrom, admit_eq h hs]
       by_cases h1 : size.toNat ≤ entry.toNat
-      · simp only [h1, if_true]
+      · simp only [h1, ite_true]
         exact ⟨hlen sofar hd ht, fun _ h => nomatch h⟩
       by_cases h2 : sofar.any (·.entry == entry.toNat)
-      · simp only [h1, h2, if_true, if_false]
+      · simp only [h1, h2, ite_true, ite_false]
         exact ⟨hlen sofar hd ht, fun _ h => nomatch h⟩
-      simp only [h1, h2, if_false, Bool.false_eq_true,
-        if_neg (show ¬(0 : UInt64) = 1 by decide), if_neg (show ¬(0 : UInt64) = 2 by decide)]
+      simp only [h1, h2, ite_false, Bool.false_eq_true,
+        ite_eq_right (show ¬(0 : UInt64) = 1 by decide),
+          ite_eq_right (show ¬(0 : UInt64) = 2 by decide)]
       -- One more entry that no other buffer has.
       have more : ∀ b : Buffer, b.entry = entry.toNat →
           ((b :: sofar).map (·.entry)).Nodup ∧ ∀ x ∈ b :: sofar, x.entry < size.toNat := by
@@ -455,7 +459,7 @@ theorem walk_bounded (table : List Line) {count : Nat} {size : UInt64}
 
 /-- What the face keeps of a position. -/
 def deviceOf (p : Position) : Device := 
-  ⟨.ofNat p.size, p.taken.toUInt64, p.given.toUInt64, .ofNat (min p.owed 0x10000)⟩
+  ⟨.ofNat p.size, p.taken.toUInt64, p.returned.toUInt64, .ofNat (min p.owed 0x10000)⟩
 
 private theorem low16 (w : UInt64) : (w &&& 0xffff).toNat = w.toNat % 2 ^ 16 := by
   rw [UInt64.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod w.toNat 16
@@ -517,7 +521,7 @@ theorem take_eq_spec {table : List Line} (o : Ordered (mapOf table))
     | succ n =>
       simp only [Option.getD_some, slot_eq hs, walk_eq_spec o hcap (hz.symm ▸ hc), hz,
         UInt16.toNat_toUInt64, advance_eq]
-      rw [if_neg (by simp), if_neg (by simpa using Nat.ne_of_lt this)]
+      rw [ite_eq_right (by simp), ite_eq_right (by simpa using Nat.ne_of_lt this)]
       cases Spec.Virtqueue.walk (mapOf table) p.size (readsOf words)
         (heads (slot p.size p.taken)).toNat <;> rfl
 
@@ -538,7 +542,7 @@ theorem give_eq_spec {p : Position} (hs : p.size < 2 ^ 16) (head : UInt16) (writ
       d = deviceOf p := by
   have hh := head.toNat_lt
   have hw := written.toNat_lt
-  refine ⟨slot_eq hs p.given, ?_, advance_eq p.given, ?_⟩
+  refine ⟨slot_eq hs p.returned, ?_, advance_eq p.returned, ?_⟩
   · simp only [Core.Virtqueue.element, UInt64.toNat_add, UInt64.toNat_mul,
       UInt16.toNat_toUInt64, UInt32.toNat_toUInt64, UInt64.reduceToNat]
     omega
@@ -552,7 +556,7 @@ theorem signal_eq_spec (p : Position) (named : Bool) (asked : UInt16) :
       (told, deviceOf p) := by
   have ho := owed_toNat p.owed
   have ha := asked.toNat_lt
-  have hg := p.given.toNat_lt
+  have hg := p.returned.toNat_lt
   cases named with
   | false =>
     have hz : (UInt64.ofNat (min p.owed 0x10000) == 0) = decide (p.owed = 0) := by
@@ -569,16 +573,16 @@ theorem signal_eq_spec (p : Position) (named : Bool) (asked : UInt16) :
       · rw [show asked.toUInt64 &&& 1 = 1 from UInt64.toNat_inj.mp (h1.trans h),
           show asked &&& 1 = 1 from UInt16.toNat_inj.mp (h2.trans h)]; rfl
     simp only [Device.signal, deviceOf, Core.Virtqueue.signal, signal, hz, Bool.false_eq_true,
-      if_false, beq_self_eq_true, if_true]
+      ite_false, beq_self_eq_true, ite_true]
     by_cases h : p.owed = 0
     · simp [h]
     · simp [h, Nat.pos_of_ne_zero h, hb]
   | true =>
     -- Past 2^16 the core's count stands still, and then every index has been passed.
-    have hn : (((asked.toUInt64 - (p.given.toUInt64 - .ofNat (min p.owed 0x10000))) &&&
+    have hn : (((asked.toUInt64 - (p.returned.toUInt64 - .ofNat (min p.owed 0x10000))) &&&
         0xffff).toNat < min p.owed 0x10000) =
-          ((asked - (p.given - .ofNat p.owed)).toNat < p.owed) := by
-      have hl := (asked - (p.given - .ofNat p.owed)).toNat_lt
+          ((asked - (p.returned - .ofNat p.owed)).toNat < p.owed) := by
+      have hl := (asked - (p.returned - .ofNat p.owed)).toNat_lt
       rw [low16]
       by_cases h : p.owed ≤ 0x10000
       · rw [Nat.min_eq_left h] at ho ⊢
@@ -588,12 +592,12 @@ theorem signal_eq_spec (p : Position) (named : Bool) (asked : UInt16) :
         omega
       · rw [Nat.min_eq_right (by omega)]
         exact propext ⟨fun _ => by omega, fun _ => Nat.mod_lt _ (by decide)⟩
-    simp only [Device.signal, deviceOf, Core.Virtqueue.signal, signal, if_true,
-      show ((1 : UInt64) == 0) = false from rfl, Bool.false_eq_true, if_false,
+    simp only [Device.signal, deviceOf, Core.Virtqueue.signal, signal, ite_true,
+      show ((1 : UInt64) == 0) = false from rfl, Bool.false_eq_true, ite_false,
       UInt64.lt_iff_toNat_lt, ho, hn]
     refine Prod.ext ?_ rfl
-    by_cases h : (asked - (p.given - .ofNat p.owed)).toNat < p.owed
-    · simp only [h, if_true, decide_true]; rfl
-    · simp only [h, if_false, decide_false]; rfl
+    by_cases h : (asked - (p.returned - .ofNat p.owed)).toNat < p.owed
+    · simp only [h, ite_true, decide_true]; rfl
+    · simp only [h, ite_false, decide_false]; rfl
 
 end Odo.Refinement.Virtqueue

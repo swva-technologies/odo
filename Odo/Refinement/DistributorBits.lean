@@ -306,15 +306,15 @@ theorem register_describes (offset : UInt64) {b : UInt64}
         rw [beq_eq_false_iff_ne]; intro e; subst e; exact h (by decide)
       unfold Core.Distributor.register
       simp only [ge 0x400 (by decide), ge 0x800 (by decide), ge 0xc00 (by decide),
-        ge 0xd00 (by decide), ge 0xf30 (by decide), ne, if_false, decide_false, Bool.and_false,
+        ge 0xd00 (by decide), ge 0xf30 (by decide), ne, ite_false, decide_false, Bool.and_false,
         Bool.false_eq_true]
     have hs : Register.ofAccess? offset.toNat (widthOf b) = none := by
       have hw : Register.ofWord? offset.toNat = none := by
         unfold Register.ofWord?
-        repeat (rw [if_neg (by omega)])
+        repeat (rw [ite_eq_right (by omega)])
       have hbs : ∀ c, Register.ofBytes? offset.toNat c = none := by
         intro c; unfold Register.ofBytes?
-        repeat (rw [if_neg (by omega)])
+        repeat (rw [ite_eq_right (by omega)])
       unfold Register.ofAccess?
       split <;> simp [hw, hbs]
     rw [hr, hs]; rfl
@@ -351,7 +351,7 @@ theorem put_testBit (w : UInt64) {i v : UInt64} (hi : i.toNat < 64) (hv : v = 0 
   by_cases h : j = i.toNat
   · subst h
     rcases hv with h | h <;> subst h <;> simp [hi]
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     by_cases hle : i.toNat ≤ j
     · have : j - i.toNat ≠ 0 := by omega
       rcases hv with h | h <;> subst h <;> simp [one_testBit, this]

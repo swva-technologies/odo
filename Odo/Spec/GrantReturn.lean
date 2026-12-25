@@ -137,9 +137,9 @@ theorem revoked_by_revoke {r : Reserve} (h : r.Invariant) {b : Block} (hb : ¬ r
       rw [hs.2] at hg
       obtain ⟨g', hg', rfl⟩ := List.mem_map.mp hg
       by_cases hx : g'.block = c
-      · rw [if_pos hx] at hgb
+      · rw [ite_eq_left hx] at hgb
         exact ⟨by rw [← hx, ← hgb], rfl⟩
-      · rw [if_neg hx] at hgb hgr
+      · rw [ite_eq_right hx] at hgb hgr
         exact absurd ⟨g', hg', hgb, hgr⟩ hb
     | reset c =>
       obtain ⟨g', -, -, -, -, hp⟩ := hs
@@ -301,12 +301,12 @@ theorem ask_accepts_iff {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
     simp [demands, List.map_map, Function.comp_def]
   rw [← key]
   unfold ask
-  rw [if_neg (by simp [hp])]
+  rw [ite_eq_right (by simp [hp])]
   by_cases hi : r.ids < total Need.ids needs
   · simp [hi, Nat.not_le.mpr hi]
   by_cases hs : r.slots < total Need.slots needs
   · simp [hi, hs, Nat.not_le.mpr hs]
-  rw [if_neg hi, if_neg hs]
+  rw [ite_eq_right hi, ite_eq_right hs]
   rcases ht : Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) with e | x
   · simp
   · simp [Nat.not_lt.mp hi, Nat.not_lt.mp hs]
@@ -373,12 +373,12 @@ theorem ask_accepts_iff_counted {r : Reserve} (h : r.Invariant) (hg : r.grants =
         exact Nat.le_trans (Nat.le_of_eq (Nat.zero_add _)) (h2 k)
   rw [← fits]
   unfold ask
-  rw [if_neg (by simp [hp])]
+  rw [ite_eq_right (by simp [hp])]
   by_cases h1 : r.ids < total Need.ids needs
-  · rw [if_pos h1]; simp; omega
+  · rw [ite_eq_left h1]; simp; omega
   by_cases h2 : r.slots < total Need.slots needs
-  · rw [if_neg h1, if_pos h2]; simp; omega
-  rw [if_neg h1, if_neg h2]
+  · rw [ite_eq_right h1, ite_eq_left h2]; simp; omega
+  rw [ite_eq_right h1, ite_eq_right h2]
   rcases hx : Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) with e | x
   · simp
   · simp only [Except.ok.injEq, exists_eq', true_iff, and_true]; omega
@@ -424,8 +424,8 @@ theorem returnAll_empties : ∀ {bs : List Block} {r : Reserve}, r.Invariant →
           obtain ⟨hm', hb'⟩ := grant?_some hg'
           obtain ⟨x, -, rfl⟩ := List.mem_map.mp hm'
           by_cases hx : x.block = b
-          · rw [if_pos hx]
-          · rw [if_neg hx] at hb'; exact absurd hb' hx
+          · rw [ite_eq_left hx]
+          · rw [ite_eq_right hx] at hb'; exact absurd hb' hx
     obtain ⟨r₁, e₁, i₁, a₁, p₁, q₁, g, hg, hr⟩ := h1
     obtain ⟨r₂, e₂, i₂, a₂, p₂, q₂⟩ := recover_spec i₁ p₁ hg
     have h2 : (r₁.exec (.commit (.reset b))).1 = r₂ := by

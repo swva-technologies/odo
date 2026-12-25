@@ -207,7 +207,7 @@ private theorem word_cases {p t : Nat} (ram start stop : UInt64) (hp : 1 ≤ p �
       rw [sub _ _ (by omega) (by omega), show (1 : UInt64) = .ofNat 1 from rfl, add,
         show 56 + (t / 4 + 1 + (j - 57)) - (t / 4 + 1) + 1 = j by omega]
     unfold Core.DeviceTree.word
-    simp only [e1, if_neg h3, if_neg h4, h5]
+    simp only [e1, ite_eq_right h3, ite_eq_right h4, h5]
   intro size word fill
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro n hn
@@ -218,24 +218,26 @@ private theorem word_cases {p t : Nat} (ram start stop : UInt64) (hp : 1 ≤ p �
       rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub, hN _ (by omega), hN _ (by omega)]
       simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
     simp only [e1]
-    rw [if_neg h1, if_pos (show UInt64.ofNat n < 56 from (lt n 56 (by omega) (by omega)).mpr hn),
-      if_neg (big n (by omega)),
-      if_pos (show UInt64.ofNat n < 87 from (lt n 87 (by omega) (by omega)).mpr (by omega))]
+    rw [ite_eq_right h1,
+      ite_eq_left (show UInt64.ofNat n < 56 from (lt n 56 (by omega) (by omega)).mpr hn),
+      ite_eq_right (big n (by omega)),
+      ite_eq_left (show UInt64.ofNat n < 87 from (lt n 87 (by omega) (by omega)).mpr (by omega))]
     simp only [fill, size, e1]
   · intro k hk
     show Core.DeviceTree.word _ _ _ _ _ _ = _
     unfold Core.DeviceTree.word
     simp only [e1]
     rw [show (56 : UInt64) = .ofNat 56 from rfl, sub _ _ (by omega) (by omega),
-      show 56 + k - 56 = k by omega, if_pos ((lt _ _ (by omega) (by omega)).mpr hk),
+      show 56 + k - 56 = k by omega, ite_eq_left ((lt _ _ (by omega) (by omega)).mpr hk),
       show (0x100000000 : UInt64) = .ofNat (2 ^ 32) from rfl, add]
   · intro k hk
     have h := past (57 + k) (by omega) (by omega)
     rw [show 57 + k - 57 = k by omega] at h
     refine ⟨(.ofNat (57 + k) - 87) / 24, h.trans ?_⟩
     dsimp only
-    rw [if_neg (big _ (by omega)),
-      if_pos (show UInt64.ofNat (57 + k) < 87 from (lt _ 87 (by omega) (by omega)).mpr (by omega))]
+    rw [ite_eq_right (big _ (by omega)),
+      ite_eq_left (show UInt64.ofNat (57 + k) < 87 from
+        (lt _ 87 (by omega) (by omega)).mpr (by omega))]
   · intro c hc k hk
     have h := past (87 + (24 * c + k)) (by omega) (by omega)
     rw [show 87 + (24 * c + k) - 57 = 30 + (24 * c + k) by omega] at h
@@ -244,7 +246,7 @@ private theorem word_cases {p t : Nat} (ram start stop : UInt64) (hp : 1 ≤ p �
     rw [show (87 : UInt64) = .ofNat 87 from rfl, sub _ _ (by omega) (by omega),
       show 87 + (24 * c + k) - 87 = 24 * c + k by omega, div _ (by omega), mod _ (by omega),
       show (24 * c + k) / 24 = c by omega, show (24 * c + k) % 24 = k by omega,
-      if_pos ((lt _ _ (by omega) (by omega)).mpr hc), add]
+      ite_eq_left ((lt _ _ (by omega) (by omega)).mpr hc), add]
   · intro k hk
     have h := past (87 + (24 * p + k)) (by omega) (by omega)
     rw [show 87 + (24 * p + k) - 57 = 30 + (24 * p + k) by omega] at h
@@ -252,8 +254,8 @@ private theorem word_cases {p t : Nat} (ram start stop : UInt64) (hp : 1 ≤ p �
     dsimp only
     rw [show (87 : UInt64) = .ofNat 87 from rfl, sub _ _ (by omega) (by omega),
       show 87 + (24 * p + k) - 87 = 24 * p + k by omega,
-      if_neg (by rw [div _ (by omega), lt _ _ (by omega) (by omega)]; omega),
-      if_neg (by rw [lt _ _ (by omega) (by omega)]; omega),
+      ite_eq_right (by rw [div _ (by omega), lt _ _ (by omega) (by omega)]; omega),
+      ite_eq_right (by rw [lt _ _ (by omega) (by omega)]; omega),
       show (1 : UInt64) = .ofNat 1 from rfl, sub _ _ (by omega) (by omega),
       show (24 : UInt64) = .ofNat 24 from rfl, mul, sub _ _ (by omega) (by omega),
       show 87 + (24 * p + k) - 24 * (p - 1) = 111 + k by omega]
@@ -273,7 +275,7 @@ private theorem fill_processor {k : Nat} (hk : k < 2 ^ 32) (h1 : k ≠ 89) (h2 :
     exact h this
   unfold fill
   simp only [show (UInt64.ofNat k == 89) = false from ne 89 (by decide) h1,
-    show (UInt64.ofNat k == 104) = false from ne 104 (by decide) h2, Bool.false_eq_true, if_false]
+    show (UInt64.ofNat k == 104) = false from ne 104 (by decide) h2, Bool.false_eq_true, ite_false]
 
 private theorem ite_lt {c : Prop} [Decidable c] {a b m : UInt64} (ha : a < m) (hb : b < m) :
     (if c then a else b) < m := by split <;> assumption
@@ -323,7 +325,7 @@ private theorem halves_eq (x : UInt64) :
   simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
 
 private theorem written_of_lt {w : UInt64} (h : w < 0x100000000) (c : List UInt8) :
-    written c w = w.toUInt32 := by unfold written; rw [if_pos h]
+    written c w = w.toUInt32 := by unfold written; rw [ite_eq_left h]
 
 /-- The length the core gives. -/
 private theorem lengthOf_eq {g : Guest} (h : g.Valid) :
@@ -332,7 +334,7 @@ private theorem lengthOf_eq {g : Guest} (h : g.Valid) :
   have ht := h.commandLine
   have hN : ∀ n, n < 2 ^ 64 → (UInt64.ofNat n).toNat = n := fun n h => UInt64.toNat_ofNat_of_lt' h
   unfold lengthOf Core.DeviceTree.length
-  rw [if_pos]
+  rw [ite_eq_left]
   · simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_div, UInt64.toNat_ofNat',
       UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
     omega
@@ -408,7 +410,7 @@ theorem words_eq {g : Guest} (h : g.Valid) : words g = write (tree g) := by
       apply UInt64.toNat_inj.mp
       rw [UInt64.toNat_sub, hN _ (by omega), hN _ (by omega)]
       simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
-    rw [hT, hP, c2 k (by omega), if_neg, e, hN _ (by omega), List.getD_eq_getElem?_getD,
+    rw [hT, hP, c2 k (by omega), ite_eq_right, e, hN _ (by omega), List.getD_eq_getElem?_getD,
       List.getElem?_eq_getElem h2, Option.getD_some]
     rw [UInt64.lt_iff_toNat_lt, hN _ (by omega)]
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega

@@ -77,7 +77,7 @@ fn a_system_that_breaks_a_rule_compiles_and_is_refused() {
         ),
         (
             "greedy",
-            ("budget = 162000", "budget = 324000"),
+            ("budget = 162000", "budget = 540000"),
             Refusal::Overcommitted,
         ),
     ] {

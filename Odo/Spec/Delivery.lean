@@ -116,12 +116,12 @@ theorem selectBelow_spec (s : Distributor) (cpu : Nat) (held : List Held) : ∀ 
       rw [hsel] at ih
       simp only [selectBelow, hsel]
       by_cases he : eligible s cpu held limit = true
-      · rw [if_pos he]
+      · rw [ite_eq_left he]
         refine ⟨Nat.lt_succ_self _, he, fun m hm hme => ?_⟩
         rcases Nat.lt_succ_iff_lt_or_eq.mp hm with hlt | rfl
         · rw [ih m hlt] at hme; cases hme
         · exact .inr ⟨rfl, Nat.le_refl _⟩
-      · rw [if_neg he]
+      · rw [ite_eq_right he]
         intro m hm
         rcases Nat.lt_succ_iff_lt_or_eq.mp hm with hlt | rfl
         · exact ih m hlt
@@ -132,13 +132,13 @@ theorem selectBelow_spec (s : Distributor) (cpu : Nat) (held : List Held) : ∀ 
       simp only [selectBelow, hsel]
       by_cases hc : (eligible s cpu held limit &&
           decide ((s.get cpu limit).priority < (s.get cpu n).priority)) = true
-      · rw [if_pos hc]
+      · rw [ite_eq_left hc]
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
         refine ⟨Nat.lt_succ_self _, hc.1, fun m hm hme => ?_⟩
         rcases Nat.lt_succ_iff_lt_or_eq.mp hm with hlt | rfl
         · rcases hbest m hlt hme with h | h <;> exact .inl (by omega)
         · exact .inr ⟨rfl, Nat.le_refl _⟩
-      · rw [if_neg hc]
+      · rw [ite_eq_right hc]
         refine ⟨Nat.lt_succ_of_lt hn, hne, fun m hm hme => ?_⟩
         rcases Nat.lt_succ_iff_lt_or_eq.mp hm with hlt | rfl
         · exact hbest m hlt hme
@@ -174,18 +174,18 @@ theorem select_none {s : Distributor} {cpu : Nat} {held : List Held}
 theorem shared_goes_to_one {s : Distributor} {c d n : Nat} (hn : 32 ≤ n)
     (hc : forwards s c n = true) (hd : forwards s d n = true) : c = d := by
   have hb : ∀ e, s.get e n = s.irq 0 n := fun e => by
-    simp only [Distributor.get, bank]; rw [if_neg (by omega)]
+    simp only [Distributor.get, bank]; rw [ite_eq_right (by omega)]
   simp only [forwards, goesTo, hb, Bool.and_eq_true] at hc hd
   have hc := hc.2
   have hd := hd.2
-  rw [if_neg (by omega)] at hc hd
+  rw [ite_eq_right (by omega)] at hc hd
   split at hc
   · rename_i h1
-    rw [if_pos h1] at hd
+    rw [ite_eq_left h1] at hd
     simp only [beq_iff_eq] at hc hd
     rw [hc, hd]
   · rename_i h1
-    rw [if_neg h1] at hd
+    rw [ite_eq_right h1] at hd
     simp only [beq_iff_eq] at hc hd
     exact Option.some.inj (hc.symm.trans hd)
 
@@ -204,7 +204,7 @@ theorem offer_not_stale {s : Distributor} (wf : s.WellFormed) {cpu : Nat} {held 
   by_cases hg : isSgi n = true
   · right
     have hp : (s.get cpu n).sources ≠ 0 := by
-      simp only [forwards, Irq.pending, hg, if_true, Bool.and_eq_true, bne_iff_ne] at hf
+      simp only [forwards, Irq.pending, hg, ite_true, Bool.and_eq_true, bne_iff_ne] at hf
       exact hf.1.1.2
     obtain ⟨k, hk⟩ := Nat.exists_testBit_of_ne_zero hp
     have hlt : k < s.processors := by
@@ -212,7 +212,7 @@ theorem offer_not_stale {s : Distributor} (wf : s.WellFormed) {cpu : Nat} {held 
       have := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (wf (bank cpu n) n).sources
         (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt hge)))
       exact absurd hk (by simp only [Distributor.get, this]; decide)
-    simp only [hg, if_true, lowest]
+    simp only [hg, ite_true, lowest]
     cases hfind : (List.range s.processors).find? (s.get cpu n).sources.testBit with
     | none =>
       exact absurd hk (List.find?_eq_none.mp hfind k (List.mem_range.mpr hlt))
@@ -227,7 +227,7 @@ theorem lowered_is_withdrawn {s : Distributor} {cpu : Nat} {h : Held}
     stale (s.setLine cpu h.number false) cpu h = true := by
   have : forwards (s.setLine cpu h.number false) cpu h.number = false := by
     unfold forwards Distributor.setLine
-    rw [get_modify, if_pos ⟨Nat.le_refl _, Nat.lt_succ_self _, hn, rfl⟩]
+    rw [get_modify, ite_eq_left ⟨Nat.le_refl _, Nat.lt_succ_self _, hn, rfl⟩]
     simp [Irq.pending, hs, hl, he]
   simp [stale, hp, this]
 

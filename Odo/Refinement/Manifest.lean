@@ -38,7 +38,7 @@ theorem need_agrees {c : Bool} {p : Prop} [Decidable p] {r : Refusal} {code w : 
   by_cases hp : p
   · simp [hc.mpr hp, hp, h hp]
   · have : c = false := by simpa [← hc] using hp
-    simp only [this, hp, if_false, Bool.false_eq_true, Agrees, Core.Manifest.refuse,
+    simp only [this, hp, ite_false, Bool.false_eq_true, Agrees, Core.Manifest.refuse,
       UInt64.toNat_add, hr]
     show (9223372036854775808 + r.code) % 18446744073709551616 = _
     omega
@@ -97,37 +97,69 @@ theorem share_toNat {r : Run} (h : r.Budgeted) :
   rw [UInt64.toNat_div, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
     rw [b]; show 1 ≤ _; omega)), b]
   unfold Run.share
-  rw [if_neg (by omega)]
+  rw [ite_eq_right (by omega)]
   rfl
 
+/-- What is given out leaves room for a refusal. -/
+theorem kept_lt {used : Nat} (h : Kept used) : used < 2 ^ 63 := by
+  have h3 := h.2 3 (by decide)
+  have := h.1
+  unfold usedOn at h3
+  omega
+
+/-- The core finds what one core was given, and adds to it. -/
+theorem used_agrees {c core s : UInt64} (hk : Kept c.toNat) (hc : core.toNat < 4)
+    (hs : s.toNat ≤ 2 ^ 11) :
+    ((c >>> (core * 16)) &&& 0xffff).toNat = usedOn c.toNat core.toNat ∧
+      (c + s <<< (core * 16)).toNat = c.toNat + s.toNat * 65536 ^ core.toNat := by
+  have h3 := hk.2 3 (by decide)
+  have h1 := hk.1
+  unfold usedOn at *
+  have : core = 0 ∨ core = 1 ∨ core = 2 ∨ core = 3 := by
+    simp only [← UInt64.toNat_inj, UInt64.reduceToNat]; omega
+  rw [UInt64.toNat_and, UInt64.toNat_shiftRight, UInt64.toNat_add, UInt64.toNat_shiftLeft,
+    show (0xffff : UInt64).toNat = 2 ^ 16 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+  rcases this with rfl | rfl | rfl | rfl <;>
+    simp only [UInt64.reduceMul, UInt64.reduceToNat, Nat.reduceMod, Nat.reducePow,
+      true_and] at * <;> omega
+
 /-- **Refinement**, for what something is given to run with. -/
-theorem run_agrees (c : UInt64) (r : Run) :
+theorem run_agrees (c : UInt64) (hk : Kept c.toNat) (r : Run) :
     Agrees (Core.Manifest.run c r.core r.priority r.budget r.period) (run c.toNat r) := by
-  refine need_agrees (by unfold Run.Placed; agree) rfl fun _ =>
+  refine need_agrees (by unfold Run.Placed; agree) rfl fun hp =>
     need_agrees (by unfold Run.Budgeted; agree) rfl fun h => ?_
   have hs := share_toNat h
-  have key : (decide (c ≤ 1000) && decide ((r.budget * 1000 + r.period - 1) / r.period ≤
-      1000 - c)) = true ↔ c.toNat + r.share ≤ 1000 := by
-    simp only [Bool.and_eq_true, decide_eq_true_eq]
+  have hle : r.share ≤ 1000 := by
+    obtain ⟨h1, h2, h3⟩ := h
+    unfold Run.share
+    rw [ite_eq_right (by omega)]
+    exact Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul (by omega))
+  obtain ⟨u1, u2⟩ := used_agrees (s := (r.budget * 1000 + r.period - 1) / r.period) hk hp.1
+    (by omega)
+  rw [hs] at u2
+  refine need_agrees ?_ rfl fun h' => ⟨u2, ?_⟩
+  · simp only [Bool.and_eq_true, decide_eq_true_eq]
+    generalize (c >>> (r.core * 16)) &&& 0xffff = before at u1 ⊢
+    rw [← u1]
     constructor
     · rintro ⟨h1, h2⟩
       rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h1, hs] at h2
       rw [UInt64.le_iff_toNat_le] at h1
       change _ ≤ 1000 at h1; change _ ≤ 1000 - _ at h2; omega
     · intro h'
-      have h1 : c ≤ 1000 := UInt64.le_iff_toNat_le.mpr (by show _ ≤ 1000; omega)
+      have h1 : before ≤ 1000 := UInt64.le_iff_toNat_le.mpr (by show _ ≤ 1000; omega)
       refine ⟨h1, ?_⟩
       rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h1, hs]
       show _ ≤ 1000 - _; omega
-  exact need_agrees key rfl fun h' =>
-    ⟨by rw [UInt64.toNat_add, hs]; omega, by omega⟩
+  · exact kept_lt (hk.add hp.1 h').1
 
 /-- **Refinement**, for a program. -/
-theorem program_agrees (m : Manifest) (c nd ni : UInt64) (p : Program)
+theorem program_agrees (m : Manifest) (c nd ni : UInt64) (hk : Kept c.toNat) (p : Program)
     (hd : nd.toNat = m.domains.length) (hi : ni.toNat = m.images.length) :
     Agrees (Core.Manifest.program c nd ni p.domain p.image p.run.core p.run.priority
       p.run.budget p.run.period) (m.program c.toNat p) :=
-  need_agrees (by agree) rfl fun _ => need_agrees (by agree) rfl fun _ => run_agrees c p.run
+  need_agrees (by agree) rfl fun _ => need_agrees (by agree) rfl fun _ => run_agrees c hk p.run
 
 /-- **Refinement**, for a machine. -/
 theorem machine_agrees (m : Manifest) (c np ni : UInt64) (k : Machine)
@@ -139,11 +171,11 @@ theorem machine_agrees (m : Manifest) (c np ni : UInt64) (k : Machine)
       ⟨succ_toNat (by omega), by omega⟩
 
 /-- **Refinement**, for a virtual CPU. -/
-theorem vcpu_agrees (m : Manifest) (c nk : UInt64) (v : Vcpu)
+theorem vcpu_agrees (m : Manifest) (c nk : UInt64) (hc : Kept c.toNat) (v : Vcpu)
     (hk : nk.toNat = m.machines.length) :
     Agrees (Core.Manifest.vcpu c nk v.machine v.run.core v.run.priority v.run.budget
       v.run.period) (m.vcpu c.toNat v) :=
-  need_agrees (by agree) rfl fun _ => run_agrees c v.run
+  need_agrees (by agree) rfl fun _ => run_agrees c hc v.run
 
 /-- **Refinement**, for an owner. -/
 theorem owned_agrees (m : Manifest) (np nk g o w : UInt64) (x : Except Refusal Nat)
@@ -211,7 +243,7 @@ theorem share_agrees (m : Manifest) (c np nr : UInt64) (s : Share) (r : Region)
   | none =>
     have : ¬ s.region < nr := by
       rw [UInt64.lt_iff_toNat_lt, hr]; simpa using h
-    simp only [Core.Manifest.need, this, decide_false, Bool.false_eq_true, if_false]
+    simp only [Core.Manifest.need, this, decide_false, Bool.false_eq_true, ite_false]
     exact rfl
   | some r' =>
     cases hs r' h
@@ -221,7 +253,7 @@ theorem share_agrees (m : Manifest) (c np nr : UInt64) (s : Share) (r : Region)
       rw [UInt64.toNat_add, UInt64.toNat_mul]; unfold Share.key
       show (_ * 256 % _ + _) % _ = _; omega
     have hb : s.key < 2 ^ 32 := by unfold Share.key; omega
-    simp only [Core.Manifest.need, UInt64.lt_iff_toNat_lt, h2, decide_true, if_true]
+    simp only [Core.Manifest.need, UInt64.lt_iff_toNat_lt, h2, decide_true, ite_true]
     refine need_agrees (by rw [decide_eq_true_eq, UInt64.le_iff_toNat_le, hk]) rfl fun _ =>
       need_agrees (shareable_iff m r) rfl fun _ => need_agrees ?_ rfl fun _ =>
         ⟨by rw [succ_toNat (by omega), hk], by omega⟩
@@ -302,12 +334,24 @@ theorem andThen_agrees {w : UInt64} {x : Except Refusal Nat} {f : UInt64 → UIn
   cases x with
   | ok n =>
     obtain ⟨rfl, hn⟩ := h
-    rw [if_pos (UInt64.lt_iff_toNat_lt.mpr hn)]
+    rw [ite_eq_left (UInt64.lt_iff_toNat_lt.mpr hn)]
     exact hf hn rfl
   | error r =>
     have hw : w.toNat = 2 ^ 63 + r.code := h
-    rw [if_neg (by rw [UInt64.lt_iff_toNat_lt, hw]; show ¬ _ < 2 ^ 63; omega)]
+    rw [ite_eq_right (by rw [UInt64.lt_iff_toNat_lt, hw]; show ¬ _ < 2 ^ 63; omega)]
     exact h
+
+/-- A pass agrees when each step does from what the steps before it can leave. -/
+theorem pass_agrees_from {α : Type} {step : UInt64 → α → UInt64}
+    {s : Nat → α → Except Refusal Nat} {I : Nat → Prop} (hI : ∀ n, I n → n < 2 ^ 63)
+    (keep : ∀ c x n, I c → s c x = .ok n → I n) (xs : List α) (c : UInt64) (hc : I c.toNat)
+    (h : ∀ c, I c.toNat → ∀ x ∈ xs, Agrees (step c x) (s c.toNat x)) :
+    Agrees (pass step c xs) (xs.foldlM s c.toNat) := by
+  induction xs generalizing c with
+  | nil => exact ⟨rfl, hI _ hc⟩
+  | cons x xs ih =>
+    exact andThen_agrees (h c hc x (.head _)) fun _ e => ih _ (keep _ _ _ hc e)
+      fun c hc y hy => h c hc y (.tail _ hy)
 
 /-- A pass agrees when each step does. -/
 theorem pass_agrees {α : Type} {step : UInt64 → α → UInt64} {s : Nat → α → Except Refusal Nat}
@@ -318,6 +362,34 @@ theorem pass_agrees {α : Type} {step : UInt64 → α → UInt64} {s : Nat → �
   | nil => exact ⟨rfl, hc⟩
   | cons x xs ih =>
     exact andThen_agrees (h c x (.head _)) fun hn _ => ih _ hn fun c y hy => h c y (.tail _ hy)
+
+/-- What the steps of a pass keep, the pass keeps. -/
+theorem fold_keeps {α : Type} {s : Nat → α → Except Refusal Nat} {I : Nat → Prop}
+    (keep : ∀ c x n, I c → s c x = .ok n → I n) (xs : List α) (c n : Nat) (hc : I c)
+    (h : xs.foldlM s c = .ok n) : I n := by
+  induction xs generalizing c with
+  | nil => cases h; exact hc
+  | cons x xs ih =>
+    rw [List.foldlM_cons, bind_eq_ok] at h
+    obtain ⟨a, h1, h2⟩ := h
+    exact ih a (keep _ _ _ hc h1) h2
+
+/-- Giving out a budget keeps every core within its time. -/
+theorem run_keeps {c n : Nat} {r : Run} (hc : Kept c) (h : run c r = .ok n) : Kept n := by
+  obtain ⟨⟨hp, _⟩, hs, rfl⟩ := run_eq_ok.mp h
+  exact (hc.add hp.1 hs).1
+
+/-- So does a program. -/
+theorem program_keeps (m : Manifest) (c : Nat) (p : Program) (n : Nat) (hc : Kept c)
+    (h : m.program c p = .ok n) : Kept n := by
+  simp only [Manifest.program, need_eq_ok] at h
+  exact run_keeps hc h.2.2
+
+/-- And a virtual CPU. -/
+theorem vcpu_keeps (m : Manifest) (c : Nat) (v : Vcpu) (n : Nat) (hc : Kept c)
+    (h : m.vcpu c v = .ok n) : Kept n := by
+  simp only [Manifest.vcpu, need_eq_ok] at h
+  exact run_keeps hc h.2
 
 /-- The last word a table may end at, if it is within its limit. -/
 theorem width_mul_le {t n : Nat} (ht : t < 9) (h : n ≤ limits.getD t 0) :
@@ -331,8 +403,8 @@ theorem ite_of_iff {p q : Prop} [Decidable p] [Decidable q] {a b c : UInt64} (h 
     (hab : a = b) : (if p then a else c) = if q then b else c := by
   subst hab
   by_cases hq : q
-  · rw [if_pos hq, if_pos (h.mpr hq)]
-  · rw [if_neg hq, if_neg (fun hp => hq (h.mp hp))]
+  · rw [ite_eq_left hq, ite_eq_left (h.mpr hq)]
+  · rw [ite_eq_right hq, ite_eq_right (fun hp => hq (h.mp hp))]
 
 /-- What the core asks of one table. -/
 theorem table_eq {t : Nat} (ht : t < 9) (a n l : UInt64) :
@@ -364,9 +436,9 @@ theorem table_eq {t : Nat} (ht : t < 9) (a n l : UInt64) :
       show (((_ ∧ _ < 4294967296) ∧ _) ∧ _) ∧ _ ↔ _
       omega
     · rw [← UInt64.toNat_inj, UInt64.toNat_add, hp, UInt64.toNat_ofNat']
-  · rw [if_neg (by omega)]
+  · rw [ite_eq_right (by omega)]
     unfold Core.Manifest.table Core.Manifest.need
-    refine if_neg ?_
+    refine ite_eq_right ?_
     simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, w2]
     omega
 
@@ -405,11 +477,11 @@ theorem places_eq (words : List UInt64) (hl : words.length < 2 ^ 32) (k s : Nat)
     by_cases hc : rowCount words s ≤ limits.getD s 0 ∧ start words (s + 1) ≤ words.length ∧
         (s = 8 → start words (s + 1) = words.length)
     · obtain ⟨c1, c2, c3⟩ := hc
-      rw [if_pos ⟨c1, hl, by omega, c2, c3⟩]
+      rw [ite_eq_left ⟨c1, hl, by omega, c2, c3⟩]
       have hn : (UInt64.ofNat (start words (s + 1))).toNat = start words (s + 1) := by
         rw [UInt64.toNat_ofNat']; omega
       unfold andThen
-      rw [if_pos (by rw [UInt64.lt_iff_toNat_lt, hn]; show _ < 9223372036854775808; omega)]
+      rw [ite_eq_left (by rw [UInt64.lt_iff_toNat_lt, hn]; show _ < 9223372036854775808; omega)]
       cases k with
       | zero =>
         have h8 : s = 8 := by omega
@@ -425,7 +497,7 @@ theorem places_eq (words : List UInt64) (hl : words.length < 2 ^ 32) (k s : Nat)
           · exact h t h1 h3
         rw [hf]
         exact ih (s + 1) _ (by omega) (by omega) hn
-    · rw [if_neg (by rintro ⟨h1, _, _, h4, h5⟩; exact hc ⟨h1, h4, h5⟩)]
+    · rw [ite_eq_right (by rintro ⟨h1, _, _, h4, h5⟩; exact hc ⟨h1, h4, h5⟩)]
       refine ⟨fun ⟨h1, h2⟩ => absurd ⟨h1 s (by omega) (Nat.le_refl _), by omega, ?_⟩ hc,
         fun _ => rfl⟩
       rintro rfl; exact h2
@@ -446,14 +518,14 @@ theorem LaidOut.length_lt {words : List UInt64} (h : LaidOut words) :
   omega
 
 /-- **The validator is the specification**: on every sequence of words it gives
-the budget or the refusal that `Odo.Spec.Manifest` gives. -/
+the budgets or the refusal that `Odo.Spec.Manifest` gives. -/
 theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
     Agrees (validate words)
       (if LaidOut words then (tables words).check else .error .layout) := by
   have hlen : (UInt64.ofNat words.length).toNat = words.length := by
     rw [UInt64.toNat_ofNat']; omega
   by_cases h : LaidOut words
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     have hs := LaidOut.length_lt h
     obtain ⟨h0, h1, h2⟩ := h
     have h10 : 10 ≤ words.length := h2 ▸ start_mono words (Nat.zero_le 9)
@@ -461,13 +533,13 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
     rw [← List.range_eq_range'] at hp
     have hb : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) = 10 := by
       unfold Core.Manifest.begin Core.Manifest.need
-      refine if_pos ?_
+      refine ite_eq_left ?_
       rw [h0, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, hlen]
       exact ⟨rfl, h10⟩
     unfold validate
     simp only [hb]
-    rw [andThen, if_pos (by decide), hp, andThen,
-      if_pos (by rw [UInt64.lt_iff_toNat_lt, hlen]; show _ < 9223372036854775808; omega)]
+    rw [andThen, ite_eq_left (by decide), hp, andThen,
+      ite_eq_left (by rw [UInt64.lt_iff_toNat_lt, hlen]; show _ < 9223372036854775808; omega)]
     have c0 : (wordAt words 1).toNat ≤ 32 := h1 0 (by decide)
     have c2 : (wordAt words 3).toNat ≤ 64 := h1 2 (by decide)
     have c2' : (wordAt words 3).toNat ≤ 256 := by omega
@@ -495,11 +567,13 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
       have := flow_agrees x.1 x.2.1 c (UInt64.ofNat x.2.2) (by omega)
       rwa [hn] at this
     refine andThen_agrees (pass_agrees _ 0 z fun c i _ => image_agrees c i) fun _ _ => ?_
-    refine andThen_agrees (pass_agrees _ 0 z fun c p _ => program_agrees m c _ _ p n0 n1)
-      fun hu _ => ?_
+    refine andThen_agrees (pass_agrees_from (fun _ => kept_lt) (program_keeps m) _ 0 kept_zero
+      fun c hc p _ => program_agrees m c _ _ hc p n0 n1) fun _ hu => ?_
+    have hu := fold_keeps (program_keeps m) _ _ _ kept_zero hu
     refine andThen_agrees (pass_agrees _ 0 z fun c k _ =>
       machine_agrees m c _ _ k n2 n1 c2') fun _ _ => ?_
-    refine andThen_agrees (pass_agrees _ _ hu fun c v _ => vcpu_agrees m c _ v n3) fun hv _ => ?_
+    refine andThen_agrees (pass_agrees_from (fun _ => kept_lt) (vcpu_keeps m) _ _ hu
+      fun c hc v _ => vcpu_agrees m c _ hc v n3) fun hv _ => ?_
     refine andThen_agrees (pass_agrees _ 0 z fun c r _ => region_agrees m c _ _ r n2 n3)
       fun _ _ => ?_
     refine andThen_agrees (pass_agrees _ 0 z fun c s _ => share_agrees m c _ _ s _ n2 n5
@@ -509,18 +583,18 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
     refine andThen_agrees (pass_agrees _ 0 z fun c x _ => channel_agrees m c _ x n2 c2')
       fun _ _ => ?_
     exact ⟨rfl, hv⟩
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     suffices validate words = 0x8000000000000001 by rw [this]; exact rfl
     have fail : ∀ f, andThen 0x8000000000000001 f = 0x8000000000000001 := fun _ => rfl
     unfold validate
     by_cases hb : wordAt words 0 = magic ∧ 10 ≤ words.length
     · have hb' : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) = 10 := by
         unfold Core.Manifest.begin Core.Manifest.need
-        refine if_pos ?_
+        refine ite_eq_left ?_
         rw [hb.1, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, hlen]
         exact ⟨rfl, hb.2⟩
       simp only [hb']
-      rw [andThen, if_pos (by decide)]
+      rw [andThen, ite_eq_left (by decide)]
       by_cases hs : words.length < 2 ^ 32
       · have hp := (places_eq words hs 9 0 10 rfl (by decide) rfl).2
           fun hc => h ⟨hb.1, fun t ht => hc.1 t ht (Nat.zero_le _), hc.2⟩
@@ -530,12 +604,12 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
             (UInt64.ofNat words.length)) 10 (List.range 9) = 0x8000000000000001 := by
           rw [List.range_eq_range', List.range'_succ]
           simp only [pass]
-          rw [table_eq (by decide), hlen, if_neg (by omega), fail]
+          rw [table_eq (by decide), hlen, ite_eq_right (by omega), fail]
         rw [this, fail]
     · have : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) =
           0x8000000000000001 := by
         unfold Core.Manifest.begin Core.Manifest.need
-        refine if_neg ?_
+        refine ite_eq_right ?_
         rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, hlen, beq_iff_eq]
         exact hb
       simp only [this]

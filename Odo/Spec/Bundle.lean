@@ -165,7 +165,7 @@ theorem scan_sound {total : Nat} {es : List Entry} {lowest : Nat} {is : List Ite
 theorem items?_truncated {h : Header} {length : UInt64} (ht : length.toNat < h.total.toNat) :
     items? h length = none := by
   unfold items?
-  rw [if_neg]
+  rw [ite_eq_right]
   rintro ⟨_, _, _, _, _, h6⟩
   omega
 

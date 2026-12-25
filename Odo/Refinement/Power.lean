@@ -77,7 +77,7 @@ theorem set_lane {states count i state : UInt64} (hc : count.toNat ≤ 32)
       if j = i.toNat then state.toNat else lane 2 states.toNat j := by
   unfold Core.Power.set
   by_cases hi : i < count
-  · rw [if_pos hi]
+  · rw [ite_eq_left hi]
     rw [UInt64.lt_iff_toNat_lt] at hi
     have hi32 : i.toNat < 32 := by omega
     have hold := stateOf_eq (states := states) hi32
@@ -96,7 +96,7 @@ theorem set_lane {states count i state : UInt64} (hc : count.toNat ≤ 32)
       intro k
       rw [hold, lane, Nat.testBit_mod_two_pow, Nat.testBit_div_two_pow, Nat.add_comm k]
     by_cases hji : j = i.toNat
-    · rw [if_pos hji]
+    · rw [ite_eq_left hji]
       subst hji
       have : state.toNat = lane 2 state.toNat 0 := by
         simp only [lane, Nat.mul_zero, Nat.pow_zero, Nat.div_one]
@@ -106,7 +106,7 @@ theorem set_lane {states count i state : UInt64} (hc : count.toNat ≤ 32)
       intro k hk
       rw [bit, oldBit, show 2 * i.toNat + k - 2 * i.toNat = k by omega]
       simp [hk, show 2 * i.toNat + k < 64 by omega]
-    · rw [if_neg hji]
+    · rw [ite_eq_right hji]
       apply lane_ext
       intro k hk
       rw [bit]
@@ -116,9 +116,9 @@ theorem set_lane {states count i state : UInt64} (hc : count.toNat ≤ 32)
         rw [hd, oldBit, small]
         simp [show ¬ 2 + d < 2 by omega]
       · simp [hle]
-  · rw [if_neg hi]
+  · rw [ite_eq_right hi]
     rw [UInt64.lt_iff_toNat_lt] at hi
-    rw [if_neg (by omega)]
+    rw [ite_eq_right (by omega)]
 
 theorem set_eq {states count i state : UInt64} (hc : count.toNat ≤ 32) (hs : state.toNat < 4) :
     statesOf (Core.Power.set states count i state) count =
@@ -129,11 +129,11 @@ theorem set_eq {states count i state : UInt64} (hc : count.toNat ≤ 32) (hs : s
   have hl : (statesOf states count).length = count.toNat := by simp [statesOf]
   rw [hl]
   by_cases hj : j < count.toNat
-  · rw [if_pos hj, set_lane hc hs j hj]
+  · rw [ite_eq_left hj, set_lane hc hs j hj]
     by_cases hji : i.toNat = j
     · subst hji; simp [hj]
     · simp [hj, hji, Ne.symm hji]
-  · simp only [hj, if_false]
+  · simp only [hj, ite_false]
     by_cases hji : i.toNat = j
     · subst hji; simp [hj]
     · simp [hji]
@@ -187,8 +187,8 @@ theorem features_eq (w : UInt64) :
   · rcases h with h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h <;> rfl
   · have hn : Function.ofId? n = none := by
       rw [ofId_eq]
-      repeat rw [if_neg (by omega)]
-    rw [features, hn, if_neg]
+      repeat rw [ite_eq_right (by omega)]
+    rw [features, hn, ite_eq_right]
     · rfl
     · simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff,
         decide_eq_true_eq, decide_eq_false_iff_not]
@@ -208,12 +208,12 @@ theorem conventionFeatures_eq (w : UInt64) :
   have other : ∀ f, Function.ofId? n = some f → f.isConvention = false := by
     intro f hf
     rw [ofId_eq] at hf
-    simp only [h0, h1, if_false] at hf
+    simp only [h0, h1, ite_false] at hf
     repeat' split at hf
     all_goals first
       | (cases hf; rfl)
       | exact absurd hf (by simp)
-  rw [if_neg (by omega)]
+  rw [ite_eq_right (by omega)]
   split
   · rename_i f hf
     rw [other f hf]; rfl
@@ -267,94 +267,94 @@ theorem step_eq_spec (m : Spec.MemoryMap.Map) {states count : UInt64} (hc : coun
   simp only [argument_eq, hid, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Bool.or_eq_true,
     decide_eq_true_eq]
   by_cases h : c.id = 0x84000001 ∨ c.id = 0xc4000001
-  · simp only [h, if_true]
+  · simp only [h, ite_true]
     exact Prod.ext (set_eq hc (by decide)) rfl
-  simp only [h, if_false]
+  simp only [h, ite_false]
   by_cases h : c.id = 0x84000002
-  · simp only [h, if_true]
+  · simp only [h, ite_true]
     exact Prod.ext (set_eq hc (by decide)) rfl
-  simp only [h, if_false]
+  simp only [h, ite_false]
   by_cases h : c.id = 0x84000003 ∨ c.id = 0xc4000003
-  · simp only [h, if_true, cpuOn, get, UInt64.lt_iff_toNat_lt]
+  · simp only [h, ite_true, cpuOn, get, UInt64.lt_iff_toNat_lt]
     by_cases ht : (c.argument c.x1).toNat < count.toNat
     · have hs := stateOf_eq (states := states) (i := c.argument c.x1) (by omega)
       have hl := lane_lt 2 states.toNat (c.argument c.x1).toNat
       rw [← hs] at hl ⊢
       have aligned : (c.argument c.x2 % 4 == 0) = ((c.argument c.x2).toNat % 4 == 0) := by
         rw [word_eq_iff, UInt64.toNat_mod]; rfl
-      simp only [ht, if_true, entryOk, aligned]
+      simp only [ht, ite_true, entryOk, aligned]
       generalize Core.Power.stateOf states (c.argument c.x1) = state at hl
       rcases Bool.eq_false_or_eq_true ((c.argument c.x2).toNat % 4 == 0) with ha | ha
       rotate_left
-      · simp only [ha, Bool.false_and, Bool.false_eq_true, if_false]
+      · simp only [ha, Bool.false_and, Bool.false_eq_true, ite_false]
         exact answered (by decide) ..
       rcases Bool.eq_false_or_eq_true
         (Spec.MemoryMap.resolveRam m ⟨c.argument c.x2⟩ 4).toOption.isSome with hr | hr
       rotate_left
       · simp only [ha, hr, show ((0 : UInt64) == 1) = false from rfl, Bool.and_false,
-          Bool.false_eq_true, if_false]
+          Bool.false_eq_true, ite_false]
         exact answered (by decide) ..
-      simp only [ha, hr, if_true, Bool.true_and, beq_self_eq_true]
+      simp only [ha, hr, ite_true, Bool.true_and, beq_self_eq_true]
       rcases state_cases state hl with h | h | h | h <;> subst h
       · exact Prod.ext (set_eq hc (by decide)) rfl
       · exact answered (by decide) ..
       · exact answered (by decide) ..
       · exact answered (by decide) ..
-    · simp only [ht, if_false]
+    · simp only [ht, ite_false]
       exact answered (by decide) ..
-  simp only [h, if_false]
+  simp only [h, ite_false]
   by_cases h : c.id = 0x84000004 ∨ c.id = 0xc4000004
-  · simp only [h, if_true, affinityInfo, get, UInt64.lt_iff_toNat_lt]
+  · simp only [h, ite_true, affinityInfo, get, UInt64.lt_iff_toNat_lt]
     by_cases ht : (c.argument c.x1).toNat < count.toNat
     · have hs := stateOf_eq (states := states) (i := c.argument c.x1) (by omega)
       have hl := lane_lt 2 states.toNat (c.argument c.x1).toNat
       rw [← hs] at hl ⊢
-      simp only [ht, if_true, decide_true, Bool.true_and, beq_iff_eq]
+      simp only [ht, ite_true, decide_true, Bool.true_and, beq_iff_eq]
       generalize Core.Power.stateOf states (c.argument c.x1) = state at hl
       by_cases h0 : c.argument c.x2 = 0
-      · simp only [h0, if_true]
+      · simp only [h0, ite_true]
         rcases state_cases state hl with h | h | h | h <;> subst h <;>
           exact answered (by decide) ..
-      · simp only [h0, if_false]
+      · simp only [h0, ite_false]
         exact answered (by decide) ..
-    · simp only [ht, if_false, decide_false, Bool.false_and, Bool.false_eq_true]
+    · simp only [ht, ite_false, decide_false, Bool.false_and, Bool.false_eq_true]
       exact answered (by decide) ..
-  simp only [h, if_false]
+  simp only [h, ite_false]
   by_cases h : c.id = 0x84000008
-  · simp only [h, if_true]
+  · simp only [h, ite_true]
     exact Prod.ext off rfl
-  simp only [h, if_false]
+  simp only [h, ite_false]
   by_cases h : c.id = 0x84000009
-  · simp only [h, if_true]
+  · simp only [h, ite_true]
     exact Prod.ext off rfl
-  simp only [h, if_false]
+  simp only [h, ite_false]
   by_cases h : c.id = 0x84000000
-  · simp only [h, if_true, true_or]
+  · simp only [h, ite_true, true_or]
     rfl
   by_cases h' : c.id = 0x80000000
-  · simp only [h', if_true, or_true]
+  · simp only [h', ite_true, or_true]
     rfl
-  simp only [h, h', if_false, or_false]
+  simp only [h, h', ite_false, or_false]
   by_cases h : c.id = 0x84000006
-  · simp only [h, if_true]
+  · simp only [h, ite_true]
     rfl
-  simp only [h, if_false]
+  simp only [h, ite_false]
   by_cases h : c.id = 0x8400000a
-  · simp only [h, if_true]
+  · simp only [h, ite_true]
     have e := features_eq (c.argument c.x1)
     simp only [Bool.or_eq_true] at e
     rw [e]
     refine answered ?_ ..
     rw [← e]; split <;> decide
-  simp only [h, if_false]
+  simp only [h, ite_false]
   by_cases h : c.id = 0x80000001
-  · simp only [h, if_true]
+  · simp only [h, ite_true]
     have e := conventionFeatures_eq (c.argument c.x1)
     simp only [Bool.or_eq_true] at e
     rw [e]
     refine answered ?_ ..
     rw [← e]; split <;> decide
-  simp only [h, if_false]
+  simp only [h, ite_false]
   rfl
 
 /-- A processor in one state is on after it; any other keeps its state. -/
@@ -374,12 +374,12 @@ theorem resumed_eq {states count i from_ : UInt64} (hc : count.toNat ≤ 32)
         decide (powerOf (lane 2 states.toNat i.toNat) = powerOf from_.toNat) := by
       rw [word_eq_iff, hs, decide_eq_decide]
       exact ⟨fun h => by rw [h], inj _ hl _ hf⟩
-    simp only [get, hi, same, UInt64.lt_iff_toNat_lt, if_true, Option.some.injEq, decide_true,
+    simp only [get, hi, same, UInt64.lt_iff_toNat_lt, ite_true, Option.some.injEq, decide_true,
       Bool.true_and, decide_eq_true_eq]
     split
     · exact set_eq hc (by decide)
     · rfl
-  · simp only [get, hi, UInt64.lt_iff_toNat_lt, if_false, decide_false, Bool.false_and,
+  · simp only [get, hi, UInt64.lt_iff_toNat_lt, ite_false, decide_false, Bool.false_and,
       Bool.false_eq_true, reduceCtorEq]
 
 /-- **Refinement**, for a processor's first instruction after a start. -/
@@ -402,11 +402,11 @@ theorem starts_eq_spec (c : Call) :
   simp only [hid, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Bool.or_eq_true,
     decide_eq_true_eq]
   by_cases h : c.id = 0x84000003 ∨ c.id = 0xc4000003
-  · rw [if_pos h, if_neg (by omega), if_neg (by omega), if_pos h]
+  · rw [ite_eq_left h, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left h]
     exact ⟨fun _ => rfl, fun _ => rfl⟩
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     refine ⟨fun h => absurd h (by decide), fun hf => ?_⟩
-    simp only [h, if_false] at hf
+    simp only [h, ite_false] at hf
     repeat' split at hf
     all_goals exact absurd hf (by simp)
 

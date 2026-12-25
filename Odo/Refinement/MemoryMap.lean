@@ -63,18 +63,18 @@ theorem append_eq_spec (m : Map) (use : Use) (limit base size : UInt64)
   by_cases h1 : size = 0
   · simp [h1, OdoError.code]
   have h1' : size.toNat ≠ 0 := fun h => h1 (h0.mpr h)
-  simp only [h1, if_false]
+  simp only [h1, ite_false]
   by_cases h2 : ¬base.toNat % 4096 = 0 ∨ ¬size.toNat % 4096 = 0
   · simp [h2, OdoError.code]
-  simp only [h2, if_false]
+  simp only [h2, ite_false]
   by_cases h3 : base.toNat + size.toNat ≥ 2 ^ 64
   · have : (base.toNat + size.toNat) % 2 ^ 64 < base.toNat := by omega
     simp [h3, this, OdoError.code]
   have h3' : ¬(base.toNat + size.toNat) % 2 ^ 64 < base.toNat := by omega
-  simp only [h3, h3', if_false]
+  simp only [h3, h3', ite_false]
   by_cases h4 : base.toNat < Spec.MemoryMap.limit m
   · simp [h4, OdoError.code]
-  simp only [h4, if_false, hsum]
+  simp only [h4, ite_false, hsum]
   refine ⟨by omega, ?_⟩
   simp only [Spec.MemoryMap.limit, List.getLast?_concat, Region.endAddr, Ipa.toNat]
   omega
@@ -99,7 +99,7 @@ theorem state_fields {low high : UInt64} (h : low.toNat < high.toNat)
   have hs : (Core.MemoryMap.state low high).toNat =
       2 ^ 48 + (low.toNat + high.toNat) / 2 * 2 ^ 32 + high.toNat * 2 ^ 16 + low.toNat := by
     unfold Core.MemoryMap.state
-    rw [if_pos (UInt64.lt_iff_toNat_lt.mpr h)]
+    rw [ite_eq_left (UInt64.lt_iff_toNat_lt.mpr h)]
     simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_div, UInt64.toNat_ofNat,
       Nat.reducePow, Nat.reduceMod]
     omega
@@ -139,7 +139,7 @@ theorem find_state {table : List Line} {address : UInt64}
     have he : low.toNat = high.toNat := by omega
     have hs : Core.MemoryMap.state low high = low := by
       unfold Core.MemoryMap.state
-      rw [if_neg (by rw [UInt64.lt_iff_toNat_lt]; omega)]
+      rw [ite_eq_right (by rw [UInt64.lt_iff_toNat_lt]; omega)]
     simp only [find, hs]
     exact ⟨by omega, hb, by rw [he]; exact ha⟩
   | succ n ih =>
@@ -147,7 +147,7 @@ theorem find_state {table : List Line} {address : UInt64}
     by_cases hlt : low.toNat < high.toNat
     · obtain ⟨h1, h2, h3, h4⟩ := state_fields hlt (by omega)
       have hp : (low.toNat + high.toNat) / 2 < table.length := by omega
-      simp only [find, h1, if_false, h4, List.getElem?_eq_getElem hp]
+      simp only [find, h1, ite_false, h4, List.getElem?_eq_getElem hp]
       have hg := List.getElem?_eq_getElem hp
       unfold Core.MemoryMap.narrow
       simp only [UInt64.le_iff_toNat_le]
@@ -169,11 +169,11 @@ theorem find_state {table : List Line} {address : UInt64}
     · have he : low.toNat = high.toNat := by omega
       have hs : Core.MemoryMap.state low high = low := by
         unfold Core.MemoryMap.state
-        rw [if_neg (by rw [UInt64.lt_iff_toNat_lt]; exact hlt)]
+        rw [ite_eq_right (by rw [UInt64.lt_iff_toNat_lt]; exact hlt)]
       have hz : low / 0x1000000000000 = 0 := by
         rw [← UInt64.toNat_inj, UInt64.toNat_div]
         exact Nat.div_eq_of_lt (Nat.lt_trans (by omega : low.toNat < 65536) (by decide))
-      simp only [find, hs, hz, if_true]
+      simp only [find, hs, hz, ite_true]
       exact ⟨by omega, hb, by rw [he]; exact ha⟩
 
 /-- The table the lines make. -/
@@ -228,29 +228,29 @@ theorem within_eq (l : Line) (address length : UInt64)
     else w = 0xffffffffffffffff := by
   have ha := address.toNat_lt
   simp only [wordLimit, pageSize] at hr hp
-  simp only [Core.MemoryMap.within, Line.entry, Region.contains, Region.endAddr, Ipa.toNat,
-    Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, UInt64.lt_iff_toNat_lt,
+  unfold Core.MemoryMap.within Line.entry Region.contains Region.endAddr Ipa.toNat
+  simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, UInt64.lt_iff_toNat_lt,
     UInt64.le_iff_toNat_le]
   by_cases h1 : address.toNat < l.base.toNat
   · have : ¬(l.base.toNat ≤ address.toNat ∧ address.toNat < l.base.toNat + l.size.toNat) := by omega
-    simp only [this, h1, true_or, if_true, if_false]
+    simp only [this, h1, true_or, ite_true, ite_false]
   have hs : (address - l.base).toNat = address.toNat - l.base.toNat :=
     UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))
   simp only [hs, h1, false_or]
   by_cases h2 : l.size.toNat ≤ address.toNat - l.base.toNat
   · have : ¬(l.base.toNat ≤ address.toNat ∧ address.toNat < l.base.toNat + l.size.toNat) := by omega
-    simp only [this, h2, if_true, if_false]
+    simp only [this, h2, ite_true, ite_false]
   have hs2 : (l.size - (address - l.base)).toNat =
       l.size.toNat - (address.toNat - l.base.toNat) := by
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hs]
   have hin : l.base.toNat ≤ address.toNat ∧ address.toNat < l.base.toNat + l.size.toNat := by omega
-  simp only [hin, h2, hs2, and_self, if_true, if_false]
+  simp only [hin, h2, hs2, and_self, ite_true, ite_false]
   by_cases h3 : address.toNat + length.toNat ≤ l.base.toNat + l.size.toNat
   · have : ¬l.size.toNat - (address.toNat - l.base.toNat) < length.toNat := by omega
-    simp only [h3, this, if_true, if_false, hs, true_and]
+    simp only [h3, this, ite_true, ite_false, hs, true_and]
     omega
   · have : l.size.toNat - (address.toNat - l.base.toNat) < length.toNat := by omega
-    simp only [h3, this, if_true, if_false]
+    simp only [h3, this, ite_true, ite_false]
 
 /-- An answer that is an offset is read as one. -/
 theorem unpack_offset (i : Nat) {w : UInt64} (h : w.toNat < 2 ^ 64 - 4096) :
@@ -258,8 +258,9 @@ theorem unpack_offset (i : Nat) {w : UInt64} (h : w.toNat < 2 ^ 64 - 4096) :
   have hn : ∀ x : UInt64, 2 ^ 64 - 4096 ≤ x.toNat → w ≠ x := by
     intro x hx he; subst he; omega
   unfold unpack
-  rw [if_neg (hn _ (by decide)), if_neg (hn _ (by decide)), if_neg (hn _ (by decide)),
-    if_neg (hn _ (by decide))]
+  rw [ite_eq_right (hn _ (by decide)), ite_eq_right (hn _ (by decide)),
+    ite_eq_right (hn _ (by decide)),
+    ite_eq_right (hn _ (by decide))]
 
 /-- Nor is it taken for a refusal. -/
 theorem offset_not_refused {w : UInt64} (h : w.toNat < 2 ^ 64 - 4096) :
@@ -300,8 +301,8 @@ theorem ask_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.len
     obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp he
     obtain ⟨l, hl, rfl⟩ := hget hj
     have := habove j l hl (Nat.zero_le _)
-    simp only [Line.entry, Region.contains, Ipa.toNat, Bool.and_eq_false_iff,
-      decide_eq_false_iff_not]
+    unfold Line.entry Region.contains Ipa.toNat
+    simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
     omega
   | succ i =>
     have hi : i < table.length := by omega
@@ -337,7 +338,7 @@ theorem ask_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.len
             · split at h0
               · simp only [Except.ok.injEq, Prod.mk.injEq] at h0
                 rw [h0.2]
-                exact if_neg hend
+                exact ite_eq_right hend
               · cases h0
         rw [hloc, hql.1 (by decide)]
         rfl
@@ -353,16 +354,17 @@ theorem ask_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.len
           obtain ⟨h2, h2'⟩ := List.getElem?_eq_some_iff.mp hme
           have := List.pairwise_iff_getElem.mp o.ascending j i h1 h2 h
           rw [h1', h2'] at this
-          simp only [Line.entry, Region.contains, Region.endAddr, Ipa.toNat,
-            Bool.and_eq_false_iff, decide_eq_false_iff_not] at this ⊢
+          unfold Line.entry Region.endAddr Ipa.toNat at this
+          unfold Line.entry Region.contains Region.endAddr Ipa.toNat
+          simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not] at this ⊢
           omega
         · subst h
           rw [hg] at hx
           cases hx
           simpa using hc
         · have := habove j x hx h
-          simp only [Line.entry, Region.contains, Ipa.toNat, Bool.and_eq_false_iff,
-            decide_eq_false_iff_not]
+          unfold Line.entry Region.contains Ipa.toNat
+          simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
           omega
 
 /-- The word an access's width and direction are passed as. -/
@@ -400,13 +402,13 @@ theorem access_eq_spec {table : List Line} (o : Ordered (mapOf table))
     rw [hmod]
     simp only [offset_not_refused h, decide_false, Bool.false_or, useOf, beq_iff_eq]
     by_cases h0 : l.use = 0
-    · simp only [h0, if_true, unpack_offset i h]
+    · simp only [h0, ite_true, unpack_offset i h]
     by_cases h1 : l.use = 1
-    · simp only [h1, if_true]
+    · simp only [h1, ite_true]
       cases write
       · exact unpack_offset i h
       · rfl
-    simp only [h0, h1, if_false, decide_eq_true_eq]
+    simp only [h0, h1, ite_false, decide_eq_true_eq]
     split
     · exact unpack_offset i h
     · rfl
@@ -426,10 +428,10 @@ theorem buffer_eq_spec {table : List Line} (o : Ordered (mapOf table))
     refine ⟨fun h => by simp [h], fun h => ?_⟩
     simp only [offset_not_refused h, decide_false, Bool.false_or, useOf, beq_iff_eq]
     by_cases h0 : l.use = 0
-    · simp only [h0, if_true, unpack_offset i h]
+    · simp only [h0, ite_true, unpack_offset i h]
     have hu : (if l.use = 1 then Use.rom else .device (l.use.toNat - 2)) ≠ .ram := by
       split <;> simp
-    simp only [h0, if_false, hu]
+    simp only [h0, ite_false, hu]
     rfl
 
 /-- An access the linked core accepts lies wholly in the region it names, and

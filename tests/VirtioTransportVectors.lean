@@ -97,7 +97,8 @@ def main : IO Unit := do
         let shape := (s.queues[s.queueSelect]?.map shapeWord).getD 0
         let limit := d.limits[s.queueSelect]?.getD 0
         let identity := d.id + 2 ^ 32 * d.vendor
-        say 1 [offset, width.bytes, statusWord s, halvesWord s, turnWord s, identity, d.offered, limit,
+        say 1 [offset, width.bytes, statusWord s, halvesWord s, turnWord s, identity, d.offered,
+          limit,
           shape] (read d s offset width)
   -- Writes that replace one word.
   for (offset, place) in [(0x64, 0), (0x14, 1), (0x24, 1), (0x30, 2), (0x20, 3), (0x38, 4),

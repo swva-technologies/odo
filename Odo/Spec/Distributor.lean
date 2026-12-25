@@ -325,19 +325,19 @@ theorem writeRegister_absent (s : Distributor) (cpu value : Nat) (r : Register) 
     | rfl
     | exact absurd rfl hr
     | (simp only [Distributor.writeRegister, get_modify]
-       rw [if_neg (by omega)])
+       rw [ite_eq_right (by omega)])
 
 /-- One processor's writes do not change another's private interrupts, except
 by sending it an SGI. -/
 theorem writeRegister_private (s : Distributor) (cpu value : Nat) (r : Register) {c n : Nat}
     (hr : r ≠ .generate) (hc : c ≠ cpu) (hn : n < 32) :
     (s.writeRegister cpu value r).get c n = s.get c n := by
-  have hb : bank c n ≠ bank cpu n := by simp only [bank, hn, if_true]; exact hc
+  have hb : bank c n ≠ bank cpu n := by simp only [bank, hn, ite_true]; exact hc
   cases r <;> first
     | rfl
     | exact absurd rfl hr
     | (simp only [Distributor.writeRegister, get_modify]
-       rw [if_neg fun h => hb h.2.2.2])
+       rw [ite_eq_right fun h => hb h.2.2.2])
 
 /-- Sending an SGI changes nothing but who sent it. -/
 theorem send_frame (s : Distributor) (cpu n targets c m : Nat) :
@@ -350,11 +350,11 @@ sender is among its sources. -/
 theorem send_received (s : Distributor) {cpu n targets c : Nat} (hn : n < 16)
     (ht : targets.testBit c = true) (hs : cpu < s.processors) :
     ((s.send cpu n targets).get c n).pending n = true := by
-  have hb : bank c n = c := by simp only [bank]; rw [if_pos (by omega)]
+  have hb : bank c n = c := by simp only [bank]; rw [ite_eq_left (by omega)]
   have he : 2 ^ cpu &&& s.everyone = 2 ^ cpu := by
     rw [Distributor.everyone, Nat.and_two_pow_sub_one_eq_mod]
     exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hs)
-  simp only [Irq.pending, isSgi, hn, decide_true, if_true, Distributor.send, Distributor.get, hb,
+  simp only [Irq.pending, isSgi, hn, decide_true, ite_true, Distributor.send, Distributor.get, hb,
     ht, and_self, he, bne_iff_ne, ne_eq]
   intro h
   have := congrArg (Nat.testBit · cpu) h
@@ -373,9 +373,9 @@ theorem enable_readback (s : Distributor) (cpu value first k : Nat) (set set' : 
   simp only [Distributor.readRegister, Distributor.readFields]
   rw [lane_pack 1 32 k _ hk]
   have hlines : (s.writeRegister cpu value (.enable set first)).lines = s.lines := rfl
-  simp only [hlines, hl, if_true, hm]
+  simp only [hlines, hl, ite_true, hm]
   simp only [Distributor.writeRegister, Register.span, get_modify]
-  rw [if_pos ⟨by omega, by omega, hl, trivial⟩]
+  rw [ite_eq_left ⟨by omega, by omega, hl, trivial⟩]
   simp only [Nat.add_sub_cancel_left, Register.apply]
   split <;> rfl
 

@@ -175,7 +175,8 @@ def request (_ entry : Nat) : Virtqueue.Descriptor :=
   | _ => ⟨0x40002010, 1, 2, 0⟩
 
 example : (Virtqueue.walk board 8 request 5).toOption = some
-    [⟨5, ⟨0, 0x2000⟩, 16, false⟩, ⟨6, ⟨0, 0x3000⟩, 4096, true⟩, ⟨7, ⟨0, 0x2010⟩, 1, true⟩] := by decide
+    [⟨5, ⟨0, 0x2000⟩, 16, false⟩, ⟨6, ⟨0, 0x3000⟩, 4096, true⟩, ⟨7, ⟨0, 0x2010⟩, 1,
+      true⟩] := by decide
 -- A chain that names itself, a head outside the table, a buffer past RAM.
 example : Virtqueue.walk board 8 (fun _ _ => ⟨0x40002000, 16, 1, 5⟩) 5 matches .error .cycle := by
   decide

@@ -196,10 +196,11 @@ theorem schedule_word (block : Nat → UInt32) {t n : Nat} (h : t < n) :
   conv => lhs; unfold schedule
   have he : ∀ i, 0 < i → 16 ≤ t → (schedule block n).getD (t - i) 0 =
       (schedule block t).getD (t - i) 0 := fun i hi ht => by
-    rw [schedule_getD block (show t - i < n by omega), schedule_getD block (show t - i < t by omega)]
+    rw [schedule_getD block (show t - i < n by omega),
+      schedule_getD block (show t - i < t by omega)]
   by_cases h16 : t < 16
   · simp [h16, hs, Array.getElem_push]
-  · simp only [h16, if_false]
+  · simp only [h16, ite_false]
     rw [he 2 (by omega) (by omega), he 7 (by omega) (by omega), he 15 (by omega) (by omega),
       he 16 (by omega) (by omega)]
     simp [hs, Array.getElem_push]

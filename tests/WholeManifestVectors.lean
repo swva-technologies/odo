@@ -48,7 +48,7 @@ def base : Manifest where
   programs := [⟨0, 0, ⟨0, 200, 1, 100⟩⟩, ⟨1, 0, ⟨1, 100, 1, 10⟩⟩, ⟨2, 0, ⟨2, 100, 1, 10⟩⟩,
     ⟨3, 0, ⟨0, 50, 1, 100⟩⟩, ⟨1, 0, ⟨1, 120, 1, 20⟩⟩]
   machines := [⟨1, 1, 0⟩, ⟨2, 2, 3⟩]
-  vcpus := [⟨0, ⟨1, 90, 2, 10⟩⟩, ⟨0, ⟨3, 90, 1, 10⟩⟩, ⟨1, ⟨2, 90, 1, 3⟩⟩]
+  vcpus := [⟨0, ⟨1, 90, 2, 10⟩⟩, ⟨0, ⟨3, 90, 10, 10⟩⟩, ⟨1, ⟨2, 90, 1, 3⟩⟩]
   regions := [⟨0x1000, 0x1000, 1, 0, 0⟩, ⟨0x2000, 0x3000, 0, 1, 0⟩, ⟨0x5000, 0x1000, 1, 1, 0⟩,
     ⟨0x8000, 0x4000, 0, 1, 1⟩, ⟨0x10000, 0x1000, 2, 0, 3⟩, ⟨0x11000, 0x1000, 3, 0, 4⟩,
     ⟨0x12000, 0x1000, 2, 1, 1⟩]
@@ -80,8 +80,8 @@ def refused : List (Refusal × Manifest) := [
   (.placement, { base with vcpus := base.vcpus.set 2 ⟨1, ⟨4, 90, 1, 3⟩⟩ }),
   -- A budget longer than its period.
   (.budget, { base with vcpus := base.vcpus.set 2 ⟨1, ⟨2, 90, 4, 3⟩⟩ }),
-  -- 1/3 becomes 2/3.
-  (.overcommitted, { base with vcpus := base.vcpus.set 2 ⟨1, ⟨2, 90, 2, 3⟩⟩ }),
+  -- All of a core on which a program has a tenth.
+  (.overcommitted, { base with vcpus := base.vcpus.set 2 ⟨1, ⟨2, 90, 3, 3⟩⟩ }),
   -- Red's monitor for both machines.
   (.monitorShared, { base with machines := base.machines.set 1 ⟨1, 2, 3⟩ }),
   -- A third flag.

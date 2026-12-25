@@ -9,16 +9,15 @@
 
 import Odo.Spec.Manifest
 import SeLe4n.Kernel.InformationFlow.Policy
-import SeLe4n.Kernel.SchedContext.Budget
-import SeLe4n.Kernel.Scheduler.RunQueue
+import SeLe4n.Kernel.SchedContext.Operations
 import SeLe4n.Kernel.Concurrency.Types
 
 /-!
 # The manifest's limits are the kernel's
 
 `Odo.Spec.Manifest` does not import seLe4n, so it states the kernel's rules
-itself: when information may flow, what a budget costs, and which cores and
-priorities there are.  These theorems say that they are seLe4n's own.
+itself: when information may flow, which budgets there may be, and which cores and
+priorities.  These theorems say that they are seLe4n's own.
 -/
 
 namespace Odo.System
@@ -50,20 +49,22 @@ theorem no_three_apart (a b c : SeLe4n.Kernel.SecurityLabel) :
   obtain ⟨c1, c2⟩ := c
   cases a1 <;> cases a2 <;> cases b1 <;> cases b2 <;> cases c1 <;> cases c2 <;> decide
 
-/-- What a manifest counts for a scheduling context is what the kernel counts
-when it admits one with that budget and period. -/
-theorem share_eq_kernel (r : Run) (sc : SeLe4n.Kernel.SchedContext)
-    (hb : sc.budget.val = r.budget.toNat) (hp : sc.period.val = r.period.toNat) :
-    sc.utilizationPerMille = r.share := by
-  simp only [SeLe4n.Kernel.SchedContext.utilizationPerMille, SeLe4n.Kernel.SchedContext.bandwidth,
-    SeLe4n.Kernel.Bandwidth.utilization, Run.share, hb, hp]
-  by_cases h : r.period.toNat = 0
-  · simp [h]
-  · rw [if_pos (by omega), if_neg h]
+/-- The kernel takes every budget and period a manifest may ask for.  It checks
+each scheduling context alone, so that they fit in the machine together is the
+manifest's own rule. -/
+theorem budgeted_admitted {r : Run} (h : r.Budgeted) :
+    SeLe4n.Kernel.SchedContextOps.validateSchedContextParams r.budget r.period = .ok () := by
+  obtain ⟨h1, h2, h3⟩ := h
+  have most : SeLe4n.Kernel.configureMaxPeriod.toNat = 2 ^ 61 - 1 := rfl
+  have zero : (0 : UInt64).toNat = 0 := rfl
+  unfold SeLe4n.Kernel.SchedContextOps.validateSchedContextParams
+  rw [ite_eq_right, ite_eq_right, ite_eq_right] <;>
+    simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ← UInt64.toNat_inj, gt_iff_lt,
+      UInt64.lt_iff_toNat_lt] <;> omega
 
 /-- The kernel has the cores and priorities a manifest may name. -/
 theorem placed_iff_kernel (r : Run) :
     r.Placed ↔ r.core.toNat < SeLe4n.Kernel.Concurrency.numCores ∧
-      r.priority.toNat < SeLe4n.Kernel.RunQueue.numPriorities := Iff.rfl
+      r.priority.toNat < SeLe4n.numPriorities := Iff.rfl
 
 end Odo.System

@@ -32,7 +32,7 @@ faults in the hardware itself.
   `docs/REGISTERED_DEBT.md`, "Kernel virtualization support").
 - The hardware (Cortex-A76, GIC-400) behaves as architected; side channels
   are registered (*Side channels between guests*), not excluded by proof.
-- The Lean 4.28.0 kernel checker, Lean's compiler to C, the C compiler and
+- The Lean 4.37.1 kernel checker, Lean's compiler to C, the C compiler and
   linker in its toolchain, and the pinned Rust 1.94.1 compiler are
   correct.
 - The Rust around each proved core makes the calls the proofs assume, in their

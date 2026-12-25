@@ -43,7 +43,9 @@ namespace Odo.Core.SystemRegister
 |---|---|
 | 4:0 | the general-purpose register; 31 is the zero register |
 | 5 | set if the guest reads the system register |
-| 10:8 | 0 undefined; 1 reads zero, ignores writes; 2 identification register; 4 to 7 the physical timer's count, remaining time, control and compare value |
+| 10:8 | 0 undefined; 1 reads zero,
+  ignores writes; 2 identification register; 4 to 7 the physical timer's count, remaining time,
+    control and compare value |
 | 22:16 | `CRm` and `op2`, which name an identification register to `view` |
 -/
 @[export odo_core_sysreg_classify]

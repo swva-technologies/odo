@@ -80,7 +80,8 @@ theorem kind_one {rest crm read : UInt64} {op0 op1 crn m op2 : Nat} {d : Directi
       (if d.allows false then c else .undefined, if d.allows true then c else .undefined)) :
     classOf (Core.SystemRegister.kind rest crm read).toNat =
       if d.allows (read == 1) then c else .undefined := by
-  simp only [one, Rule.covers, encodingOf, decide_eq_true_eq] at hcov
+  unfold one Rule.covers encodingOf at hcov
+  simp only [decide_eq_true_eq] at hcov
   rw [kind_at (r := op0 * 1024 + op2 * 128 + op1 * 16 + crn) (c := m) (by omega) (by omega)
     hread table]
   cases read == 1 <;> rfl
@@ -99,21 +100,22 @@ theorem kind_eq (rest crm read : UInt64) (hr : rest.toNat < 4096) (hc : crm.toNa
     rw [classify_of_covers hm hcov]
     simp only [rules, List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with rfl | hm
-    · simp only [Rule.covers, encodingOf, decide_eq_true_eq] at hcov
+    · unfold Rule.covers encodingOf at hcov
+      simp only [decide_eq_true_eq] at hcov
       have h1 : rest.toNat / 1024 = 3 := by omega
       have h2 : rest.toNat % 128 = 0 := by omega
       unfold Core.SystemRegister.kind
       simp only [word_eq_iff, UInt64.toNat_div, UInt64.toNat_mod, UInt64.toNat_ofNat,
         Nat.reducePow, Nat.reduceMod, h1, h2, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt,
         show 1 ≤ crm.toNat by omega, show crm.toNat < 8 by omega, decide_true, Bool.and_self,
-        if_true, Direction.allows]
+        ite_true, Direction.allows]
       split <;> rfl
     by_cases hd : rest.toNat / 512 = 5 ∧ rest.toNat % 128 = 0
     · have hr' : r = ⟨⟨2, 0, 0, 0, 4⟩, ⟨2, 0, 0, 15, 7⟩, .both, .zero⟩ := by
         rcases hm with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
           h | h | h | h | h | h | h <;> subst h <;> first
           | rfl
-          | (simp only [one, Rule.covers, encodingOf, decide_eq_true_eq] at hcov; omega)
+          | (unfold one Rule.covers encodingOf at hcov; simp only [decide_eq_true_eq] at hcov; omega)
       subst hr'
       have miss : ∀ w : UInt64, w.toNat / 0x80000 ≠ 5 → (rest * 0x400 + crm * 2 == w) = false := by
         intro w hw
@@ -139,7 +141,7 @@ theorem kind_eq (rest crm read : UInt64) (hr : rest.toNat < 4096) (hc : crm.toNa
         h | h | h | h | h | h | h <;> subst h <;>
       first
       | exact kind_one hcov hread rfl
-      | (simp only [Rule.covers, encodingOf, decide_eq_true_eq] at hcov; omega)
+      | (unfold Rule.covers encodingOf at hcov; simp only [decide_eq_true_eq] at hcov; omega)
   · have hnone : classify (encodingOf rest.toNat crm.toNat) (read == 1) = .undefined := by
       unfold classify
       rw [List.find?_eq_none.mpr fun r hm hc => h ⟨r, hm, hc⟩]
@@ -152,7 +154,8 @@ theorem kind_eq (rest crm read : UInt64) (hr : rest.toNat < 4096) (hc : crm.toNa
       rw [word_eq_iff, decide_eq_false_iff_not, hkey, hw]
       intro heq
       refine h ⟨r, hm, ?_⟩
-      simp only [Rule.covers, encodingOf, ← hl, decide_eq_true_eq]
+      unfold Rule.covers encodingOf
+      simp only [← hl, decide_eq_true_eq]
       omega
     have ids : (rest / 0x400 == 3 && rest % 0x80 == 0 && 1 ≤ crm && crm < 8) = false := by
       rw [Bool.eq_false_iff]
@@ -161,7 +164,8 @@ theorem kind_eq (rest crm read : UInt64) (hr : rest.toNat < 4096) (hc : crm.toNa
         Nat.reducePow, Nat.reduceMod, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt,
         Bool.and_eq_true, decide_eq_true_eq] at ht
       refine h ⟨_, List.mem_cons_self, ?_⟩
-      simp only [Rule.covers, encodingOf, decide_eq_true_eq]
+      unfold Rule.covers encodingOf
+      simp only [decide_eq_true_eq]
       omega
     have debug : (rest / 0x200 == 5 && rest % 0x80 == 0) = false := by
       rw [Bool.eq_false_iff]
@@ -169,7 +173,8 @@ theorem kind_eq (rest crm read : UInt64) (hr : rest.toNat < 4096) (hc : crm.toNa
       simp only [word_eq_iff, UInt64.toNat_div, UInt64.toNat_mod, UInt64.toNat_ofNat,
         Nat.reducePow, Nat.reduceMod, Bool.and_eq_true, decide_eq_true_eq] at ht
       refine h ⟨⟨⟨2, 0, 0, 0, 4⟩, ⟨2, 0, 0, 15, 7⟩, .both, .zero⟩, by decide, ?_⟩
-      simp only [Rule.covers, encodingOf, decide_eq_true_eq]
+      unfold Rule.covers encodingOf
+      simp only [decide_eq_true_eq]
       omega
     rw [hnone]
     simp only [Core.SystemRegister.kind, ids, debug,

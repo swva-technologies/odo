@@ -37,7 +37,8 @@ def answer : List UInt64 → List Nat
 
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
-  for base in [[0x40100000, 0x10000000, 0x80000, 0x2000000, 0x644d5241, 0x1ff0000, 0x123456, 0x8000],
+  for base in [[0x40100000, 0x10000000, 0x80000, 0x2000000, 0x644d5241, 0x1ff0000, 0x123456,
+    0x8000],
       [0x3fe00000, 0x900000000, 0, 0x1000, 0xffffffff644d5241, 0x2000, 0x7ffffe000, 0x1000]] do
     for w in around base do
       IO.println (" ".intercalate ((w.map UInt64.toNat ++ answer w).map toString))

@@ -171,12 +171,12 @@ theorem expand_eq_spec (blk : Nat → UInt32) {k : Nat} (hk : k + 8 < 32) :
   have h0 : w (2 * (k + 8)) = smallSigma1 (w (2 * (k + 7))) + w (2 * (k + 4) + 1) +
       smallSigma0 (w (2 * k + 1)) + w (2 * k) := by
     show (schedule blk 64).getD _ 0 = _
-    rw [schedule_word blk (by omega), if_neg (by omega)]
+    rw [schedule_word blk (by omega), ite_eq_right (by omega)]
     rfl
   have h1 : w (2 * (k + 8) + 1) = smallSigma1 (w (2 * (k + 7) + 1)) + w (2 * (k + 5)) +
       smallSigma0 (w (2 * (k + 1))) + w (2 * k + 1) := by
     show (schedule blk 64).getD _ 0 = _
-    rw [schedule_word blk (by omega), if_neg (by omega)]
+    rw [schedule_word blk (by omega), ite_eq_right (by omega)]
     rfl
   show Core.Sha256.expand _ _ _ _ _ = pair (w _) (w _)
   rw [h0, h1]
@@ -215,11 +215,11 @@ theorem steps_eq_spec (blk : Nat → UInt32) (s : State) (window : Window) :
       fun h => h4 (by omega), fun h => h5 (by omega), fun h => h6 (by omega),
       fun h => h7 (by omega), fun h => ?_⟩
     · rw [hs, h0 (by omega), round_eq_spec _ (by omega), round_eq_spec _ (by omega),
-        if_pos (by omega), if_neg (by omega), show 2 * (k + 1) = 2 * k + 1 + 1 by omega]
+        ite_eq_left (by omega), ite_eq_right (by omega), show 2 * (k + 1) = 2 * k + 1 + 1 by omega]
       unfold after
       rw [List.range_succ, List.foldl_append, List.range_succ, List.foldl_append]
       rfl
-    · rw [if_pos (by omega), h0 (by omega), h1 (by omega), h4 (by omega), h5 (by omega),
+    · rw [ite_eq_left (by omega), h0 (by omega), h1 (by omega), h4 (by omega), h5 (by omega),
         h7 (by omega)]
       exact expand_eq_spec blk (by omega)
 
@@ -311,7 +311,7 @@ theorem last_bytes {w r : Nat} (hw : w < 2 ^ 64) (hr : r < 8) :
         byte 5 * 2 ^ 16 + byte 6 * 2 ^ 8 + byte 7 := by
   have : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 ∨ r = 4 ∨ r = 5 ∨ r = 6 ∨ r = 7 := by omega
   rcases this with h | h | h | h | h | h | h | h <;> subst h <;>
-    simp only [Nat.reduceSub, Nat.reduceMul, Nat.reduceLT, Nat.reduceEqDiff, if_true, if_false,
+    simp only [Nat.reduceSub, Nat.reduceMul, Nat.reduceLT, Nat.reduceEqDiff, ite_true, ite_false,
       Nat.lt_irrefl, Nat.not_lt_zero] <;> omega
 
 /-- The core's pairs are those of the padded message. -/
@@ -342,40 +342,41 @@ theorem input_eq_spec {load : Nat → UInt64} {m : List UInt8} (hload : Loads lo
   have loaded := fun j hj h => hload i j hj h
   generalize (pad m).length = total at *
   by_cases c1 : i < m.length / 8
-  · rw [if_pos c1]
+  · rw [ite_eq_left c1]
     have b0 := byte 0; have b1 := byte 1; have b2 := byte 2; have b3 := byte 3
     have b4 := byte 4; have b5 := byte 5; have b6 := byte 6; have b7 := byte 7
-    rw [dif_pos (by omega)] at b0 b1 b2 b3 b4 b5 b6 b7
+    rw [dite_eq_left (by omega)] at b0 b1 b2 b3 b4 b5 b6 b7
     rw [b0, b1, b2, b3, b4, b5, b6, b7, ← loaded 0 (by omega) (by omega),
       ← loaded 1 (by omega) (by omega), ← loaded 2 (by omega) (by omega),
       ← loaded 3 (by omega) (by omega), ← loaded 4 (by omega) (by omega),
       ← loaded 5 (by omega) (by omega), ← loaded 6 (by omega) (by omega),
       ← loaded 7 (by omega) (by omega)]
     exact split_bytes hw
-  rw [if_neg c1]
+  rw [ite_eq_right c1]
   by_cases c2 : i = m.length / 8
-  · rw [if_pos c2, last_toNat (load i) _ (r := m.length % 8) (by rw [hn])]
+  · rw [ite_eq_left c2, last_toNat (load i) _ (r := m.length % 8) (by rw [hn])]
     have part : ∀ j < 8, ((pad m).getD (8 * i + j) 0).toNat =
         if j < m.length % 8 then (load i).toNat / 2 ^ (8 * (7 - j)) % 256
         else if j = m.length % 8 then 128 else 0 := by
       intro j hj
       rw [byte j]
       by_cases d1 : j < m.length % 8
-      · rw [dif_pos (by omega), if_pos d1, loaded j hj]
-      · rw [dif_neg (by omega), if_neg d1]
+      · rw [dite_eq_left (by omega), ite_eq_left d1, loaded j hj]
+      · rw [dite_eq_right (by omega), ite_eq_right d1]
         by_cases d2 : j = m.length % 8
-        · rw [if_pos (by omega), if_pos d2]; rfl
-        · rw [if_neg (by omega), if_neg d2, if_pos (by omega)]; rfl
+        · rw [ite_eq_left (by omega), ite_eq_left d2]; rfl
+        · rw [ite_eq_right (by omega), ite_eq_right d2, ite_eq_left (by omega)]; rfl
     rw [part 0 (by omega), part 1 (by omega), part 2 (by omega), part 3 (by omega),
       part 4 (by omega), part 5 (by omega), part 6 (by omega), part 7 (by omega)]
     exact last_bytes hw (by omega)
-  rw [if_neg c2]
+  rw [ite_eq_right c2]
   by_cases c3 : i % 8 = 7
-  · rw [if_pos c3]
+  · rw [ite_eq_left c3]
     have part : ∀ j < 8, ((pad m).getD (8 * i + j) 0).toNat =
         8 * m.length / 2 ^ (8 * (7 - j)) % 256 := by
       intro j hj
-      rw [byte j, dif_neg (by omega), if_neg (by omega), if_neg (by omega), if_pos (by omega),
+      rw [byte j, dite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_left (by omega),
         show 8 * i + j + 8 - total = j by omega]
       unfold lengthByte
       rw [UInt8.toNat_ofNat']
@@ -384,10 +385,10 @@ theorem input_eq_spec {load : Nat → UInt64} {m : List UInt8} (hload : Loads lo
       UInt64.toNat_shiftLeft, hn, show (3 : UInt64).toNat % 64 = 3 from rfl, Nat.shiftLeft_eq,
       show m.length * 2 ^ 3 % 2 ^ 64 = 8 * m.length by omega]
     exact split_bytes (by omega)
-  · rw [if_neg c3]
+  · rw [ite_eq_right c3]
     have part : ∀ j < 8, ((pad m).getD (8 * i + j) 0).toNat = 0 := by
       intro j hj
-      rw [byte j, dif_neg (by omega), if_neg (by omega), if_pos (by omega)]
+      rw [byte j, dite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega)]
       rfl
     rw [part 0 (by omega), part 1 (by omega), part 2 (by omega), part 3 (by omega),
       part 4 (by omega), part 5 (by omega), part 6 (by omega), part 7 (by omega)]
@@ -405,7 +406,7 @@ theorem block_eq_spec {load : Nat → UInt64} {m : List UInt8} (hload : Loads lo
       pair ((schedule blk 64).getD (2 * j) 0) ((schedule blk 64).getD (2 * j + 1) 0) := by
     intro j hj
     rw [input_eq_spec hload hm (by omega), schedule_word blk (by omega),
-      schedule_word blk (by omega), if_pos (by omega), if_pos (by omega)]
+      schedule_word blk (by omega), ite_eq_left (by omega), ite_eq_left (by omega)]
     show _ = pair (wordAt _ _) (wordAt _ _)
     rw [show 8 * (8 * b + j) = 64 * b + 4 * (2 * j) by omega,
       show 64 * b + 4 * (2 * j) + 4 = 64 * b + 4 * (2 * j + 1) by omega]

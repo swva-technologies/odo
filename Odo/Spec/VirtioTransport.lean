@@ -270,8 +270,10 @@ def write (m : Map) (d : Device) (s : State) (offset : Nat) (width : Width) (val
       | none => (s, .none)
     | 0x064 => ({ s with interrupt := s.interrupt ^^^ (s.interrupt &&& value) }, .none)
     | 0x070 => writeStatus d s value
-    | 0x080 => (setQueue s fun q => { q with descriptors := setHalf q.descriptors false value }, .none)
-    | 0x084 => (setQueue s fun q => { q with descriptors := setHalf q.descriptors true value }, .none)
+    | 0x080 => (setQueue s fun q => { q with descriptors := setHalf q.descriptors false value },
+      .none)
+    | 0x084 => (setQueue s fun q => { q with descriptors := setHalf q.descriptors true value },
+      .none)
     | 0x090 => (setQueue s fun q => { q with available := setHalf q.available false value }, .none)
     | 0x094 => (setQueue s fun q => { q with available := setHalf q.available true value }, .none)
     | 0x0a0 => (setQueue s fun q => { q with used := setHalf q.used false value }, .none)
@@ -432,7 +434,8 @@ theorem writeStatus_wellFormed {m : Map} {d : Device} {s : State} (wf : WellForm
                   (intro h; subst h; simp)
               have hp' : p.pastAgreement = false := by
                 revert hna hnl; cases p <;> simp [Phase.pastAgreement]
-              exact ⟨fun h => absurd (hp'.symm.trans h) (by decide), fun _ => wf.early hs, wf.queues⟩
+              exact ⟨fun h => absurd (hp'.symm.trans h) (by decide), fun _ => wf.early hs,
+                wf.queues⟩
           · exact wf
         · exact wf
 

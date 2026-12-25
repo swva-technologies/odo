@@ -21,7 +21,8 @@ specification's.
 
 | Bits | Content |
 |---|---|
-| 3:0 | the kind: 0 wait, 1 FP access, 2 system error, 3 debug, 4 instruction abort, 5 `HVC`, 6 unknown, 8 `SMC`, 9 system register, 10 legacy register, 11 data abort |
+| 3:0 | the kind: 0 wait, 1 FP access, 2 system error, 3 debug, 4 instruction abort, 5 `HVC`,
+  6 unknown, 8 `SMC`, 9 system register, 10 legacy register, 11 data abort |
 | 4 | the monitor answers it, not the kernel |
 | 10:8 | how many bytes to move the program counter once it is answered |
 
@@ -35,7 +36,8 @@ Otherwise bit 25 is set and the rest is:
 |---|---|
 | 24:14 | the syndrome's `ISV`, `SAS`, `SSE`, `SRT`, `SF`, `AR`; all 0 when `ISV` is 0 |
 | 8:6 | the syndrome's `CM`, `S1PTW`, `WnR` |
-| 5:2 | the fault's class: 0 address size, 1 translation, 2 access flag, 3 permission, 4 external abort, 5 external abort on a walk, 6 alignment, 7 other |
+| 5:2 | the fault's class: 0 address size, 1 translation, 2 access flag, 3 permission,
+  4 external abort, 5 external abort on a walk, 6 alignment, 7 other |
 | 1:0 | the table level, 0 for a class that has none |
 
 `rust/odo-core-decode` reads the word; the replay of the specification's

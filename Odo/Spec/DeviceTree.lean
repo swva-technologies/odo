@@ -184,7 +184,7 @@ theorem nameAt_place {names : List (List UInt8)} (hz : ∀ n ∈ names, (0 : UIn
         exact ⟨after, by rw [List.drop_length_add_append]; exact ha⟩
   obtain ⟨rest, hr⟩ := hread
   unfold nameAt
-  rw [if_pos (Nat.mul_mod_right 4 _), Nat.mul_div_cancel_left _ (by decide), hr]
+  rw [ite_eq_left (Nat.mul_mod_right 4 _), Nat.mul_div_cancel_left _ (by decide), hr]
   rfl
 
 /-! ## The structure block -/
@@ -246,8 +246,8 @@ theorem readToken_words {names : List (List UInt8)} (hz : ∀ n ∈ names, (0 : 
       UInt32.toNat_ofNat_of_lt' (by show _ < 2 ^ 32; omega)
     have hl := pad_length p.value
     simp only [Token.words, readToken, List.cons_append]
-    rw [if_neg (by decide), if_neg (by decide), if_pos trivial]
-    simp only [h1, h2, ← hl, List.length_append, Nat.le_add_right, if_true, nameAt_place hz hn,
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left trivial]
+    simp only [h1, h2, ← hl, List.length_append, Nat.le_add_right, ite_true, nameAt_place hz hn,
       List.take_left', List.drop_left', flatMap_pad, Option.map_some]
 
 theorem Token.words_ne_end (names : List (List UInt8)) (t : Token) (rest : List UInt32) :
@@ -265,7 +265,7 @@ theorem readTokens_words {names : List (List UInt8)} (hz : ∀ n ∈ names, (0 :
   | cons t rest ih => cases fuel with
     | zero => omega
     | succ f =>
-      rw [List.flatMap_cons, List.append_assoc, readTokens, if_neg (t.words_ne_end names _),
+      rw [List.flatMap_cons, List.append_assoc, readTokens, ite_eq_right (t.words_ne_end names _),
         readToken_words hz hs (ht t (by simp))]
       simp only [ih (fun t h => ht t (by simp [h])) (by simpa using hf), Option.map_some]
 
@@ -496,16 +496,16 @@ theorem read_write {n : Node} (h : n.Valid) : read (write n) = some n := by
   generalize hN : strings n.names = N at *
   have hb1 : block (write n) 40 16 = some [0, 0, 0, 0] := by
     unfold block
-    rw [if_pos ⟨rfl, rfl, by show 56 ≤ _; omega⟩, hw]
+    rw [ite_eq_left ⟨rfl, rfl, by show 56 ≤ _; omega⟩, hw]
     rfl
   have hb2 : block (write n) (.ofNat structureOffset) (.ofNat (4 * S.length)) = some S := by
     unfold block structureOffset
-    rw [f _ (by omega), f _ (by omega), if_pos (by omega), hw]
+    rw [f _ (by omega), f _ (by omega), ite_eq_left (by omega), hw]
     simp [header]
   have hb3 : block (write n) (.ofNat (structureOffset + 4 * S.length)) (.ofNat (4 * N.length)) =
       some N := by
     unfold block structureOffset
-    rw [f _ (by omega), f _ (by omega), if_pos (by omega), hw,
+    rw [f _ (by omega), f _ (by omega), ite_eq_left (by omega), hw,
       show (56 + 4 * S.length) / 4 = 14 + S.length by omega]
     simp [header, Nat.add_comm 14]
   have htotal : (UInt32.ofNat (structureOffset + 4 * S.length + 4 * N.length)).toNat =
@@ -519,7 +519,7 @@ theorem read_write {n : Node} (h : n.Valid) : read (write n) = some n := by
     generalize write n = ws at *
     subst hw
     simp only [read, header, List.cons_append]
-    rw [if_pos]
+    rw [ite_eq_left]
     exact ⟨trivial, htotal, trivial, trivial, rfl, hb1⟩
   rw [hr, hb2, hb3]
   simp only [Option.bind_eq_bind, Option.bind_some]

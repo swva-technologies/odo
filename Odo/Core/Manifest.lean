@@ -15,7 +15,7 @@ reads the rows and runs the loops of `Odo.Refinement.Manifest.validate`.
 `Odo.Spec.Manifest` says what a manifest is and why one is refused.
 
 An answer below 2^63 is what the row leaves to the next one: the lowest number
-that row may use, or the budget given out so far.  Any other is a refusal, 2^63
+that row may use, or the budgets given out so far, 16 bits for each core.  Any other is a refusal, 2^63
 and the refusal's code.
 -/
 
@@ -69,10 +69,12 @@ namespace Odo.Core.Manifest
 /-- What something is given to run with. -/
 @[inline] def run (used core priority budget period : UInt64) : UInt64 :=
   let share := (budget * 1000 + period - 1) / period
+  let shift := core * 16
+  let before := (used >>> shift) &&& 0xffff
   need (decide (core < 4) && decide (priority < 256)) 11 <|
   need (decide (0 < budget) && decide (budget ≤ period) &&
     decide (period ≤ 0x40000000000000)) 12 <|
-  need (decide (used ≤ 1000) && decide (share ≤ 1000 - used)) 13 (used + share)
+  need (decide (before ≤ 1000) && decide (share ≤ 1000 - before)) 13 (used + share <<< shift)
 
 /-- One program. -/
 @[export odo_core_manifest_program] def program

@@ -144,7 +144,7 @@ def extra_package(packages):
 
 
 CADA = "https://github.com/swva-technologies/cada"
-CADA_COMMIT = "9b0eec23b7e40c3e2cb78271de336e847590afca"
+CADA_COMMIT = "d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57"
 
 
 def cada_package(**changes):
@@ -388,6 +388,9 @@ CASES = [
     ("rust", "a validator that lets a channel run backwards", REPLAY,
      edit("Odo/Core/Manifest.lean", "then flowsTo sourceLabel targetLabel else",
           "then flowsTo targetLabel sourceLabel else"),
+     "manifest: Err(DiffersAt("),
+    ("rust", "a validator that adds every budget to core 0", REPLAY,
+     edit("Odo/Core/Manifest.lean", "(used + share <<< shift)", "(used + share)"),
      "manifest: Err(DiffersAt("),
     ("rust", "a validator loop that forgets what the programs were given", REPLAY,
      edit("rust/odo-core-manifest/src/lib.rs", "self.each(Table::Vcpus, used,",
