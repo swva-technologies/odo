@@ -388,7 +388,7 @@ instance (r : Region) : Decidable r.Shaped := inferInstanceAs (Decidable (_ ∧ 
 instance (s : Share) (a b : UInt64) : Decidable (s.Permitted a b) :=
   inferInstanceAs (Decidable (_ ∧ _))
 instance (c : Channel) (a b : UInt64) : Decidable (c.Permitted a b) :=
-  inferInstanceAs (Decidable (if _ then _ else _))
+  by unfold Channel.Permitted; infer_instance
 instance (m : Manifest) (r : Region) : Decidable (m.Shareable r) :=
   match h : m.machines[r.owner.toNat]? with
   | none => decidable_of_iff (r.use = 1) (by simp [Manifest.Shareable, h])
@@ -645,7 +645,8 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   rw [forall_pairs] at h2
   have h3 := pass_ordered (step := image) (P := fun i => i.item.toNat < 256)
     (first := fun i => i.item.toNat) (last := fun i => i.item.toNat + 1)
-    (by intro c x n; simp only [image, need_eq_ok, Except.ok.injEq]; grind) (by intros; dsimp only; omega) m.images 0
+    (by intro c x n; simp only [image, need_eq_ok, Except.ok.injEq]; grind)
+    (by intros; exact Nat.le_succ _) m.images 0
   have h4 := pass_sum (step := m.program)
     (P := fun p => p.domain.toNat < m.domains.length ∧ p.image.toNat < m.images.length ∧
       p.run.Placed ∧ p.run.Budgeted) (cost := (·.run.share))
@@ -655,7 +656,7 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
       k.flags.toNat < 4)
     (first := fun k => k.monitor.toNat) (last := fun k => k.monitor.toNat + 1)
     (by intro c x n; simp only [Manifest.machine, need_eq_ok, Except.ok.injEq]; grind)
-    (by intros; dsimp only; omega) m.machines 0
+    (by intros; exact Nat.le_succ _) m.machines 0
   have h6 := pass_sum (step := m.vcpu)
     (P := fun v => v.machine.toNat < m.machines.length ∧ v.run.Placed ∧ v.run.Budgeted)
     (cost := (·.run.share))
@@ -679,19 +680,19 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
         simp only [Manifest.share, need_eq_ok, h, Except.ok.injEq, Option.some.injEq,
           exists_eq_left']
         grind)
-    (by intros; dsimp only; omega) m.shares 0
+    (by intros; exact Nat.le_succ _) m.shares 0
   have h9 := pass_ordered (step := m.interrupt)
     (P := fun i => 32 ≤ i.number.toNat ∧ i.number.toNat < 512 ∧ m.Owned i.guest i.owner)
     (first := fun i => i.number.toNat) (last := fun i => i.number.toNat + 1)
     (by intro c x n; simp only [Manifest.interrupt, need_eq_ok, owned_eq_ok, Except.ok.injEq]; grind)
-    (by intros; dsimp only; omega) m.interrupts 0
+    (by intros; exact Nat.le_succ _) m.interrupts 0
   have h10 := pass_ordered (step := m.channel)
     (P := fun c => c.source.toNat < m.programs.length ∧ c.target.toNat < m.programs.length ∧
       c.signal.toNat < 2 ∧ c.source ≠ c.target ∧
       c.Permitted (m.labelOf c.source.toNat) (m.labelOf c.target.toNat))
     (first := Channel.key) (last := fun c => c.key + 1)
     (by intro c x n; simp only [Manifest.channel, need_eq_ok, Except.ok.injEq]; grind)
-    (by intros; dsimp only; omega) m.channels 0
+    (by intros; exact Nat.le_succ _) m.channels 0
   simp only [Nat.zero_le, and_true, Nat.succ_le_iff] at h3 h5 h7 h8 h9 h10
   unfold Manifest.check
   simp only [bind_eq_ok]

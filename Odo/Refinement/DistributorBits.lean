@@ -284,10 +284,11 @@ def describes (c bytes : UInt64) : Option Register → Bool
         (.ofNat (first % 32)) bytes &&
       first < 16 && count == bytes.toNat && (count == 1 || count == 4 && first % 4 == 0)
 
-/-- Every offset of the register frame, at every width. -/
-theorem register_near : ∀ o : Fin 4096, ∀ b ∈ ([1, 2, 4, 8] : List UInt64),
+/-- Every offset of the register frame, at every width.  Stated with `List.all`, which the
+kernel evaluates much faster than a decision of `∀`. -/
+theorem register_near : ((List.range 4096).all fun o => ([1, 2, 4, 8] : List UInt64).all fun b =>
     describes (Core.Distributor.register (.ofNat o) b) b
-      (Register.ofAccess? o (widthOf b)) = true := by decide +kernel
+      (Register.ofAccess? o (widthOf b))) = true := by decide +kernel
 
 /-- `register` names the register that the specification names, or is 0 if the access is
 reserved. -/
@@ -296,8 +297,8 @@ theorem register_describes (offset : UInt64) {b : UInt64}
     describes (Core.Distributor.register offset b) b
       (Register.ofAccess? offset.toNat (widthOf b)) = true := by
   by_cases h : offset.toNat < 4096
-  · have := register_near ⟨offset.toNat, h⟩ b hb
-    simpa using this
+  · have := List.all_eq_true.mp (List.all_eq_true.mp register_near _ (List.mem_range.mpr h)) b hb
+    simpa only [UInt64.ofNat_toNat] using this
   · have hr : Core.Distributor.register offset b = 0 := by
       have ge : ∀ c : UInt64, c.toNat ≤ 4096 → ¬ offset < c := by
         intro c hc; rw [UInt64.lt_iff_toNat_lt]; omega

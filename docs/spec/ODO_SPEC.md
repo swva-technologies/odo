@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.29`
+**Version:** `0.1.31`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -229,9 +229,16 @@ any two reads.  The core never reads that memory: the Rust face reads each word 
 passes it in, so what is checked is what is used.  A walk keeps one bit for each entry it
 has met.  `walk_eq_spec` and `take_eq_spec` state that whatever each read returned, the
 chain taken or the reason it was refused is the specification's, and `walk_bounded` that a
-walk reads no more descriptors than the queue has.  Checking a descriptor takes 17
-instructions, besides the search for its buffer.  A chain keeps its head until it is given
+walk reads no more descriptors than the queue has.  Checking a descriptor takes at
+most 26 instructions with the call, besides the search for its buffer.  A chain keeps its head until it is given
 back, so a device cannot give one back twice.
+
+Each side names the index it waits for (`VIRTIO_F_EVENT_IDX`), so that neither is told of
+every chain.  After a batch, `signal` answers whether the driver is due an interrupt:
+exactly when the chain it named is among those given back since the last answer
+(`signal_iff`, `signal_eq_spec`).  Before it sleeps, a device calls `listen`, which names
+the next chain and then looks once more whether one waits; `listen_hears` states that a
+driver which follows the standard then tells it of the next.
 
 `Odo.Spec.VirtioDevice` gives the configuration spaces and request headers of
 the console, block, network, entropy and socket devices.

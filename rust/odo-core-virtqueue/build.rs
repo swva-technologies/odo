@@ -42,6 +42,14 @@ fn main() {
                 symbol: "odo_core_virtqueue_element",
                 parameters: &["head", "written"],
             },
+            Function {
+                symbol: "odo_core_virtqueue_owe",
+                parameters: &["owed"],
+            },
+            Function {
+                symbol: "odo_core_virtqueue_signal",
+                parameters: &["named", "asked", "given", "owed"],
+            },
         ],
     );
 }

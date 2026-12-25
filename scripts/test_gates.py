@@ -506,6 +506,13 @@ CASES = [
           "let [_, again] = rings.descriptor(position(entry)).map(open);\n"
           "            let length = Untrusted::new(again & 0xffff_ffff);"),
      "whole virtqueue runs: Err(DiffersAt("),
+    ("rust", "an interrupt sent before the chain the driver waits for", REPLAY,
+     edit("Odo/Core/Virtqueue.lean", "&&& 0xffff < owed then", "&&& 0xffff ≤ owed then"),
+     "virtqueue: Err(DiffersAt("),
+    ("rust", "a device that sleeps waiting for the wrong chain", REPLAY,
+     edit("rust/odo-core-virtqueue/src/lib.rs", "rings.listen(low(self.taken));",
+          "rings.listen(low(self.given));"),
+     "whole virtqueue runs: Err(DiffersAt("),
     ("rust", "a core's raw function called around its Rust face", SERVING,
      append(START, "\n/// Planted.\npub fn planted() -> u64 {\n"
             "    odo_core_message::linked::odo_core_message_detail(0)\n}\n"),

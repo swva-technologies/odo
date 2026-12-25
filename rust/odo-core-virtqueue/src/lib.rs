@@ -13,6 +13,11 @@
 //! A chain comes out as a [`Chain`], whose [`Buffer`]s all lie in the guest's RAM.
 //! It holds its head until [`Virtqueue::give`] takes it, so no chain is given back
 //! twice.
+//!
+//! Neither side interrupts the other for every chain.  [`Virtqueue::signal`] says when
+//! the driver must be told (`signal_eq_spec`, `signal_iff`), and [`Virtqueue::listen`]
+//! is what a device calls before it sleeps, so that the driver wakes it
+//! (`listen_hears`).
 
 #![no_std]
 
@@ -47,7 +52,19 @@ pub trait Rings {
     /// Writes the index of the used ring.  A driver that sees it sees every
     /// earlier write (release).
     fn publish(&mut self, index: u16);
+
+    /// Reads the available ring's flags, or its `used_event` if `named`.  Every
+    /// earlier write is seen by the driver before this read is made (a full barrier).
+    fn wish(&mut self, named: bool) -> Untrusted<u16>;
+
+    /// Writes the used ring's `avail_event`.  The driver sees it before any later read
+    /// is made (a full barrier).
+    fn listen(&mut self, index: u16);
 }
+
+/// The feature with which each side names the index it waits for
+/// (`VIRTIO_F_EVENT_IDX`), as a bit of the features word.
+pub const EVENT_INDEX: u64 = 1 << 29;
 
 /// Why a chain was refused.  The driver is broken, and so the device must ask to be
 /// reset.
@@ -127,12 +144,16 @@ pub struct Virtqueue<const N: usize, const W: usize> {
     taken: u64,
     /// The index of the next chain to give back.
     given: u64,
+    /// How many were given back since [`Self::signal`] last answered.
+    owed: u64,
+    /// Whether [`EVENT_INDEX`] was agreed.
+    named: bool,
 }
 
 impl<const N: usize, const W: usize> Virtqueue<N, W> {
-    /// A queue the driver has just enabled, or `None` if `size` is not a power of two
-    /// up to `N`.
-    pub fn new(size: u32) -> Option<Self> {
+    /// A queue that a driver which agreed to `features` has just enabled, or `None` if
+    /// `size` is not a power of two up to `N`.
+    pub fn new(size: u32, features: u64) -> Option<Self> {
         // The indices have 16 bits.
         const { assert!(N <= 1 << 15 && N.div_ceil(64) == W) }
         let room = usize::try_from(size).is_ok_and(|size| size <= N);
@@ -140,6 +161,8 @@ impl<const N: usize, const W: usize> Virtqueue<N, W> {
             size: size.into(),
             taken: 0,
             given: 0,
+            owed: 0,
+            named: features & EVENT_INDEX != 0,
         })
     }
 
@@ -156,11 +179,8 @@ impl<const N: usize, const W: usize> Virtqueue<N, W> {
         chain: &mut Chain<N>,
     ) -> Result<bool, Refusal> {
         chain.head = None;
-        let published = open(rings.published()).into();
-        match linked::odo_core_virtqueue_waiting(self.size, published, self.taken) {
-            0 => return Ok(false),
-            0x1_0000 => return Err(Refusal::Overrun),
-            _ => {}
+        if !self.waits(rings)? {
+            return Ok(false);
         }
         let place = linked::odo_core_virtqueue_slot(self.size, self.taken);
         let head = open(rings.head(position(place))).into();
@@ -179,8 +199,44 @@ impl<const N: usize, const W: usize> Virtqueue<N, W> {
         let place = linked::odo_core_virtqueue_slot(self.size, self.given);
         let element = linked::odo_core_virtqueue_element(head, written.into());
         self.given = linked::odo_core_virtqueue_advance(self.given);
+        self.owed = linked::odo_core_virtqueue_owe(self.owed);
         rings.put(position(place), element);
         rings.publish(low(self.given));
+    }
+
+    /// Whether to interrupt the driver for the chains given back since the last call.  A
+    /// device asks after each batch, and must interrupt the driver if told to.
+    #[must_use = "the driver may wait for this interrupt"]
+    pub fn signal(&mut self, rings: &mut impl Rings) -> bool {
+        let asked = open(rings.wish(self.named)).into();
+        let named = self.named.into();
+        let told = linked::odo_core_virtqueue_signal(named, asked, self.given, self.owed);
+        self.owed = 0;
+        told != 0
+    }
+
+    /// Asks the driver to tell the device of the next chain, and answers whether one
+    /// waits already.  The device may sleep only if none does.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::Overrun`], as for [`Self::take`].
+    pub fn listen(&mut self, rings: &mut impl Rings) -> Result<bool, Refusal> {
+        // Without the feature the driver always tells it.
+        if self.named {
+            rings.listen(low(self.taken));
+        }
+        self.waits(rings)
+    }
+
+    /// Whether the driver has published a chain that was not taken.
+    fn waits(&self, rings: &mut impl Rings) -> Result<bool, Refusal> {
+        let published = open(rings.published()).into();
+        match linked::odo_core_virtqueue_waiting(self.size, published, self.taken) {
+            0 => Ok(false),
+            0x1_0000 => Err(Refusal::Overrun),
+            _ => Ok(true),
+        }
     }
 
     /// Walks the chain that starts at `entry`, and answers how many buffers it has.
@@ -272,6 +328,10 @@ mod tests {
             self.published += 1;
         }
         fn publish(&mut self, _: u16) {}
+        fn wish(&mut self, _: bool) -> Untrusted<u16> {
+            Untrusted::new(0)
+        }
+        fn listen(&mut self, _: u16) {}
     }
 
     fn ram() -> MemoryMap<1> {
@@ -282,7 +342,7 @@ mod tests {
 
     #[test]
     fn a_queue_has_a_power_of_two_of_entries_that_fits() {
-        let taken = |size| Virtqueue::<8, 1>::new(size).is_some();
+        let taken = |size| Virtqueue::<8, 1>::new(size, 0).is_some();
         assert_eq!(
             [0, 1, 3, 8, 16].map(taken),
             [false, true, false, true, false]
@@ -291,7 +351,7 @@ mod tests {
 
     #[test]
     fn a_chain_is_given_back_once() {
-        let mut queue = Virtqueue::<8, 1>::new(8).unwrap();
+        let mut queue = Virtqueue::<8, 1>::new(8, 0).unwrap();
         let mut chain = Chain::new();
         let mut rings = Same {
             published: 1,
@@ -311,7 +371,7 @@ mod tests {
 
     #[test]
     fn a_refused_chain_is_not_held() {
-        let mut queue = Virtqueue::<8, 1>::new(8).unwrap();
+        let mut queue = Virtqueue::<8, 1>::new(8, 0).unwrap();
         let mut chain = Chain::new();
         // Entry 0 goes on at entry 0.
         let mut rings = Same {

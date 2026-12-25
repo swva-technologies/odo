@@ -3,6 +3,31 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.31 — When a device and its driver tell each other (WS-VM VM15.3)
+
+- `Odo.Core.Virtqueue` and `odo-core-virtqueue`: whether to interrupt the driver after a
+  batch of chains is given back (`signal`), and how a device asks to be woken before it
+  sleeps (`listen`), with `VIRTIO_F_EVENT_IDX` and without it.
+- `Odo.Spec.Virtqueue.signal_iff`: an interrupt is sent exactly when the chain the driver
+  named is among those given back since the device last asked, however many they are.
+  `listen_hears`: a device that asked to be woken, and then saw no chain waiting, is told
+  of the next one by a driver that follows the standard.
+- `Odo.Refinement.Virtqueue.signal_eq_spec`: the linked core's answer is the
+  specification's.  The queue's vectors are now 32,486 words and 6,113 lines of whole
+  runs.
+- `Virtqueue::new` takes the features the driver agreed to.
+
+## v0.1.30 — Proofs ready for Lean 4.37.1
+
+- seLe4n is moving from Lean 4.28.0 to 4.37.1, and Odo moves with it.  Six modules'
+  proofs are written in forms that both versions accept: `Odo.Spec.{GrantReturn, Manifest}` and
+  `Odo.Refinement.{Delivery, DistributorBits, DistributorRegisters, Sha256}`.  No code
+  that runs changes, and no specification.
+- Two checks that Lean's kernel evaluates (`register_near`, and one in
+  `DistributorRegisters`) are stated with `List.all`, because the newer kernel runs
+  out of memory on the decision of a bounded `∀` over them.
+- `docs/REGISTERED_DEBT.md`: what the move itself still needs.
+
 ## v0.1.29 — Buffers from a virtio queue (WS-VM VM15.2, VM15.8)
 
 - `Odo.Core.Virtqueue` and `odo-core-virtqueue`: how a device takes chains of buffers

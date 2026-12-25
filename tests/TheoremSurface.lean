@@ -433,6 +433,22 @@ example {table : List Refinement.MemoryMap.Line}
           fun (chain, p) => (chain, Refinement.Virtqueue.deviceOf p) :=
   Refinement.Virtqueue.take_eq_spec o hcap hs hc published heads words
 
+-- The linked core interrupts a driver as the specification says: exactly when the chain it
+-- named is among those given back.  A device that sleeps is told of the next one.
+example (p : Spec.Virtqueue.Position) (named : Bool) (asked : UInt16) :
+    (Refinement.Virtqueue.deviceOf p).signal named asked =
+      let (told, p) := Spec.Virtqueue.signal p (if named then .index asked else .flags asked)
+      (told, Refinement.Virtqueue.deviceOf p) :=
+  Refinement.Virtqueue.signal_eq_spec p named asked
+example (p : Spec.Virtqueue.Position) (event : UInt16) :
+    (Spec.Virtqueue.signal p (.index event)).1 = true ↔
+      ∃ k < p.owed, p.given - .ofNat p.owed + .ofNat k = event :=
+  Spec.Virtqueue.signal_iff p event
+example (p : Spec.Virtqueue.Position) {old : UInt16} {before more : Nat}
+    (hold : old + .ofNat before = p.taken) (hmore : 0 < more) (h : before + more < 2 ^ 16) :
+    Spec.Virtqueue.crosses (Spec.Virtqueue.listen p) old (p.taken + .ofNat more) = true :=
+  Spec.Virtqueue.listen_hears p hold hmore h
+
 -- An accepted descriptor chain is in bounds, acyclic and no longer than the
 -- queue, whatever each read of guest memory returned.
 example {m : Spec.MemoryMap.Map} (wf : Spec.MemoryMap.WellFormed m) {size : Nat}

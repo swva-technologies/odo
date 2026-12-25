@@ -324,8 +324,8 @@ pub(crate) const CORES: [Core; 15] = [
     Core {
         name: "virtqueue",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/virtqueue.vectors")),
-        fewest: 17351,
-        call: |function, [a, b, c, ..]| match function {
+        fewest: 32486,
+        call: |function, [a, b, c, d, ..]| match function {
             0 => Some(linked::odo_core_virtqueue_waiting(a, b, c)),
             1 => Some(linked::odo_core_virtqueue_check(a, b)),
             2 => Some(linked::odo_core_virtqueue_admit(a, b, c)),
@@ -334,6 +334,8 @@ pub(crate) const CORES: [Core; 15] = [
             5 => Some(linked::odo_core_virtqueue_slot(a, b)),
             6 => Some(linked::odo_core_virtqueue_advance(a)),
             7 => Some(linked::odo_core_virtqueue_element(a, b)),
+            8 => Some(linked::odo_core_virtqueue_owe(a)),
+            9 => Some(linked::odo_core_virtqueue_signal(a, b, c, d)),
             _ => None,
         },
         // A buffer to write, after another.

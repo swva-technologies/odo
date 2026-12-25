@@ -150,6 +150,8 @@ structure Position where
   taken : UInt16
   /-- How many it gave back, modulo 2^16. -/
   given : UInt16
+  /-- How many of those it gave back since it last asked whether to interrupt. -/
+  owed : Nat
   deriving DecidableEq, Repr
 
 /-- A chain and the entry it starts at. -/
@@ -187,7 +189,33 @@ structure Return where
 /-- Gives back the chain that started at `head`, after writing `written` bytes to it. -/
 def give (p : Position) (head : Nat) (written : UInt32) : Return × Position :=
   (⟨slot p.size p.given, head + 2 ^ 32 * written.toNat, p.given + 1⟩,
-    { p with given := p.given + 1 })
+    { p with given := p.given + 1, owed := p.owed + 1 })
+
+/-! ## Who is told, and when
+
+Each side can say when it wants to hear from the other.  With `VIRTIO_F_EVENT_IDX` it
+names the index whose passing it waits for.  Without it, a driver can only say that it
+wants no interrupts at all, and it always tells the device. -/
+
+/-- What a driver asks of the device, as it was read. -/
+inductive Wish where
+  /-- `VIRTIO_F_EVENT_IDX` was agreed: the driver's `used_event`. -/
+  | index (event : UInt16)
+  /-- It was not: the available ring's flags, of which bit 0 is
+  `VIRTQ_AVAIL_F_NO_INTERRUPT`. -/
+  | flags (word : UInt16)
+  deriving DecidableEq, Repr
+
+/-- Whether to interrupt the driver for the chains given back since this was last asked. -/
+def signal (p : Position) (wish : Wish) : Bool × Position :=
+  (match wish with
+    | .index event => decide ((event - (p.given - .ofNat p.owed)).toNat < p.owed)
+    | .flags word => decide (0 < p.owed) && word &&& 1 == 0,
+    { p with owed := 0 })
+
+/-- What a device writes as `avail_event` before it sleeps: it waits for the chain that it
+would take next. -/
+def listen (p : Position) : UInt16 := p.taken
 
 /-! ## What holds -/
 
@@ -346,5 +374,40 @@ theorem crosses_iff (old event : UInt16) (moved : Nat) (h : moved < 2 ^ 16) :
   simp only [crosses, decide_eq_true_eq, UInt16.lt_iff_toNat_lt, UInt16.toNat_sub, UInt16.toNat_add,
     UInt16.toNat_ofNat', UInt16.toNat_one]
   omega
+
+/-- **An interrupt is sent exactly when one is due**: when the chain whose index the
+driver named is among those given back since this was last asked, however many they are. -/
+theorem signal_iff (p : Position) (event : UInt16) :
+    (signal p (.index event)).1 = true ↔
+      ∃ k < p.owed, p.given - .ofNat p.owed + .ofNat k = event := by
+  simp only [signal, decide_eq_true_eq]
+  generalize p.given - .ofNat p.owed = old
+  constructor
+  · intro h
+    refine ⟨_, h, ?_⟩
+    rw [UInt16.ofNat_toNat, UInt16.add_comm, UInt16.sub_add_cancel]
+  · rintro ⟨k, hk, rfl⟩
+    refine Nat.lt_of_le_of_lt ?_ hk
+    rw [UInt16.add_comm, UInt16.add_sub_cancel, UInt16.toNat_ofNat']
+    exact Nat.mod_le _ _
+
+/-- For fewer than 2^16 chains that is the test the virtio standard gives. -/
+theorem signal_eq_crosses (p : Position) (event : UInt16) (h : p.owed < 2 ^ 16) :
+    (signal p (.index event)).1 = crosses event (p.given - .ofNat p.owed) p.given := by
+  rw [Bool.eq_iff_iff]
+  have := crosses_iff (p.given - .ofNat p.owed) event p.owed h
+  rw [UInt16.sub_add_cancel] at this
+  rw [this, signal, decide_eq_true_eq]
+
+/-- **A device that sleeps is woken.**  It wrote `listen` and then saw that no chain
+waits.  The driver, which last asked when its index was `old`, publishes `more` chains:
+its own test says to tell the device. -/
+theorem listen_hears (p : Position) {old : UInt16} {before more : Nat}
+    (hold : old + .ofNat before = p.taken) (hmore : 0 < more) (h : before + more < 2 ^ 16) :
+    crosses (listen p) old (p.taken + .ofNat more) = true := by
+  have := crosses_iff old (listen p) (before + more) h
+  rw [UInt16.ofNat_add, ← UInt16.add_assoc, hold] at this
+  rw [this, listen, ← hold, UInt16.add_comm, UInt16.add_sub_cancel, UInt16.toNat_ofNat']
+  exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) (by omega)
 
 end Odo.Spec.Virtqueue

@@ -4,28 +4,28 @@ version = 4
 
 [[package]]
 name = "odo-core-bundle"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-elf",
 ]
 
 [[package]]
 name = "odo-core-decode"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-device-tree"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-types",
 ]
 
 [[package]]
 name = "odo-core-distributor"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-decode",
  "odo-types",
@@ -34,18 +34,18 @@ dependencies = [
 
 [[package]]
 name = "odo-core-elf"
-version = "0.1.29"
+version = "0.1.31"
 
 [[package]]
 name = "odo-core-exception"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-image"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-bundle",
  "odo-core-decode",
@@ -68,21 +68,21 @@ dependencies = [
 
 [[package]]
 name = "odo-core-kernel-image"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-types",
 ]
 
 [[package]]
 name = "odo-core-manifest"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-sha256",
 ]
 
 [[package]]
 name = "odo-core-memory-map"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-decode",
  "odo-types",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-message"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-decode",
  "odo-types",
@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-power"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-memory-map",
  "odo-types",
@@ -109,18 +109,18 @@ dependencies = [
 
 [[package]]
 name = "odo-core-sha256"
-version = "0.1.29"
+version = "0.1.31"
 
 [[package]]
 name = "odo-core-system-register"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-timer"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-system-register",
  "odo-untrusted",
@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-virtio-transport"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-decode",
  "odo-core-memory-map",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-virtqueue"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-memory-map",
  "odo-types",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "odo-rt"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-core-decode",
  "odo-core-message",
@@ -159,14 +159,14 @@ dependencies = [
 
 [[package]]
 name = "odo-types"
-version = "0.1.29"
+version = "0.1.31"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-untrusted"
-version = "0.1.29"
+version = "0.1.31"
 
 [[package]]
 name = "sele4n-abi"
