@@ -3,6 +3,15 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.26 — The memory plan uses Cada's new calls
+
+- The plan names each new call in the row that will use it: `release_all` when a
+  backend's client VM goes away (MM4.3), `fits` for admission at run time (MM6.3) and
+  `plan_merge` for joining returned memory between VMs (MM6.4).
+- §4.6 lists what each asks of its caller and the row that keeps it.  None of the
+  three may be called on a guest exit or an I/O path, and MM4.5's gate now covers
+  the pool's `release_all`.
+
 ## v0.1.25 — A demand is refused only when it has to be
 
 - `ask_accepts_iff` now speaks of every reserve with no demand waiting, also one with
