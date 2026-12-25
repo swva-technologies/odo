@@ -61,7 +61,7 @@ run_cmd do
   -- Modules are listed after everything they import, so one pass computes
   -- which of them reach the kernel.
   let mut reachesKernel : NameSet := {}
-  let mut audited := 0
+  let mut audited : Nat := 0
   for i in [0:names.size] do
     let name := names[i]!
     let imports := env.header.moduleData[i]!.imports.map (·.module)

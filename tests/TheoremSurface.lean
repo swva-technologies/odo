@@ -442,7 +442,7 @@ example (p : Spec.Virtqueue.Position) (named : Bool) (asked : UInt16) :
   Refinement.Virtqueue.signal_eq_spec p named asked
 example (p : Spec.Virtqueue.Position) (event : UInt16) :
     (Spec.Virtqueue.signal p (.index event)).1 = true ↔
-      ∃ k < p.owed, p.given - .ofNat p.owed + .ofNat k = event :=
+      ∃ k < p.owed, p.returned - .ofNat p.owed + .ofNat k = event :=
   Spec.Virtqueue.signal_iff p event
 example (p : Spec.Virtqueue.Position) {old : UInt16} {before more : Nat}
     (hold : old + .ofNat before = p.taken) (hmore : 0 < more) (h : before + more < 2 ^ 16) :
@@ -588,12 +588,13 @@ example : ((Spec.Sha256.primesBelow 20).zip Spec.Sha256.initial.words).all (fun 
 example (a b : UInt64) (ha : a.toNat < 4) (hb : b.toNat < 4) : (a &&& b == a) =
     SeLe4n.Kernel.securityFlowsTo (System.securityLabel a) (System.securityLabel b) :=
   System.flowsTo_eq_kernel a b ha hb
-example (r : Spec.Manifest.Run) (sc : SeLe4n.Kernel.SchedContext)
-    (hb : sc.budget.val = r.budget.toNat) (hp : sc.period.val = r.period.toNat) :
-    sc.utilizationPerMille = r.share := System.share_eq_kernel r sc hb hp
+example (r : Spec.Manifest.Run) (h : 0 < r.budget.toNat ∧ r.budget.toNat ≤ r.period.toNat ∧
+    r.period.toNat ≤ 2 ^ 54) :
+    SeLe4n.Kernel.SchedContextOps.validateSchedContextParams r.budget r.period = .ok () :=
+  System.budgeted_admitted h
 example (r : Spec.Manifest.Run) : (r.core.toNat < 4 ∧ r.priority.toNat < 256) ↔
     r.core.toNat < SeLe4n.Kernel.Concurrency.numCores ∧
-      r.priority.toNat < SeLe4n.Kernel.RunQueue.numPriorities := System.placed_iff_kernel r
+      r.priority.toNat < SeLe4n.numPriorities := System.placed_iff_kernel r
 example (a b c : SeLe4n.Kernel.SecurityLabel) :
     ¬ ((¬ SeLe4n.Kernel.securityFlowsTo a b ∧ ¬ SeLe4n.Kernel.securityFlowsTo b a) ∧
       (¬ SeLe4n.Kernel.securityFlowsTo b c ∧ ¬ SeLe4n.Kernel.securityFlowsTo c b) ∧
@@ -668,13 +669,15 @@ example (hs : s.Invariant) {b : Block} (h : commit s (.merge b) = .ok s') : s'.l
 -- accepted commit changes nothing.
 example (hs : s.Invariant) (b : Block) : (∃ s', release s b = .ok s') ↔ b ∈ s.live :=
   release_accepts_iff hs b
-example (req : Request) : (exec s req).1 = s ∨ ∃ step, req = .commit step ∧ (exec s req).2 = .done :=
+example (req : Request) : (exec s req).1 = s ∨ ∃ step,
+  req = .commit step ∧ (exec s req).2 = .done :=
   exec_unchanged s req
 
 -- A block of order `k` is refused only when no free aligned one exists, merges counted.
 example (hs : s.Invariant) (k : Nat) : (∃ b s', take s k = .ok (b, s')) ↔
     s.minOrder ≤ k ∧ ∃ b : Block, b.order = k ∧ b.offset % 2 ^ b.order = 0 ∧
-      (∃ r ∈ s.config.roots, r.offset ≤ b.offset ∧ b.offset + 2 ^ b.order ≤ r.offset + 2 ^ r.order) ∧
+      (∃ r ∈ s.config.roots,
+        r.offset ≤ b.offset ∧ b.offset + 2 ^ b.order ≤ r.offset + 2 ^ r.order) ∧
       ∀ l ∈ s.live, b.offset + 2 ^ b.order ≤ l.offset ∨ l.offset + 2 ^ l.order ≤ b.offset :=
   take_ok_iff hs k
 

@@ -157,8 +157,8 @@ theorem get_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.processors)
   have := h.processors
   unfold Distributor.get Odo.Spec.Distributor.bank Banks.distributor Banks.bank
   by_cases h32 : n < 32
-  · simp only [h32, if_true, hn, hc, and_self, show n / 32 = 0 by omega]
-  · simp only [h32, if_false, hn, and_self, if_true, show ¬ n / 32 = 0 by omega]
+  · simp only [h32, ite_true, hn, hc, and_self, show n / 32 = 0 by omega]
+  · simp only [h32, ite_false, hn, and_self, ite_true, show ¬ n / 32 = 0 by omega]
 
 /-- Two copies of interrupts share a bank if they share a block and, below 32, a processor. -/
 theorem bank_inj {m : Banks} {cpu b n block : Nat} (hc : cpu < m.processors)
@@ -166,7 +166,8 @@ theorem bank_inj {m : Banks} {cpu b n block : Nat} (hc : cpu < m.processors)
     m.bank b (n / 32) = m.bank cpu block ↔
       n / 32 = block ∧ b = Odo.Spec.Distributor.bank cpu n := by
   unfold Banks.bank Odo.Spec.Distributor.bank
-  by_cases h32 : n < 32 <;> simp only [h32, if_true, if_false] at hn ⊢ <;> split <;> split <;> omega
+  by_cases h32 : n < 32 <;> simp only [h32, ite_true,
+    ite_false] at hn ⊢ <;> split <;> split <;> omega
 
 /-- Interrupt `n` after one word of its bank changes. -/
 def changed (w : Nat → UInt64) (k : Nat) (v : UInt64) (n : Nat) : Irq :=
@@ -187,7 +188,7 @@ theorem set_modify {m : Banks} {cpu block first count w : Nat} {v : UInt64}
   funext b n
   by_cases hn : n < 32 * m.blocks ∧ (if n < 32 then b < m.processors else b = 0)
   · have hi := bank_inj (block := block) hc hn.2
-    simp only [Banks.set, hn, and_self, if_true, true_and]
+    simp only [Banks.set, hn, and_self, ite_true, true_and]
     show irqOf (fun w' => if m.bank b (n / 32) = m.bank cpu block ∧ w' = w then v
       else m.word (m.bank b (n / 32)) w') n = _
     by_cases hb : n / 32 = block ∧ b = Odo.Spec.Distributor.bank cpu n
@@ -198,8 +199,8 @@ theorem set_modify {m : Banks} {cpu block first count w : Nat} {v : UInt64}
       rw [this]
       simp only [show (b = Odo.Spec.Distributor.bank cpu n) = True from eq_true hb.2, and_true]
     · have e := mt hi.mp hb
-      simp only [e, false_and, if_false]
-      rw [if_neg fun x => hb ⟨by omega, x.2.2⟩]
+      simp only [e, false_and, ite_false]
+      rw [ite_eq_right fun x => hb ⟨by omega, x.2.2⟩]
   · have hne : ¬ (first ≤ n ∧ n < first + count ∧ n < 32 * m.blocks ∧
         b = Odo.Spec.Distributor.bank cpu n) := by
       intro x
@@ -208,10 +209,10 @@ theorem set_modify {m : Banks} {cpu block first count w : Nat} {v : UInt64}
       have := x.2.2.2
       unfold Odo.Spec.Distributor.bank at this
       by_cases h : n < 32
-      · rw [if_pos h] at this ⊢; omega
-      · rw [if_neg h] at this ⊢; exact this
-    simp only [hne, if_false]
-    exact if_neg hn |>.trans (if_neg hn).symm
+      · rw [ite_eq_left h] at this ⊢; omega
+      · rw [ite_eq_right h] at this ⊢; exact this
+    simp only [hne, ite_false]
+    exact ite_eq_right hn |>.trans (ite_eq_right hn).symm
 
 /-- A run past the last interrupt changes nothing. -/
 theorem modify_absent (s : Distributor) (cpu first count : Nat) (f : Nat → Irq → Irq)
@@ -219,7 +220,7 @@ theorem modify_absent (s : Distributor) (cpu first count : Nat) (f : Nat → Irq
   unfold Distributor.modify
   have : ∀ b n, ¬ (first ≤ n ∧ n < first + count ∧ n < s.lines ∧
       b = Odo.Spec.Distributor.bank cpu n) := by intros; omega
-  simp only [this, if_false]
+  simp only [this, ite_false]
 
 /-- Two changes of the same run are one. -/
 theorem modify_modify (s : Distributor) (cpu first count : Nat) (f g : Nat → Irq → Irq) :
@@ -229,8 +230,8 @@ theorem modify_modify (s : Distributor) (cpu first count : Nat) (f g : Nat → I
   simp only [Distributor.mk.injEq, true_and]
   funext b n
   by_cases h : first ≤ n ∧ n < first + count ∧ n < s.lines ∧ b = Odo.Spec.Distributor.bank cpu n
-  · simp only [if_pos h]
-  · simp only [if_neg h]
+  · simp only [ite_eq_left h]
+  · simp only [ite_eq_right h]
 
 /-- An interrupt after one of its bank's masks changes. -/
 theorem changed_mask (w : Nat → UInt64) {k : Nat} (hk : k < 5) (v : UInt64) (n : Nat) :
@@ -241,7 +242,7 @@ theorem changed_mask (w : Nat → UInt64) {k : Nat} (hk : k < 5) (v : UInt64) (n
       active := if 3 = k then v.toNat.testBit (n % 32) else (irqOf w n).active
       edge := if 4 = k then v.toNat.testBit (n % 32) else (irqOf w n).edge } := by
   simp only [changed, irqOf, show ∀ j, ¬ 5 + j = k by omega, show ∀ j, ¬ 9 + j = k by omega,
-    if_false, Irq.mk.injEq, true_and, and_true]
+    ite_false, Irq.mk.injEq, true_and, and_true]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> split <;> rfl
 
 /-- An interrupt after a word of priorities changes. -/
@@ -251,7 +252,7 @@ theorem changed_priority (w : Nat → UInt64) {q : Nat} (hq : q < 4) (v : UInt64
         else (irqOf w n).priority } := by
   simp only [changed, irqOf, show ¬ 0 = 5 + q by omega, show ¬ 1 = 5 + q by omega,
     show ¬ 2 = 5 + q by omega, show ¬ 3 = 5 + q by omega, show ¬ 4 = 5 + q by omega,
-    show ∀ j, ¬ 9 + j = 5 + q by omega, Nat.add_left_cancel_iff, if_false, Irq.mk.injEq, true_and,
+    show ∀ j, ¬ 9 + j = 5 + q by omega, Nat.add_left_cancel_iff, ite_false, Irq.mk.injEq, true_and,
     and_true]
   split <;> rfl
 
@@ -264,10 +265,10 @@ theorem changed_targets (w : Nat → UInt64) {q : Nat} (v : UInt64) (n : Nat) :
         else (irqOf w n).sources } := by
   simp only [changed, irqOf, show ¬ 0 = 9 + q by omega, show ¬ 1 = 9 + q by omega,
     show ¬ 2 = 9 + q by omega, show ¬ 3 = 9 + q by omega, show ¬ 4 = 9 + q by omega,
-    show ¬ 5 + n % 32 / 8 = 9 + q by omega, Nat.add_left_cancel_iff, if_false, Irq.mk.injEq,
+    show ¬ 5 + n % 32 / 8 = 9 + q by omega, Nat.add_left_cancel_iff, ite_false, Irq.mk.injEq,
     true_and]
   refine ⟨?_, ?_⟩ <;> by_cases h : n % 32 / 8 = q <;>
-    simp only [h, if_true, if_false, true_and, false_and]
+    simp only [h, ite_true, ite_false, true_and, false_and]
   · by_cases h' : n < 32 <;> simp [h', show (32 ≤ n) = ¬ n < 32 by simp]
   · split <;> rfl
 
@@ -305,8 +306,10 @@ theorem putBit_eq {m : Banks} {cpu n w : Nat} (hc : cpu < m.processors) (hw : w 
   rw [changed_mask _ hw, put_testBit _ (by omega) hv, hi]
   by_cases hkn : k = n
   · subst hkn
-    rw [if_pos (show k % 32 = k % 32 from rfl), if_pos (show k ≤ k ∧ k < k + 1 by omega), hf]
-  · rw [if_neg (show ¬ k % 32 = n % 32 by omega), if_neg (show ¬ (n ≤ k ∧ k < n + 1) by omega)]
+    rw [ite_eq_left (show k % 32 = k % 32 from rfl), ite_eq_left (show k ≤ k ∧ k < k + 1 by omega),
+      hf]
+  · rw [ite_eq_right (show ¬ k % 32 = n % 32 by omega),
+      ite_eq_right (show ¬ (n ≤ k ∧ k < n + 1) by omega)]
     have : w = 0 ∨ w = 1 ∨ w = 2 ∨ w = 3 ∨ w = 4 := by omega
     rcases this with h | h | h | h | h <;> subst h <;> rfl
 

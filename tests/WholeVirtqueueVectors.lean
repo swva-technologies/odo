@@ -20,10 +20,13 @@ first of which says what the rest are:
 
 | First | Rest |
 |---|---|
-| 0 | a new queue: its size and features, then the use (0 RAM, 1 ROM), base and size of three regions |
+| 0 | a new queue: its size and features, then the use (0 RAM, 1 ROM),
+  base and size of three regions |
 | 1 | a take into one of two chains, as below |
-| 2 | that chain given back: which, the bytes written, and 0, or 1 with the place, element and index |
-| 3 | an ask whether to interrupt: whether the driver names an index, its flags, the index, and 0 or 1 |
+| 2 | that chain given back: which, the bytes written, and 0, or 1 with the place,
+  element and index |
+| 3 | an ask whether to interrupt: whether the driver names an index, its flags, the index,
+  and 0 or 1 |
 | 4 | a device about to sleep: the index published, 0, or 1 and the index it names, and as below |
 
 A take is the chain, the index published, the place read of the available ring (2^16 if
@@ -155,7 +158,7 @@ def main : IO Unit := do
       -- The driver names an index near the last one given back, and sets its flags as it likes.
       if draw 1013 % 3 = 0 then
         let flags := UInt16.ofNat (draw 1014)
-        let event := p.given + 1 - UInt16.ofNat (draw 1015 % 6)
+        let event := p.returned + 1 - UInt16.ofNat (draw 1015 % 6)
         let (told, after) := signal p (if named then .index event else .flags flags)
         p := after
         say [3, named.toNat, flags.toNat, event.toNat, told.toNat]

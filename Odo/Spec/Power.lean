@@ -251,9 +251,9 @@ theorem cpuOn_once {m : Map} {s : State} {target entry context entry' context' :
   obtain ⟨hoff, hok⟩ := cpuOn_starts_iff.mp h
   have hlt : target.toNat < s.length := (List.getElem?_eq_some_iff.mp hoff).1
   have hs : (cpuOn m s target entry context).1 = s.set target.toNat .pending := by
-    simp only [cpuOn, hoff, hok, if_true]
+    simp only [cpuOn, hoff, hok, ite_true]
   rw [hs]
-  simp only [cpuOn, List.getElem?_set_self hlt, he, if_true]
+  simp only [cpuOn, List.getElem?_set_self hlt, he, ite_true]
 
 /-- No call adds or removes a processor. -/
 theorem step_length (m : Map) (s : State) (caller : Nat) (c : Call) :

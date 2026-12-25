@@ -47,8 +47,9 @@ Choices:
   that declare no flow between them therefore have none.  With the kernel's
   four labels at most two domains can be apart in both directions, and a
   manifest that asks for a third is refused as `undeclaredFlow`.
-* **All budgets together fit in one core**, which is what the kernel admits
-  today.  Each core's own share then fits too.
+* **All budgets together fit in one core.**  The kernel checks each budget alone
+  and leaves the sum to whoever hands them out.  Each core's own share then fits
+  too.  The rule could be one sum for each core (`docs/REGISTERED_DEBT.md`).
 * **Guest memory belongs to one machine** (decision D5), because a region has
   one owner and only programs can be given a share.  A program other than the
   machine's monitor sees guest memory only if the region is marked shareable,
@@ -87,7 +88,7 @@ inductive Refusal where
   | placement
   /-- A budget that is empty, exceeds its period, or has too long a period. -/
   | budget
-  /-- The budgets together exceed what the kernel admits. -/
+  /-- The budgets together exceed one core. -/
   | overcommitted
   /-- Two machines have one monitor, or machines are out of order. -/
   | monitorShared
@@ -342,7 +343,7 @@ def Manifest.keeper (m : Manifest) (guest owner : UInt64) : Nat :=
     | some k => k.monitor.toNat
   else owner.toNat
 
-/-- The share of one core's time in thousandths, rounded up as the kernel does. -/
+/-- The share of one core's time in thousandths, rounded up. -/
 def Run.share (r : Run) : Nat :=
   if r.period.toNat = 0 then 0
   else (r.budget.toNat * 1000 + r.period.toNat - 1) / r.period.toNat
@@ -521,7 +522,7 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
   monitorsOnce : m.machines.Pairwise fun a b => a.monitor.toNat < b.monitor.toNat
   /-- Every virtual CPU has a machine and can run. -/
   vcpus : ∀ v ∈ m.vcpus, v.machine.toNat < m.machines.length ∧ v.run.Placed ∧ v.run.Budgeted
-  /-- The kernel admits all the budgets. -/
+  /-- All the budgets together fit in one core. -/
   admitted : (m.programs.map (·.run.share)).sum + (m.vcpus.map (·.run.share)).sum ≤ 1000
   /-- Every region has an owner and is made of pages. -/
   regions : ∀ r ∈ m.regions, r.use.toNat < 4 ∧ m.Owned r.guest r.owner ∧ r.Shaped
@@ -684,7 +685,8 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   have h9 := pass_ordered (step := m.interrupt)
     (P := fun i => 32 ≤ i.number.toNat ∧ i.number.toNat < 512 ∧ m.Owned i.guest i.owner)
     (first := fun i => i.number.toNat) (last := fun i => i.number.toNat + 1)
-    (by intro c x n; simp only [Manifest.interrupt, need_eq_ok, owned_eq_ok, Except.ok.injEq]; grind)
+    (by intro c x n; simp only [Manifest.interrupt, need_eq_ok, owned_eq_ok,
+      Except.ok.injEq]; grind)
     (by intros; exact Nat.le_succ _) m.interrupts 0
   have h10 := pass_ordered (step := m.channel)
     (P := fun c => c.source.toNat < m.programs.length ∧ c.target.toNat < m.programs.length ∧

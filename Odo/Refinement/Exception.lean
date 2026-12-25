@@ -114,7 +114,7 @@ theorem syndrome_eq_spec (reason : Reason) (esr st : UInt64) :
     · subst h4; rfl
     by_cases h5 : m = 5
     · subst h5; rfl
-    simp only [h4, h5, or_self, if_false]
+    simp only [h4, h5, or_self, ite_false]
     split <;> rfl
   have hl : (Origin.ofStatus st).sameLevel ≤ 1 := by
     cases Origin.ofStatus st <;> decide
@@ -156,7 +156,7 @@ theorem syndrome_eq_spec (reason : Reason) (esr st : UInt64) :
     simp [reasonWord, syndrome, reportsAddress, Syndrome.value]
   | abort =>
     simp only [reasonWord, syndrome, reportsAddress, word_eq_iff, hc, decide_eq_true_eq,
-      if_true, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.reduceEqDiff, if_false,
+      ite_true, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.reduceEqDiff, ite_false,
       decide_false, decide_true, Bool.false_eq_true]
     split <;>
       simp only [Syndrome.value, externalAbort, UInt64.toNat_add, UInt64.toNat_mul, hs, h6, h8,
@@ -164,17 +164,17 @@ theorem syndrome_eq_spec (reason : Reason) (esr st : UInt64) :
   | debug =>
     simp only [reasonWord, syndrome, reportsAddress, saysLevel, word_eq_iff, hc,
       decide_eq_true_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.reduceEqDiff,
-      if_false, decide_false, Bool.false_eq_true, Bool.or_eq_true, beq_iff_eq, Syndrome.value,
+      ite_false, decide_false, Bool.false_eq_true, Bool.or_eq_true, beq_iff_eq, Syndrome.value,
       UInt64.toNat_add, low]
     by_cases h34 : field esr 26 6 = 0x34
-    · simp only [h34, Nat.reduceEqDiff, or_true, if_true, hs, UInt64.toNat_ofNat, Nat.reducePow,
+    · simp only [h34, Nat.reduceEqDiff, or_true, ite_true, hs, UInt64.toNat_ofNat, Nat.reducePow,
         Nat.reduceMod]
       omega
     by_cases h30 : field esr 26 6 = 0x30 ∨ field esr 26 6 = 0x32
-    · simp only [h34, h30, or_false, if_true, if_false, hs, UInt64.toNat_ofNat, Nat.reducePow,
+    · simp only [h34, h30, or_false, ite_true, ite_false, hs, UInt64.toNat_ofNat, Nat.reducePow,
         Nat.reduceMod]
       omega
-    · simp only [h34, h30, or_false, if_false, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+    · simp only [h34, h30, or_false, ite_false, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
       omega
 
 end Odo.Refinement.Exception

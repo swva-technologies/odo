@@ -69,9 +69,9 @@ theorem lineTo_eq {m : Banks} {cpu n : Nat} (hc : cpu < m.processors) (level : B
   rw [hr]
   by_cases hkn : k = n
   · subst hkn
-    rw [if_pos (show k ≤ k ∧ k < k + 1 by omega)]
+    rw [ite_eq_left (show k ≤ k ∧ k < k + 1 by omega)]
     simp (decide := true) [irqOf]
-  · rw [if_neg (show ¬ (n ≤ k ∧ k < n + 1) by omega)]
+  · rw [ite_eq_right (show ¬ (n ≤ k ∧ k < n + 1) by omega)]
     simp (decide := true) [irqOf, show ¬ k % 32 = n % 32 by omega]
 
 /-- Deactivating an interrupt in the face's memory does so in the distributor. -/
@@ -107,12 +107,12 @@ theorem acknowledge_eq {m : Banks} {cpu n : Nat} (hc : cpu < m.processors) (sour
       (fun _ i => { i with sources := i.sources ^^^ (i.sources &&& 2 ^ source) }) ?_, two,
       modify_modify]
     intro k hk
-    rw [changed_targets, if_neg (show ¬ (k % 32 / 8 = n / 8 ∧ 32 ≤ k) by omega)]
+    rw [changed_targets, ite_eq_right (show ¬ (k % 32 / 8 = n / 8 ∧ 32 ≤ k) by omega)]
     by_cases hq : k % 32 / 8 = n / 8 ∧ k < 16
     · have ho : (irqOf (m'.word (m'.bank cpu (n / 32))) k).sources =
           lane 8 (m'.word (m'.bank cpu (n / 32)) (9 + n / 8)).toNat (k % 8) := by
         simp only [irqOf]
-        rw [if_pos hq.2, hq.1, show k % 32 % 8 = k % 8 by omega]
+        rw [ite_eq_left hq.2, hq.1, show k % 32 % 8 = k % 8 by omega]
       have hl : lane 8 (Core.Distributor.put (m'.word (m'.bank cpu (n / 32)) (9 + n / 8))
           (.ofNat (8 * (n % 8) + source)) 0).toNat (k % 32 % 8) =
           if k = n then (irqOf (m'.word (m'.bank cpu (n / 32))) k).sources ^^^
@@ -122,21 +122,21 @@ theorem acknowledge_eq {m : Banks} {cpu n : Nat} (hc : cpu < m.processors) (sour
         intro j
         rw [lane_testBit, put_testBit _ (by omega) (.inl rfl), hi]
         by_cases hkn : k = n
-        · rw [if_pos hkn, clear_bit, ho, lane_testBit, show k % 32 % 8 = k % 8 by omega]
+        · rw [ite_eq_left hkn, clear_bit, ho, lane_testBit, show k % 32 % 8 = k % 8 by omega]
           by_cases hj : j = source
-          · subst hj; rw [if_pos (by omega)]; simp
+          · subst hj; rw [ite_eq_left (by omega)]; simp
           · by_cases hj8 : j < 8
-            · rw [if_neg (by omega)]; simp [hj]
+            · rw [ite_eq_right (by omega)]; simp [hj]
             · simp [hj8]
-        · rw [if_neg hkn, ho, lane_testBit, show k % 32 % 8 = k % 8 by omega]
+        · rw [ite_eq_right hkn, ho, lane_testBit, show k % 32 % 8 = k % 8 by omega]
           by_cases hj8 : j < 8
-          · rw [if_neg (by omega)]
+          · rw [ite_eq_right (by omega)]
           · simp [hj8]
-      rw [if_pos hq, hl]
+      rw [ite_eq_left hq, hl]
       by_cases hkn : k = n
-      · rw [if_pos hkn, if_pos (by omega)]
-      · rw [if_neg hkn, if_neg (by omega)]
-    · rw [if_neg hq, if_neg (by omega)]
+      · rw [ite_eq_left hkn, ite_eq_left (by omega)]
+      · rw [ite_eq_right hkn, ite_eq_right (by omega)]
+    · rw [ite_eq_right hq, ite_eq_right (by omega)]
   · next hs =>
     rw [two]
     have hnone : ∀ w k, ¬ (k < 16 ∧ source < 8) → (irqOf w k).sources ^^^
@@ -162,9 +162,9 @@ theorem acknowledge_eq {m : Banks} {cpu n : Nat} (hc : cpu < m.processors) (sour
       have : ((m.distributor.irq b k).sources ^^^
           ((m.distributor.irq b k).sources &&& 2 ^ source)) = (m.distributor.irq b k).sources := by
         by_cases hx : k < 32 * m.blocks ∧ (if k < 32 then b < m.processors else b = 0)
-        · rw [show m.distributor.irq b k = irqOf (m.word (m.bank b (k / 32))) k from if_pos hx]
+        · rw [show m.distributor.irq b k = irqOf (m.word (m.bank b (k / 32))) k from ite_eq_left hx]
           exact hnone _ _ hs
-        · rw [show m.distributor.irq b k = .reset k from if_neg hx]
+        · rw [show m.distributor.irq b k = .reset k from ite_eq_right hx]
           simp [Irq.reset]
       simp only [this]
     · rfl
@@ -176,27 +176,28 @@ theorem reset_eq {processors blocks : Nat} (hp : 1 ≤ processors ∧ processors
       (Banks.reset processors blocks).distributor = .reset processors (32 * blocks) := by
   refine ⟨⟨hp, hb, fun b w _ => ?_⟩, ?_⟩
   · simp only [Banks.reset]; split <;> decide
-  · simp only [Banks.distributor, Banks.reset, Distributor.reset, Distributor.mk.injEq, true_and]
+  · unfold Banks.distributor Banks.reset Distributor.reset
+    simp only [Distributor.mk.injEq, true_and]
     funext b n
     by_cases h : n < 32 * blocks ∧ (if n < 32 then b < processors else b = 0)
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       have hz : ∀ k i, lane k (UInt64.toNat 0) i = 0 := by intros; simp [lane]
       simp only [irqOf, Irq.reset, Banks.bank, isSgi]
       by_cases h32 : n < 32
       · have hbn := h.2
-        rw [if_pos h32] at hbn
+        rw [ite_eq_left h32] at hbn
         have k0 : ∀ n : Fin 32, (0xffff : UInt64).toNat.testBit n.val = decide (n.val < 16) := by
           decide +kernel
         have := k0 ⟨n, h32⟩
         simp (decide := true) only [show n / 32 = 0 by omega, hbn, hz, Nat.mod_eq_of_lt h32,
           show ∀ j, ¬ 5 + j = 0 by omega, show ∀ j, ¬ 5 + j = 4 by omega, this,
-          show ∀ j, ¬ 9 + j = 0 by omega, show ∀ j, ¬ 9 + j = 4 by omega, if_true, if_false,
+          show ∀ j, ¬ 9 + j = 0 by omega, show ∀ j, ¬ 9 + j = 4 by omega, ite_true, ite_false,
           or_false, and_true, and_false, ite_self]
         simp
-      · simp (decide := true) only [show ¬ n / 32 = 0 by omega, if_false, false_and, ite_self,
+      · simp (decide := true) only [show ¬ n / 32 = 0 by omega, ite_false, false_and, ite_self,
           show ¬ processors + n / 32 - 1 < processors by omega, hz, show ¬ n < 16 by omega]
         simp
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
 
 private theorem set_valid {m : Banks} (h : m.Valid) {b w : Nat} {v : UInt64}
     (hv : w < 5 → v.toNat < 2 ^ 32) : (m.set b w v).Valid := by
@@ -217,7 +218,7 @@ private theorem putBit_valid {m : Banks} (h : m.Valid) (cpu n w : Nat) {place : 
     UInt64.toNat_ofNat_of_lt' (show place < 2 ^ 64 by omega)
   refine set_valid h fun hw => lt_of_bits fun i hi32 => ?_
   have := hq hw
-  rw [put_testBit _ (by omega) hv, hi, if_neg (by omega)]
+  rw [put_testBit _ (by omega) hv, hi, ite_eq_right (by omega)]
   exact high (h.masks _ _ hw) hi32
 
 /-- Every event keeps the memory as the proofs need it. -/

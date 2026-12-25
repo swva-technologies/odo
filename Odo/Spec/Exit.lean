@@ -23,14 +23,17 @@ The configuration decides which classes a guest can raise:
 | Class | Raised by | Because |
 |---|---|---|
 | `0x01` | `WFI` | `HCR_EL2.TWI` |
-| `0x03`–`0x06`, `0x0c` | an AArch32 program's coprocessor access | `MDCR_EL2`, `CNTHCTL_EL2`, `HCR_EL2.TIDCP` |
+| `0x03`–`0x06`, `0x0c` | an AArch32 program's coprocessor access | `MDCR_EL2`, `CNTHCTL_EL2`,
+  `HCR_EL2.TIDCP` |
 | `0x07` | FP or SIMD use | `CPTR_EL2`, while the kernel switches it lazily |
 | `0x16` | `HVC` | always |
 | `0x17` | `SMC` | `HCR_EL2.TSC` |
-| `0x18` | a system register or system instruction | `HCR_EL2.TID3`, `TACR`, `TSW`, `TIDCP`; `MDCR_EL2`; `CPTR_EL2`; `CNTHCTL_EL2` |
+| `0x18` | a system register or system instruction | `HCR_EL2.TID3`, `TACR`, `TSW`,
+  `TIDCP`; `MDCR_EL2`; `CPTR_EL2`; `CNTHCTL_EL2` |
 | `0x20`, `0x24` | an instruction or data abort | stage 2 |
 | `0x2f` | a system error | `HCR_EL2.AMO` |
-| `0x30`, `0x32`, `0x34`, `0x38`, `0x3c` | breakpoint, step, watchpoint, `BKPT`, `BRK` | `MDCR_EL2.TDE`, set only for a debugged VM |
+| `0x30`, `0x32`, `0x34`, `0x38`, `0x3c` | breakpoint, step, watchpoint, `BKPT`,
+  `BRK` | `MDCR_EL2.TDE`, set only for a debugged VM |
 
 A guest kernel's own `BRK`, which Linux uses for warnings and probes, therefore
 goes straight to that kernel.  The other debug exceptions are switched on in

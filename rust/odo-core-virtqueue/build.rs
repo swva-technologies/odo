@@ -48,7 +48,7 @@ fn main() {
             },
             Function {
                 symbol: "odo_core_virtqueue_signal",
-                parameters: &["named", "asked", "given", "owed"],
+                parameters: &["named", "asked", "returned", "owed"],
             },
         ],
     );

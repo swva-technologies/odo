@@ -135,7 +135,7 @@ theorem accept_eq_spec (lowest length : UInt64) (h : ProgramHeader) :
         rw [h0] at hv
         have : (0 : UInt64).toNat = 0 := rfl
         omega
-      simp only [unpack, hne, if_false, hv, Option.map_some, Segment.pagesEnd]
+      simp only [unpack, hne, ite_false, hv, Option.map_some, Segment.pagesEnd]
     · rfl
 
 /-- The loop a caller runs over the program headers: true if none is
@@ -167,7 +167,7 @@ theorem scan_eq_spec (length lowest : UInt64) (hs : List ProgramHeader) :
       | some p =>
         obtain ⟨s, next⟩ := p
         rw [hs] at ha
-        simp only [unpack, hw, if_false, Option.map_some, Option.some.injEq] at ha
+        simp only [unpack, hw, ite_false, Option.map_some, Option.some.injEq] at ha
         simp [hw, ih, ha]
 
 end Odo.Refinement.Elf

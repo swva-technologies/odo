@@ -4,7 +4,7 @@
 > **Status**: the live status is the workstream index in
 > `docs/REGISTERED_DEBT.md`.
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
-> Cada `9b0eec23b7e40c3e2cb78271de336e847590afca` (`v0.8.0`). Cada is the new
+> Cada `d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57` (`v0.8.1`). Cada is the new
 > name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
 > Cada's (§6, needs Y1 to Y4 and Y7) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).

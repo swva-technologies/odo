@@ -94,7 +94,8 @@ def deliver (d : Distributor) (cpu : Nat) (held : List Held) : IO (List Held) :=
 /-- Offsets worth a write, each with a number below 1024 mixed in. -/
 def offsets (r : Nat) : List Nat :=
   let few := r % 16 * 4
-  [0, few, 0x100 + few, 0x180 + few, 0x200 + few, 0x280 + few, 0x300 + few, 0x380 + few, 0x400 + r / 4,
+  [0, few, 0x100 + few, 0x180 + few, 0x200 + few, 0x280 + few, 0x300 + few, 0x380 + few,
+    0x400 + r / 4,
     0x400 + few, 0x800 + r / 4, 0x800 + few, 0xc00 + few, 0xf00, 0xf00, 0xf10 + r % 32, 0xf10 + few,
     r * 4]
 

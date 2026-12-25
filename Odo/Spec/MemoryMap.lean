@@ -276,10 +276,11 @@ theorem locate_complete {m : Map} (wf : WellFormed m) {i : Nat} {e : Entry} {a :
       obtain ⟨hj, hcj, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hf
       have hj' : (m.map (·.region))[j]? = some m[j].region := by simp [hj]
       have hi' : (m.map (·.region))[i]? = some e.region := by simp [he]
-      simp only [Region.contains, Region.endAddr, Bool.and_eq_true, decide_eq_true_eq] at hcj
+      unfold Region.contains Region.endAddr at hcj
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcj
       rw [wf.disjoint.address_unique hj' hi' hcj ⟨hbase, hlt⟩]
   unfold locate
-  simp only [hfind, he, if_pos hend]
+  simp only [hfind, he, ite_eq_left hend]
 
 /-- An accepted access lies wholly in one region, its use allows it, and no sum
 the resolution forms reaches 2^64. -/

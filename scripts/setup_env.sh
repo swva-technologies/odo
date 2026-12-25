@@ -14,18 +14,18 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 ELAN_VERSION="v4.2.1"
 # The one toolchain these hashes are for; `lean-toolchain` must name it.
-LEAN_VERSION="v4.28.0"
+LEAN_VERSION="v4.37.1"
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)
     elan_archive="elan-x86_64-unknown-linux-gnu.tar.gz"
     elan_sha256="4e717523217af592fa2d7b9c479410a31816c065d66ccbf0c2149337cfec0f5c"
     lean_dir="lean-${LEAN_VERSION#v}-linux"
-    lean_sha256="b02b74bb23e93e5b05f03f51ad06274814337d107718a02b6f89dc4db1387416" ;;
+    lean_sha256="989267d989e6fa830df3106dc5fccddc97abf63e3ad9e19e697f47df62e5094c" ;;
   Linux-aarch64)
     elan_archive="elan-aarch64-unknown-linux-gnu.tar.gz"
     elan_sha256="bb78726ace6a912c7122a389018bcd69d9122ce04659800101392f7db380d3b3"
     lean_dir="lean-${LEAN_VERSION#v}-linux_aarch64"
-    lean_sha256="c608141afb645c7faa3845cc5dc503890ae329a82359f9bf37358d1fab499f81" ;;
+    lean_sha256="8cb24d17a0aeab2d3d81b2113e31775e5130a5b0da61afd6f1f1675371ca2f21" ;;
   *)
     echo "no pinned Lean toolchain for $(uname -sm); supported: Linux x86_64, aarch64" >&2
     exit 1 ;;

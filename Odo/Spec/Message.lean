@@ -221,12 +221,12 @@ theorem message_roundTrip {m : Message} (h : m.Valid) : decode (encode m) = some
   have hf : (encode m).first = pack m.kind m.detail := by cases m <;> rfl
   have hi : (encode m).info = info := by cases m <;> rfl
   unfold decode
-  rw [if_pos hi, hf, e1, e2]
+  rw [ite_eq_left hi, hf, e1, e2]
   cases m with
   | access address width write value =>
     have hv : if write then fits width value = true else value = 0 := h
-    simp only [encode, read, Message.kind, Message.detail, direction?_direction, if_true]
-    rw [if_pos ⟨trivial, hv⟩]
+    simp only [encode, read, Message.kind, Message.detail, direction?_direction, ite_true]
+    rw [ite_eq_left ⟨trivial, hv⟩]
   | power function => simp [encode, read, Message.kind, Message.detail]
   | done => simp [encode, read, Message.kind, Message.detail]
   | refused e => simp [encode, read, Message.kind, Message.detail, error?_code]

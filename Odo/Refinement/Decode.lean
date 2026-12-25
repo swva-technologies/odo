@@ -161,7 +161,7 @@ theorem unpack_answer (esr : UInt64) {m st : UInt64} (hst : st.toNat < 64)
       flag (0x2000000 ||| (esr &&& m) ||| st) i = flag esr i := by
     intro i hi h0 h1
     rw [flag, answer_field _ _ hst hi, h0, field_kept h1, Nat.zero_or, flag]
-  rw [unpack, if_pos hv, hb 6 (by decide) (by decide) h6, hb 7 (by decide) (by decide) h7,
+  rw [unpack, ite_eq_left hv, hb 6 (by decide) (by decide) h6, hb 7 (by decide) (by decide) h7,
     hb 8 (by decide) (by decide) h8, answer_low (by decide) (field_cleared hc esr),
     answer_low (by decide) (field_cleared hl esr)]
 
@@ -172,16 +172,16 @@ theorem decode_eq_spec (esr : UInt64) :
   rw [class_eq]
   by_cases hc : field esr 26 6 = dataAbortLowerEl
   · obtain ⟨hlt, hst⟩ := status_eq esr
-    simp only [hc, decide_true, if_true, valid_eq]
+    simp only [hc, decide_true, ite_true, valid_eq]
     generalize Core.Decode.status (esr &&& 0x3f) = st at hlt hst ⊢
     cases hv : flag esr 24
-    · simp only [Bool.not_false, if_true]
+    · simp only [Bool.not_false, ite_true]
       rw [unpack_answer esr hlt (by decide) (by decide) (by decide) (by decide) (by decide)
         (by decide), hst]
       have h24 : flag (0x2000000 ||| (esr &&& 0x1c0) ||| st) 24 = false := by
         rw [flag, answer_field _ _ hlt (by decide), field_cleared (by decide)]; rfl
-      simp only [access?, h24, hv, Bool.false_eq_true, if_false]
-    · simp only [Bool.not_true, Bool.false_eq_true, if_false]
+      simp only [access?, h24, hv, Bool.false_eq_true, ite_false]
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false]
       rw [unpack_answer esr hlt (by decide) (by decide) (by decide) (by decide) (by decide)
         (by decide), hst]
       have hk : ∀ lo n, 6 ≤ lo → field 0x2000000 lo n = 0 →
@@ -193,7 +193,8 @@ theorem decode_eq_spec (esr : UInt64) :
         hk 22 2 (by decide) (by decide) (by decide), hk 21 1 (by decide) (by decide) (by decide),
         hk 16 5 (by decide) (by decide) (by decide), hk 15 1 (by decide) (by decide) (by decide),
         hk 14 1 (by decide) (by decide) (by decide)]
-  · simp only [hc, decide_false, Bool.false_eq_true, if_false]
+      rfl
+  · simp only [hc, decide_false, Bool.false_eq_true, ite_false]
     rfl
 
 /-- The bits the answer depends on: the exception class and the fields the

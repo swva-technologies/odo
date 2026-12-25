@@ -93,7 +93,7 @@ theorem kernel_eq_spec (ram : Region) (word1 word2 word7 file : UInt64) :
   rw [e4]
   have hs := ram.size.toNat_lt
   by_cases h : ram.size.toNat < gap.toNat + word1.toNat + x.toNat
-  · rw [if_pos h, if_neg]
+  · rw [ite_eq_left h, ite_eq_right]
     · rfl
     · simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
       intro ⟨⟨h1, h2⟩, h3⟩
@@ -107,7 +107,7 @@ theorem kernel_eq_spec (ram : Region) (word1 word2 word7 file : UInt64) :
     have h2 : word1 ≤ ram.size - gap := by rw [UInt64.le_iff_toNat_le, s1]; omega
     have s2 := UInt64.toNat_sub_of_le _ _ h2
     have h3 : x ≤ ram.size - gap - word1 := by rw [UInt64.le_iff_toNat_le, s2, s1]; omega
-    rw [if_neg h, if_pos (by simp [h1, h2, h3])]
+    rw [ite_eq_right h, ite_eq_left (by simp [h1, h2, h3])]
     show (gap + word1).toNat = gap.toNat + word1.toNat
     rw [UInt64.toNat_add]; omega
 
@@ -131,7 +131,7 @@ theorem after_eq_spec {ram : Region} (hsize : ram.size.toNat % 4096 = 0)
   have h1 : o ≤ ram.size := by rw [UInt64.le_iff_toNat_le]; omega
   have s1 := UInt64.toNat_sub_of_le _ _ h1
   by_cases hl : ram.size.toNat < o.toNat + length.toNat
-  · rw [if_pos (Or.inl hl), if_neg]
+  · rw [ite_eq_left (Or.inl hl), ite_eq_right]
     · rfl
     · simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, s1]
       omega
@@ -154,14 +154,15 @@ theorem after_eq_spec {ram : Region} (hsize : ram.size.toNat % 4096 = 0)
           (ram.base.val + kernel) / 0x40000000 * 0x40000000 ≤ 0x800000000) =
         decide (¬ windowEnd (ram.base.toNat + kernel.toNat) <
           ram.base.toNat + o.toNat + length.toNat) := by
+      unfold windowEnd
       rw [Bool.eq_iff_iff]
-      simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, s1, s2, windowEnd,
+      simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, s1, s2,
         UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
       omega
     rw [hw]
     by_cases h : windowEnd (ram.base.toNat + kernel.toNat) < ram.base.toNat + o.toNat + length.toNat
-    · rw [if_pos (Or.inr h), if_neg (by simpa using h)]; rfl
-    · rw [if_neg (not_or.mpr ⟨hl, h⟩), if_pos (by simpa using h)]; rfl
+    · rw [ite_eq_left (Or.inr h), ite_eq_right (by simpa using h)]; rfl
+    · rw [ite_eq_right (not_or.mpr ⟨hl, h⟩), ite_eq_left (by simpa using h)]; rfl
 
 /-- The three functions in turn, as the Rust face calls them: an odd word is a
 refusal, and ends it. -/
@@ -201,7 +202,7 @@ theorem layout_eq_spec {ram : Region} (hbase : ram.base.toNat % 4096 = 0)
   | error e =>
     rw [hp] at hk
     have : k % 2 = 1 := (odd_iff k).mpr (by rw [hk]; exact refusal_odd e)
-    simp only [this, if_true]
+    simp only [this, ite_true]
     exact ⟨k, rfl, hk⟩
   | ok n =>
     rw [hp] at hk
@@ -222,7 +223,7 @@ theorem layout_eq_spec {ram : Region} (hbase : ram.base.toNat % 4096 = 0)
     rw [← hx] at facts ⊢
     have hsz := ram.size.toNat_lt
     have even : ¬ k % 2 = 1 := by rw [odd_iff]; omega
-    simp only [even, if_false]
+    simp only [even, ite_false]
     unfold Core.KernelImage.initramfs
     generalize Core.KernelImage.extent word2 file = x at *
     have hu : (k + x).toNat = k.toNat + x.toNat := by rw [UInt64.toNat_add]; omega
@@ -234,7 +235,7 @@ theorem layout_eq_spec {ram : Region} (hbase : ram.base.toNat % 4096 = 0)
     | error e =>
       rw [hq] at hi
       have : i % 2 = 1 := (odd_iff i).mpr (by rw [hi]; exact refusal_odd e)
-      simp only [this, if_true]
+      simp only [this, ite_true]
       exact ⟨i, rfl, hi⟩
     | ok n =>
       rw [hq] at hi
@@ -251,14 +252,14 @@ theorem layout_eq_spec {ram : Region} (hbase : ram.base.toNat % 4096 = 0)
         omega
       obtain ⟨c1, c2, c3⟩ := aligned hq
       have even : ¬ i % 2 = 1 := by rw [odd_iff]; omega
-      simp only [even, if_false]
+      simp only [even, ite_false]
       unfold Core.KernelImage.tree
       by_cases ht : 2 ^ 21 < tree.toNat
       · have ht' : 0x200000 < tree := ht
-        simp only [ht, ht', if_true]
+        simp only [ht, ht', ite_true]
         exact ⟨7, rfl, rfl⟩
       · have ht' : ¬ 0x200000 < tree := ht
-        simp only [ht, ht', if_false]
+        simp only [ht, ht', ite_false]
         have hv : (i + initramfs).toNat = i.toNat + initramfs.toNat := by
           rw [UInt64.toNat_add]; omega
         have hl := after_eq_spec (ram := ram) hsize hend (kernel := k) (used := i + initramfs) tree
@@ -269,7 +270,7 @@ theorem layout_eq_spec {ram : Region} (hbase : ram.base.toNat % 4096 = 0)
         | error e =>
           rw [hr] at hl
           have : t % 2 = 1 := (odd_iff t).mpr (by rw [hl]; exact refusal_odd e)
-          simp only [this, if_true]
+          simp only [this, ite_true]
           exact ⟨t, rfl, hl⟩
         | ok n =>
           rw [hr] at hl
@@ -277,7 +278,7 @@ theorem layout_eq_spec {ram : Region} (hbase : ram.base.toNat % 4096 = 0)
           subst hl
           have := (aligned hr).2.1
           have even : ¬ t % 2 = 1 := by rw [odd_iff]; omega
-          simp only [even, if_false]
+          simp only [even, ite_false]
           exact ⟨_, rfl, rfl⟩
 
 end Odo.Refinement.KernelImage

@@ -16,12 +16,14 @@ import Odo.System
 # Axiom audit
 
 Building this module runs the audit: for every declaration in an `Odo.*`
-module, and in Cada's library, it asks Lean's own `CollectAxioms` which axioms the declaration
+module, and in Cada's library, it asks Lean's own `collectAxioms` which axioms the declaration
 depends on, and fails the build unless every one is among Lean's three
 standard axioms.  That covers `sorry` (`sorryAx`), a stray `axiom`
 declaration, and `native_decide` (`Lean.ofReduceBool`, which would add the
 compiler to the trusted base).  It reads the elaborated environment, not
-source text, so no comment or docstring can affect it.
+source text, so no comment or docstring can affect it.  Lean finds the axioms of a
+module's declarations when it writes the compiled module, and the audit reads them
+there.
 -/
 
 open Lean Elab Command
@@ -36,9 +38,6 @@ run_cmd do
   let env ← getEnv
   let mut violations : Array String := #[]
   let mut audited : NameMap Nat := {}
-  -- Kept from one declaration to the next, so each constant is visited once.  An
-  -- axiom is reported for the first declaration found to rest on it.
-  let mut reached : CollectAxioms.State := {}
   for i in [0:env.header.moduleNames.size] do
     let modName := env.header.moduleNames[i]!
     let library := modName.getRoot
@@ -47,9 +46,7 @@ run_cmd do
       audited := audited.insert library (audited.getD library 0 + 1)
       if let some (.axiomInfo _) := env.find? decl then
         violations := violations.push s!"{decl} is an axiom declaration"
-      let before := reached.axioms.size
-      reached := ((CollectAxioms.collect decl).run env).run reached |>.2
-      for ax in reached.axioms[before:] do
+      for ax in ← collectAxioms decl do
         unless allowedAxioms.contains ax do
           violations := violations.push s!"{decl} depends on {ax}"
   for library in auditedLibraries do

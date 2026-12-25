@@ -52,8 +52,8 @@ private theorem irqOf_byte {w : Nat → UInt64} {first i : Nat} (hi : first % 32
   unfold irqOf
   simp only [h1, h2]
   refine ⟨trivial, fun h => ?_, fun h => ?_⟩
-  · rw [if_neg (by omega)]
-  · rw [if_pos (by omega)]
+  · rw [ite_eq_right (by omega)]
+  · rw [ite_eq_left (by omega)]
 
 /-- The parts of a code, as numbers. -/
 private structure Names (c kind : UInt64) (set : Bool) (first word place : Nat)
@@ -88,7 +88,7 @@ private theorem readFields_absent (s : Distributor) (cpu bits first count : Nat)
     (f : Nat → Irq → Nat) (h : s.lines ≤ first) : s.readFields cpu bits first count f = 0 := by
   unfold Distributor.readFields
   rw [show (fun i => if first + i < s.lines then f (first + i) (s.get cpu (first + i)) else 0) =
-    fun _ => 0 from funext fun i => if_neg (by omega)]
+    fun _ => 0 from funext fun i => ite_eq_right (by omega)]
   exact pack_zero bits count
 
 /-- A word whose fields are the interrupts' is what the register reads. -/
@@ -102,7 +102,7 @@ private theorem readFields_eq {m : Banks} (h : m.Valid) {cpu bits first count v 
   apply pack_eq _ _ _ _ hv
   intro i hi
   have hl : first + i < 32 * m.blocks := by omega
-  rw [hf i hi, if_pos (show first + i < m.distributor.lines from hl), get_eq h hc hl,
+  rw [hf i hi, ite_eq_left (show first + i < m.distributor.lines from hl), get_eq h hc hl,
     show (first + i) / 32 = first / 32 by omega]
 
 private theorem toNat_mod (b : Bool) : b.toNat % 2 ^ 1 = b.toNat := by cases b <;> rfl
@@ -185,7 +185,7 @@ theorem pending_bits {m : Banks} (h : m.Valid) (b block : Nat) (hb : block < 32)
       intro i
       show (Core.Distributor.pending _ _ _ _ _ _).toNat.testBit i = _
       unfold Core.Distributor.pending
-      simp only [hblock, decide_true, if_true]
+      simp only [hblock, decide_true, ite_true]
       rw [UInt64.toNat_or, Nat.testBit_or, UInt64.toNat_or, Nat.testBit_or, UInt64.toNat_and,
         Nat.testBit_and, shared, occupied_testBit, shl_testBit _ (by decide), occupied_testBit]
       congr 3
@@ -211,13 +211,13 @@ theorem pending_bits {m : Banks} (h : m.Valid) (b block : Nat) (hb : block < 32)
       intro i
       show (Core.Distributor.pending _ _ _ _ _ _).toNat.testBit i = _
       unfold Core.Distributor.pending
-      simp only [hblock, hb0, decide_false, Bool.false_eq_true, if_false]
+      simp only [hblock, hb0, decide_false, Bool.false_eq_true, ite_false]
       exact shared i
     refine ⟨lt_of_bits fun i hi => ?_, fun i hi => ?_⟩
     · rw [hv, hz _ i h1 hi, hz _ i h2 hi]; simp
     · rw [hv]
       simp only [Irq.pending, isSgi, irqOf, show (32 * block + i) % 32 = i by omega,
-        show ¬ 32 * block + i < 16 by omega, decide_false, Bool.false_eq_true, if_false]
+        show ¬ 32 * block + i < 16 by omega, decide_false, Bool.false_eq_true, ite_false]
 
 private theorem access_cases {b : UInt64} {first count : Nat}
     (h : (count == b.toNat && (count == 1 || count == 4 && first % 4 == 0)) = true) :
@@ -250,18 +250,18 @@ theorem read_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) 
     simp only [describes, beq_iff_eq] at hd
     subst hd
     simp only
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · rfl
-    · rw [if_neg (by decide)]; rfl
+    · rw [ite_eq_right (by decide)]; rfl
   | some .control, hd =>
     simp only [describes, beq_iff_eq] at hd
-    simp only [hd, if_true, Distributor.readRegister, Banks.distributor]
+    simp only [hd, ite_true, Distributor.readRegister, Banks.distributor]
     cases m.enabled <;> rfl
   | some .type, hd =>
     simp only [describes, beq_iff_eq] at hd
     simp only [hd, Distributor.readRegister, Banks.distributor]
-    rw [if_neg (by decide), if_pos trivial]
+    rw [ite_eq_right (by decide), ite_eq_left trivial]
     have hbn : (UInt64.ofNat m.blocks).toNat = m.blocks :=
       UInt64.toNat_ofNat_of_lt' (show m.blocks < 2 ^ 64 by omega)
     unfold Core.Distributor.type
@@ -274,25 +274,25 @@ theorem read_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) 
   | some .implementer, hd =>
     simp only [describes, beq_iff_eq] at hd
     simp only [hd, Distributor.readRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_pos trivial]; rfl
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left trivial]; rfl
   | some .generate, hd =>
     simp only [describes, beq_iff_eq] at hd
     simp only [hd, Distributor.readRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · rfl
-    · rw [if_neg (by decide)]
+    · rw [ite_eq_right (by decide)]
       unfold Core.Distributor.read
       simp only [hd]; rfl
   | some (.enable set first), hd =>
     simp only [describes, Bool.and_eq_true, decide_eq_true_eq] at hd
     have n := says_names (word := 0) (place := 0) (by decide) (by decide) hd.2 hd.1
     simp only [n.kind, n.block, n.word, Distributor.readRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (readFields_absent _ _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
-      rw [if_neg (by decide)]
+      rw [ite_eq_right (by decide)]
       unfold Core.Distributor.read
       simp only [n.kind]
       refine readFields_eq h hc (by omega) (by have := n.within; omega) (h.masks _ 0 (by decide)) ?_
@@ -303,11 +303,11 @@ theorem read_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) 
     simp only [describes, Bool.and_eq_true, decide_eq_true_eq] at hd
     have n := says_names (word := 3) (place := 0) (by decide) (by decide) hd.2 hd.1
     simp only [n.kind, n.block, n.word, Distributor.readRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (readFields_absent _ _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
-      rw [if_neg (by decide)]
+      rw [ite_eq_right (by decide)]
       unfold Core.Distributor.read
       simp only [n.kind]
       refine readFields_eq h hc (by omega) (by have := n.within; omega) (h.masks _ 3 (by decide)) ?_
@@ -318,11 +318,11 @@ theorem read_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) 
     simp only [describes, Bool.and_eq_true, decide_eq_true_eq] at hd
     have n := says_names (word := 1) (place := 0) (by decide) (by decide) hd.2 hd.1
     simp only [n.kind, n.block, Distributor.readRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (readFields_absent _ _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
-      rw [if_pos trivial]
+      rw [ite_eq_left trivial]
       obtain ⟨hlt, hbits⟩ := pending_bits h (m.bank cpu (first / 32)) (first / 32) (by omega)
       refine readFields_eq h hc (by omega) (by have := n.within; omega) hlt ?_
       intro i hi
@@ -334,11 +334,11 @@ theorem read_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) 
     have n := says_names (set := false) (by omega) (by omega) hd.2.1 hd.1
     obtain ⟨hw, rfl, ha, ha'⟩ := access_cases hd.2.2
     simp only [n.kind, n.block, n.word, Distributor.readRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (readFields_absent _ _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
-      rw [if_neg (by decide)]
+      rw [ite_eq_right (by decide)]
       unfold Core.Distributor.read
       simp only [n.kind, n.bytes]
       obtain ⟨hlt, hf⟩ := bytes_read
@@ -355,20 +355,20 @@ theorem read_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) 
     have n := says_names (set := false) (by omega) (by omega) hd.2.1 hd.1
     obtain ⟨hw, rfl, ha, ha'⟩ := access_cases hd.2.2
     simp only [n.kind, n.block, n.word, Distributor.readRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (readFields_absent _ _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
-      rw [if_neg (by decide)]
+      rw [ite_eq_right (by decide)]
       unfold Core.Distributor.read
       simp only [n.kind, n.bytes, beq_toNat _ 1, beq_toNat _ 0, hproc, n.block]
-      rw [if_neg (by decide), if_neg (by decide)]
+      rw [ite_eq_right (by decide), ite_eq_right (by decide)]
       by_cases h1 : m.processors = 1
       · have e : ∀ f : Nat → Irq → Nat, m.distributor.readFields cpu 8 first b.toNat
             (fun n i => if m.distributor.processors = 1 then 0 else f n i) = 0 := by
           intro f
           refine (readFields_eq h hc (by omega) ha' (Nat.two_pow_pos _) fun i _ => ?_).symm
-          rw [if_pos (show m.distributor.processors = 1 from h1)]
+          rw [ite_eq_left (show m.distributor.processors = 1 from h1)]
           simp [lane]
         rw [e]
         simp [h1, UInt64.toNat_ofNat]
@@ -377,21 +377,22 @@ theorem read_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) 
         obtain ⟨hlt, hf⟩ := four_read (.ofNat cpu) b (by omega) hw
         simp only [h1, hz, UInt64.toNat_ofNat, Nat.zero_mod, decide_true, decide_false,
           Bool.and_true,
-          Bool.and_false, Bool.false_eq_true, if_false, beq_self_eq_true, if_true]
+          Bool.and_false, Bool.false_eq_true, ite_false, beq_self_eq_true, ite_true]
         refine readFields_eq h hc (by omega) ha' hlt fun i hi => ?_
-        rw [if_neg (show ¬ m.distributor.processors = 1 from h1), if_pos (by omega), hf i hi, hcpu,
+        rw [ite_eq_right (show ¬ m.distributor.processors = 1 from h1), ite_eq_left (by omega),
+          hf i hi, hcpu,
           Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega))]
       · have hz : ¬ first / 32 = 0 := by omega
         obtain ⟨hlt, hf⟩ := bytes_read
           (w := m.word (m.bank cpu (first / 32)) (9 + first % 32 / 8)) hw n.start ha
         simp only [h1, hz, UInt64.toNat_ofNat, Nat.zero_mod, decide_false,
-          Bool.and_false, Bool.false_eq_true, if_false, beq_self_eq_true, Bool.or_true,
+          Bool.and_false, Bool.false_eq_true, ite_false, beq_self_eq_true, Bool.or_true,
           Bool.true_or,
-          if_true]
+          ite_true]
         refine readFields_eq h hc (by omega) ha' hlt fun i hi => ?_
         have hs := (irqOf_byte (w := m.word (m.bank cpu (first / 32))) (first := first) (i := i)
           (by omega)).2.1 (by omega)
-        rw [if_neg (show ¬ m.distributor.processors = 1 from h1), if_neg (by omega), hs,
+        rw [ite_eq_right (show ¬ m.distributor.processors = 1 from h1), ite_eq_right (by omega), hs,
           Nat.mod_eq_of_lt (lane_lt _ _ _)]
         exact hf i hi
   | some (.configuration first), hd =>
@@ -399,11 +400,11 @@ theorem read_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) 
     rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hd
     have n := says_names (set := false) (word := 4) (by omega) (by omega) hd.1.2 hd.1.1
     simp only [n.kind, n.block, n.word, Distributor.readRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (readFields_absent _ _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
-      rw [if_neg (by decide)]
+      rw [ite_eq_right (by decide)]
       unfold Core.Distributor.read
       simp only [n.kind]
       refine readFields_eq h hc (by omega) (by omega) (spread_lt _) fun i hi => ?_
@@ -417,11 +418,11 @@ theorem read_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) 
     have n := says_names (by omega) (by omega) (by omega) hd.1
     obtain ⟨hw, rfl, ha, ha'⟩ := access_cases hd.2.2
     simp only [n.kind, n.block, n.word, Distributor.readRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (readFields_absent _ _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
-      rw [if_neg (by decide)]
+      rw [ite_eq_right (by decide)]
       unfold Core.Distributor.read
       simp only [n.kind, n.bytes]
       obtain ⟨hlt, hf⟩ := bytes_read
@@ -466,7 +467,7 @@ private theorem write_mask {c w value p : UInt64} {set : Bool} {i : Nat} (hi : i
     rcases hk with h | h | h <;> rw [h] <;> rfl
   have hn := named_testBit (block := part c 2) (value := value) (part c 0 == 6) hi
   unfold Core.Distributor.write
-  simp only [hk', if_true]
+  simp only [hk', ite_true]
   generalize value &&& _ = named at *
   have h1 : (part c 1 == 1) = set := by rw [hs]; cases set <;> rfl
   rw [h1]
@@ -477,9 +478,9 @@ private theorem write_mask {c w value p : UInt64} {set : Bool} {i : Nat} (hi : i
       Bool.and_eq_false_imp, decide_eq_true_eq, decide_eq_false_iff_not, not_and]
   simp only [cond]
   cases set
-  · rw [if_neg (by decide), clear_testBit]
+  · rw [ite_eq_right (by decide), clear_testBit]
     cases named.toNat.testBit i <;> simp
-  · rw [if_pos rfl, or_testBit]
+  · rw [ite_eq_left rfl, or_testBit]
     cases named.toNat.testBit i <;> simp
 
 private theorem write_same {c w value p : UInt64} (hk : part c 0 = 2 ∨ part c 0 = 3) :
@@ -517,9 +518,9 @@ private theorem replaced {w x covered s : UInt64} {start count : Nat} (ha : star
     rw [lane_testBit, or_testBit, clear_testBit, shifted_testBit ha hc hs hcov hj hk,
       shifted_testBit ha hc hs hx hj hk, hm, Nat.testBit_two_pow_sub_one]
     by_cases h : start ≤ j ∧ j < start + count
-    · rw [if_pos h, lane_testBit]
+    · rw [ite_eq_left h, lane_testBit]
       simp [h, hk, show 8 * (j - start) + k < 8 * count by omega]
-    · rw [if_neg h, lane_testBit]
+    · rw [ite_eq_right h, lane_testBit]
       simp [h, hk]
   · split <;> simp [lane_testBit, hk]
 
@@ -537,15 +538,15 @@ private theorem merged {w x s : UInt64} {start count : Nat} (ha : start + count 
   constructor <;> apply Nat.eq_of_testBit_eq <;> intro k <;> by_cases hk : k < 8
   · rw [lane_testBit, or_testBit, shifted_testBit ha hc hs hx hj hk]
     by_cases h : start ≤ j ∧ j < start + count
-    · rw [if_pos h, Nat.testBit_or, lane_testBit, lane_testBit]; simp [h, hk]
-    · rw [if_neg h, lane_testBit]; simp [h, hk]
+    · rw [ite_eq_left h, Nat.testBit_or, lane_testBit, lane_testBit]; simp [h, hk]
+    · rw [ite_eq_right h, lane_testBit]; simp [h, hk]
   · split <;> simp [lane_testBit, hk]
   · rw [lane_testBit, clear_testBit, shifted_testBit ha hc hs hx hj hk]
     by_cases h : start ≤ j ∧ j < start + count
-    · rw [if_pos h, Nat.testBit_xor, Nat.testBit_and, lane_testBit, lane_testBit]
+    · rw [ite_eq_left h, Nat.testBit_xor, Nat.testBit_and, lane_testBit, lane_testBit]
       simp only [h, hk, and_self, decide_true, Bool.true_and]
       cases w.toNat.testBit (8 * j + k) <;> cases x.toNat.testBit (8 * (j - start) + k) <;> rfl
-    · rw [if_neg h, lane_testBit]; simp [h, hk]
+    · rw [ite_eq_right h, lane_testBit]; simp [h, hk]
   · split <;> simp [lane_testBit, hk]
 
 /-- One bit for each processor. -/
@@ -679,7 +680,7 @@ private theorem sendTo_word (m : Banks) (cpu n : Nat) (targets : UInt64) :
       rw [List.range_succ, List.foldl_append, ih]
       simp only [List.foldl_cons, List.foldl_nil, sent, Banks.set]
       by_cases ht : targets.toNat.testBit j = true
-      · simp only [ht, if_true]
+      · simp only [ht, ite_true]
         congr 1
         funext b w
         by_cases hb : b = j
@@ -688,7 +689,7 @@ private theorem sendTo_word (m : Banks) (cpu n : Nat) (targets : UInt64) :
           · subst hw; simp [ht]
           · simp [hw]
         · simp [hb, show b < j + 1 ↔ b < j by omega]
-      · simp only [ht, Bool.false_eq_true, if_false]
+      · simp only [ht, Bool.false_eq_true, ite_false]
         congr 1
         funext b w
         by_cases hb : b = j
@@ -712,16 +713,16 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
       (by omega)))] at hb
     cases hb
   rw [sendTo_word]
-  unfold Distributor.send
-  simp only [Banks.distributor, sent, Distributor.mk.injEq, true_and]
+  unfold Distributor.send Banks.distributor sent
+  simp only [Distributor.mk.injEq, true_and]
   funext b k
   by_cases hx : k < 32 * m.blocks ∧ (if k < 32 then b < m.processors else b = 0)
-  · rw [if_pos hx]
+  · rw [ite_eq_left hx]
     show irqOf (fun w => if m.bank b (k / 32) < m.processors ∧ w = 9 + n / 8 ∧
         targets.toNat.testBit (m.bank b (k / 32)) = true then
           Core.Distributor.put (m.word (m.bank b (k / 32)) w) (.ofNat (8 * (n % 8) + cpu)) 1
         else m.word (m.bank b (k / 32)) w) k = _
-    rw [if_pos hx]
+    rw [ite_eq_left hx]
     by_cases hon : m.bank b (k / 32) < m.processors ∧
         targets.toNat.testBit (m.bank b (k / 32)) = true
     · have hk32 : k < 32 := by
@@ -729,10 +730,10 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
         intro h32
         have := hon.1
         unfold Banks.bank at this
-        rw [if_neg (by omega)] at this
+        rw [ite_eq_right (by omega)] at this
         omega
       have hbank : m.bank b (k / 32) = b := by
-        unfold Banks.bank; rw [if_pos (by omega)]
+        unfold Banks.bank; rw [ite_eq_left (by omega)]
       rw [hbank] at hon ⊢
       rw [show (fun w => if b < m.processors ∧ w = 9 + n / 8 ∧ targets.toNat.testBit b = true then
           Core.Distributor.put (m.word b w) (.ofNat (8 * (n % 8) + cpu)) 1 else m.word b w) =
@@ -744,7 +745,7 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
             · subst hw; simp [hon]
             · simp [hw]]
       show changed _ _ _ _ = _
-      rw [changed_targets, if_neg (show ¬ (k % 32 / 8 = n / 8 ∧ 32 ≤ k) by omega)]
+      rw [changed_targets, ite_eq_right (show ¬ (k % 32 / 8 = n / 8 ∧ 32 ≤ k) by omega)]
       have hs : ∀ j < 8, (Core.Distributor.put (m.word b (9 + n / 8))
           (.ofNat (8 * (n % 8) + cpu)) 1).toNat.testBit (8 * (k % 8) + j) =
           ((m.word b (9 + n / 8)).toNat.testBit (8 * (k % 8) + j) ||
@@ -752,15 +753,15 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
         intro j hj
         rw [put_testBit _ (by rw [hi]; omega) (.inr rfl), hi]
         by_cases hkj : k % 8 = n % 8 ∧ j = cpu
-        · rw [if_pos (by omega)]; simp [hkj]
-        · rw [if_neg (by omega)]; simp [hkj]
+        · rw [ite_eq_left (by omega)]; simp [hkj]
+        · rw [ite_eq_right (by omega)]; simp [hkj]
       by_cases hq : k % 32 / 8 = n / 8 ∧ k < 16
       · have ho : (irqOf (m.word b) k).sources = lane 8 (m.word b (9 + n / 8)).toNat (k % 8) := by
           simp only [irqOf]
-          rw [if_pos hq.2, hq.1, show k % 32 % 8 = k % 8 by omega]
-        rw [if_pos hq]
+          rw [ite_eq_left hq.2, hq.1, show k % 32 % 8 = k % 8 by omega]
+        rw [ite_eq_left hq]
         by_cases hkn : k = n
-        · rw [if_pos ⟨hkn, hn, hon.2⟩]
+        · rw [ite_eq_left ⟨hkn, hn, hon.2⟩]
           simp only [Irq.mk.injEq, true_and]
           rw [ho]
           apply Nat.eq_of_testBit_eq
@@ -774,7 +775,7 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
             · subst hjc; simp [hj, hc, hkn]
             · simp [hj, hjc, Ne.symm hjc]
           · simp [hj, show ¬ cpu = j by omega]
-        · rw [if_neg (fun x => hkn x.1)]
+        · rw [ite_eq_right (fun x => hkn x.1)]
           have : lane 8 (Core.Distributor.put (m.word b (9 + n / 8))
               (.ofNat (8 * (n % 8) + cpu)) 1).toNat (k % 32 % 8) =
               (irqOf (m.word b) k).sources := by
@@ -786,20 +787,20 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
             · rw [hs j hj]; simp [show ¬ k % 8 = n % 8 by omega]
             · simp [hj]
           rw [this]
-      · rw [if_neg hq, if_neg (fun x => hq (by omega))]
+      · rw [ite_eq_right hq, ite_eq_right (fun x => hq (by omega))]
     · have hoff : ∀ w, ¬ (m.bank b (k / 32) < m.processors ∧ w = 9 + n / 8 ∧
           targets.toNat.testBit (m.bank b (k / 32)) = true) := fun w x => hon ⟨x.1, x.2.2⟩
-      simp only [hoff, if_false]
-      rw [if_neg]
+      simp only [hoff, ite_false]
+      rw [ite_eq_right]
       intro x
       apply hon
       have : m.bank b (k / 32) = b := by
-        unfold Banks.bank; rw [if_pos (by omega)]
+        unfold Banks.bank; rw [ite_eq_left (by omega)]
       rw [this]
       exact ⟨hbit b x.2.2, x.2.2⟩
-  · rw [if_neg hx, if_neg hx, if_neg]
+  · rw [ite_eq_right hx, ite_eq_right hx, ite_eq_right]
     intro x
-    exact hx ⟨by omega, by rw [if_pos (by omega)]; exact hbit b x.2.2⟩
+    exact hx ⟨by omega, by rw [ite_eq_left (by omega)]; exact hbit b x.2.2⟩
 
 /-- A write to the face's memory is the write to the distributor it stands
 for. -/
@@ -822,27 +823,27 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
   | some .control, hd =>
     simp only [describes, beq_iff_eq] at hd
     simp only [hd, Distributor.writeRegister]
-    rw [if_neg (by decide), if_pos trivial]
+    rw [ite_eq_right (by decide), ite_eq_left trivial]
     simp only [Banks.distributor, Banks.bank, beq_toNat, UInt64.toNat_mod]
     rfl
   | some .type, hd =>
     simp only [describes, beq_iff_eq] at hd
     simp only [hd, Distributor.writeRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · rfl
     · rw [write_same (.inl hd), set_same]
   | some .implementer, hd =>
     simp only [describes, beq_iff_eq] at hd
     simp only [hd, Distributor.writeRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · rfl
     · rw [write_same (.inr hd), set_same]
   | some .generate, hd =>
     simp only [describes, beq_iff_eq] at hd
     simp only [hd, Distributor.writeRegister]
-    rw [if_neg (by decide), if_neg (by decide), if_pos trivial]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left trivial]
     have ht := recipients_eq h hc value
     rw [sendTo_eq h hc (Nat.mod_lt _ (by decide)) _ ?_, ht]
     rw [ht]
@@ -859,7 +860,7 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
     have n := says_names (word := 0) (place := 0) (by decide) (by decide) hd.2 hd.1
     have h0 := n.within
     simp only [n.kind, n.block, n.word, Distributor.writeRegister, Register.span]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (modify_absent _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
@@ -867,20 +868,20 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
       have hw := write_mask (value := value) (p := .ofNat m.processors)
         (w := m.word (m.bank cpu (first / 32)) 0) (Nat.mod_lt k (show 32 > 0 by decide))
         (.inl n.kind) n.set
-      rw [if_pos (by omega), show first + (k - first) = k by omega]
+      rw [ite_eq_left (by omega), show first + (k - first) = k by omega]
       simp only [Register.apply, lane_one_iff, show k - first = k % 32 by omega,
         isSgi_iff hk]
       rw [n.kind, n.block] at hw
       simp only [show ¬ (4 : UInt64) = 6 by decide, false_or] at hw
       rw [changed_mask _ (by decide)]
-      simp (decide := true) only [if_true, if_false, hw, irqOf]
+      simp (decide := true) only [ite_true, ite_false, hw, irqOf]
       split <;> rfl
   | some (.active set first), hd =>
     simp only [describes, Bool.and_eq_true, decide_eq_true_eq] at hd
     have n := says_names (word := 3) (place := 0) (by decide) (by decide) hd.2 hd.1
     have h0 := n.within
     simp only [n.kind, n.block, n.word, Distributor.writeRegister, Register.span]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (modify_absent _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
@@ -888,19 +889,19 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
       have hw := write_mask (value := value) (p := .ofNat m.processors)
         (w := m.word (m.bank cpu (first / 32)) 3) (Nat.mod_lt k (show 32 > 0 by decide))
         (.inr (.inr n.kind)) n.set
-      rw [if_pos (by omega), show first + (k - first) = k by omega]
+      rw [ite_eq_left (by omega), show first + (k - first) = k by omega]
       simp only [Register.apply, lane_one_iff, show k - first = k % 32 by omega]
       rw [n.kind, n.block] at hw
       simp only [true_or, and_true] at hw
       rw [changed_mask _ (by decide)]
-      simp (decide := true) only [if_true, if_false, hw, irqOf]
+      simp (decide := true) only [ite_true, ite_false, hw, irqOf]
       split <;> rfl
   | some (.pending set first), hd =>
     simp only [describes, Bool.and_eq_true, decide_eq_true_eq] at hd
     have n := says_names (word := 1) (place := 0) (by decide) (by decide) hd.2 hd.1
     have h0 := n.within
     simp only [n.kind, n.block, n.word, Distributor.writeRegister, Register.span]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (modify_absent _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
@@ -908,13 +909,13 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
       have hw := write_mask (value := value) (p := .ofNat m.processors)
         (w := m.word (m.bank cpu (first / 32)) 1) (Nat.mod_lt k (show 32 > 0 by decide))
         (.inr (.inl n.kind)) n.set
-      rw [if_pos (by omega), show first + (k - first) = k by omega]
+      rw [ite_eq_left (by omega), show first + (k - first) = k by omega]
       simp only [Register.apply, lane_one_iff, show k - first = k % 32 by omega,
         isSgi_iff hk]
       rw [n.kind, n.block] at hw
       simp only [show ¬ (5 : UInt64) = 6 by decide, false_or] at hw
       rw [changed_mask _ (by decide)]
-      simp (decide := true) only [if_true, if_false, hw, irqOf]
+      simp (decide := true) only [ite_true, ite_false, hw, irqOf]
       split <;> rfl
   | some (.priority first count), hd =>
     simp only [describes, Bool.and_assoc] at hd
@@ -923,7 +924,7 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
     obtain ⟨hw, rfl, ha, ha'⟩ := access_cases hd.2.2
     have h0 : 0 < b.toNat := by rcases hw with h | h <;> subst h <;> decide
     simp only [n.kind, n.block, n.word, Distributor.writeRegister, Register.span]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (modify_absent _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
@@ -933,16 +934,16 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
         (x := value &&& Core.Distributor.span b &&& 0xf8f8f8f8) ha h0
         (shift_toNat n.start) (span_bound hw value _) (span_toNat hw) hj
       unfold Core.Distributor.write
-      simp (decide := true) only [n.kind, n.bytes, if_true, if_false]
+      simp (decide := true) only [n.kind, n.bytes, ite_true, ite_false]
       rw [changed_priority _ (by omega)]
       by_cases hin : first ≤ k ∧ k < first + b.toNat
-      · rw [if_pos hin, if_pos (by omega), hr _ (by omega), if_pos (by omega),
+      · rw [ite_eq_left hin, ite_eq_left (by omega), hr _ (by omega), ite_eq_left (by omega),
           steps_lane hw value (by omega), show k % 32 % 8 - first % 32 % 8 = k - first by omega]
         rfl
-      · rw [if_neg hin]
+      · rw [ite_eq_right hin]
         by_cases hq : k % 32 / 8 = first % 32 / 8
-        · rw [if_pos hq, hr _ (by omega), if_neg (by omega), ← hq]; rfl
-        · rw [if_neg hq]
+        · rw [ite_eq_left hq, hr _ (by omega), ite_eq_right (by omega), ← hq]; rfl
+        · rw [ite_eq_right hq]
   | some (.targets first count), hd =>
     simp only [describes, Bool.and_assoc] at hd
     rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hd
@@ -950,7 +951,7 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
     obtain ⟨hw, rfl, ha, ha'⟩ := access_cases hd.2.2
     have h0 : 0 < b.toNat := by rcases hw with h | h <;> subst h <;> decide
     simp only [n.kind, n.block, n.word, Distributor.writeRegister, Register.span]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (modify_absent _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
@@ -961,46 +962,47 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
           (x := value &&& Core.Distributor.span b &&& four (everyone (.ofNat m.processors))) ha h0
           (shift_toNat n.start) (span_bound hw value _) (span_toNat hw) hj
         unfold Core.Distributor.write
-        simp (decide := true) only [n.kind, n.bytes, if_true, if_false, bne, beq_toNat _ 0,
+        simp (decide := true) only [n.kind, n.bytes, ite_true, ite_false, bne, beq_toNat _ 0,
           beq_toNat _ 1, hproc, n.block, UInt64.toNat_ofNat, Nat.zero_mod, hon, decide_false,
           Bool.not_false]
         rw [changed_targets]
         by_cases hin : first ≤ k ∧ k < first + b.toNat
-        · rw [if_pos hin, if_pos (by omega), hr _ (by omega), if_pos (by omega),
-            real_lane hw value hp.2 (by omega), if_neg (show ¬ (k % 32 / 8 = first % 32 / 8 ∧
+        · rw [ite_eq_left hin, ite_eq_left (by omega), hr _ (by omega), ite_eq_left (by omega),
+            real_lane hw value hp.2 (by omega), ite_eq_right (show ¬ (k % 32 / 8 = first % 32 / 8 ∧
               k < 16) by omega),
             show k % 32 % 8 - first % 32 % 8 = k - first by omega]
           simp only [Register.apply]
-          rw [if_pos ⟨by omega, hon.2⟩]
+          rw [ite_eq_left ⟨by omega, hon.2⟩]
           rfl
-        · rw [if_neg hin, if_neg (show ¬ (k % 32 / 8 = first % 32 / 8 ∧ k < 16) by omega)]
+        · rw [ite_eq_right hin,
+            ite_eq_right (show ¬ (k % 32 / 8 = first % 32 / 8 ∧ k < 16) by omega)]
           by_cases hq : k % 32 / 8 = first % 32 / 8
-          · rw [if_pos (by omega), hr _ (by omega), if_neg (by omega), ← hq]
+          · rw [ite_eq_left (by omega), hr _ (by omega), ite_eq_right (by omega), ← hq]
             simp [irqOf, show ¬ k < 32 by omega]
-          · rw [if_neg (by omega)]
+          · rw [ite_eq_right (by omega)]
       · have hsame : Core.Distributor.write c
             (m.word (m.bank cpu (first / 32)) (9 + first % 32 / 8)) value (.ofNat m.processors) =
             m.word (m.bank cpu (first / 32)) (9 + first % 32 / 8) := by
           unfold Core.Distributor.write
           by_cases hz : first / 32 = 0
-          · simp (decide := true) only [n.kind, if_false, bne, beq_toNat _ 0, n.block, hz,
+          · simp (decide := true) only [n.kind, ite_false, bne, beq_toNat _ 0, n.block, hz,
               UInt64.toNat_ofNat, Nat.zero_mod, decide_true, Bool.not_true, Bool.and_false,
               Bool.false_and, Bool.false_eq_true]
           · have h1 : m.processors = 1 := Decidable.byContradiction fun h1 => hon ⟨hz, h1⟩
             have hproc1 := hproc.trans h1
-            simp (decide := true) only [n.kind, if_false, bne, beq_toNat _ 1, hproc1,
+            simp (decide := true) only [n.kind, ite_false, bne, beq_toNat _ 1, hproc1,
               UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, decide_true, Bool.not_true,
               Bool.and_false, Bool.false_eq_true]
         rw [hsame, changed_same]
         simp only [Register.apply]
-        rw [if_neg (show ¬ (32 ≤ first + (k - first) ∧ m.distributor.processors ≠ 1) from
+        rw [ite_eq_right (show ¬ (32 ≤ first + (k - first) ∧ m.distributor.processors ≠ 1) from
           fun x => hon ⟨by have := x.1; omega, x.2⟩), ite_self]
   | some (.configuration first), hd =>
     simp only [describes] at hd
     rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hd
     have n := says_names (set := false) (word := 4) (by omega) (by omega) hd.1.2 hd.1.1
     simp only [n.kind, n.block, n.word, Distributor.writeRegister, Register.span]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (modify_absent _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
@@ -1009,38 +1011,38 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
       · have hsame : Core.Distributor.write c (m.word (m.bank cpu (first / 32)) 4) value
             (.ofNat m.processors) = m.word (m.bank cpu (first / 32)) 4 := by
           unfold Core.Distributor.write
-          simp (decide := true) only [n.kind, if_true, if_false, beq_toNat _ 0, n.block, hb0]
+          simp (decide := true) only [n.kind, ite_true, ite_false, beq_toNat _ 0, n.block, hb0]
         rw [hsame, changed_same]
         simp only [Register.apply]
-        rw [if_neg (show ¬ 32 ≤ first + (k - first) by omega), ite_self]
+        rw [ite_eq_right (show ¬ 32 ≤ first + (k - first) by omega), ite_self]
       · have hbit : (Core.Distributor.write c (m.word (m.bank cpu (first / 32)) 4) value
             (.ofNat m.processors)).toNat.testBit (k % 32) =
             if first ≤ k ∧ k < first + 16 then value.toNat.testBit (2 * (k - first) + 1)
             else (m.word (m.bank cpu (first / 32)) 4).toNat.testBit (k % 32) := by
           unfold Core.Distributor.write
-          simp (decide := true) only [n.kind, if_true, if_false, beq_toNat _ 0, n.block, hb0,
+          simp (decide := true) only [n.kind, ite_true, ite_false, beq_toNat _ 0, n.block, hb0,
             UInt64.toNat_ofNat, Nat.zero_mod, decide_false, Bool.false_eq_true]
           rw [or_testBit, clear_testBit, shl_testBit _ (by rw [n.start]; omega),
             shl_testBit _ (by rw [n.start]; omega), n.start, gather_testBit,
             show (0xffff : UInt64).toNat = 2 ^ 16 - 1 from rfl, Nat.testBit_two_pow_sub_one]
           by_cases hin : first ≤ k ∧ k < first + 16
-          · rw [if_pos hin, show k % 32 - first % 32 = k - first by omega]
+          · rw [ite_eq_left hin, show k % 32 - first % 32 = k - first by omega]
             simp [show k - first < 16 by omega, show k % 32 < 64 by omega,
               show first % 32 ≤ k % 32 by omega]
-          · rw [if_neg hin]
+          · rw [ite_eq_right hin]
             by_cases hle : first % 32 ≤ k % 32
             · simp [show ¬ k % 32 - first % 32 < 16 by omega]
             · simp [hle]
         rw [changed_mask _ (by decide), hbit]
         by_cases hin : first ≤ k ∧ k < first + 16
-        · simp (decide := true) only [hin, and_self, if_true, if_false, Register.apply]
-          rw [if_pos (show 32 ≤ first + (k - first) by omega)]
+        · simp (decide := true) only [hin, and_self, ite_true, ite_false, Register.apply]
+          rw [ite_eq_left (show 32 ≤ first + (k - first) by omega)]
           congr 1
           rw [show value.toNat.testBit (2 * (k - first) + 1) =
             (lane 2 value.toNat (k - first)).testBit 1 by rw [lane_testBit]; simp]
           have : ∀ x : Fin 4, x.val.testBit 1 = decide (2 ≤ x.val) := by decide
           exact this ⟨_, lane_lt 2 _ _⟩
-        · simp (decide := true) only [hin, if_true, if_false]
+        · simp (decide := true) only [hin, ite_true, ite_false]
           rfl
   | some (.sgiPending set first count), hd =>
     simp only [describes, Bool.and_assoc] at hd
@@ -1049,7 +1051,7 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
     obtain ⟨hw, rfl, ha, ha'⟩ := access_cases hd.2.2
     have h0 : 0 < b.toNat := by rcases hw with h | h <;> subst h <;> decide
     simp only [n.kind, n.block, n.word, Distributor.writeRegister, Register.span]
-    rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)]
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
     split
     · next hx => exact (modify_absent _ _ _ _ _ (show 32 * m.blocks ≤ first by omega)).symm
     · next hx =>
@@ -1067,37 +1069,37 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
             (((value &&& Core.Distributor.span b &&& four (everyone (.ofNat m.processors))) <<<
               (8 * (part c 4 &&& 7))) ^^^ 0xffffffffffffffff) := by
         unfold Core.Distributor.write
-        simp (decide := true) only [n.kind, n.bytes, n.set, if_false]
+        simp (decide := true) only [n.kind, n.bytes, n.set, ite_false]
         cases set <;> rfl
       rw [hv, changed_targets]
       by_cases hin : first ≤ k ∧ k < first + b.toNat
-      · rw [if_pos hin, if_neg (show ¬ (k % 32 / 8 = first % 32 / 8 ∧ 32 ≤ k) by omega),
-          if_pos (by omega)]
+      · rw [ite_eq_left hin, ite_eq_right (show ¬ (k % 32 / 8 = first % 32 / 8 ∧ 32 ≤ k) by omega),
+          ite_eq_left (by omega)]
         have ho : (irqOf (m.word (m.bank cpu (first / 32))) k).sources =
             lane 8 (m.word (m.bank cpu (first / 32)) (9 + first % 32 / 8)).toNat (k % 32 % 8) := by
           simp only [irqOf]
-          rw [if_pos (by omega), show k % 32 / 8 = first % 32 / 8 by omega]
+          rw [ite_eq_left (by omega), show k % 32 / 8 = first % 32 / 8 by omega]
         have hreal := real_lane hw value hp.2 (i := k - first) (by omega)
         obtain ⟨hor, hclear⟩ := hr (k % 32 % 8) (by omega)
-        rw [if_pos (by omega), show k % 32 % 8 - first % 32 % 8 = k - first by omega, hreal,
+        rw [ite_eq_left (by omega), show k % 32 % 8 - first % 32 % 8 = k - first by omega, hreal,
           ← ho] at hor hclear
         cases set
-        · simp only [Bool.false_eq_true, if_false, hclear, Register.apply]; rfl
-        · simp only [if_true, hor, Register.apply]; rfl
-      · rw [if_neg hin, if_neg (show ¬ (k % 32 / 8 = first % 32 / 8 ∧ 32 ≤ k) by omega)]
+        · simp only [Bool.false_eq_true, ite_false, hclear, Register.apply]; rfl
+        · simp only [ite_true, hor, Register.apply]; rfl
+      · rw [ite_eq_right hin, ite_eq_right (show ¬ (k % 32 / 8 = first % 32 / 8 ∧ 32 ≤ k) by omega)]
         by_cases hq : k % 32 / 8 = first % 32 / 8 ∧ k < 16
         · obtain ⟨hor, hclear⟩ := hr (k % 32 % 8) (by omega)
-          rw [if_neg (by omega)] at hor hclear
-          rw [if_pos hq]
+          rw [ite_eq_right (by omega)] at hor hclear
+          rw [ite_eq_left hq]
           have ho : (irqOf (m.word (m.bank cpu (first / 32))) k).sources =
               lane 8 (m.word (m.bank cpu (first / 32)) (9 + first % 32 / 8)).toNat
                 (k % 32 % 8) := by
             simp only [irqOf]
-            rw [if_pos hq.2, hq.1]
+            rw [ite_eq_left hq.2, hq.1]
           cases set
-          · simp only [Bool.false_eq_true, if_false, hclear, ← ho]
-          · simp only [if_true, hor, ← ho]
-        · rw [if_neg hq]
+          · simp only [Bool.false_eq_true, ite_false, hclear, ← ho]
+          · simp only [ite_true, hor, ← ho]
+        · rw [ite_eq_right hq]
 
 /-- Sending an interrupt changes no mask. -/
 theorem sendTo_valid {m : Banks} (h : m.Valid) (cpu n : Nat) (targets : UInt64) :
@@ -1105,7 +1107,7 @@ theorem sendTo_valid {m : Banks} (h : m.Valid) (cpu n : Nat) (targets : UInt64) 
   rw [sendTo_word]
   refine ⟨h.processors, h.blocks, fun b w hw => ?_⟩
   simp only [sent]
-  rw [if_neg (by omega)]
+  rw [ite_eq_right (by omega)]
   exact h.masks b w hw
 
 /-- A write to a mask of 32 bits leaves 32 bits. -/
@@ -1131,7 +1133,7 @@ theorem write_lt {w value p : UInt64} (hw : w.toNat < 2 ^ 32) (offset : UInt64) 
       · decide
       · split <;> decide
     unfold Core.Distributor.write
-    simp only [hk', if_true]
+    simp only [hk', ite_true]
     apply lt_of_bits
     intro i hi
     split
@@ -1187,7 +1189,7 @@ theorem write_lt {w value p : UInt64} (hw : w.toNat < 2 ^ 32) (offset : UInt64) 
     rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hd
     have n := says_names (set := false) (word := 4) (by omega) (by omega) hd.1.2 hd.1.1
     unfold Core.Distributor.write
-    simp (decide := true) only [n.kind, if_true, if_false]
+    simp (decide := true) only [n.kind, ite_true, ite_false]
     split
     · exact hw
     · apply lt_of_bits

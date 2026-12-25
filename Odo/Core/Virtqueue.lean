@@ -74,8 +74,8 @@ def owe (owed : UInt64) : UInt64 := if owed < 0x10000 then owed + 1 else owed
 /-- Whether to interrupt the driver, 1 or 0.  `asked` is what was read of its wish: the
 index it named if `named` is not 0, and its flags otherwise. -/
 @[export odo_core_virtqueue_signal]
-def signal (named asked given owed : UInt64) : UInt64 :=
+def signal (named asked returned owed : UInt64) : UInt64 :=
   if named == 0 then if owed == 0 then 0 else (asked &&& 1) ^^^ 1
-  else if (asked - (given - owed)) &&& 0xffff < owed then 1 else 0
+  else if (asked - (returned - owed)) &&& 0xffff < owed then 1 else 0
 
 end Odo.Core.Virtqueue

@@ -94,7 +94,8 @@ theorem commit_is_call {s t : Cada.BlockTree.State} (hs : s.Invariant)
   have fits : ∀ {b : Block}, (∃ r ∈ s.config.roots, b.Inside r) → b.offset + 2 ^ b.order ≤ 2 ^ 64 :=
     fun ⟨r, hr, hb⟩ => Nat.le_trans hb.2 (hs.1.1 r hr).2.2
   have word : ∀ {b : Block} {kind : UInt64}, b.offset + 2 ^ b.order ≤ 2 ^ 64 →
-      Cada.Core.BlockTree.stepOf kind b = step → ∃ c : Call, (Cada.BlockTree.exec s c.request).1 = t := by
+      Cada.Core.BlockTree.stepOf kind b = step → ∃ c : Call,
+        (Cada.BlockTree.exec s c.request).1 = t := by
     intro b kind hb hk
     have h1 : b.offset < 2 ^ 64 := by have := Nat.two_pow_pos b.order; omega
     have h2 : b.order < 2 ^ 64 := by

@@ -107,7 +107,7 @@ theorem accept_eq_spec (lowest total : UInt64) (e : Entry) :
         rw [h0] at hv
         have : (0 : UInt64).toNat = 0 := rfl
         omega
-      simp only [unpack, hne, if_false, hv, Option.map_some, Item.endOffset]
+      simp only [unpack, hne, ite_false, hv, Option.map_some, Item.endOffset]
     · rfl
 
 /-- The loop a caller runs over the table: true if no line is refused. -/
@@ -137,7 +137,7 @@ theorem scan_eq_spec (total lowest : UInt64) (es : List Entry) :
       rw [hs] at ha
       by_cases hw : w = 0
       · simp [unpack, hw] at ha
-      · simp only [unpack, hw, if_false, Option.map_some, Option.some.injEq] at ha
+      · simp only [unpack, hw, ite_false, Option.map_some, Option.some.injEq] at ha
         simp [hw, ih, ha]
 
 end Odo.Refinement.Bundle

@@ -3,6 +3,22 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.32 — Lean 4.37.1, with seLe4n v0.37.190 and Cada v0.8.1
+
+- Odo, seLe4n and Cada all build with Lean 4.37.1.  Both pins move: seLe4n from
+  `e7aa16e` (v0.37.75) to `7658450` (v0.37.190), and Cada from `9b0eec2` (v0.8.0) to
+  `d1a72bf` (v0.8.1).
+- The proofs use the names Lean 4.37.1 has, and no option that brings back the old
+  behaviour.  No core's meaning changes, and every vector still agrees.
+- The compiled cores cost between 37 instructions less and 5 more per call than before.
+  `docs/spec/ODO_SPEC.md` states the new figures.
+- seLe4n no longer adds up the budgets of a core.  `Odo.System.budgeted_admitted` replaces
+  `share_eq_kernel`: the kernel takes every budget the manifest accepts.  That budgets
+  fit together is now the manifest's own rule, unchanged and still stricter than it has
+  to be (`docs/REGISTERED_DEBT.md`).
+- The axiom audit reads the axioms that Lean records with each compiled module, because
+  the function it called is gone.
+
 ## v0.1.31 — When a device and its driver tell each other (WS-VM VM15.3)
 
 - `Odo.Core.Virtqueue` and `odo-core-virtqueue`: whether to interrupt the driver after a

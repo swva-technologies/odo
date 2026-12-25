@@ -106,13 +106,13 @@ theorem Disjoint.address_unique {rs : List Region} (hd : Disjoint rs) {i j : Nat
   have h := List.pairwise_iff_getElem.mp hd
   rcases Nat.lt_trichotomy i j with hlt | heq | hgt
   · have := h i j hi' hj' hlt
-    simp only [Region.overlaps, Region.endAddr, Bool.and_eq_false_iff,
-      decide_eq_false_iff_not] at this
+    unfold Region.overlaps Region.endAddr at this
+    simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not] at this
     omega
   · exact heq
   · have := h j i hj' hi' hgt
-    simp only [Region.overlaps, Region.endAddr, Bool.and_eq_false_iff,
-      decide_eq_false_iff_not] at this
+    unfold Region.overlaps Region.endAddr at this
+    simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not] at this
     omega
 
 end Odo.Spec.GuestMem

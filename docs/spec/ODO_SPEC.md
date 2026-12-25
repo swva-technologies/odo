@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.31`
+**Version:** `0.1.32`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -95,7 +95,7 @@ caller holds the table, and the core decides each step of a search by halves,
 then asks its question of the one region that can hold the address.
 `access_eq_spec` and `buffer_eq_spec` prove that this answers as `resolve` and
 `resolveRam` do.  An emulated device is found by the same search: its registers
-are a region whose use names it.  Finding one among 16 costs 173 instructions
+are a region whose use names it.  Finding one among 16 costs 170 instructions
 on the emulated Cortex-A76 (budget 192).
 
 ## 4. Proved cores
@@ -107,7 +107,7 @@ and why it faulted.  It is stated field by field against the Arm manual.
 `Odo.Core.Decode.decode` is the code that runs, and `decode_eq_spec` proves the
 two agree on all 2^64 inputs.  The core's second function, `exit`, says for
 every exit what kind it was, who answers it and how far to move the program
-counter (`exit_eq_spec`).  Reading a data abort through both costs 153
+counter (`exit_eq_spec`).  Reading a data abort through both costs 154
 instructions (budget 160).
 
 **How a core is linked.**  A core takes and returns machine words.  Its crate's
@@ -152,7 +152,7 @@ access and a debug exception handed back.  A refused access is a synchronous
 external abort, which is what a board's bus answers where nothing is.  The core
 computes all but the values that only move, and `vector_eq_spec`,
 `status_eq_spec` and `syndrome_eq_spec` cover every input.  The syndrome of a
-refused access costs 20 instructions.  Every exception is synchronous: an
+refused access costs 24 instructions.  Every exception is synchronous: an
 interrupt reaches a guest through the virtual interrupt interface.
 
 **Time.**  `Odo.Spec.Timer` describes one timer of a virtual CPU.  Its deadline
@@ -160,7 +160,7 @@ is a number of ticks from now, so it stays right when the counter wraps.
 The virtual timer is hardware; the core emulates the physical one.  After any run of
 writes, `timer_eq_spec` states that it answers every register, the interrupt line and
 the deadline as the specification does, and `deadline_correct` that its line is up at
-the deadline and at no tick before.  A read takes 13 instructions.  Setting the
+the deadline and at no tick before.  A read takes 14 instructions.  Setting the
 deadline is the kernel's part.
 
 **Power.**  `Odo.Spec.Power` is the state machine behind `CPU_ON`, `CPU_OFF`,
@@ -182,7 +182,7 @@ RAM from 1 GiB, one to eight processors and power calls.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written.  The core gives the tree one word at a time and keeps nothing between
-two, at 52 instructions for a word of the strings; `words_eq` proves the words to
+two, at 41 instructions for a word of the strings; `words_eq` proves the words to
 be the specification's for every guest.  A tree has at most 3384 bytes.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
 three trees in Tier 3.  The interrupt controller, the timer and the virtio
@@ -191,7 +191,7 @@ devices join the tree with the code that emulates them.
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
 machine.  The code keeps 32 interrupts to a bank of 13 words, because a guest
 reads and writes most of their state 32 at a time: an access changes one word,
-and a write that changes four interrupts takes at most 55 instructions.  Each processor
+and a write that changes four interrupts takes at most 54 instructions.  Each processor
 has a bank of its own and shares the others, in an array fixed at start.
 `distributor_eq_spec` states that after any run of writes, interrupts raised,
 acknowledgements and deactivations, that memory stands for the specification's
@@ -203,7 +203,7 @@ and which unacknowledged offer is taken back.  The code finds what may be offere
 the interrupt.  `delivery_eq_spec` states that after any run, and whatever the
 processor holds, it offers and takes back what the specification does;
 `lowered_is_withdrawn`, that a level-sensitive interrupt whose line drops before it
-is acknowledged is taken back.  Choosing takes 495 instructions for a guest with 256
+is acknowledged is taken back.  Choosing takes 458 instructions for a guest with 256
 interrupts, two of them waiting.  Putting an offer in a list register, and the CPU
 interface that shows it to the guest, are the kernel's and the hardware's.
 
@@ -222,7 +222,7 @@ each queue, and asks the guest's memory map about each area.  `transport_eq_spec
 that after any run of a driver's writes and the device's own events, every effect, every
 register, the interrupt line and every queue are the specification's, and
 `enabled_is_valid` that a queue the core calls enabled is one the device can use.  A read
-takes at most 36 instructions.
+takes at most 33 instructions.
 
 `Odo.Spec.Virtqueue` walks a descriptor chain over memory the guest may rewrite between
 any two reads.  The core never reads that memory: the Rust face reads each word once and
@@ -230,7 +230,7 @@ passes it in, so what is checked is what is used.  A walk keeps one bit for each
 has met.  `walk_eq_spec` and `take_eq_spec` state that whatever each read returned, the
 chain taken or the reason it was refused is the specification's, and `walk_bounded` that a
 walk reads no more descriptors than the queue has.  Checking a descriptor takes at
-most 26 instructions with the call, besides the search for its buffer.  A chain keeps its head until it is given
+most 29 instructions with the call, besides the search for its buffer.  A chain keeps its head until it is given
 back, so a device cannot give one back twice.
 
 Each side names the index it waits for (`VIRTIO_F_EVENT_IDX`), so that neither is told of
@@ -264,8 +264,9 @@ another guest's memory (D5), and a machine's private memory is shared only if it
 is marked exposed (D10).  A device that masters the bus is never a machine's
 (D12).
 
-**Time.**  All budgets together must fit in one core, which is what the kernel
-admits today (X11).
+**Time.**  All budgets together must fit in one core.  That is the manifest's rule:
+the kernel takes each budget the manifest accepts (`Odo.System.budgeted_admitted`)
+and does not add them up.
 
 **Validation.**  The core checks one row at a time and the Rust face loops over
 the tables.  `validate_iff_wellFormed` covers the loops as they are written in
