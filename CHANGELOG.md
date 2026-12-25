@@ -3,6 +3,21 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.21 — Memory grants, specified and proved (WS-MM MM2.2 to MM2.4)
+
+- `Odo.Spec.Grant`: which domain owns which physical block.  Each domain's reserve
+  holds one of Cada's block trees, a count of object ids and a count of slots, and
+  every change to memory is one kernel call that may be refused.
+- `Odo.Spec.GrantSafety`: `grants_disjoint`, `reserve_conserved`,
+  `grantResult_local`, `abort_unchanged`, and that an admitted demand can always be
+  finished.
+- `Odo.Spec.GrantReturn`: `regrant_after_reset` and `returnAll_restores`, and
+  `ask_accepts_iff`, which says exactly which demands a reserve with nothing
+  granted admits.
+- `Odo.Refinement.Grant`: `tree_runs`, that Cada's compiled tree can hold every
+  state a reserve's memory reaches.
+- `tests/GrantExamples.lean` runs the specification, with every refusal it can give.
+
 ## v0.1.20 — Cada's theorems are pinned (WS-MM MM2.1)
 
 - `lakefile.toml` requires Cada at the commit the dependency gate names, and the
