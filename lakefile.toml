@@ -5,7 +5,7 @@
 # under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.1.19"
+version = "0.1.20"
 defaultTargets = ["Odo"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
@@ -18,14 +18,22 @@ relaxedAutoImplicit = false
 warningAsError = true
 linter.missingDocs = true
 
-# seLe4n is Odo's only Lean dependency (no Mathlib, no Batteries), pinned to
-# one commit; a Rust crate that uses seLe4n's crates pins the same one.  Only the
+# Odo's Lean dependencies are seLe4n and Cada (no Mathlib, no Batteries).  seLe4n
+# is pinned to one commit; a Rust crate that uses seLe4n's crates pins the same one.  Only the
 # `OdoSystem` library imports it, so `lake build` of the default targets
 # never compiles the kernel.
 [[require]]
 name = "seLe4n"
 git = "https://github.com/hatter6822/seLe4n"
 rev = "e7aa16e47a8ac08b42383cfdffbf09a0738b5c70"
+
+# The proved allocators (decision D19), pinned to the one commit
+# `scripts/check_dependency_policy.py` allows.  Of the package's libraries Odo
+# imports `Cada` alone, which rests on nothing but Lean's `Init` and `Std`.
+[[require]]
+name = "Cada"
+git = "https://github.com/swva-technologies/cada"
+rev = "fc3292a37e9702e712d22cbf645c7cafe82c7add"
 
 # The VMM's specifications, its proved cores (written in Lean) and the
 # refinement proofs between them.  Kernel-independent.

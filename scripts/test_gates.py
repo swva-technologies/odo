@@ -44,6 +44,7 @@ PRELUDE = "Odo/Prelude.lean"
 TYPES = "rust/odo-types/src/lib.rs"
 CORE = "Odo/Core/Decode.lean"
 START = "rust/odo-rt/src/start.rs"
+CADA_HEAP = ".lake/packages/Cada/lean/Cada/Refinement/Heap.lean"
 
 
 def edit(path, old, new):
@@ -133,6 +134,11 @@ def lake_manifest(change):
     return apply
 
 
+def pin(packages, name):
+    """The entry of the resolved Lake package `name`."""
+    return next(p for p in packages if p["name"] == name)
+
+
 def extra_package(packages):
     packages.append({**packages[0], "name": "batteries", "url": "https://example.invalid/b"})
 
@@ -142,10 +148,21 @@ CADA_COMMIT = "fc3292a37e9702e712d22cbf645c7cafe82c7add"
 
 
 def cada_package(**changes):
-    """Adds Cada, or something near it, to the resolved Lake packages."""
-    return lake_manifest(lambda packages: packages.append(
-        {**packages[0], "name": "Cada", "url": CADA, "rev": CADA_COMMIT,
-         "inputRev": CADA_COMMIT, **changes}))
+    """Changes the entry of Cada in the resolved Lake packages."""
+    return lake_manifest(lambda packages: pin(packages, "Cada").update(changes))
+
+
+def without_cada(packages):
+    packages.remove(pin(packages, "Cada"))
+
+
+def editable_cada(tree):
+    """Gives the tree a Cada of its own to change; the one it links to is shared."""
+    packages = tree / ".lake/packages"
+    packages.unlink()
+    packages.mkdir()
+    (packages / "seLe4n").symlink_to(ROOT / ".lake/packages/seLe4n")
+    shutil.copytree(ROOT / ".lake/packages/Cada", packages / "Cada")
 
 
 def saved_crates(*crates):
@@ -168,8 +185,8 @@ def kernel_crate(rev):
     """A seLe4n crate at `rev`, or at Lake's pin."""
 
     def apply(tree):
-        commit = rev or json.loads(
-            (tree / "lake-manifest.json").read_text())["packages"][0]["rev"]
+        commit = rev or pin(json.loads(
+            (tree / "lake-manifest.json").read_text())["packages"], "seLe4n")["rev"]
         source = f"git+https://github.com/hatter6822/seLe4n?rev={commit}#{commit}"
         saved_crates(("sele4n-types", source))(tree)
 
@@ -230,7 +247,7 @@ CASES = [
     ("hygiene", "a seLe4n crate at Lake's pin is accepted", SAVED_METADATA,
      kernel_crate(None), ""),
     ("hygiene", "Cada's three cores and its library are accepted at the pin", SAVED_METADATA,
-     both(cada_package(), cada_crates("cada-pool", "cada-tree", "cada-heap")), ""),
+     cada_crates("cada-pool", "cada-tree", "cada-heap"), ""),
     ("hygiene", "another crate of Cada's", SAVED_METADATA,
      cada_crates("cada-tree", "cada-image"), "cada-image: third-party dependency"),
     ("hygiene", "another crate of Cada's, declared and left out of the graph", SAVED_METADATA,
@@ -241,7 +258,7 @@ CASES = [
     ("hygiene", "Cada's cores at another commit", SAVED_METADATA,
      cada_crates("cada-tree", rev="0" * 40), "Cada is not at the one commit allowed"),
     ("hygiene", "Cargo and Lake pin different Cadas", SAVED_METADATA,
-     both(cada_package(), cada_crates("cada-tree", rev="0" * 40)), "Cada pinned to 2 commits"),
+     cada_crates("cada-tree", rev="0" * 40), "Cada pinned to 2 commits"),
     ("hygiene", "a core of Cada's from another repository", SAVED_METADATA,
      cada_crates("cada-tree", url="https://github.com/swva-technologies/Topomalloc"),
      "cada-tree: third-party dependency"),
@@ -252,6 +269,8 @@ CASES = [
      "libc: third-party dependency"),
     ("hygiene", "the Lean library Cada at another commit", DEPENDENCIES,
      cada_package(rev="0" * 40, inputRev="0" * 40), "Cada is not at the one commit allowed"),
+    ("hygiene", "the Lean library Cada missing", DEPENDENCIES,
+     lake_manifest(without_cada), "lake-manifest.json resolves no Cada package"),
     ("hygiene", "the Lean library Cada from a branch", DEPENDENCIES,
      cada_package(inputRev="main"), "Cada: `rev` in lakefile.toml is not an exact commit"),
     ("hygiene", "the Lean library Cada from another repository", DEPENDENCIES,
@@ -274,6 +293,13 @@ CASES = [
     ("lean", "a cited theorem weakened", AUDIT,
      edit(PRELUDE, "(h : a.code = b.code) : a = b",
           "(h : a.code = b.code) (_ : a ≠ .notFound) : a = b"), "tests/TheoremSurface.lean"),
+    ("lean", "a cited theorem of Cada's weakened", AUDIT,
+     both(editable_cada,
+          edit(CADA_HEAP, "(hs : h.Stands s) (cs : List Call) :",
+               "(hs : h.Stands s) (cs : List Call)\n    (_ : cs.length < 2) :"),
+          edit(CADA_HEAP, "| cons c cs ih => exact ih (call_eq hs c).1",
+               "| cons c cs ih =>\n    exact ih (call_eq hs c).1 (by simp only [List.length_cons] at *; omega)")),
+     "tests/TheoremSurface.lean"),
     ("lean", "a specification importing the kernel", MODULES,
      planted_module("Odo.Spec.Planted", "SeLe4n.Prelude"),
      "Odo.Spec.Planted: reaches seLe4n outside Odo.System"),
@@ -287,6 +313,9 @@ CASES = [
     ("lean", "a module importing a library Odo may not use", MODULES,
      planted_module("Odo.Spec.Planted", "Lean.Data.Json"),
      "Odo.Spec.Planted: imports Lean.Data.Json, of a library Odo may not use"),
+    ("lean", "a module importing Cada's other library", MODULES,
+     both(editable_cada, planted_module("Odo.Spec.Planted", "CadaTable")),
+     "Odo.Spec.Planted: imports CadaTable, of a library Odo may not use"),
     ("lean", "a module in no layer", MODULES,
      planted_module("Odo.Planted", "Odo.Prelude"),
      "Odo.Planted: in no known layer"),

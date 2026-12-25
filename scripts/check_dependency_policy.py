@@ -26,8 +26,8 @@ re-exports the type alone, and the Rust face of each proved core.  A new
 core's face is added to OPENERS.
 
 The Lean side gets the same treatment from `lake-manifest.json` (Lake's own
-resolved lock file, read as JSON): the only Lake packages are seLe4n, which must
-be there, and Cada, which may be.  Each is required by Odo itself and pinned to
+resolved lock file, read as JSON): the only Lake packages are seLe4n and
+Cada, and both must be there.  Each is required by Odo itself and pinned to
 the commit its Rust crates are, so the Rust and Lean views of the kernel are
 always one kernel, and the allocator Odo proves things about is the one it links.
 `tests/ModuleAudit.lean` holds what Odo's modules may import from them.
@@ -131,9 +131,9 @@ def main() -> int:
         if not re.fullmatch(r"[0-9a-f]{40}", rev) or pkg.get("inputRev") != rev:
             errors.append(f"Lake {project}: `rev` in lakefile.toml is not an exact commit")
         revs[project].add(rev)
-    if not any(p.get("name") == "seLe4n" for p in lake_pkgs):
-        errors.append("lake-manifest.json resolves no seLe4n package")
     for project, (_, _, commit) in FIRST_PARTY.items():
+        if not any(p.get("name") == project for p in lake_pkgs):
+            errors.append(f"lake-manifest.json resolves no {project} package")
         if len(revs[project]) > 1:
             errors.append(f"{project} pinned to {len(revs[project])} commits across Cargo "
                           f"and Lake: {sorted(revs[project])}")

@@ -43,8 +43,11 @@ done
 
 if [[ ${#lean_modules[@]} -gt 0 ]]; then
   echo "[pre-commit] lake build ${lean_modules[*]}"
-  lake build "${lean_modules[@]}"
-  lake lean tests/ModuleAudit.lean
+  # In a Git worktree the variables Git sets for a hook name this repository's
+  # index, and Lake's own Git calls in a dependency's checkout would use it.
+  lean=(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE lake)
+  "${lean[@]}" build "${lean_modules[@]}"
+  "${lean[@]}" lean tests/ModuleAudit.lean
 fi
 if [[ ${version_changed} -eq 1 ]]; then
   python3 scripts/version_sync.py check
