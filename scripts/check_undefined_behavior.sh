@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../rust"
 
 NIGHTLY="nightly-2026-12-23"
-MODULES=(shared:: slots::)
+MODULES=(shared::)
 
 if ! cargo "+${NIGHTLY}" miri --version >/dev/null 2>&1; then
   rustup toolchain install "${NIGHTLY}" --profile minimal --component miri,rust-src

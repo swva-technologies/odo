@@ -184,7 +184,7 @@ where Odo keeps it.
 | A yes from `fits` holds while the blocks are taken largest first and nothing else is taken. Splits, merges and a step the kernel refuses do not change it | run-time admission: the demand it admitted is finished or given up before the reserve admits another (MM6.3) |
 | `plan_merge` changes nothing: make the kernel call, then commit the step. Merging early is optional, and a small request may then need splits again | the manager, between VMs (MM6.4) |
 | `fits`, `plan_merge` and `release_all` can pass over the whole tree or pool, so none is called on a guest exit or an I/O path | the gate over the linked call graph (MM4.5) |
-| `release_all` ends every handle issued before it, but only in a pool whose memory is kept. A process that lost its pool's memory must not accept handles it issued before | the backend, when a client VM goes away (MM4.3); one that restarts takes no old handle (MM4.1) |
+| `release_all` ends every handle issued before it, but only in a pool whose memory is kept. A process that lost its pool's memory must not accept handles it issued before | the backend, when a client VM goes away (MM4.3); one that restarts takes no old handle, because each start has a number and a ticket carries it (MM4.1) |
 
 ## 5. The rows
 

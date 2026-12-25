@@ -6,7 +6,8 @@
 //! capability space and hands them out one at a time.  The kind of object a
 //! table's slots may hold is part of its type, so a capability to one kind
 //! cannot be used, or its slot returned, as another.  The capacity is fixed,
-//! and running out is an error the caller sees.
+//! and running out is an error the caller sees.  Which slots are free is
+//! [`odo_pool`]'s to say.
 //!
 //! A slot is a value that cannot be copied: it is handed out once and given
 //! back once.  What the kernel holds in the slot is the caller's to say, by
@@ -18,6 +19,7 @@
 use core::fmt;
 use core::marker::PhantomData;
 
+use odo_pool::{Life, Pool};
 use odo_types::OdoError;
 use sele4n_sys::cap::{Cap, CapObject, CapRights};
 use sele4n_types::CPtr;
@@ -25,8 +27,8 @@ use sele4n_types::CPtr;
 /// An empty slot, reserved for a capability to an `Obj`.
 #[must_use = "a slot that is dropped is lost to its table"]
 pub struct Slot<Obj: CapObject> {
+    slot: odo_pool::Slot<Obj>,
     address: u64,
-    object: PhantomData<fn() -> Obj>,
 }
 
 impl<Obj: CapObject> Slot<Obj> {
@@ -80,162 +82,147 @@ impl<Obj: CapObject, Rts: CapRights> fmt::Debug for Held<Obj, Rts> {
     }
 }
 
-/// `N` slots for capabilities to objects of kind `Obj`.
-pub struct SlotTable<Obj: CapObject, const N: usize> {
+/// Slots for capabilities to objects of kind `Obj`.
+pub struct SlotTable<'a, Obj: CapObject> {
     first: u64,
-    /// The first `count` entries are the addresses of the free slots.
-    free: [u64; N],
-    count: usize,
-    object: PhantomData<fn() -> Obj>,
+    pool: Pool<'a, Obj>,
 }
 
-impl<Obj: CapObject, const N: usize> SlotTable<Obj, N> {
-    /// A table over the `N` consecutive empty slots that start at `first`.
+impl<'a, Obj: CapObject> SlotTable<'a, Obj> {
+    /// A table over the `capacity` consecutive empty slots that start at `first`.
+    /// It keeps its state in [`odo_pool::words`]`(capacity)` words of `memory`.
     ///
     /// # Errors
     ///
-    /// [`OdoError::InvalidRange`] if the run is empty, starts at the null
-    /// address or passes the last one.
-    pub fn new(first: CPtr) -> Result<Self, OdoError> {
+    /// - [`OdoError::InvalidRange`] if the run is empty, starts at the null
+    ///   address, passes the last one or is longer than a pool can be.
+    /// - What [`Pool::start`] refuses.
+    pub fn new(
+        life: &mut Life,
+        memory: &'a mut [u64],
+        first: CPtr,
+        capacity: u32,
+    ) -> Result<Self, OdoError> {
         let first = first.raw();
-        let last = u64::try_from(N)
-            .ok()
-            .and_then(|n| n.checked_sub(1))
-            .and_then(|n| first.checked_add(n))
-            .ok_or(OdoError::InvalidRange)?;
-        if first == 0 {
+        let last = u64::from(capacity)
+            .checked_sub(1)
+            .and_then(|n| first.checked_add(n));
+        if first == 0 || last.is_none() {
             return Err(OdoError::InvalidRange);
         }
-        // The lowest address is last, so it is taken first.
-        let mut free = [0; N];
-        for (entry, address) in free.iter_mut().rev().zip(first..=last) {
-            *entry = address;
-        }
-        Ok(Self {
-            first,
-            free,
-            count: N,
-            object: PhantomData,
-        })
+        let pool = Pool::start(life, memory, capacity)?;
+        Ok(Self { first, pool })
     }
 
-    /// How many slots are free.
-    #[inline]
-    pub fn available(&self) -> usize {
-        self.count
-    }
-
-    /// Takes a free slot.
+    /// Takes the free slot with the lowest address.
     ///
     /// # Errors
     ///
     /// [`OdoError::CapacityExhausted`] if every slot is taken.
     pub fn take(&mut self) -> Result<Slot<Obj>, OdoError> {
-        let top = self
-            .count
-            .checked_sub(1)
-            .ok_or(OdoError::CapacityExhausted)?;
-        let address = *self.free.get(top).ok_or(OdoError::CapacityExhausted)?;
-        self.count = top;
-        Ok(Slot {
-            address,
-            object: PhantomData,
-        })
+        let slot = self.pool.take()?;
+        // `new` checked the last address, so this cannot pass it.
+        let address = self.first.wrapping_add(slot.index().into());
+        Ok(Slot { slot, address })
     }
 
     /// Gives a slot back.
     ///
     /// # Errors
     ///
-    /// The slot itself, if it is not one of this table's.
+    /// The slot itself, if it is another table's.
     pub fn give_back(&mut self, slot: Slot<Obj>) -> Result<(), Slot<Obj>> {
-        let ours = slot
-            .address
-            .checked_sub(self.first)
-            .and_then(|offset| usize::try_from(offset).ok())
-            .is_some_and(|offset| offset < N);
-        match self.free.get_mut(self.count) {
-            Some(entry) if ours => {
-                *entry = slot.address;
-                self.count += 1;
-                Ok(())
-            }
-            _ => Err(slot),
-        }
+        let Slot { slot, address } = slot;
+        self.pool
+            .release(slot)
+            .map_err(|slot| Slot { slot, address })
     }
 }
 
-impl<Obj: CapObject, const N: usize> fmt::Debug for SlotTable<Obj, N> {
+impl<Obj: CapObject> fmt::Debug for SlotTable<'_, Obj> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "SlotTable<{}>({} of {N} free)", Obj::NAME, self.count)
+        write!(
+            f,
+            "SlotTable<{}>({:#x}, {:?})",
+            Obj::NAME,
+            self.first,
+            self.pool
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sele4n_sys::cap::{Endpoint, FullRights, Notification};
+    use odo_pool::words;
+    use sele4n_sys::cap::{Endpoint, FullRights};
 
-    fn table<const N: usize>(first: u64) -> SlotTable<Endpoint, N> {
-        SlotTable::new(CPtr::from(first)).unwrap()
+    fn table<'a>(
+        life: &mut Life,
+        memory: &'a mut [u64],
+        first: u64,
+        capacity: u32,
+    ) -> SlotTable<'a, Endpoint> {
+        SlotTable::new(life, memory, CPtr::from(first), capacity).unwrap()
     }
 
     #[test]
     fn every_slot_is_handed_out_once_and_then_the_table_is_exhausted() {
-        let mut t = table::<3>(16);
+        let mut memory = [0; words(3)];
+        let mut t = table(&mut Life::new(0).unwrap(), &mut memory, 16, 3);
         let taken = [(); 3].map(|()| t.take().unwrap().address().raw());
         assert_eq!(taken, [16, 17, 18]);
         assert_eq!(t.take().unwrap_err(), OdoError::CapacityExhausted);
-        assert_eq!(t.available(), 0);
     }
 
     #[test]
     fn a_slot_given_back_is_handed_out_again() {
-        let mut t = table::<2>(16);
+        let mut memory = [0; words(2)];
+        let mut t = table(&mut Life::new(0).unwrap(), &mut memory, 16, 2);
         let first = t.take().unwrap();
-        let second = t.take().unwrap();
+        let _second = t.take().unwrap();
         t.give_back(first).unwrap();
         assert_eq!(t.take().unwrap().address().raw(), 16);
-        t.give_back(second).unwrap();
-        assert_eq!(t.available(), 1);
+        assert!(t.take().is_err());
     }
 
     #[test]
     fn a_slot_of_another_table_is_refused_and_returned() {
-        let mut t = table::<2>(16);
-        let mut other = table::<2>(18);
+        let mut life = Life::new(0).unwrap();
+        let (mut m, mut n) = ([0; words(2)], [0; words(2)]);
+        let mut t = table(&mut life, &mut m, 16, 2);
+        let mut other = table(&mut life, &mut n, 18, 2);
         let _taken = t.take().unwrap();
         let stray = other.take().unwrap();
         let stray = t.give_back(stray).unwrap_err();
-        assert_eq!(t.available(), 1);
+        assert_eq!(stray.address().raw(), 18);
+        assert_eq!(t.take().unwrap().address().raw(), 17);
         other.give_back(stray).unwrap();
-        assert_eq!(other.available(), 2);
-    }
-
-    #[test]
-    fn a_full_table_takes_nothing_back() {
-        // Two tables over the same slots: a mistake in the component's setup.
-        let mut t = table::<1>(16);
-        let slot = table::<1>(16).take().unwrap();
-        assert!(t.give_back(slot).is_err());
-        assert_eq!(t.available(), 1);
+        assert_eq!(other.take().unwrap().address().raw(), 18);
     }
 
     #[test]
     fn a_run_that_is_empty_null_or_past_the_end_is_refused() {
-        let refused = |r: Result<(), OdoError>| assert_eq!(r, Err(OdoError::InvalidRange));
-        refused(SlotTable::<Notification, 0>::new(CPtr::from(16_u64)).map(drop));
-        refused(SlotTable::<Notification, 1>::new(CPtr::from(0_u64)).map(drop));
-        refused(SlotTable::<Notification, 2>::new(CPtr::from(u64::MAX)).map(drop));
-        assert!(SlotTable::<Notification, 1>::new(CPtr::from(u64::MAX)).is_ok());
+        let mut life = Life::new(0).unwrap();
+        let mut memory = [0; words(2)];
+        let mut new = |first: u64, capacity| {
+            SlotTable::<Endpoint>::new(&mut life, &mut memory, CPtr::from(first), capacity)
+                .map(drop)
+        };
+        for (first, capacity) in [(16, 0), (0, 1), (u64::MAX, 2), (16, (1 << 16) + 1)] {
+            assert_eq!(new(first, capacity), Err(OdoError::InvalidRange));
+        }
+        assert_eq!(new(16, 65), Err(OdoError::CapacityExhausted));
+        assert_eq!(new(u64::MAX, 1), Ok(()));
     }
 
     #[test]
     fn a_held_capability_names_its_slot() {
-        let mut t = table::<1>(16);
+        let mut memory = [0; words(1)];
+        let mut t = table(&mut Life::new(0).unwrap(), &mut memory, 16, 1);
         let held = t.take().unwrap().filled::<FullRights>();
         assert_eq!(held.cap().cptr().raw(), 16);
         t.give_back(held.emptied()).unwrap();
-        assert_eq!(t.available(), 1);
+        assert!(t.take().is_ok());
     }
 }

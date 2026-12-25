@@ -44,6 +44,7 @@ faults in the hardware itself.
 |---|---|
 | Guest-controlled input reaches a parser | Every parser is a proved core: written in Lean, total, allocation-free, with explicit errors, proved against its specification |
 | Memory corruption in the monitor | `unsafe` only to declare a linked core, in the bare-metal test program, and in the entry and shared-memory modules of the runtime, by the compiler's own census; overflow checks on in release; no global allocator, and no allocation on a guest exit or an I/O path (D18) |
+| A client returns a name it was given, after it ended, or one it made up | It is refused unless it names a slot held now, in that pool and in this run of the component (`odo_pool::Pool::resolve`) |
 | A program writes control sequences to the console | It can send only trace records, which the console writes as fixed-length lines of digits (`odo_rt::trace`) |
 | Guest RAM aliasing (one IPA, two frames; two guests, one frame) | Disjoint region map (`insert_preserves_disjoint`, `Disjoint.address_unique`); frame ownership by kernel capability |
 | A compromised monitor | One monitor per guest, holding only that guest's capabilities |
