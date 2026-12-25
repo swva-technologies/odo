@@ -82,4 +82,6 @@ roots = [
   "tests.WholeKernelImageVectors",
   "tests.DeviceTreeVectors",
   "tests.WholeDeviceTreeVectors",
+  "tests.DistributorVectors",
+  "tests.WholeDistributorVectors",
 ]

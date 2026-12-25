@@ -78,7 +78,8 @@ source ~/.elan/env && lake build                  # Lean default targets
 - **A core stands alone.**  It takes and returns machine words, is total on
   every input and allocates nothing.  `rust/core-build` links it by
   itself and fails if it refers to any other symbol or reads a constant that
-  Lean's module initialiser sets (make such a definition `@[inline]`).
+  Lean's module initialiser sets (make such a definition
+  `@[inline]`, or turn off `compiler.extract_closed` in the module).
 - **A core comes with vectors.**  `tests/<X>Vectors.lean` prints the
   specification's answers, and `odo-core-image` replays them against the
   linked code on the host and on the target, within an instruction budget.  A
