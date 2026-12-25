@@ -12,8 +12,9 @@ use core::hint::black_box;
 use core::panic::PanicInfo;
 
 use odo_core_decode::Width;
+use odo_core_distributor::Distributor;
 use odo_core_memory_map::Use;
-use odo_types::Ipa;
+use odo_types::{Ipa, Untrusted, VcpuId};
 
 use crate::replay::Failure;
 use crate::{direct, exit_of, exits, faces, hashes, linked, manifests, maps, replay_all, words};
@@ -36,6 +37,10 @@ const SEARCH_BUDGET: u64 = 192;
 /// The most instructions hashing may cost for each byte of an image.  Most of
 /// it is the 64 rounds of each block, one call each.
 const HASH_BUDGET: u64 = 80;
+
+/// The most instructions choosing the next interrupt to offer may cost, for a
+/// guest with 4 processors and 256 interrupts, of which one block has some to offer.
+const OFFER_BUDGET: u64 = 640;
 
 /// Calls per measurement; the count is exact, so this only has to cover each
 /// path in the vectors' proportions.
@@ -121,6 +126,8 @@ extern "C" fn image_main() -> ! {
     for face in &faces::FACES {
         agreed(&mut out, face.name, (face.replay)());
     }
+    let offer_cost = offer_cost();
+    within(&mut out, "next interrupt", offer_cost, OFFER_BUDGET);
     exit(0)
 }
 
@@ -161,6 +168,33 @@ fn search_cost() -> u64 {
     let of = |i: u64| (i & 15) << 13;
     let base = count(of);
     count(|i| maps::access(&map, of(i), Width::Word, true)).saturating_sub(base)
+}
+
+/// What choosing the next interrupt costs [`CALLS`] times over, for a processor
+/// that holds one offer while two devices interrupt it.
+fn offer_cost() -> u64 {
+    let cpu = VcpuId::new(1);
+    let Ok(mut guest) = Distributor::<11>::new(4, 256) else {
+        exit(1);
+    };
+    // On, interrupts 40 and 41 enabled, and both sent to processor 1.
+    for (offset, value) in [(0, 1), (0x104, 3 << 8), (0x828, 0x0202)] {
+        let (offset, value) = (Untrusted::new(offset), Untrusted::new(value));
+        if guest.write(cpu, offset, Width::Word, value).is_err() {
+            exit(1);
+        }
+    }
+    if guest.set_line(cpu, 40, true).is_err() || guest.set_line(cpu, 41, true).is_err() {
+        exit(1);
+    }
+    let Ok(Some(held)) = guest.next_offer(cpu, &[]) else {
+        exit(1);
+    };
+    let guest = black_box(guest);
+    if !matches!(guest.next_offer(cpu, &[held]), Ok(Some(offer)) if offer.interrupt == 41) {
+        exit(1);
+    }
+    count(|_| guest.next_offer(cpu, black_box(&[held]))).saturating_sub(count(|i| i))
 }
 
 /// Replays the whole hashes and counts what hashing [`CALLS`] bytes costs.

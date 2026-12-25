@@ -42,6 +42,40 @@ fn main() {
                 symbol: "odo_core_distributor_risen",
                 parameters: &["latch", "line", "edge", "i", "level"],
             },
+            Function {
+                symbol: "odo_core_distributor_forwarded",
+                parameters: &[
+                    "block",
+                    "pending",
+                    "enabled",
+                    "active",
+                    "targets0",
+                    "targets1",
+                    "targets2",
+                    "targets3",
+                    "cpu",
+                    "processors",
+                ],
+            },
+            Function {
+                symbol: "odo_core_distributor_urgent",
+                parameters: &["forwarded", "held", "priorities", "first", "best"],
+            },
+            Function {
+                symbol: "odo_core_distributor_sender",
+                parameters: &["senders", "n", "processors"],
+            },
+            Function {
+                symbol: "odo_core_distributor_stale",
+                parameters: &[
+                    "n",
+                    "source",
+                    "priority",
+                    "forwarded",
+                    "priorities",
+                    "senders",
+                ],
+            },
         ],
     );
 }

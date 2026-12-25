@@ -145,7 +145,8 @@ private theorem four_read (cpu b : UInt64) (hc : cpu.toNat < 8) (hb : b = 1 ∨ 
   have := key ⟨_, hc⟩ b (by simpa using hb)
   simpa using this
 
-private theorem pending_bits {m : Banks} (h : m.Valid) (b block : Nat) (hb : block < 32) :
+/-- The pending interrupts of a block, one bit each. -/
+theorem pending_bits {m : Banks} (h : m.Valid) (b block : Nat) (hb : block < 32) :
     let w := m.word b
     let v := Core.Distributor.pending (.ofNat block) (w 1) (w 2) (w 4) (w 9) (w 10)
     v.toNat < 2 ^ 32 ∧
@@ -547,7 +548,8 @@ private theorem merged {w x s : UInt64} {start count : Nat} (ha : start + count 
     · rw [if_neg h, lane_testBit]; simp [h, hk]
   · split <;> simp [lane_testBit, hk]
 
-private theorem everyone_toNat (p : Nat) (hp : p ≤ 8) :
+/-- One bit for each processor. -/
+theorem everyone_toNat (p : Nat) (hp : p ≤ 8) :
     (everyone (.ofNat p)).toNat = 2 ^ p - 1 := by
   have : ∀ p : Fin 9, (everyone (.ofNat p)).toNat = 2 ^ p.val - 1 := by decide +kernel
   exact this ⟨p, by omega⟩

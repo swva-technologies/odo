@@ -49,6 +49,7 @@ import Odo.Refinement.Elf
 import Odo.Refinement.Exception
 import Odo.Refinement.Exit
 import Odo.Refinement.KernelImage
+import Odo.Refinement.Delivery
 import Odo.Refinement.DeviceTree
 import Odo.Refinement.Distributor
 import Odo.Refinement.Manifest

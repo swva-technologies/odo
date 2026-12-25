@@ -219,4 +219,16 @@ theorem offer_not_stale {s : Distributor} (wf : s.WellFormed) {cpu : Nat} {held 
     | some j => exact List.find?_some hfind
   · left; exact Bool.eq_false_iff.mpr hg
 
+/-- A level-sensitive interrupt that nothing but its line holds pending is withdrawn
+when the line drops before the guest has acknowledged it. -/
+theorem lowered_is_withdrawn {s : Distributor} {cpu : Nat} {h : Held}
+    (hp : h.progress = .pending) (hs : isSgi h.number = false) (hn : h.number < s.lines)
+    (hl : (s.get cpu h.number).latch = false) (he : (s.get cpu h.number).edge = false) :
+    stale (s.setLine cpu h.number false) cpu h = true := by
+  have : forwards (s.setLine cpu h.number false) cpu h.number = false := by
+    unfold forwards Distributor.setLine
+    rw [get_modify, if_pos ⟨Nat.le_refl _, Nat.lt_succ_self _, hn, rfl⟩]
+    simp [Irq.pending, hs, hl, he]
+  simp [stale, hp, this]
+
 end Odo.Spec.Delivery

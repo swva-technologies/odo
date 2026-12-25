@@ -7,22 +7,24 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
+import Odo.Spec.Delivery
 import Odo.Spec.Distributor
 import tests.WordVectors
 
 /-!
 # Interrupt distributor vectors
 
-Prints inputs of the core's eight functions and the specification's answers, for
+Prints inputs of the core's twelve functions and the specification's answers, for
 `rust/odo-core-image`.  This file does not import the core.  Function 0 is
 `register`, 1 is `write`, 2 is `read`, 3 is `pending`, 4 is `recipients`, 5 is
-`put`, 6 is `risen` and 7 is `type`, each with its words in the core's order.
+`put`, 6 is `risen`, 7 is `type`, 8 is `forwarded`, 9 is `urgent`, 10 is `sender` and
+11 is `stale`, each with its words in the core's order.
 
 A bank is described in `Odo/Core/Distributor.lean`.  Here `holding` makes the
 specification's distributor from one, and `wordOf` reads a word of one back.
 -/
 
-open Odo.Spec Odo.Spec.Decode Odo.Spec.Distributor WordVectors
+open Odo.Spec Odo.Spec.Decode Odo.Spec.Distributor Odo.Spec.Delivery WordVectors
 
 /-- A distributor whose every bank has these words. -/
 def holding (processors : Nat) (word : Nat → UInt64) : Distributor where
@@ -84,6 +86,83 @@ def accesses : List (Nat × Nat × Width) :=
 
 /-- Masks of 32 bits. -/
 def masks : List UInt64 := [0, 1, 0x8000, 0x10000, 0x80000000, 0xffffffff, 0xa5c3f00f, 0x5a3c0ff0]
+
+/-- An interrupt that is forwarded to processor 0 if `ready`. -/
+def forwardedIf (ready : Bool) (priority sources : Nat) : Irq where
+  enabled := ready
+  latch := true
+  line := false
+  active := false
+  priority := priority
+  targets := 1
+  edge := true
+  sources := sources
+
+/-- What is offered, and what is taken back. -/
+def deliveries (words : List UInt64) : IO Unit := do
+  for block in [0, 1, 31] do
+    for processors in [1, 2, 5, 8] do
+      for cpu in List.range processors do
+        for (latch, enabled, active) in ([(~~~0, ~~~0, 0), (~~~0, 0xa5c3f00f, 0x80000001),
+            (0x5a3c0ff0, ~~~0, 0xffff), (0, ~~~0, 0), (~~~0, ~~~0, ~~~0)] :
+            List (UInt64 × UInt64 × UInt64)) do
+          for (low, high) in words.zip (words.drop 4 ++ words) do
+            let d := { holding processors fun
+              | 0 => enabled
+              | 1 => latch
+              | 3 => active
+              | 4 => ~~~0
+              | 9 => low
+              | 10 => high
+              | 11 => low ^^^ high
+              | 12 => low + high
+              | _ => 0 with enabled := true }
+            let bits := fun f => Lanes.pack 1 32 fun k => (f (32 * block + k) : Bool).toNat
+            line 8 [.ofNat block, .ofNat (bits fun n => (d.get cpu n).pending n),
+                enabled &&& 0xffffffff, active, low, high, low ^^^ high, low + high, .ofNat cpu,
+                .ofNat processors]
+              (some (bits (forwards d cpu)))
+  for first in [0, 8, 16, 24, 32, 40, 992, 1016] do
+    for ready in ([0, ~~~0, 0xa5c3f00f, 0x01018080] : List UInt64) do
+      for held in ([0, ~~~0, 0x5a3c0ff0, 0x11111111] : List UInt64) do
+        for priorities in words do
+          for before in (if first = 0 then [none] else [none, some 0, some 0x80, some 0xff]) do
+            -- The best so far is the interrupt just before.
+            let d : Distributor :=
+              { processors := 1, lines := 1024, enabled := true
+                irq := fun _ n =>
+                  if first ≤ n ∧ n < first + 8 then
+                    forwardedIf (ready.toNat.testBit (n % 32))
+                      (Lanes.lane 8 priorities.toNat (n % 8)) 1
+                  else forwardedIf (before.isSome && n + 1 == first) (before.getD 0) 1 }
+            let holds := (List.range 8).filterMap fun i =>
+              if held.toNat.testBit ((first + i) % 32) then
+                some { number := first + i, source := 0, priority := 0, progress := .active : Held }
+              else none
+            let key := fun
+              | none => 2 ^ 64 - 1
+              | some n => (d.get 0 n).priority * 1024 + n
+            line 9 [ready, held, priorities, .ofNat first,
+                .ofNat (key (before.map fun _ => first - 1))]
+              (some (key (selectBelow d 0 holds (first + 8))))
+  for processors in List.range' 1 8 do
+    for n in List.range 16 do
+      for senders in words do
+        let d := holding processors fun _ => senders
+        line 10 [senders, .ofNat n, .ofNat processors] (some (offer d 0 n).source)
+  for n in [0, 5, 7, 8, 15, 16, 31, 32, 39, 1023] do
+    for source in [0, 1, 7, 8, 64, 2 ^ 64 - 1] do
+      for priority in [0, 0x80, 0xff, 0x100] do
+        for ready in ([0, ~~~0, 0xa5c3f00f] : List UInt64) do
+          for priorities in [0, 0x8080808080808080, ~~~0] do
+            for senders in words do
+              let byte := fun w : UInt64 => Lanes.lane 8 w.toNat (n % 8)
+              let d : Distributor :=
+                { processors := 8, lines := 1024, enabled := true
+                  irq := fun _ _ => forwardedIf (ready.toNat.testBit (n % 32)) (byte priorities)
+                    (byte senders) }
+              line 11 [.ofNat n, .ofNat source, .ofNat priority, ready, priorities, senders]
+                (some (stale d 0 { number := n, source, priority, progress := .pending }).toNat)
 
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
@@ -156,3 +235,4 @@ def main : IO Unit := do
       let d := holding 8 fun _ => word
       line 5 [word, .ofNat i, 1] (some (wordOf (d.send (i % 8) (i / 8) 1) 0 0 9).toNat)
       line 5 [word, .ofNat i, 0] (some (wordOf (d.acknowledged 0 (i / 8) (i % 8)) 0 0 9).toNat)
+  deliveries words

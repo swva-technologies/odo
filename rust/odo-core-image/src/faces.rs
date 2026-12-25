@@ -10,7 +10,7 @@ use core::str::Split;
 use odo_core_bundle::{Bundle, Kind};
 use odo_core_decode::Width;
 use odo_core_device_tree::{length, write, Guest, LONGEST};
-use odo_core_distributor::Distributor;
+use odo_core_distributor::{Distributor, Offer};
 use odo_core_elf::{Permission, Program};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
@@ -322,12 +322,20 @@ fn distributors() -> Result<usize, Failure> {
     type Largest = Distributor<16>;
     let mut guest = Largest::new(1, 32).map_err(|_| Failure::Malformed(0))?;
     let mut interrupts = 32;
-    each(VECTORS, 14988, |line| {
+    // What each processor holds, oldest first, and how many.
+    let none = Offer {
+        interrupt: 0,
+        source: VcpuId::new(0),
+        priority: 0,
+    };
+    let mut held = [([none; 6], 0_usize); 8];
+    each(VECTORS, 18344, |line| {
         let kind = line.next()?;
         if kind == 0 {
             let processors = line.processor()?.raw();
             interrupts = u32::try_from(line.next()?).ok()?;
             guest = Largest::new(processors, interrupts).ok()?;
+            held = [([none; 6], 0); 8];
             return Some(true);
         }
         let cpu = line.processor()?;
@@ -348,6 +356,30 @@ fn distributors() -> Result<usize, Failure> {
                     .write(cpu, offset, width, Untrusted::new(value))
                     .is_ok()
             });
+        }
+        if kind == 6 || kind == 7 {
+            let (offers, count) = held.get_mut(usize::try_from(cpu.raw()).ok()?)?;
+            if kind == 6 {
+                let answer = guest.next_offer(cpu, offers.get(..*count)?).ok()?;
+                if line.next()? == 0 {
+                    return Some(answer.is_none());
+                }
+                let offer = Offer {
+                    interrupt: u32::try_from(line.next()?).ok()?,
+                    source: line.processor()?,
+                    priority: u8::try_from(line.next()?).ok()?,
+                };
+                *offers.get_mut(*count)? = offer;
+                *count += 1;
+                return Some(answer == Some(offer));
+            }
+            let place = count.checked_sub(line.size()?.checked_add(1)?)?;
+            let back = guest.takes_back(cpu, offers.get(place)?).ok()?;
+            if back {
+                offers.get_mut(place..*count)?.rotate_left(1);
+                *count -= 1;
+            }
+            return Some(back == (line.next()? == 1));
         }
         // An event of an interrupt that is not there is refused, and the reads that
         // follow show that nothing changed.

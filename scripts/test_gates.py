@@ -370,6 +370,13 @@ CASES = [
      edit("rust/odo-core-distributor/src/lib.rs", "for recipient in 0..self.processors {",
           "for recipient in 1..self.processors {"),
      "whole distributor runs: Err(DiffersAt("),
+    ("rust", "an interrupt taken for the more urgent when it is the less", REPLAY,
+     edit("Odo/Core/Distributor.lean", "&& key < best then key", "&& key > best then key"),
+     "distributor: Err(DiffersAt("),
+    ("rust", "an interrupt offered to a processor that holds it", REPLAY,
+     edit("rust/odo-core-distributor/src/lib.rs", "/ TO_A_BANK) == block {",
+          "/ TO_A_BANK) > block {"),
+     "whole distributor runs: Err(DiffersAt("),
     ("rust", "a core's raw function called around its Rust face", SERVING,
      append(START, "\n/// Planted.\npub fn planted() -> u64 {\n"
             "    odo_core_message::linked::odo_core_message_detail(0)\n}\n"),
