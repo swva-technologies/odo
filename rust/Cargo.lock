@@ -60,6 +60,7 @@ dependencies = [
  "odo-core-power",
  "odo-core-sha256",
  "odo-core-system-register",
+ "odo-core-timer",
  "odo-types",
 ]
 
@@ -112,6 +113,14 @@ version = "0.1.23"
 name = "odo-core-system-register"
 version = "0.1.23"
 dependencies = [
+ "odo-untrusted",
+]
+
+[[package]]
+name = "odo-core-timer"
+version = "0.1.23"
+dependencies = [
+ "odo-core-system-register",
  "odo-untrusted",
 ]
 

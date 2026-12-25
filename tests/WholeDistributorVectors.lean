@@ -60,6 +60,15 @@ def readAll (d : Distributor) (cpu : Nat) : IO Unit := do
       read d cpu (0x400 + 32 * block + 4 * four) .word
       read d cpu (0x800 + 32 * block + 4 * four) .word
 
+/-- The same distributor, held as a table.  Each step wraps the state in one more
+function, and a long chain of them is slow to read. -/
+def settled (d : Distributor) : Distributor :=
+  let own := (Array.range d.processors).map fun b => (Array.range 32).map (d.irq b)
+  let shared := (Array.range d.lines).map (d.irq 0)
+  { d with irq := fun b n =>
+      if n < 32 then ((own.getD b #[]).getD n (Irq.reset n))
+      else shared.getD n (Irq.reset n) }
+
 /-- `cpu` is offered interrupts until it holds six or there is none, and what it holds
 unacknowledged is taken back where it must be.  Answers what it then holds, newest
 first. -/
@@ -111,7 +120,8 @@ def main : IO Unit := do
         for (offset, value) in writes do
           say [2, 0, offset, 4, value]
           d := d.write 0 offset .word value
-      for _ in List.range 60 do
+      for step in List.range 60 do
+        if step % 10 = 0 then d := settled d
         let mut drawn : List Nat := []
         for _ in List.range 5 do
           seed := seed * 6364136223846793005 + 1442695040888963407

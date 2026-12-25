@@ -34,6 +34,7 @@ members = [
     "odo-core-power",
     "odo-core-sha256",
     "odo-core-system-register",
+    "odo-core-timer",
     "odo-rt",
     "odo-types",
     "odo-untrusted",
@@ -64,6 +65,7 @@ odo-core-message = { path = "odo-core-message" }
 odo-core-power = { path = "odo-core-power" }
 odo-core-sha256 = { path = "odo-core-sha256" }
 odo-core-system-register = { path = "odo-core-system-register" }
+odo-core-timer = { path = "odo-core-timer" }
 odo-rt = { path = "odo-rt" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }

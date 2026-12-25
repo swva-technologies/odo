@@ -2,7 +2,7 @@
 //! Replays the vectors that go through a core's whole Rust face: the core, and
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
-//! `WholeDeviceTreeVectors` and `WholeDistributorVectors`).
+//! `WholeDeviceTreeVectors`, `WholeDistributorVectors` and `WholeTimerVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -15,6 +15,8 @@ use odo_core_elf::{Permission, Program};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
+use odo_core_system_register::TimerRegister;
+use odo_core_timer::Timer;
 use odo_types::{Ipa, Untrusted, VcpuId};
 
 use crate::replay::Failure;
@@ -29,7 +31,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 6] = [
+pub(crate) const FACES: [Face; 7] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -53,6 +55,10 @@ pub(crate) const FACES: [Face; 6] = [
     Face {
         name: "whole distributor runs",
         replay: distributors,
+    },
+    Face {
+        name: "whole timer runs",
+        replay: timers,
     },
 ];
 
@@ -391,5 +397,44 @@ fn distributors() -> Result<usize, Failure> {
             _ => return None,
         };
         Some(event.is_ok() == (interrupt < interrupts))
+    })
+}
+
+/// Follows each guest's use of its physical timer.
+fn timers() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholetimer.vectors"));
+    const REGISTERS: [TimerRegister; 4] = [
+        TimerRegister::Count,
+        TimerRegister::Remaining,
+        TimerRegister::Control,
+        TimerRegister::Compare,
+    ];
+    let mut timer = Timer::new(0);
+    each(VECTORS, 6086, |line| {
+        match line.next()? {
+            0 => timer = Timer::new(line.next()?),
+            1 => {
+                let register = *REGISTERS.get(line.size()?)?;
+                let value = Untrusted::new(line.next()?);
+                timer.write(register, value, line.next()?);
+            }
+            2 => {
+                let system = line.next()?;
+                let registers = line.take()?;
+                let up = line.next()? == 1;
+                let delay = if line.next()? == 1 {
+                    Some(line.next()?)
+                } else {
+                    None
+                };
+                return Some(
+                    REGISTERS.map(|register| timer.read(register, system)) == registers
+                        && timer.line(system) == up
+                        && timer.delay(system) == delay,
+                );
+            }
+            _ => return None,
+        }
+        Some(true)
     })
 }

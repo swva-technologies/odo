@@ -41,7 +41,7 @@ subvert its own monitor into misusing the authority it holds.
 | Component runtime: entry, stop, capability slots, shared memory, event loop, trace | `odo-rt` | none; it decides nothing about a guest | present; no component uses it yet |
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
 | Guest address map, access resolution and device lookup | `odo-core-memory-map` | `Odo.Spec.MemoryMap`, `Odo.Core.MemoryMap`, `Odo.Refinement.MemoryMap` | proved, linked and measured |
-| Generic timer | — | `Odo.Spec.Timer` | specification |
+| Generic timer | `odo-core-timer` | `Odo.Spec.Timer`, `Odo.Core.Timer`, `Odo.Refinement.Timer` | proved, linked and measured |
 | Power calls (PSCI 1.1, SMCCC 1.1) | `odo-core-power` | `Odo.Spec.Power`, `Odo.Core.Power`, `Odo.Refinement.Power` | proved, linked and measured |
 | Placement of a guest's kernel, initial file system and device tree | `odo-core-kernel-image` | `Odo.Spec.KernelImage`, `Odo.Core.KernelImage`, `Odo.Refinement.KernelImage` | proved and linked |
 | The guest's board and its device tree | `odo-core-device-tree` | `Odo.Spec.DeviceTree`, `Odo.Spec.Board`, `Odo.Core.DeviceTree`, `Odo.Refinement.DeviceTree` | proved, linked and measured |
@@ -154,6 +154,11 @@ interrupt reaches a guest through the virtual interrupt interface.
 
 **Time.**  `Odo.Spec.Timer` describes one timer of a virtual CPU.  Its deadline
 is a number of ticks from now, so it stays right when the counter wraps.
+The virtual timer is hardware; the core emulates the physical one.  After any run of
+writes, `timer_eq_spec` states that it answers every register, the interrupt line and
+the deadline as the specification does, and `deadline_correct` that its line is up at
+the deadline and at no tick before.  A read takes 13 instructions.  Setting the
+deadline is the kernel's part.
 
 **Power.**  `Odo.Spec.Power` is the state machine behind `CPU_ON`, `CPU_OFF`,
 `CPU_SUSPEND` and the system calls.  A suspend request is a wait for an

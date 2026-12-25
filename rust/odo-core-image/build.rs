@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Runs the specification's vector generator and, for the bare-metal target,
-//! passes the linker script.  The vectors are made in every build and never
-//! committed, so they cannot be older than the specification.
+//! passes the linker script.  The vectors are never committed, and are made again
+//! whenever Lake would build their generator again, so they cannot be older than the
+//! specification.
 
 use core::error::Error;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process;
 
 #[path = "../core-build/lake.rs"]
 mod lake;
@@ -20,7 +22,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for input in ["Odo", "tests", "lean-toolchain", "rust/core-build"] {
         println!("cargo::rerun-if-changed={}", root.join(input).display());
     }
-    for core in [
+    let cores = [
         "Decode",
         "Elf",
         "WholeElf",
@@ -44,14 +46,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         "WholeDeviceTree",
         "Distributor",
         "WholeDistributor",
-    ] {
-        // Builds what the generator imports as well.
-        lake(&root, &["build", &format!("tests.{core}Vectors")])?;
-        let generator = format!("tests/{core}Vectors.lean");
-        let vectors = lake(&root, &["env", "lean", "--run", &generator])?;
+        "Timer",
+        "WholeTimer",
+    ];
+    // Builds what the generators import as well.
+    let targets = cores.map(|core| format!("tests.{core}Vectors"));
+    let mut build = vec!["build"];
+    build.extend(targets.iter().map(String::as_str));
+    lake(&root, &build)?;
+    for core in cores {
         fs::write(
             out.join(format!("{}.vectors", core.to_lowercase())),
-            vectors,
+            vectors(&root, core)?,
         )?;
     }
 
@@ -69,6 +75,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "ODO_CORE_POWER",
         "ODO_CORE_SHA256",
         "ODO_CORE_SYSTEM_REGISTER",
+        "ODO_CORE_TIMER",
     ] {
         let declaration = env::var(format!("DEP_{core}_EXTERN"))?;
         println!("cargo::rustc-env={core}_EXTERN={declaration}");
@@ -80,4 +87,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("cargo::rustc-link-arg-bins=-T{}", script.display());
     }
     Ok(())
+}
+
+/// What the generator of `core` prints.  Its output is kept in Lake's build
+/// directory after Lake's own record of all that went into building the generator,
+/// down to the toolchain, and is used again only where that record is the same.
+fn vectors(root: &Path, core: &str) -> Result<String, Box<dyn Error>> {
+    let build = root.join(".lake/build");
+    let record = build.join(format!("lib/lean/tests/{core}Vectors.trace"));
+    let record = fs::read_to_string(record)? + "\n";
+    let kept = build.join("vectors").join(core);
+    if let Ok(kept) = fs::read_to_string(&kept) {
+        if let Some(vectors) = kept.strip_prefix(&record) {
+            return Ok(vectors.to_owned());
+        }
+    }
+    let generator = format!("tests/{core}Vectors.lean");
+    let vectors = lake(root, &["env", "lean", "--run", &generator])?;
+    // Moved into place whole, because several builds may run at once.
+    fs::create_dir_all(build.join("vectors"))?;
+    let new = kept.with_extension(process::id().to_string());
+    fs::write(&new, record + &vectors)?;
+    fs::rename(new, kept)?;
+    Ok(vectors)
 }

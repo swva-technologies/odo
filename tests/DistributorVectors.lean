@@ -31,9 +31,12 @@ def holding (processors : Nat) (word : Nat → UInt64) : Distributor where
   processors := processors
   lines := 1024
   enabled := false
-  irq := fun _ n =>
-    let bit := fun w => Lanes.lane 1 (word w).toNat (n % 32) == 1
-    let byte := fun w => Lanes.lane 8 (word (w + n % 32 / 8)).toNat (n % 8)
+  irq :=
+    -- Read once, because a vector looks at up to 32 interrupts.
+    let words := (Array.range 13).map word
+    fun _ n =>
+    let bit := fun w => words.getD w 0 >>> .ofNat (n % 32) &&& 1 == 1
+    let byte := fun w => (words.getD (w + n % 32 / 8) 0 >>> .ofNat (8 * (n % 8)) &&& 0xff).toNat
     { enabled := bit 0, latch := bit 1, line := bit 2, active := bit 3, edge := bit 4
       priority := byte 5
       targets := if n < 32 then 0 else byte 9
