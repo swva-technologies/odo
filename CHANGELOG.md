@@ -3,6 +3,19 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.22 — Granted blocks are disjoint untypeds (WS-MM MM2.6)
+
+- `Odo.System.Grant`: `grantedUntypeds_disjoint` joins Cada's theorem that live
+  blocks share no byte to seLe4n's record of an untyped region.  After any calls by
+  any domains, untypeds that cover two granted blocks have disjoint regions, in the
+  form of the kernel's own `untypedRegionsDisjoint`.
+- `runningUntypeds_disjoint` and `treeUntypeds_disjoint` say the same of the blocks
+  in the memory of Cada's compiled trees.
+- That a running kernel's untypeds cover the granted blocks is a premise until the
+  boot plan proves it (MM3.4).
+- The memory plan records that MM2.5, the demand of a VM, needs the kernel's vCPU
+  and stage-2 objects, which the pinned seLe4n does not have.
+
 ## v0.1.21 — Memory grants, specified and proved (WS-MM MM2.2 to MM2.4)
 
 - `Odo.Spec.Grant`: which domain owns which physical block.  Each domain's reserve

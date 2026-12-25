@@ -848,3 +848,47 @@ example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {r 
   Refinement.Grant.tree_runs h reqs hr memory hstart hconfig
 
 end Grants
+
+/-! ## Grants in the kernel's terms -/
+
+section GrantedUntypeds
+open Odo.Spec.Grant Odo.System
+open Cada.Core.BlockTree (Call Roots configIn)
+open SeLe4n.Model (UntypedObject)
+
+variable {domains : List Allotment} {s : State}
+
+example (u : UntypedObject) (b : Cada.Block) : Covers u b ↔
+    u.regionBase.val = b.offset ∧ u.regionSize = 2 ^ b.order :=
+  ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
+
+-- Untypeds that cover two granted blocks have disjoint regions, whoever holds them.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d e i j : Nat} {a b : Grant}
+    (ha : (held (run s reqs) d)[i]? = some a) (hb : (held (run s reqs) e)[j]? = some b)
+    (hne : d ≠ e ∨ i ≠ j) {u v : UntypedObject} (hu : Covers u a.block) (hv : Covers v b.block) :
+    u.regionBase.val + u.regionSize ≤ v.regionBase.val ∨
+      v.regionBase.val + v.regionSize ≤ u.regionBase.val :=
+  grantedUntypeds_disjoint h reqs ha hb hne hu hv
+
+-- So have those that cover blocks of one compiled tree, or of two domains' trees.
+example {words smallest count : UInt64} {memory : Roots words} {calls : List Call}
+    {tree : Cada.Core.BlockTree.BlockTree} (h : Running smallest count memory calls tree)
+    {i j : Nat} {a b : Cada.Block} (ha : tree.state.live[i]? = some a)
+    (hb : tree.state.live[j]? = some b) (hne : i ≠ j) {u v : UntypedObject} (hu : Covers u a)
+    (hv : Covers v b) : u.regionBase.val + u.regionSize ≤ v.regionBase.val ∨
+      v.regionBase.val + v.regionSize ≤ u.regionBase.val :=
+  treeUntypeds_disjoint h ha hb hne hu hv
+example (h : start domains = .ok s) {d e : Nat} (hne : d ≠ e) {x y : Allotment}
+    (hx : domains[d]? = some x) (hy : domains[e]? = some y)
+    {words₁ smallest₁ count₁ : UInt64} {memory₁ : Roots words₁} {calls₁ : List Call}
+    {tree₁ : Cada.Core.BlockTree.BlockTree} (h₁ : Running smallest₁ count₁ memory₁ calls₁ tree₁)
+    (c₁ : configIn memory₁.mem smallest₁ count₁ = x.memory)
+    {words₂ smallest₂ count₂ : UInt64} {memory₂ : Roots words₂} {calls₂ : List Call}
+    {tree₂ : Cada.Core.BlockTree.BlockTree} (h₂ : Running smallest₂ count₂ memory₂ calls₂ tree₂)
+    (c₂ : configIn memory₂.mem smallest₂ count₂ = y.memory) {a b : Cada.Block}
+    (ha : a ∈ tree₁.state.live) (hb : b ∈ tree₂.state.live) {u v : UntypedObject}
+    (hu : Covers u a) (hv : Covers v b) : u.regionBase.val + u.regionSize ≤ v.regionBase.val ∨
+      v.regionBase.val + v.regionSize ≤ u.regionBase.val :=
+  runningUntypeds_disjoint h hne hx hy h₁ c₁ h₂ c₂ ha hb hu hv
+
+end GrantedUntypeds

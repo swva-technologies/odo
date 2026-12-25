@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.21`
+**Version:** `0.1.22`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -54,7 +54,7 @@ subvert its own monitor into misusing the authority it holds.
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
 | Messages between Odo's programs | `odo-core-message` | `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message`, `Odo.System.Delivery` | proved and linked |
 | Manifest validator | `odo-core-manifest`; written by `scripts/make_manifest.py` | `Odo.Spec.Manifest`, `Odo.Core.Manifest`, `Odo.Refinement.Manifest`, `Odo.System.Manifest` | proved and linked |
-| Memory grants | — | `Odo.Spec.Grant`, `Odo.Spec.GrantSafety`, `Odo.Spec.GrantReturn`, `Odo.Refinement.Grant` | specified and proved, over Cada's block tree; no code yet |
+| Memory grants | — | `Odo.Spec.Grant`, `Odo.Spec.GrantSafety`, `Odo.Spec.GrantReturn`, `Odo.Refinement.Grant`, `Odo.System.Grant` | specified and proved, over Cada's block tree; no code yet |
 | SHA-256 | `odo-core-sha256` | `Odo.Spec.Sha256`, `Odo.Core.Sha256`, `Odo.Refinement.Sha256` | proved and linked |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
@@ -264,6 +264,13 @@ blocks already granted, a refusal is not proved to be necessary.
 
 **The code.**  `tree_runs` proves that calls of Cada's compiled block tree can bring
 it to every memory state a reserve reaches.  No Odo program holds reserves yet.
+
+**In the kernel's terms.**  `grantedUntypeds_disjoint` applies Cada's theorem and
+concludes in the form of seLe4n's own `untypedRegionsDisjoint`: kernel untypeds that
+cover two granted blocks have disjoint regions, after any calls.
+`runningUntypeds_disjoint` says the same of the blocks in the memory of two domains'
+compiled trees.  That the kernel's untypeds cover the granted blocks is a premise
+(`Covers`), which the boot plan has to show (MM3.4).
 
 ## 8. Assurance
 

@@ -202,7 +202,7 @@ Columns and sizes are the WS-VM plan's.
 | MM2.2 | `Odo.Spec.Grant`: reserves, demands as vectors, and the plan, commit and abort steps over a block tree per reserve | MM2.1 | total; every refusal is named | M |
 | MM2.3 | Safety: grants are disjoint across domains; bytes, ids and slots are conserved; a step's result depends only on its own reserve; an aborted step changes nothing | MM2.2 | `grants_disjoint`, `reserve_conserved`, `grantResult_local`, `abort_unchanged` | M |
 | MM2.4 | Return: a block is granted again only after its revoke and reset committed, and returning everything restores the reserve | MM2.3 | `regrant_after_reset`, `returnAll_restores` | M |
-| MM2.5 | The demand of a VM: frames, tables, objects and slots from its manifest row, in `Odo.System` against seLe4n's own constants | MM2.2 | `vmDemand_covers`: no kernel call in the VM's plan is refused for want of memory, ids or slots | M |
+| MM2.5 | The demand of a VM: frames, tables, objects and slots from its manifest row, in `Odo.System` against seLe4n's own constants | MM2.2, and seLe4n's vCPU and stage-2 objects (WS-VZ), whose sizes are part of the demand | `vmDemand_covers`: no kernel call in the VM's plan is refused for want of memory, ids or slots | M |
 | MM2.6 | The two libraries in one proof (D21): a theorem in `Odo.System` that takes a grant state reached by any run of the block tree and concludes that the seLe4n untypeds at two domains' blocks have disjoint regions, in seLe4n's own terms | MM2.4, Y7 | `grantedUntypeds_disjoint`; its proof applies Cada's theorem and mentions no Odo copy of the block tree | M |
 
 ### MM3 — Grants at boot
