@@ -120,7 +120,7 @@ structure State where
   /-- `InterruptStatus`: bit 0, a buffer was used; bit 1, the configuration
   changed. -/
   interrupt : Nat
-  /-- `ConfigGeneration`. -/
+  /-- `ConfigGeneration`, a 32-bit number that wraps. -/
   generation : Nat
   deriving DecidableEq, Repr
 
@@ -182,15 +182,22 @@ def writeStatus (d : Device) (s : State) (value : Nat) : State × Effect :=
 
 /-! ## Queues -/
 
+/-- A queue's three areas: the address, alignment and length of its descriptor table,
+its available ring and its used ring. -/
+def Queue.areas (q : Queue) : List (Nat × Nat × Nat) :=
+  [(q.descriptors, 16, 16 * q.size), (q.available, 2, 6 + 2 * q.size),
+    (q.used, 4, 6 + 8 * q.size)]
+
+/-- Whether an aligned area lies in RAM. -/
+def inRam (m : Map) : Nat × Nat × Nat → Bool
+  | (base, align, length) => base % align == 0 && decide (base < wordLimit) &&
+      (resolveRam m ⟨UInt64.ofNat base⟩ length).toOption.isSome
+
 /-- Whether the device can use a queue: its size is a power of two within the
 limit, and its three areas are aligned and in RAM. -/
 def Queue.valid (m : Map) (limit : Nat) (q : Queue) : Bool :=
-  let inRam (base align length : Nat) : Bool :=
-    base % align == 0 && decide (base < wordLimit) &&
-      (resolveRam m ⟨UInt64.ofNat base⟩ length).toOption.isSome
   decide (0 < q.size) && decide (q.size ≤ limit) && q.size &&& (q.size - 1) == 0 &&
-    inRam q.descriptors 16 (16 * q.size) && inRam q.available 2 (6 + 2 * q.size) &&
-    inRam q.used 4 (6 + 8 * q.size)
+    q.areas.all (inRam m)
 
 /-- Changes the selected queue, which must exist, be off, and be offered between
 the agreement of features and the start. -/
@@ -278,7 +285,7 @@ def State.usedBuffer (s : State) : State := { s with interrupt := s.interrupt ||
 
 /-- The device's configuration changed. -/
 def State.configurationChanged (s : State) : State :=
-  { s with interrupt := s.interrupt ||| 2, generation := s.generation + 1 }
+  { s with interrupt := s.interrupt ||| 2, generation := (s.generation + 1) % 2 ^ 32 }
 
 /-- The device cannot go on.  A running driver is told by an interrupt. -/
 def State.broken (s : State) : State :=

@@ -2,7 +2,8 @@
 //! Replays the vectors that go through a core's whole Rust face: the core, and
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
-//! `WholeDeviceTreeVectors`, `WholeDistributorVectors` and `WholeTimerVectors`).
+//! `WholeDeviceTreeVectors`, `WholeDistributorVectors`, `WholeTimerVectors` and
+//! `WholeVirtioTransportVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -17,6 +18,7 @@ use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
 use odo_core_system_register::TimerRegister;
 use odo_core_timer::Timer;
+use odo_core_virtio_transport::{Device, Effect, Transport};
 use odo_types::{Ipa, Untrusted, VcpuId};
 
 use crate::replay::Failure;
@@ -31,7 +33,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 7] = [
+pub(crate) const FACES: [Face; 8] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -59,6 +61,10 @@ pub(crate) const FACES: [Face; 7] = [
     Face {
         name: "whole timer runs",
         replay: timers,
+    },
+    Face {
+        name: "whole virtio transport runs",
+        replay: transports,
     },
 ];
 
@@ -88,6 +94,17 @@ impl Numbers<'_> {
     /// The next one, as a processor.
     fn processor(&mut self) -> Option<VcpuId> {
         u32::try_from(self.next()?).ok().map(VcpuId::new)
+    }
+
+    /// The next one, as the width of an access in bytes.
+    fn width(&mut self) -> Option<Width> {
+        match self.next()? {
+            1 => Some(Width::Byte),
+            2 => Some(Width::Half),
+            4 => Some(Width::Word),
+            8 => Some(Width::Double),
+            _ => None,
+        }
     }
 
     /// Fills the start of `memory` with the words the line gives, and gives the
@@ -347,13 +364,7 @@ fn distributors() -> Result<usize, Failure> {
         let cpu = line.processor()?;
         if kind == 1 || kind == 2 {
             let offset = Untrusted::new(line.next()?);
-            let width = match line.next()? {
-                1 => Width::Byte,
-                2 => Width::Half,
-                4 => Width::Word,
-                8 => Width::Double,
-                _ => return None,
-            };
+            let width = line.width()?;
             let value = line.next()?;
             return Some(if kind == 1 {
                 guest.read(cpu, offset, width) == Ok(value)
@@ -432,6 +443,84 @@ fn timers() -> Result<usize, Failure> {
                         && timer.line(system) == up
                         && timer.delay(system) == delay,
                 );
+            }
+            _ => return None,
+        }
+        Some(true)
+    })
+}
+
+/// Follows each driver's use of a device's registers.
+fn transports() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholevirtiotransport.vectors"));
+    let new = |id, vendor, offered, required, limits| {
+        Transport::<3>::new(Device {
+            id,
+            vendor,
+            offered,
+            required,
+            limits,
+        })
+    };
+    let mut map = MemoryMap::<1>::new();
+    let mut device = new(0, 0, 0, 0, [0; 3]);
+    each(VECTORS, 39492, |line| {
+        match line.next()? {
+            0 => {
+                let [base, size] = line.take()?;
+                map = MemoryMap::new();
+                map.add(Use::Ram, Ipa::new(base), size).ok()?;
+                let mut short = || u32::try_from(line.next()?).ok();
+                let (id, vendor) = (short()?, short()?);
+                let [offered, required] = line.take()?;
+                let mut limits = [0; 3];
+                for limit in &mut limits {
+                    *limit = u32::try_from(line.next()?).ok()?;
+                }
+                device = new(id, vendor, offered, required, limits);
+            }
+            1 => {
+                let offset = Untrusted::new(line.next()?);
+                let width = line.width()?;
+                let value = Untrusted::new(line.next()?);
+                let effect = device.write(&map, offset, width, value);
+                let expected = match line.next()? {
+                    0 => Effect::None,
+                    1 => Effect::Reset,
+                    2 => Effect::Start,
+                    3 => Effect::Notify(line.size()?),
+                    _ => return None,
+                };
+                return Some(effect == expected);
+            }
+            2 => {
+                let offset = Untrusted::new(line.next()?);
+                let width = line.width()?;
+                return Some(device.read(offset, width) == line.next()?);
+            }
+            3 => match line.next()? {
+                0 => device.used_buffer(),
+                1 => device.configuration_changed(),
+                2 => device.broken(),
+                _ => return None,
+            },
+            4 => {
+                let [up, features] = line.take()?;
+                let mut agrees = (u64::from(device.line()), device.features()) == (up, features);
+                for index in 0..3 {
+                    let enabled = line.next()? == 1;
+                    let queue = device.queue(index);
+                    agrees &= queue.is_some() == enabled;
+                    if enabled {
+                        let expected: [u64; 4] = line.take()?;
+                        agrees &= queue.is_some_and(|q| {
+                            let areas = [q.descriptors, q.available, q.used].map(Ipa::raw);
+                            let [table, available, used] = areas;
+                            [q.size.into(), table, available, used] == expected
+                        });
+                    }
+                }
+                return Some(agrees);
             }
             _ => return None,
         }

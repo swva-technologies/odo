@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.28 — A virtio device's registers (WS-VM VM15.1)
+
+- `Odo.Core.VirtioTransport` and `odo-core-virtio-transport`: the window of registers
+  through which a guest's driver finds a device, agrees features with it and gives it
+  queues.
+- `Odo.Refinement.VirtioTransport`: `transport_eq_spec` proves every effect, register
+  and queue to be the specification's after any run of a driver's writes and the
+  device's own events.  `enabled_is_valid`: a queue the core calls enabled has a size
+  within its limit and lies in the guest's RAM.
+- 79,135 word vectors and 39,492 lines of whole runs are replayed on the host and on
+  the target, where a read costs at most 36 instructions.
+- `Odo.Spec.VirtioTransport`: the configuration's generation is the 32-bit number its
+  register shows, and a queue's three areas have a name, `Queue.areas`.
+
 ## v0.1.27 — Which interrupt a processor is offered, and its physical timer (WS-VM VM13.2, VM13.4)
 
 - `Odo.Core.Distributor` and `odo-core-distributor` choose the interrupt a processor

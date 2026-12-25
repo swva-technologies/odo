@@ -388,6 +388,27 @@ example {m : Spec.MemoryMap.Map} {d : Spec.VirtioTransport.Device} {s : Spec.Vir
     s.phase = .live ∧ ∃ q, s.queues[i]? = some q ∧ q.ready = true :=
   Spec.VirtioTransport.notify_only_live h
 
+-- After any run, the linked transport is the specification's, and a queue it calls
+-- enabled is one the device can use.
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (Refinement.MemoryMap.mapOf table)) (hcap : table.length < 65536)
+    (f : Refinement.VirtioTransport.Fixed) (events : List Refinement.VirtioTransport.Event) :
+    let w := (Refinement.VirtioTransport.Words.new f).run table f events
+    let s := Refinement.VirtioTransport.specRun table f (.reset f.device 0) events
+    w.2 = s.2 ∧ (∀ offset width, (w.1.read f offset width).toNat =
+        Spec.VirtioTransport.read f.device s.1 offset.toNat width) ∧
+      w.1.line = s.1.line ∧ w.1 = Refinement.VirtioTransport.wordsOf s.1 :=
+  Refinement.VirtioTransport.transport_eq_spec o hcap f events
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (Refinement.MemoryMap.mapOf table)) (hcap : table.length < 65536)
+    (f : Refinement.VirtioTransport.Fixed) (events : List Refinement.VirtioTransport.Event)
+    {i : Nat} {w : Refinement.VirtioTransport.Slot}
+    (hw : ((Refinement.VirtioTransport.Words.new f).run table f events).1.queues[i]? = some w)
+    (hr : 0x100000000 ≤ w.shape) :
+    ∃ q limit, w = Refinement.VirtioTransport.slotOf q ∧ f.limits[i]? = some limit ∧
+      q.valid (Refinement.MemoryMap.mapOf table) limit.toNat = true :=
+  Refinement.VirtioTransport.enabled_is_valid o hcap f events hw hr
+
 -- An accepted descriptor chain is in bounds, acyclic and no longer than the
 -- queue, whatever each read of guest memory returned.
 example {m : Spec.MemoryMap.Map} (wf : Spec.MemoryMap.WellFormed m) {size : Nat}

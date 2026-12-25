@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.27`
+**Version:** `0.1.28`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -49,7 +49,8 @@ subvert its own monitor into misusing the authority it holds.
 | Interrupt delivery (GICv2) | `odo-core-distributor` | `Odo.Spec.Delivery`, `Odo.Core.Distributor`, `Odo.Refinement.Delivery` | proved, linked and measured |
 | Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
-| Virtio: transport, split queue, device formats | — | `Odo.Spec.VirtioTransport`, `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
+| Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
+| Virtio: split queue, device formats | — | `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
@@ -215,7 +216,12 @@ every value the hardware may hold.
 
 **Virtio.**  `Odo.Spec.VirtioTransport` is the modern virtio-mmio register
 window: a driver brings a device up one step at a time, and a queue is enabled
-only if its three areas are in RAM.  `Odo.Spec.Virtqueue` walks a descriptor
+only if its three areas are in RAM.  The core keeps a device in four words and four for
+each queue, and asks the guest's memory map about each area.  `transport_eq_spec` states
+that after any run of a driver's writes and the device's own events, every effect, every
+register, the interrupt line and every queue are the specification's, and
+`enabled_is_valid` that a queue the core calls enabled is one the device can use.  A read
+takes at most 36 instructions.  `Odo.Spec.Virtqueue` walks a descriptor
 chain over memory the guest may rewrite between any two reads.
 `Odo.Spec.VirtioDevice` gives the configuration spaces and request headers of
 the console, block, network, entropy and socket devices.
