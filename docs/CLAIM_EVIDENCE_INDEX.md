@@ -12,6 +12,7 @@ fails if one is renamed, removed or weakened.
 | No `Odo` module escapes the audits | same audit: every file under `Odo/` must be one it loaded |
 | Each gate fails when what it checks is broken | `scripts/test_gates.py` (Tier 2): one or more planted violations per gate, each with its expected diagnostic |
 | No third-party code in Rust or Lean | `scripts/check_dependency_policy.py` over `cargo metadata --locked` and `lake-manifest.json` (Tier 0, pre-commit) |
+| Of Cada, Odo can use only the three proved allocator cores and the library `Cada`, at one reviewed commit | same script, over both lock files; `tests/ModuleAudit.lean`, over what each module imports (Tier 1, pre-commit).  Nothing in Odo uses them yet |
 | A Rust crate that uses seLe4n uses the commit Lean does | same script: one seLe4n commit across Cargo and Lake; `odo-rt` is the first Rust crate that uses it |
 | `unsafe` only in a core's linked declaration, the bare-metal test program, and the runtime's entry and shared-memory modules | `scripts/check_unsafe_census.py`, from what the compiler reports with its lint forced on (Tier 1); code that another crate's macro expands to is not reported, and only `odo-rt` exports one; clippy `-D warnings` (Tier 1, Tier 3) |
 | Memory another domain can write is accessed in one module, one volatile word at a time, and what is read is untrusted | `odo_rt::shared`; same census, over the volatile functions named in `rust/clippy.toml` |

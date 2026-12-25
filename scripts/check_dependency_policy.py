@@ -10,11 +10,15 @@ Odo links no third-party code.  This gate asks Cargo itself
 (`cargo metadata`, the real tool, not a TOML scan) for the fully resolved
 dependency graph of every target and platform, and fails unless every package is either
 
-* an in-tree workspace crate (no `source`), or
+* an in-tree workspace crate (no `source`),
 * one of seLe4n's userspace crates, fetched from the seLe4n repository at
-  an exact commit.
+  an exact commit, or
+* one of Cada's proved allocator cores (decision D19), fetched from the Cada
+  repository at CADA_COMMIT.
 
-A package it cannot classify is refused (fail closed).
+A package it cannot classify is refused (fail closed).  What each package
+declares is held to the same list, because Cargo leaves out of the graph a
+dependency of a feature that is off, and one that has no library.
 
 It also keeps `odo-untrusted`, whose `open` takes the content out of an
 `Untrusted` value, to the crates allowed to call it: `odo-types`, which
@@ -22,9 +26,11 @@ re-exports the type alone, and the Rust face of each proved core.  A new
 core's face is added to OPENERS.
 
 The Lean side gets the same treatment from `lake-manifest.json` (Lake's own
-resolved lock file, read as JSON): seLe4n must be the only Lake package, and
-it must be pinned to the same commit as the Rust crates, so the Rust and Lean
-views of the kernel are always one kernel.
+resolved lock file, read as JSON): the only Lake packages are seLe4n, which must
+be there, and Cada, which may be.  Each is required by Odo itself and pinned to
+the commit its Rust crates are, so the Rust and Lean views of the kernel are
+always one kernel, and the allocator Odo proves things about is the one it links.
+`tests/ModuleAudit.lean` holds what Odo's modules may import from them.
 """
 
 import json
@@ -36,11 +42,18 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUST_DIR = ROOT / "rust"
 LAKE_MANIFEST = ROOT / "lake-manifest.json"
-SELE4N_URL = "https://github.com/hatter6822/seLe4n"
-SELE4N_SOURCE = re.compile(
-    r"^git\+https://github\.com/hatter6822/seLe4n\?rev=([0-9a-f]{40})#([0-9a-f]{40})$"
-)
-SELE4N_CRATES = {"sele4n-types", "sele4n-abi", "sele4n-sys"}
+# The commit of Cada that was reviewed.  Moving to another one changes this line,
+# `lakefile.toml` and `rust/Cargo.toml` together.
+CADA_COMMIT = "fc3292a37e9702e712d22cbf645c7cafe82c7add"
+# Lake package name -> (repository, the crates Odo may use, the one commit
+# allowed, or None where every use must only agree).
+FIRST_PARTY = {
+    "seLe4n": ("https://github.com/hatter6822/seLe4n",
+               {"sele4n-types", "sele4n-abi", "sele4n-sys"}, None),
+    "Cada": ("https://github.com/swva-technologies/cada",
+             {"cada-pool", "cada-tree", "cada-heap"}, CADA_COMMIT),
+}
+GIT_SOURCE = re.compile(r"git\+([^?#]+)\?rev=([0-9a-f]{40})(?:#([0-9a-f]{40}))?")
 OPENERS = {
     "odo-types", "odo-core-decode", "odo-core-distributor", "odo-core-exception",
     "odo-core-memory-map", "odo-core-message", "odo-core-power", "odo-core-system-register",
@@ -57,19 +70,37 @@ def cargo_metadata() -> str:
     ).stdout
 
 
+def owner(name: str, source: str) -> tuple[str, str, str] | None:
+    """The project a fetched crate belongs to, the commit asked for and the one
+    resolved ("" in a declaration), or None if the crate is not one Odo may use."""
+    m = GIT_SOURCE.fullmatch(source)
+    for project, (url, crates, _) in FIRST_PARTY.items():
+        if m and m.group(1) == url and name in crates:
+            return project, m.group(2), m.group(3) or ""
+    return None
+
+
 def main() -> int:
     if sys.argv[1:] and (len(sys.argv) != 3 or sys.argv[1] != "--metadata"):
         print(__doc__, file=sys.stderr)
         return 2
     meta = json.loads(pathlib.Path(sys.argv[2]).read_text() if sys.argv[1:] else cargo_metadata())
     members = set(meta["workspace_members"])
-    revs = set()
+    revs = {project: set() for project in FIRST_PARTY}
     errors = []
     packages = meta["packages"]
     if not packages:
         errors.append("cargo metadata resolved no packages")
     for pkg in packages:
         name, source = pkg["name"], pkg["source"]
+        for d in pkg["dependencies"]:
+            if d["source"] is None:
+                continue
+            declared = owner(d["name"], d["source"])
+            if declared is None:
+                errors.append(f"{name}: declares a third-party dependency, {d['name']}")
+            else:
+                revs[declared[0]].add(declared[1])
         if source is None:
             if name not in OPENERS and any(
                 d["name"] == "odo-untrusted" for d in pkg["dependencies"]
@@ -78,36 +109,46 @@ def main() -> int:
             if pkg["id"] not in members:
                 errors.append(f"{name}: path dependency outside the workspace")
             continue
-        m = SELE4N_SOURCE.match(source)
-        if m is None or name not in SELE4N_CRATES:
+        found = owner(name, source)
+        if found is None:
             errors.append(f"{name}: third-party dependency from {source}")
             continue
-        if m.group(1) != m.group(2):
+        project, asked, resolved = found
+        if asked != resolved:
             errors.append(f"{name}: not pinned to an exact commit ({source})")
-        revs.add(m.group(2))
+        revs[project].add(resolved)
     lake = json.loads(LAKE_MANIFEST.read_text())
     lake_pkgs = lake.get("packages", [])
     for pkg in lake_pkgs:
-        if pkg.get("name") != "seLe4n" or pkg.get("type") != "git" or pkg.get("url") != SELE4N_URL:
-            errors.append(f"Lake package {pkg.get('name')!r}: not the seLe4n repository")
+        project = pkg.get("name")
+        if (project not in FIRST_PARTY or pkg.get("type") != "git"
+                or pkg.get("url") != FIRST_PARTY[project][0]):
+            errors.append(f"Lake package {project!r}: third-party, from {pkg.get('url')}")
             continue
-        if not re.fullmatch(r"[0-9a-f]{40}", pkg.get("inputRev") or "") or pkg.get(
-            "inputRev"
-        ) != pkg.get("rev"):
-            errors.append("Lake seLe4n: `rev` in lakefile.toml is not an exact commit")
-        revs.add(pkg.get("rev"))
+        if pkg.get("inherited") is not False:
+            errors.append(f"Lake package {project!r}: brought in by another package")
+        rev = pkg.get("rev") or ""
+        if not re.fullmatch(r"[0-9a-f]{40}", rev) or pkg.get("inputRev") != rev:
+            errors.append(f"Lake {project}: `rev` in lakefile.toml is not an exact commit")
+        revs[project].add(rev)
     if not any(p.get("name") == "seLe4n" for p in lake_pkgs):
         errors.append("lake-manifest.json resolves no seLe4n package")
-    if len(revs) != 1:
-        errors.append(f"seLe4n pinned to {len(revs)} commits across Cargo and Lake: {sorted(revs)}")
+    for project, (_, _, commit) in FIRST_PARTY.items():
+        if len(revs[project]) > 1:
+            errors.append(f"{project} pinned to {len(revs[project])} commits across Cargo "
+                          f"and Lake: {sorted(revs[project])}")
+        if commit and not revs[project] <= {commit}:
+            errors.append(f"{project} is not at the one commit allowed, {commit}: "
+                          f"{sorted(revs[project])}")
     if errors:
         print("dependency policy violated:", file=sys.stderr)
         for e in errors:
             print(f"  - {e}", file=sys.stderr)
         return 1
+    pins = ", ".join(f"{project} at {rev}" for project in revs for rev in revs[project])
     print(
         f"dependency policy: {len(packages)} Cargo and {len(lake_pkgs)} Lake packages, "
-        f"none third-party; seLe4n pinned at {next(iter(revs))}"
+        f"none third-party; {pins}"
     )
     return 0
 

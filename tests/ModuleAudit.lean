@@ -23,6 +23,9 @@ the compiled modules:
   `System`: a module imports only its own layer or a lower one, so a
   specification cannot be written in terms of the code it specifies.  A
   module in no known layer is refused.
+* **Libraries.**  A module imports only Odo, Lean's `Init` and `Std`, Cada's
+  proved allocators (the library `Cada`, not the others in its package) and
+  seLe4n.
 * **Coverage.**  Every file under `Odo/` is a module this audit loaded.  An
   unimported module would otherwise escape this audit and the axiom audit.
 
@@ -43,6 +46,9 @@ def moduleLayer? : Name → Option Nat
     | `Odo :: `Refinement :: _ => some 3
     | `Odo :: `System :: _ => some 5
     | _ => none
+
+/-- The libraries an `Odo` module may import, by the root of a module's name. -/
+def allowedLibraries : List Name := [`Odo, `Init, `Std, `Cada, `SeLe4n]
 
 /-- The module a source path names (`Odo/Spec/X.lean` is `Odo.Spec.X`). -/
 def moduleOfPath (path : System.FilePath) : Name :=
@@ -69,6 +75,8 @@ run_cmd do
     if reachesKernel.contains name && !(`Odo.System).isPrefixOf name then
       violations := violations.push s!"{name}: reaches seLe4n outside Odo.System"
     for imp in imports do
+      unless allowedLibraries.contains imp.getRoot do
+        violations := violations.push s!"{name}: imports {imp}, of a library Odo may not use"
       if imp.getRoot == `Odo then
         match moduleLayer? imp with
         | some l =>
