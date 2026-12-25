@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.20 — Cada's theorems are pinned (WS-MM MM2.1)
+
+- `lakefile.toml` requires Cada at the commit the dependency gate names, and the
+  gate now fails if it is missing.
+- `tests/TheoremSurface.lean` restates the 42 theorems Odo cites of Cada's block
+  tree, slot pool and region heap, about their specifications and about the code
+  that runs.  A commit of Cada that weakens one fails Odo's build, which a planted
+  weakening shows.
+- `tests/AxiomAudit.lean` covers Cada's library as well as Odo's: 5,898 of its
+  declarations rest on Lean's three standard axioms and no other.  It now visits
+  each constant once, so the longer audit takes three seconds.
+- The pre-commit hook works in a Git worktree: Git's variables for the hook no longer
+  reach the Git calls Lake makes in a dependency's checkout.
+
 ## v0.1.19 — The memory plan names Cada
 
 - The plans and decisions say Cada where they said Topomalloc, and the memory plan

@@ -8,6 +8,7 @@
 -/
 
 import Lean
+import Cada
 import Odo
 import Odo.System
 
@@ -15,7 +16,7 @@ import Odo.System
 # Axiom audit
 
 Building this module runs the audit: for every declaration in an `Odo.*`
-module it asks Lean's own `collectAxioms` which axioms the declaration
+module, and in Cada's library, it asks Lean's own `CollectAxioms` which axioms the declaration
 depends on, and fails the build unless every one is among Lean's three
 standard axioms.  That covers `sorry` (`sorryAx`), a stray `axiom`
 declaration, and `native_decide` (`Lean.ofReduceBool`, which would add the
@@ -25,25 +26,36 @@ source text, so no comment or docstring can affect it.
 
 open Lean Elab Command
 
-/-- The axioms an Odo proof may rest on. -/
+/-- The libraries audited: Odo's, and Cada's proved allocators. -/
+def auditedLibraries : List Name := [`Odo, `Cada]
+
+/-- The axioms an audited proof may rest on. -/
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
 run_cmd do
   let env ← getEnv
   let mut violations : Array String := #[]
-  let mut audited := 0
+  let mut audited : NameMap Nat := {}
+  -- Kept from one declaration to the next, so each constant is visited once.  An
+  -- axiom is reported for the first declaration found to rest on it.
+  let mut reached : CollectAxioms.State := {}
   for i in [0:env.header.moduleNames.size] do
     let modName := env.header.moduleNames[i]!
-    unless modName.getRoot == `Odo do continue
+    let library := modName.getRoot
+    unless auditedLibraries.contains library do continue
     for decl in env.header.moduleData[i]!.constNames do
-      audited := audited + 1
+      audited := audited.insert library (audited.getD library 0 + 1)
       if let some (.axiomInfo _) := env.find? decl then
         violations := violations.push s!"{decl} is an axiom declaration"
-      for ax in ← collectAxioms decl do
+      let before := reached.axioms.size
+      reached := ((CollectAxioms.collect decl).run env).run reached |>.2
+      for ax in reached.axioms[before:] do
         unless allowedAxioms.contains ax do
           violations := violations.push s!"{decl} depends on {ax}"
-  if audited = 0 then
-    throwError "axiom audit found no Odo declarations: the audit read nothing"
+  for library in auditedLibraries do
+    unless audited.contains library do
+      throwError "axiom audit found no {library} declarations: the audit read nothing"
   unless violations.isEmpty do
     throwError m!"axiom audit failed:\n{"\n".intercalate violations.toList}"
-  logInfo m!"axiom audit: {audited} Odo declarations, only standard axioms"
+  let counts := auditedLibraries.map fun library => s!"{audited.getD library 0} {library}"
+  logInfo m!"axiom audit: {" and ".intercalate counts} declarations, only standard axioms"
