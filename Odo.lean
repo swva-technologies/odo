@@ -48,6 +48,7 @@ import Odo.Core.Sha256
 import Odo.Core.SystemRegister
 import Odo.Core.Timer
 import Odo.Core.VirtioTransport
+import Odo.Core.Virtqueue
 import Odo.Refinement.Bundle
 import Odo.Refinement.Decode
 import Odo.Refinement.Elf
@@ -66,6 +67,7 @@ import Odo.Refinement.Sha256
 import Odo.Refinement.SystemRegister
 import Odo.Refinement.Timer
 import Odo.Refinement.VirtioTransport
+import Odo.Refinement.Virtqueue
 
 /-!
 # Odo

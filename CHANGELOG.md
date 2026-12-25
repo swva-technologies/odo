@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.29 — Buffers from a virtio queue (WS-VM VM15.2, VM15.8)
+
+- `Odo.Core.Virtqueue` and `odo-core-virtqueue`: how a device takes chains of buffers
+  from a split queue and gives them back.  The guest can rewrite the queue at any moment,
+  so each word is read once and what was read is what is checked and used.
+- `Odo.Refinement.Virtqueue`: `take_eq_spec`, `walk_eq_spec` and `give_eq_spec` prove the
+  answers to be the specification's, whatever each read returned.  `walk_bounded`: a walk
+  reads no more descriptors than the queue has.
+- 17,351 word vectors and 4,004 lines of whole runs, whose memory answers every read
+  afresh, are replayed on the host and on the target.  Checking a descriptor costs 17
+  instructions.  A planted walker that reads a descriptor twice is caught.
+- `Odo.Spec.Virtqueue`: the rings (`take`, `give`), and a queue whose driver published
+  more chains than it holds is refused.
+
 ## v0.1.28 — A virtio device's registers (WS-VM VM15.1)
 
 - `Odo.Core.VirtioTransport` and `odo-core-virtio-transport`: the window of registers

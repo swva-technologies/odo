@@ -497,6 +497,15 @@ CASES = [
      edit("rust/odo-core-virtio-transport/src/lib.rs", "(1, available), (2, used)]",
           "(1, available), (1, used)]"),
      "whole virtio transport runs: Err(DiffersAt("),
+    ("rust", "a chain that names one descriptor twice", REPLAY,
+     edit("Odo/Core/Virtqueue.lean", "&&& 1 != 0 then 2 else 0", "&&& 1 != 0 then 0 else 0"),
+     "virtqueue: Err(DiffersAt("),
+    ("rust", "a descriptor read again after it was checked", REPLAY,
+     edit("rust/odo-core-virtqueue/src/lib.rs",
+          "let length = Untrusted::new(detail & 0xffff_ffff);",
+          "let [_, again] = rings.descriptor(position(entry)).map(open);\n"
+          "            let length = Untrusted::new(again & 0xffff_ffff);"),
+     "whole virtqueue runs: Err(DiffersAt("),
     ("rust", "a core's raw function called around its Rust face", SERVING,
      append(START, "\n/// Planted.\npub fn planted() -> u64 {\n"
             "    odo_core_message::linked::odo_core_message_detail(0)\n}\n"),

@@ -27,6 +27,7 @@ mod linked {
     include!(env!("ODO_CORE_SYSTEM_REGISTER_EXTERN"));
     include!(env!("ODO_CORE_TIMER_EXTERN"));
     include!(env!("ODO_CORE_VIRTIO_TRANSPORT_EXTERN"));
+    include!(env!("ODO_CORE_VIRTQUEUE_EXTERN"));
 }
 
 /// The words a vector gives, and zeros; a function ignores those it does not
@@ -50,7 +51,7 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 14] = [
+pub(crate) const CORES: [Core; 15] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
@@ -319,6 +320,24 @@ pub(crate) const CORES: [Core; 14] = [
         },
         // Reads a register that is not there, which every other one comes before.
         accepted: [0x100, 4, 15, 0, 0, 2, 0, 256, 0, 0, 0],
+    },
+    Core {
+        name: "virtqueue",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/virtqueue.vectors")),
+        fewest: 17351,
+        call: |function, [a, b, c, ..]| match function {
+            0 => Some(linked::odo_core_virtqueue_waiting(a, b, c)),
+            1 => Some(linked::odo_core_virtqueue_check(a, b)),
+            2 => Some(linked::odo_core_virtqueue_admit(a, b, c)),
+            3 => Some(linked::odo_core_virtqueue_mark(a, b)),
+            4 => Some(linked::odo_core_virtqueue_next(a)),
+            5 => Some(linked::odo_core_virtqueue_slot(a, b)),
+            6 => Some(linked::odo_core_virtqueue_advance(a)),
+            7 => Some(linked::odo_core_virtqueue_element(a, b)),
+            _ => None,
+        },
+        // A buffer to write, after another.
+        accepted: [0x7_0003_0000_1000, 0x2_0000_1000, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     },
 ];
 

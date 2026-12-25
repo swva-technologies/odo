@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.28`
+**Version:** `0.1.29`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -50,7 +50,8 @@ subvert its own monitor into misusing the authority it holds.
 | Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
-| Virtio: split queue, device formats | — | `Odo.Spec.Virtqueue`, `Odo.Spec.VirtioDevice` | specification |
+| Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
+| Virtio device formats | — | `Odo.Spec.VirtioDevice` | specification |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
@@ -68,8 +69,8 @@ written in Lean and linked into the Rust components: a specification
 specification (`Odo/Refinement/`) and a thin safe Rust face
 (`rust/odo-core-*`).
 
-The virtual GIC, virtqueues and device backends are planned as further proved
-cores; the schedule is the WS-VM plan in `docs/planning/`.
+The virtual GIC's list registers and the device backends are planned as further
+proved cores; the schedule is the WS-VM plan in `docs/planning/`.
 
 ## 3. Guest-physical memory map
 
@@ -221,8 +222,17 @@ each queue, and asks the guest's memory map about each area.  `transport_eq_spec
 that after any run of a driver's writes and the device's own events, every effect, every
 register, the interrupt line and every queue are the specification's, and
 `enabled_is_valid` that a queue the core calls enabled is one the device can use.  A read
-takes at most 36 instructions.  `Odo.Spec.Virtqueue` walks a descriptor
-chain over memory the guest may rewrite between any two reads.
+takes at most 36 instructions.
+
+`Odo.Spec.Virtqueue` walks a descriptor chain over memory the guest may rewrite between
+any two reads.  The core never reads that memory: the Rust face reads each word once and
+passes it in, so what is checked is what is used.  A walk keeps one bit for each entry it
+has met.  `walk_eq_spec` and `take_eq_spec` state that whatever each read returned, the
+chain taken or the reason it was refused is the specification's, and `walk_bounded` that a
+walk reads no more descriptors than the queue has.  Checking a descriptor takes 17
+instructions, besides the search for its buffer.  A chain keeps its head until it is given
+back, so a device cannot give one back twice.
+
 `Odo.Spec.VirtioDevice` gives the configuration spaces and request headers of
 the console, block, network, entropy and socket devices.
 

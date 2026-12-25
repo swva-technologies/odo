@@ -409,6 +409,30 @@ example {table : List Refinement.MemoryMap.Line}
       q.valid (Refinement.MemoryMap.mapOf table) limit.toNat = true :=
   Refinement.VirtioTransport.enabled_is_valid o hcap f events hw hr
 
+-- The linked walk of a virtqueue is the specification's whatever each read returned, reads
+-- no more descriptors than the queue has, and so takes only sound chains.
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (Refinement.MemoryMap.mapOf table)) (hcap : table.length < 65536)
+    {count : Nat} {size : UInt64} (hs : size.toNat ≤ 64 * count)
+    (words : Refinement.Virtqueue.Words) (head : UInt64) :
+    (Refinement.Virtqueue.walk table count size words head).1 =
+      Spec.Virtqueue.walk (Refinement.MemoryMap.mapOf table) size.toNat
+        (Refinement.Virtqueue.readsOf words) head.toNat :=
+  Refinement.Virtqueue.walk_eq_spec o hcap hs words head
+example (table : List Refinement.MemoryMap.Line) {count : Nat} {size : UInt64}
+    (hs : size.toNat ≤ 64 * count) (words : Refinement.Virtqueue.Words) (head : UInt64) :
+    (Refinement.Virtqueue.walk table count size words head).2 ≤ size.toNat :=
+  (Refinement.Virtqueue.walk_bounded table hs words head).1
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (Refinement.MemoryMap.mapOf table)) (hcap : table.length < 65536)
+    {count : Nat} {p : Spec.Virtqueue.Position} (hs : p.size < 2 ^ 16) (hc : p.size ≤ 64 * count)
+    (published : UInt16) (heads : Nat → UInt16) (words : Refinement.Virtqueue.Words) :
+    (Refinement.Virtqueue.deviceOf p).take table count published heads words =
+      (Spec.Virtqueue.take (Refinement.MemoryMap.mapOf table) p published heads
+        (Refinement.Virtqueue.readsOf words)).map
+          fun (chain, p) => (chain, Refinement.Virtqueue.deviceOf p) :=
+  Refinement.Virtqueue.take_eq_spec o hcap hs hc published heads words
+
 -- An accepted descriptor chain is in bounds, acyclic and no longer than the
 -- queue, whatever each read of guest memory returned.
 example {m : Spec.MemoryMap.Map} (wf : Spec.MemoryMap.WellFormed m) {size : Nat}

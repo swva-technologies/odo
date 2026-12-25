@@ -85,6 +85,8 @@ inductive Refusal where
   | outOfBounds
   /-- The buffers come to more than 2^32 bytes. -/
   | tooLong
+  /-- The driver published more chains than the queue holds. -/
+  | overrun
   deriving DecidableEq, Repr
 
 /-- The bytes in a chain. -/
@@ -139,6 +141,53 @@ def slot (size : Nat) (index : UInt16) : Nat := index.toNat % size
 /-- Whether to notify the other side, which asked to hear when index `event` is
 passed (`VIRTIO_F_EVENT_IDX`): the index moved from `old` to `new`. -/
 def crosses (event old new : UInt16) : Bool := decide (new - event - 1 < new - old)
+
+/-- How far a device has got in a queue of `size` entries. -/
+structure Position where
+  /-- The queue's size. -/
+  size : Nat
+  /-- How many chains it took, modulo 2^16. -/
+  taken : UInt16
+  /-- How many it gave back, modulo 2^16. -/
+  given : UInt16
+  deriving DecidableEq, Repr
+
+/-- A chain and the entry it starts at. -/
+structure Chain where
+  /-- The first entry, by which the driver knows the chain. -/
+  head : Nat
+  /-- Its buffers in order. -/
+  buffers : List Buffer
+  deriving DecidableEq, Repr
+
+/-- Takes the next chain, if one waits.  `published` is what the driver's index read
+as, and `heads` what each place of the available ring did; only one is read. -/
+def take (m : Map) (p : Position) (published : UInt16) (heads : Nat → UInt16) (reads : Reads) :
+    Except Refusal (Option Chain × Position) :=
+  match waiting p.size published p.taken with
+  | none => .error .overrun
+  | some 0 => .ok (none, p)
+  | some _ =>
+    let head := (heads (slot p.size p.taken)).toNat
+    match walk m p.size reads head with
+    | .error e => .error e
+    | .ok buffers => .ok (some ⟨head, buffers⟩, { p with taken := p.taken + 1 })
+
+/-- What giving a chain back writes to the used ring: first the element, then the
+index, which tells the driver that the element is there. -/
+structure Return where
+  /-- The place in the ring. -/
+  place : Nat
+  /-- The chain's first entry, and the number of bytes the device wrote above it. -/
+  element : Nat
+  /-- The index that covers it. -/
+  index : UInt16
+  deriving DecidableEq, Repr
+
+/-- Gives back the chain that started at `head`, after writing `written` bytes to it. -/
+def give (p : Position) (head : Nat) (written : UInt32) : Return × Position :=
+  (⟨slot p.size p.given, head + 2 ^ 32 * written.toNat, p.given + 1⟩,
+    { p with given := p.given + 1 })
 
 /-! ## What holds -/
 
@@ -272,6 +321,21 @@ theorem walkFrom_single_fetch {m : Map} {size : Nat} {reads reads' : Reads} :
       · refine walkFrom_single_fetch fuel _ _ fun k i hk hk' => h k i ?_ ?_ <;>
           simp only [List.length_cons] at hk hk' <;> omega
       · rfl
+
+/-- A chain that is taken starts at an entry of the table, and is what `walk` accepts. -/
+theorem take_walks {m : Map} {p p' : Position} {published : UInt16} {heads : Nat → UInt16}
+    {reads : Reads} {c : Chain} (h : take m p published heads reads = .ok (some c, p')) :
+    walk m p.size reads c.head = .ok c.buffers ∧ p' = { p with taken := p.taken + 1 } := by
+  unfold take at h
+  split at h
+  · cases h
+  · cases h
+  · simp only at h
+    split at h
+    · cases h
+    · rename_i hw
+      cases h
+      exact ⟨hw, rfl⟩
 
 /-- `crosses` is right: with `event` the `k`-th index from `old`, a move of
 fewer than 2^16 notifies exactly when it passes that index. -/
