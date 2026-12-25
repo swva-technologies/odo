@@ -92,6 +92,16 @@ def outside_crate(tree):
     relock(tree)
 
 
+def optional_dependency(tree):
+    """One that Cargo leaves out of the resolved graph: its feature is off."""
+    edit("rust/odo-types/Cargo.toml", "[dependencies]\n",
+         f'[dependencies]\ncada-image = {{ git = "{CADA}", rev = "{CADA_COMMIT}", '
+         "optional = true }\n")(tree)
+    metadata = ["cargo", "metadata", "--format-version", "1", "--no-deps"]
+    saved = subprocess.run(metadata, cwd=tree / "rust", check=True, capture_output=True, text=True)
+    (tree / "saved-metadata.json").write_text(saved.stdout)
+
+
 def shell_opens_untrusted(tree):
     edit(
         "rust/odo-core-image/Cargo.toml",
@@ -124,21 +134,48 @@ def extra_package(packages):
     packages.append({**packages[0], "name": "batteries", "url": "https://example.invalid/b"})
 
 
-def kernel_crate(rev):
-    """Saves the tree's `cargo metadata` with a seLe4n crate at `rev` added."""
+CADA = "https://github.com/swva-technologies/cada"
+CADA_COMMIT = "fc3292a37e9702e712d22cbf645c7cafe82c7add"
+
+
+def cada_package(**changes):
+    """Adds Cada, or something near it, to the resolved Lake packages."""
+    return lake_manifest(lambda packages: packages.append(
+        {**packages[0], "name": "Cada", "url": CADA, "rev": CADA_COMMIT,
+         "inputRev": CADA_COMMIT, **changes}))
+
+
+def saved_crates(*crates):
+    """Saves the tree's `cargo metadata` with (name, source) pairs added."""
 
     def apply(tree):
         meta = json.loads(subprocess.run(
             ["cargo", "metadata", "--format-version", "1", "--locked"],
             cwd=tree / "rust", check=True, capture_output=True, text=True,
         ).stdout)
-        pinned = json.loads((tree / "lake-manifest.json").read_text())["packages"][0]["rev"]
-        commit = rev or pinned
-        source = f"git+https://github.com/hatter6822/seLe4n?rev={commit}#{commit}"
-        meta["packages"].append({"name": "sele4n-types", "id": source, "source": source})
+        meta["packages"] += [
+            {"name": name, "id": f"{source}#{name}", "source": source,
+             "dependencies": []} for name, source in crates]
         (tree / "saved-metadata.json").write_text(json.dumps(meta))
 
     return apply
+
+
+def kernel_crate(rev):
+    """A seLe4n crate at `rev`, or at Lake's pin."""
+
+    def apply(tree):
+        commit = rev or json.loads(
+            (tree / "lake-manifest.json").read_text())["packages"][0]["rev"]
+        source = f"git+https://github.com/hatter6822/seLe4n?rev={commit}#{commit}"
+        saved_crates(("sele4n-types", source))(tree)
+
+    return apply
+
+
+def cada_crates(*names, rev=CADA_COMMIT, url=CADA):
+    """Crates from the Cada repository."""
+    return saved_crates(*[(name, f"git+{url}?rev={rev}#{rev}") for name in names])
 
 
 def shell(body):
@@ -181,7 +218,7 @@ CASES = [
     ("hygiene", "a crate from outside the tree", DEPENDENCIES,
      outside_crate, "outside: path dependency outside the workspace"),
     ("hygiene", "a second Lake package", DEPENDENCIES,
-     lake_manifest(extra_package), "'batteries': not the seLe4n repository"),
+     lake_manifest(extra_package), "'batteries': third-party"),
     ("hygiene", "Cargo and Lake pin different kernels", SAVED_METADATA,
      kernel_crate("0" * 40), "seLe4n pinned to 2 commits"),
     ("hygiene", "a shell crate that can open untrusted values", DEPENDENCIES,
@@ -189,6 +226,32 @@ CASES = [
     # An empty diagnostic: a permitted change, which the gate must accept.
     ("hygiene", "a seLe4n crate at Lake's pin is accepted", SAVED_METADATA,
      kernel_crate(None), ""),
+    ("hygiene", "Cada's three cores and its library are accepted at the pin", SAVED_METADATA,
+     both(cada_package(), cada_crates("cada-pool", "cada-tree", "cada-heap")), ""),
+    ("hygiene", "another crate of Cada's", SAVED_METADATA,
+     cada_crates("cada-tree", "cada-image"), "cada-image: third-party dependency"),
+    ("hygiene", "another crate of Cada's, declared and left out of the graph", SAVED_METADATA,
+     optional_dependency, "odo-types: declares a third-party dependency, cada-image"),
+    ("hygiene", "Cada's cores at another commit", SAVED_METADATA,
+     cada_crates("cada-tree", rev="0" * 40), "Cada is not at the one commit allowed"),
+    ("hygiene", "Cargo and Lake pin different Cadas", SAVED_METADATA,
+     both(cada_package(), cada_crates("cada-tree", rev="0" * 40)), "Cada pinned to 2 commits"),
+    ("hygiene", "a core of Cada's from another repository", SAVED_METADATA,
+     cada_crates("cada-tree", url="https://github.com/swva-technologies/Topomalloc"),
+     "cada-tree: third-party dependency"),
+    ("hygiene", "a core of Cada's that brings a dependency", SAVED_METADATA,
+     saved_crates(
+         ("cada-tree", f"git+{CADA}?rev={CADA_COMMIT}#{CADA_COMMIT}"),
+         ("libc", "registry+https://github.com/rust-lang/crates.io-index")),
+     "libc: third-party dependency"),
+    ("hygiene", "the Lean library Cada at another commit", DEPENDENCIES,
+     cada_package(rev="0" * 40, inputRev="0" * 40), "Cada is not at the one commit allowed"),
+    ("hygiene", "the Lean library Cada from a branch", DEPENDENCIES,
+     cada_package(inputRev="main"), "Cada: `rev` in lakefile.toml is not an exact commit"),
+    ("hygiene", "the Lean library Cada from another repository", DEPENDENCIES,
+     cada_package(url="https://example.invalid/cada"), "'Cada': third-party"),
+    ("hygiene", "the Lean library Cada brought in by another package", DEPENDENCIES,
+     cada_package(inherited=True), "'Cada': brought in by another package"),
     ("hygiene", "a plan code in a file name", [*NAMES, "paths"],
      create("scripts/vm3_helper.sh", ""), "scripts/vm3_helper.sh"),
     ("hygiene", "a memory plan code in a file name", [*NAMES, "paths"],
@@ -215,6 +278,9 @@ CASES = [
      both(create("Odo/Refinement/Planted.lean", "import Odo.Prelude\n" + MODULE_DOC),
           planted_module("Odo.Spec.Planted", "Odo.Refinement.Planted")),
      "Odo.Spec.Planted: imports Odo.Refinement.Planted from a higher layer"),
+    ("lean", "a module importing a library Odo may not use", MODULES,
+     planted_module("Odo.Spec.Planted", "Lean.Data.Json"),
+     "Odo.Spec.Planted: imports Lean.Data.Json, of a library Odo may not use"),
     ("lean", "a module in no layer", MODULES,
      planted_module("Odo.Planted", "Odo.Prelude"),
      "Odo.Planted: in no known layer"),

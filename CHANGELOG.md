@@ -3,6 +3,21 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.18 — The dependency gate accepts Cada's cores (WS-MM MM1.3)
+
+- `scripts/check_dependency_policy.py` accepts `cada-pool`, `cada-tree`,
+  `cada-heap` and the Lean package `Cada`, from Cada's repository at commit
+  `fc3292a` and no other.  Cada is the new name of Topomalloc (D19).
+- It still refuses everything else, now with a planted case for each way around
+  it: Cada's other crates, another commit, two commits, a branch, another
+  repository, a dependency a core would bring, and a Lake package that another
+  package brings.
+- It also reads what each crate declares, because Cargo leaves out of the graph it
+  resolves a dependency whose feature is off, and one that has no library.
+- `tests/ModuleAudit.lean` names the libraries an `Odo` module may import.  Lake
+  fetches Cada's whole package, and only its library `Cada` is for Odo.
+- Nothing in Odo depends on Cada yet.
+
 ## v0.1.16 — The guest's device tree (WS-VM VM12.9)
 
 - `Odo.Spec.DeviceTree`: the flattened device tree's binary format, with a reader.

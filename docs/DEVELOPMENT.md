@@ -91,6 +91,10 @@ Change `rev` under `[[require]]` in `lakefile.toml`, run
 `rust/Cargo.toml`.  `scripts/check_dependency_policy.py` fails
 until all of them agree.
 
+Cada's allocator cores are pinned the same way, to the one commit
+`CADA_COMMIT` names in that script.  Read what changed in Cada's
+`lean/CadaAudit/Surface.lean` before moving it.
+
 ## 6. Versioning
 
 ```bash

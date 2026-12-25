@@ -4,8 +4,9 @@
 # One workspace for every Rust crate in Odo.  Two rules shape it:
 #
 # 1. **No third-party crates.**  Every dependency is either an in-tree
-#    `path` crate or one of seLe4n's own userspace crates, pinned to the
-#    commit `lake-manifest.json` pins.  The trusted computing base is the
+#    `path` crate, one of seLe4n's own userspace crates, pinned to the
+#    commit `lake-manifest.json` pins, or one of Cada's proved allocator
+#    cores, at the commit the gate names.  The trusted computing base is the
 #    kernel, these crates and the toolchain, nothing else.
 #    `scripts/check_dependency_policy.py` enforces this from `cargo
 #    metadata` (Tier 0).
@@ -41,7 +42,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.16"
+version = "0.1.18"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
