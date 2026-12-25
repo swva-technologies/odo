@@ -3,6 +3,17 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.17 — The interrupt distributor's core (WS-VM VM13.1)
+
+- `Odo.Core.Distributor` and `odo-core-distributor`: the state of a guest's
+  interrupts, in an array of banks fixed at start.  A bank holds 32 interrupts in
+  13 words, so an access changes one word.
+- `Odo.Refinement.Distributor`: `distributor_eq_spec` proves that after any run of
+  writes, interrupts raised, acknowledgements and deactivations the memory stands
+  for the specification's distributor, and every read answers as it does.
+- 58,268 word vectors and 14,988 lines of whole runs are replayed on the host and on
+  the target, where a write that changes four interrupts costs 43 instructions.
+
 ## v0.1.16 — The guest's device tree (WS-VM VM12.9)
 
 - `Odo.Spec.DeviceTree`: the flattened device tree's binary format, with a reader.
