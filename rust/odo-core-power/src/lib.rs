@@ -15,19 +15,9 @@ use odo_types::{Ipa, OdoError, VcpuId};
 use odo_untrusted::{open, Untrusted};
 
 /// The linked core, declared by the build script.
-#[allow(unsafe_code, unreachable_pub)]
+#[allow(unsafe_code)]
 mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
-}
-
-/// The core's functions on plain words, for the replay of the specification's
-/// vectors.
-pub mod words {
-    pub use super::linked::{
-        odo_core_power_argument as argument, odo_core_power_next as next,
-        odo_core_power_outcome as outcome, odo_core_power_resumed as resumed,
-        odo_core_power_starts as starts,
-    };
 }
 
 /// A call: the four registers it arrives in.
@@ -102,17 +92,24 @@ impl Processors {
         call: Call,
     ) -> Outcome {
         let [x0, x1, x2, x3] = [call.x0, call.x1, call.x2, call.x3].map(open);
-        let target = words::argument(x0, x1);
-        let entry = Ipa::new(words::argument(x0, x2));
-        let in_ram =
-            words::starts(x0) == 1 && map.buffer(Untrusted::new(entry), Untrusted::new(4)).is_ok();
-        let answer = words::outcome(x0, x1, x2, self.states, self.count, in_ram.into());
-        self.states = words::next(answer, self.states, self.count, caller.raw().into(), target);
+        let target = linked::odo_core_power_argument(x0, x1);
+        let entry = Ipa::new(linked::odo_core_power_argument(x0, x2));
+        let in_ram = linked::odo_core_power_starts(x0) == 1
+            && map.buffer(Untrusted::new(entry), Untrusted::new(4)).is_ok();
+        let answer =
+            linked::odo_core_power_outcome(x0, x1, x2, self.states, self.count, in_ram.into());
+        self.states = linked::odo_core_power_next(
+            answer,
+            self.states,
+            self.count,
+            caller.raw().into(),
+            target,
+        );
         match answer {
             0x1_0000_0000 => Outcome::Start {
                 target: processor(target),
                 entry,
-                context: Untrusted::new(words::argument(x0, x3)),
+                context: Untrusted::new(linked::odo_core_power_argument(x0, x3)),
             },
             0x1_0000_0001 => Outcome::Suspend,
             0x1_0000_0002 => Outcome::Stop,
@@ -137,7 +134,8 @@ impl Processors {
     /// Turns a processor on if it is in the state `from`.
     #[inline]
     fn resumed(&mut self, processor: VcpuId, from: u64) {
-        self.states = words::resumed(self.states, self.count, processor.raw().into(), from);
+        self.states =
+            linked::odo_core_power_resumed(self.states, self.count, processor.raw().into(), from);
     }
 }
 

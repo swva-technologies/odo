@@ -1,0 +1,16 @@
+[package]
+name = "odo-core-device-tree"
+description = "Rust face of the proved core that writes a guest's device tree"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+# Tells a dependent's build script where the core's declaration is.
+links = "odo_core_device_tree"
+
+[dependencies]
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

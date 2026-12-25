@@ -16,7 +16,7 @@ use odo_untrusted::{open, Untrusted};
 
 /// The linked core, declared by the build script from the signature it also
 /// asserts on the C function.
-#[allow(unsafe_code, unreachable_pub)]
+#[allow(unsafe_code)]
 mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
 }

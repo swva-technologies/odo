@@ -16,18 +16,9 @@
 use odo_untrusted::{open, Untrusted};
 
 /// The linked core, declared by the build script.
-#[allow(unsafe_code, unreachable_pub)]
+#[allow(unsafe_code)]
 mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
-}
-
-/// The core's functions on plain words, for the replay of the specification's
-/// vectors.
-pub mod words {
-    pub use super::linked::{
-        odo_core_exception_status as status, odo_core_exception_syndrome as syndrome,
-        odo_core_exception_vector as vector,
-    };
 }
 
 /// Why the guest is given an exception.
@@ -83,10 +74,16 @@ pub fn deliver(reason: Reason, from: Interrupted) -> Entry {
         Reason::Debug => 2,
     };
     let status = open(from.status);
-    let syndrome = words::syndrome(reason, open(from.syndrome), status);
+    let syndrome = linked::odo_core_exception_syndrome(reason, open(from.syndrome), status);
     Entry {
-        pc: Untrusted::new(words::vector(status, open(from.vector_table))),
-        status: Untrusted::new(words::status(status, open(from.control))),
+        pc: Untrusted::new(linked::odo_core_exception_vector(
+            status,
+            open(from.vector_table),
+        )),
+        status: Untrusted::new(linked::odo_core_exception_status(
+            status,
+            open(from.control),
+        )),
         elr: from.pc,
         spsr: Untrusted::new(status),
         esr: Untrusted::new(syndrome & 0xffff_ffff),

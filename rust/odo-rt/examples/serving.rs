@@ -7,7 +7,7 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 use odo_core_message::{Frame, Message};
-use odo_rt::events::{serve, Client, Handler, Signals};
+use odo_rt::events::{serve, Client, Handler, ReplyObject, Signals};
 use odo_rt::trace::Console;
 use odo_types::{OdoError, Untrusted};
 use sele4n_sys::cap::{Cap, ReadWrite};
@@ -39,7 +39,7 @@ fn component(argument: u64) {
     let console = Console::new(Cap::<_, ReadWrite>::from_cptr(CPtr::from(1)));
     if console.trace(STARTED, [argument, 0, 0]).is_ok() {
         let endpoint = Cap::<_, ReadWrite>::from_cptr(CPtr::from(2));
-        serve(&endpoint, CPtr::from(3), &mut Echo);
+        serve(&endpoint, ReplyObject::new(CPtr::from(3)), &mut Echo);
     }
 }
 

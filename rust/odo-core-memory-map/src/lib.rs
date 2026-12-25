@@ -20,17 +20,9 @@ use odo_types::{Ipa, OdoError};
 use odo_untrusted::{open, Untrusted};
 
 /// The linked core, declared by the build script.
-#[allow(unsafe_code, unreachable_pub)]
+#[allow(unsafe_code)]
 mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
-}
-
-/// The core's functions on plain words, for the replay of the specification's
-/// vectors.
-pub mod words {
-    pub use super::linked::{
-        odo_core_map_access as access, odo_core_map_append as append, odo_core_map_buffer as buffer,
-    };
 }
 
 /// What a region of the guest's address space is for.
@@ -172,7 +164,7 @@ impl<const N: usize> MemoryMap<N> {
     pub fn add(&mut self, used_for: Use, base: Ipa, size: u64) -> Result<(), OdoError> {
         let base = base.raw();
         // The new end, or a refusal's code, which is less than a page.
-        let limit = match words::append(self.limit, base, size) {
+        let limit = match linked::odo_core_map_append(self.limit, base, size) {
             1 => return Err(OdoError::Misaligned),
             2 => return Err(OdoError::InvalidRange),
             3 => return Err(OdoError::Overlap),
@@ -211,7 +203,7 @@ impl<const N: usize> MemoryMap<N> {
             Width::Double => 3,
         } | if write { 4 } else { 0 };
         let (index, offset, line) = self.ask(open(address).raw(), |address, line| {
-            words::access(address, line.base, line.size, line.used_for.word(), access)
+            linked::odo_core_map_access(address, line.base, line.size, line.used_for.word(), access)
         })?;
         Ok(Place {
             index,
@@ -233,7 +225,7 @@ impl<const N: usize> MemoryMap<N> {
     ) -> Result<Buffer, Refusal> {
         let length = open(length);
         let (index, offset, _) = self.ask(open(address).raw(), |address, line| {
-            words::buffer(address, line.base, line.size, line.used_for.word(), length)
+            linked::odo_core_map_buffer(address, line.base, line.size, line.used_for.word(), length)
         })?;
         Ok(Buffer {
             index,

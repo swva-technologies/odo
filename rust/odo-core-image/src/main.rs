@@ -11,6 +11,7 @@
 
 mod direct;
 mod exits;
+mod faces;
 mod hashes;
 mod manifests;
 mod maps;
@@ -62,6 +63,13 @@ fn main() -> Result<(), Failure> {
     println!("exits: {count} vectors agree with the specification");
     let count = maps::replay(maps::access, |_, _| {})?;
     println!("whole memory maps: {count} vectors agree with the specification");
+    for face in &faces::FACES {
+        let count = (face.replay)()?;
+        println!(
+            "{}: {count} vectors agree with the specification",
+            face.name
+        );
+    }
     Ok(())
 }
 
@@ -153,6 +161,14 @@ mod tests {
             );
         };
         assert_eq!(maps::replay(maps::access, named), Ok(maps::FEWEST));
+    }
+
+    #[test]
+    fn whole_faces_agree_with_their_specifications() {
+        for face in &faces::FACES {
+            let count = (face.replay)();
+            assert!(count.is_ok(), "{}: {count:?}", face.name);
+        }
     }
 
     #[test]

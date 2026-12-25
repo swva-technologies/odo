@@ -35,6 +35,8 @@ faults in the hardware itself.
 - The Lean 4.28.0 kernel checker, Lean's compiler to C, the C compiler and
   linker in its toolchain, and the pinned Rust 1.94.1 compiler are
   correct.
+- The Rust around each proved core makes the calls the proofs assume, in their
+  order.  That is reviewed and tested, not proved.
 
 ## Design responses
 
@@ -48,4 +50,4 @@ faults in the hardware itself.
 | A guest is debugged without its owner's choice | Off unless the VM's row in the manifest asks (D22); a monitor already holds its guest's memory and registers, so a debugged VM gives its monitor nothing new, and gives other VMs nothing |
 | Resource exhaustion by a guest | Fixed capacities and explicit `CapacityExhausted` errors; memory reserved per domain, so one VM's use is neither a limit on nor visible to another (WS-MM, to be built); scheduling budgets are the kernel's |
 | Supply chain | No third-party crates or Lean packages (gated); seLe4n pinned by commit; CI actions pinned by SHA; toolchain archives pinned by SHA-256 |
-| Spec/code drift (false assurance) | The running core is the proved Lean code, so there is no second copy to drift; axiom audit |
+| Spec/code drift (false assurance) | The running core is the proved Lean code, so there is no second copy of it to drift.  The Rust around a core, which loops over a table or makes several calls, is not that code: the proofs cover a Lean form of it, and replaying the specification's answers through the whole Rust face holds the two together; axiom audit |

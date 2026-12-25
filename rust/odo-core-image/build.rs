@@ -23,7 +23,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     for core in [
         "Decode",
         "Elf",
+        "WholeElf",
         "Bundle",
+        "WholeBundle",
         "Message",
         "Manifest",
         "WholeManifest",
@@ -35,7 +37,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         "Exception",
         "SystemRegister",
         "Power",
+        "WholePower",
         "KernelImage",
+        "WholeKernelImage",
+        "DeviceTree",
+        "WholeDeviceTree",
     ] {
         // Builds what the generator imports as well.
         lake(&root, &["build", &format!("tests.{core}Vectors")])?;
@@ -45,6 +51,24 @@ fn main() -> Result<(), Box<dyn Error>> {
             out.join(format!("{}.vectors", core.to_lowercase())),
             vectors,
         )?;
+    }
+
+    // Where each core's build script wrote the declaration of its functions.
+    for core in [
+        "ODO_CORE_BUNDLE",
+        "ODO_CORE_DEVICE_TREE",
+        "ODO_CORE_ELF",
+        "ODO_CORE_EXCEPTION",
+        "ODO_CORE_KERNEL_IMAGE",
+        "ODO_CORE_MANIFEST",
+        "ODO_CORE_MEMORY_MAP",
+        "ODO_CORE_MESSAGE",
+        "ODO_CORE_POWER",
+        "ODO_CORE_SHA256",
+        "ODO_CORE_SYSTEM_REGISTER",
+    ] {
+        let declaration = env::var(format!("DEP_{core}_EXTERN"))?;
+        println!("cargo::rustc-env={core}_EXTERN={declaration}");
     }
 
     let script = here.join("image.ld");

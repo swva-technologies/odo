@@ -22,15 +22,6 @@ mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
 }
 
-/// The core's functions on plain words, for the replay of the
-/// specification's vectors.
-pub mod words {
-    pub use super::linked::{
-        odo_core_message_detail as detail, odo_core_message_kind as kind,
-        odo_core_message_pack as pack,
-    };
-}
-
 /// A message as the kernel carries it: the message-info word and the four
 /// message registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +118,12 @@ impl Message {
         };
         Frame {
             info: INFO,
-            words: [words::pack(kind, detail), second, third, fourth],
+            words: [
+                linked::odo_core_message_pack(kind, detail),
+                second,
+                third,
+                fourth,
+            ],
         }
     }
 
@@ -135,8 +131,8 @@ impl Message {
     pub fn decode(frame: Untrusted<Frame>) -> Option<Self> {
         let Frame { info, words } = open(frame);
         let [first, second, third, fourth] = words;
-        let kind = words::kind(info, first, second, third, fourth);
-        let detail = words::detail(first);
+        let kind = linked::odo_core_message_kind(info, first, second, third, fourth);
+        let detail = linked::odo_core_message_detail(first);
         let rest = [second, third, fourth].map(Untrusted::new);
         // The core accepts only the values each match below names, so its last
         // arm stands for the one value left.

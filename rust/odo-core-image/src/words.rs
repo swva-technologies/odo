@@ -2,18 +2,29 @@
 //! Replays the vectors of the cores whose functions take and return words
 //! (`tests/WordVectors.lean`).
 
-use odo_core_bundle::words as bundle;
-use odo_core_elf::words as elf;
-use odo_core_exception::words as exception;
-use odo_core_kernel_image::words as kernel_image;
-use odo_core_manifest::words as manifest;
-use odo_core_memory_map::words as map;
-use odo_core_message::words as message;
-use odo_core_power::words as power;
-use odo_core_sha256::words as sha256;
-use odo_core_system_register::words as system_register;
-
 use crate::replay::Failure;
+
+// A crate that nothing else here names, whose linked functions are wanted.
+use odo_core_exception as _;
+use odo_core_message as _;
+use odo_core_system_register as _;
+
+/// The linked functions themselves, which no core's Rust face makes public.  The
+/// replays of whole faces reach the ones not called here.
+#[allow(unsafe_code, dead_code)]
+mod linked {
+    include!(env!("ODO_CORE_BUNDLE_EXTERN"));
+    include!(env!("ODO_CORE_DEVICE_TREE_EXTERN"));
+    include!(env!("ODO_CORE_ELF_EXTERN"));
+    include!(env!("ODO_CORE_EXCEPTION_EXTERN"));
+    include!(env!("ODO_CORE_KERNEL_IMAGE_EXTERN"));
+    include!(env!("ODO_CORE_MANIFEST_EXTERN"));
+    include!(env!("ODO_CORE_MEMORY_MAP_EXTERN"));
+    include!(env!("ODO_CORE_MESSAGE_EXTERN"));
+    include!(env!("ODO_CORE_POWER_EXTERN"));
+    include!(env!("ODO_CORE_SHA256_EXTERN"));
+    include!(env!("ODO_CORE_SYSTEM_REGISTER_EXTERN"));
+}
 
 /// The words a vector gives, and zeros; a function ignores those it does not
 /// take.
@@ -36,14 +47,14 @@ pub(crate) struct Core {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 10] = [
+pub(crate) const CORES: [Core; 11] = [
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),
         fewest: 33595,
         call: |function, [a, b, c, d, e, f, g, ..]| match function {
-            0 => Some(elf::segments(a, b, c, d, e, f, g)),
-            1 => Some(elf::accept(a, b, c, d, e, f, g)),
+            0 => Some(linked::odo_core_elf_segments(a, b, c, d, e, f, g)),
+            1 => Some(linked::odo_core_elf_accept(a, b, c, d, e, f, g)),
             _ => None,
         },
         accepted: [
@@ -65,8 +76,8 @@ pub(crate) const CORES: [Core; 10] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/bundle.vectors")),
         fewest: 17982,
         call: |function, [a, b, c, d, e, f, ..]| match function {
-            0 => Some(bundle::items(a, b, c, d, e)),
-            1 => Some(bundle::accept(a, b, c, d, e, f)),
+            0 => Some(linked::odo_core_bundle_items(a, b, c, d, e)),
+            1 => Some(linked::odo_core_bundle_accept(a, b, c, d, e, f)),
             _ => None,
         },
         accepted: [0x60, 0x9000, 1, 0x1000, 0x1234, 0, 0, 0, 0, 0, 0],
@@ -76,9 +87,9 @@ pub(crate) const CORES: [Core; 10] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/message.vectors")),
         fewest: 66730,
         call: |function, [a, b, c, d, e, ..]| match function {
-            0 => Some(message::pack(a, b)),
-            1 => Some(message::kind(a, b, c, d, e)),
-            2 => Some(message::detail(a)),
+            0 => Some(linked::odo_core_message_pack(a, b)),
+            1 => Some(linked::odo_core_message_kind(a, b, c, d, e)),
+            2 => Some(linked::odo_core_message_detail(a)),
             _ => None,
         },
         accepted: [
@@ -100,16 +111,18 @@ pub(crate) const CORES: [Core; 10] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
         fewest: 39775,
         call: |function, [a, b, c, d, e, f, g, h, i, j, k]| match function {
-            0 => Some(manifest::domain(a, b, c)),
-            1 => Some(manifest::share(a, b, c, d, e, f, g, h, i, j, k)),
-            2 => Some(manifest::flow(a, b, c, d)),
-            3 => Some(manifest::image(a, b)),
-            4 => Some(manifest::program(a, b, c, d, e, f, g, h, i)),
-            5 => Some(manifest::machine(a, b, c, d, e, f)),
-            6 => Some(manifest::vcpu(a, b, c, d, e, f, g)),
-            7 => Some(manifest::region(a, b, c, d, e, f, g, h)),
-            8 => Some(manifest::interrupt(a, b, c, d, e, f)),
-            9 => Some(manifest::channel(a, b, c, d, e, f, g)),
+            0 => Some(linked::odo_core_manifest_domain(a, b, c)),
+            1 => Some(linked::odo_core_manifest_share(
+                a, b, c, d, e, f, g, h, i, j, k,
+            )),
+            2 => Some(linked::odo_core_manifest_flow(a, b, c, d)),
+            3 => Some(linked::odo_core_manifest_image(a, b)),
+            4 => Some(linked::odo_core_manifest_program(a, b, c, d, e, f, g, h, i)),
+            5 => Some(linked::odo_core_manifest_machine(a, b, c, d, e, f)),
+            6 => Some(linked::odo_core_manifest_vcpu(a, b, c, d, e, f, g)),
+            7 => Some(linked::odo_core_manifest_region(a, b, c, d, e, f, g, h)),
+            8 => Some(linked::odo_core_manifest_interrupt(a, b, c, d, e, f)),
+            9 => Some(linked::odo_core_manifest_channel(a, b, c, d, e, f, g)),
             _ => None,
         },
         accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1],
@@ -119,13 +132,13 @@ pub(crate) const CORES: [Core; 10] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/sha256.vectors")),
         fewest: 10808,
         call: |function, [a, b, c, d, e, f, ..]| match function {
-            0 => Some(sha256::add(a, b)),
-            1 => Some(sha256::round(a, b, c, d, e, f)),
-            2 => Some(sha256::expand(a, b, c, d, e)),
-            3 => Some(sha256::input(a, b, c)),
-            4 => Some(sha256::blocks(a)),
-            5 => Some(sha256::initial(a)),
-            6 => Some(sha256::output(a, b, c)),
+            0 => Some(linked::odo_core_sha256_add(a, b)),
+            1 => Some(linked::odo_core_sha256_round(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_sha256_expand(a, b, c, d, e)),
+            3 => Some(linked::odo_core_sha256_input(a, b, c)),
+            4 => Some(linked::odo_core_sha256_blocks(a)),
+            5 => Some(linked::odo_core_sha256_initial(a)),
+            6 => Some(linked::odo_core_sha256_output(a, b, c)),
             _ => None,
         },
         accepted: [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0],
@@ -135,9 +148,9 @@ pub(crate) const CORES: [Core; 10] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/memorymap.vectors")),
         fewest: 14645,
         call: |function, [a, b, c, d, e, ..]| match function {
-            0 => Some(map::append(a, b, c)),
-            1 => Some(map::access(a, b, c, d, e)),
-            2 => Some(map::buffer(a, b, c, d, e)),
+            0 => Some(linked::odo_core_map_append(a, b, c)),
+            1 => Some(linked::odo_core_map_access(a, b, c, d, e)),
+            2 => Some(linked::odo_core_map_buffer(a, b, c, d, e)),
             _ => None,
         },
         accepted: [0x4104, 0x4000, 0x1000, 2, 6, 0, 0, 0, 0, 0, 0],
@@ -147,9 +160,9 @@ pub(crate) const CORES: [Core; 10] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/exception.vectors")),
         fewest: 7074,
         call: |function, [a, b, c, ..]| match function {
-            0 => Some(exception::vector(a, b)),
-            1 => Some(exception::syndrome(a, b, c)),
-            2 => Some(exception::status(a, b)),
+            0 => Some(linked::odo_core_exception_vector(a, b)),
+            1 => Some(linked::odo_core_exception_syndrome(a, b, c)),
+            2 => Some(linked::odo_core_exception_status(a, b)),
             _ => None,
         },
         accepted: [1, 0x9000_0046, 5, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -159,8 +172,8 @@ pub(crate) const CORES: [Core; 10] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/systemregister.vectors")),
         fewest: 7606,
         call: |function, [a, b, ..]| match function {
-            0 => Some(system_register::view(a, b)),
-            1 => Some(system_register::classify(a)),
+            0 => Some(linked::odo_core_sysreg_view(a, b)),
+            1 => Some(linked::odo_core_sysreg_classify(a)),
             _ => None,
         },
         // No rule covers it, so every comparison is made.
@@ -171,11 +184,11 @@ pub(crate) const CORES: [Core; 10] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/power.vectors")),
         fewest: 18352,
         call: |function, [a, b, c, d, e, f, ..]| match function {
-            0 => Some(power::argument(a, b)),
-            1 => Some(power::outcome(a, b, c, d, e, f)),
-            2 => Some(power::next(a, b, c, d, e)),
-            3 => Some(power::resumed(a, b, c, d)),
-            4 => Some(power::starts(a)),
+            0 => Some(linked::odo_core_power_argument(a, b)),
+            1 => Some(linked::odo_core_power_outcome(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_power_next(a, b, c, d, e)),
+            3 => Some(linked::odo_core_power_resumed(a, b, c, d)),
+            4 => Some(linked::odo_core_power_starts(a)),
             _ => None,
         },
         // `PSCI_FEATURES` of a call that is not there.
@@ -186,9 +199,9 @@ pub(crate) const CORES: [Core; 10] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/kernelimage.vectors")),
         fewest: 12814,
         call: |function, [a, b, c, d, e, f, ..]| match function {
-            0 => Some(kernel_image::initramfs(a, b, c, d, e, f)),
-            1 => Some(kernel_image::kernel(a, b, c, d, e, f)),
-            2 => Some(kernel_image::tree(a, b, c, d, e, f)),
+            0 => Some(linked::odo_core_image_initramfs(a, b, c, d, e, f)),
+            1 => Some(linked::odo_core_image_kernel(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_image_tree(a, b, c, d, e, f)),
             _ => None,
         },
         accepted: [
@@ -198,6 +211,31 @@ pub(crate) const CORES: [Core; 10] = [
             0x200_0000,
             0x644d_5241,
             0x1ff_0000,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+    },
+    Core {
+        name: "device tree",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
+        fewest: 11816,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(linked::odo_core_device_tree_length(a, b)),
+            1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_device_tree_fits(a, b, c)),
+            _ => None,
+        },
+        // A word of the strings, which the most comparisons come before.
+        accepted: [
+            340,
+            8,
+            61,
+            0x1000_0000,
+            0x4200_0000,
+            0x4212_3456,
             0,
             0,
             0,

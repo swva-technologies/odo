@@ -14,18 +14,9 @@
 use odo_types::Ipa;
 
 /// The linked core, declared by the build script.
-#[allow(unsafe_code, unreachable_pub)]
+#[allow(unsafe_code)]
 mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
-}
-
-/// The core's functions on plain words, for the replay of the specification's
-/// vectors.
-pub mod words {
-    pub use super::linked::{
-        odo_core_image_initramfs as initramfs, odo_core_image_kernel as kernel,
-        odo_core_image_tree as tree,
-    };
 }
 
 /// The length of the header, in bytes.
@@ -86,7 +77,7 @@ pub fn place(
         return Err(Refusal::DoesNotFit);
     }
     let [word1, word2, word7] = [1, 2, 7].map(|i| word(header, i));
-    let kernel = offset(words::kernel(
+    let kernel = offset(linked::odo_core_image_kernel(
         base,
         size,
         word1,
@@ -94,7 +85,7 @@ pub fn place(
         word7,
         lengths.kernel,
     ))?;
-    let initramfs = offset(words::initramfs(
+    let initramfs = offset(linked::odo_core_image_initramfs(
         base,
         size,
         kernel,
@@ -102,7 +93,7 @@ pub fn place(
         lengths.kernel,
         lengths.initramfs,
     ))?;
-    let tree = offset(words::tree(
+    let tree = offset(linked::odo_core_image_tree(
         base,
         size,
         kernel,

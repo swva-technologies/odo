@@ -14,15 +14,9 @@
 use odo_untrusted::{open, Untrusted};
 
 /// The linked core, declared by the build script.
-#[allow(unsafe_code, unreachable_pub)]
+#[allow(unsafe_code)]
 mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
-}
-
-/// The core's functions on plain words, for the replay of the specification's
-/// vectors.
-pub mod words {
-    pub use super::linked::{odo_core_sysreg_classify as classify, odo_core_sysreg_view as view};
 }
 
 /// An identification register of the space `op0` 3, `op1` 0, `CRn` 0.
@@ -47,7 +41,7 @@ impl IdRegister {
     /// What the guest reads where the hardware's register holds `hardware`.
     #[inline]
     pub fn view(self, hardware: u64) -> u64 {
-        words::view(self.0.into(), hardware)
+        linked::odo_core_sysreg_view(self.0.into(), hardware)
     }
 }
 
@@ -93,7 +87,7 @@ pub struct Access {
 /// describes was, and how it is answered.
 #[inline]
 pub fn classify(esr: Untrusted<u64>) -> Access {
-    let [low, class, id, ..] = words::classify(open(esr)).to_le_bytes();
+    let [low, class, id, ..] = linked::odo_core_sysreg_classify(open(esr)).to_le_bytes();
     Access {
         register: low & 0x1f,
         read: low & 0x20 != 0,

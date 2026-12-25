@@ -172,6 +172,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "Miri cannot call the linked core that looks at a word")]
     fn a_word_read_is_the_word_in_memory() {
         let mut memory = [0, SYNDROME];
         let shared = region(&mut memory);
@@ -180,6 +181,26 @@ mod tests {
         assert_eq!(decode(shared.read(8).unwrap()), direct);
         assert_eq!(decode(shared.read_acquire(8).unwrap()), direct);
         assert_eq!(decode(shared.read(0).unwrap()), None);
+    }
+
+    #[test]
+    fn every_aligned_word_of_the_region_can_be_read_and_no_other() {
+        fn readable<T: Word>(shared: &SharedRegion) -> usize {
+            (0..=shared.bytes())
+                .filter(|&offset| {
+                    let read = shared.read::<T>(offset).is_ok();
+                    assert_eq!(shared.read_acquire::<T>(offset).is_ok(), read);
+                    assert!(!read || offset.is_multiple_of(size_of::<T>()));
+                    read
+                })
+                .count()
+        }
+        let mut memory = [0; 3];
+        let shared = region(&mut memory);
+        assert_eq!(readable::<u8>(&shared), 24);
+        assert_eq!(readable::<u16>(&shared), 12);
+        assert_eq!(readable::<u32>(&shared), 6);
+        assert_eq!(readable::<u64>(&shared), 3);
     }
 
     #[test]

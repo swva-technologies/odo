@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.14`
+**Version:** `0.1.16`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -44,6 +44,7 @@ subvert its own monitor into misusing the authority it holds.
 | Generic timer | — | `Odo.Spec.Timer` | specification |
 | Power calls (PSCI 1.1, SMCCC 1.1) | `odo-core-power` | `Odo.Spec.Power`, `Odo.Core.Power`, `Odo.Refinement.Power` | proved, linked and measured |
 | Placement of a guest's kernel, initial file system and device tree | `odo-core-kernel-image` | `Odo.Spec.KernelImage`, `Odo.Core.KernelImage`, `Odo.Refinement.KernelImage` | proved and linked |
+| The guest's board and its device tree | `odo-core-device-tree` | `Odo.Spec.DeviceTree`, `Odo.Spec.Board`, `Odo.Core.DeviceTree`, `Odo.Refinement.DeviceTree` | proved, linked and measured |
 | Interrupt distributor and delivery (GICv2) | — | `Odo.Spec.Distributor`, `Odo.Spec.Delivery` | specification |
 | Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
@@ -111,7 +112,14 @@ compiler in Lean's own toolchain, and links the result alone.  That link fails
 if the core refers to anything outside itself, so a core cannot reach Lean's
 allocator, and it fails if the core reads a constant that only Lean's module
 initialiser would set.  The Rust declaration and a C assertion on the function
-are made from one signature.
+are made from one signature.  The declared functions are private to the core's
+Rust face, so other code gets the face's types and checks.
+
+**Around a core.**  Where a face loops over a table or makes several calls, the
+proof covers a Lean form of those steps.  The specification's answers about
+whole inputs (program files, bundles, manifests, messages to hash, memory maps,
+guests making power calls, kernel placements) are replayed through the face
+itself, on the host and on the target.
 
 **What a call costs.**  On an emulated Cortex-A76 with exact instruction
 counting, a call to the linked decoder, with its answer unpacked, takes 44.0
@@ -158,6 +166,17 @@ apart, inside the region and aligned as the protocol wants, and
 `layout_eq_spec` that the core gives that layout or the specification's reason
 to refuse.  A kernel whose header does not say how much memory it needs is
 refused.
+
+**The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
+RAM from 1 GiB, one to eight processors and power calls.  The guest learns of it
+from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
+`read_write` states that a reader of the format gets back any tree that was
+written.  The core gives the tree one word at a time and keeps nothing between
+two, at 52 instructions for a word of the strings; `words_eq` proves the words to
+be the specification's for every guest.  A tree has at most 3384 bytes.  Whether
+Linux understands what the tree says is not a theorem: its own bindings check
+three trees in Tier 3.  The interrupt controller, the timer and the virtio
+devices join the tree with the code that emulates them.
 
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
 machine.  `Odo.Spec.Delivery` says which interrupt a processor is offered next
