@@ -15,9 +15,9 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D22 (§4), **all decided by the owner**: D1–D17 on
+> **Decisions**: D1–D23 (§4), **all decided by the owner**: D1–D17 on
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
-> D22 (guest debug exceptions) on 2026-12-24.
+> D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -285,9 +285,9 @@ Reopening one changes the rows that cite it.
 - **D17. Dependencies.** *Decided by the owner:* as few as possible, none
   where possible. This plan reads that as four rules.
   1. **Nothing third-party is linked.** The Rust workspace depends only on
-     its own crates, on Cada's named cores (D19) and on seLe4n's (`sele4n-types`,
+     its own crates, on Cada's named cores (D19), on Lean-gz's decoder (D23) and on seLe4n's (`sele4n-types`,
      `sele4n-abi`, `sele4n-sys`), pinned by commit. The Lean project depends only on Lean's
-     core and standard library, on Cada's library and, in `Odo.System` alone, on
+     core and standard library, on the libraries of Cada and Lean-gz and, in `Odo.System` alone, on
      seLe4n. No Mathlib.
   2. **Formats and protocols are written in tree**: ELF, the device tree,
      virtio, the GIC, PSCI, SHA-256, the manifest's encoding. Each is small
@@ -301,7 +301,7 @@ Reopening one changes the rows that cite it.
      which VM12.9 asks for. Each of its files is held to a hash.
   4. **A gate enforces it**, reading `cargo metadata` and Lake's manifest:
      any dependency that is not an in-tree path or the pinned seLe4n commit
-     fails the hygiene tier. D19 adds one named exception.
+     fails the hygiene tier. D19 and D23 each add one named exception.
 - **D18. Allocation.** *Decided by the owner (2026-12-23):* memory is owned
   through **grants** made at boot, VM create and VM destroy, and divided by
   fixed-capacity **slot pools**. A component may also hold one **region heap**,
@@ -349,6 +349,17 @@ Reopening one changes the rows that cite it.
   as it stands (VZ4.4), which sets `TDE` for every guest, so each `BRK` exits
   to the monitor and is injected back. *Changes:* VM4.6, VM7.3, VM11.1, VM11.2,
   and X12.
+- **D23. Lean-gz.** *Decided by the owner (2026-12-25):* an arm64 kernel usually
+  comes as `Image.gz` and cannot unpack itself, so Odo unpacks it. The gzip
+  decoder comes from Lean-gz, a first-party project built for Odo: written and
+  proved in Lean, compiled to C and linked into Rust, as a kernel-independent
+  crate and one Lake library pinned to one commit. Of its crates Odo uses
+  `lean-gz` alone, and it may bring no dependency of its own. Odo's
+  specifications may import what Lean-gz specifies (`LeanGz.Spec`), and only its
+  proofs may use Lean-gz's. This extends D17's first rule by name, as D19 does,
+  and leaves the rest of it unchanged. *Alternatives:* a decoder written in Odo,
+  which would prove the same thing twice; plain `Image` files only. *Changes:* the
+  dependency gate, VM12.8, VM18.4.
 
 ## 5. Architecture
 
@@ -552,6 +563,7 @@ The milestones:
 | X12 | Guest debug exceptions left in the guest (D22): `MDCR_EL2.TDE` clear by default and set only for the VCPUs of a VM created as debugged, fixed for the VM's life. `TDA`, `TDOSA` and `TDRA` set explicitly, because `TDE` no longer implies them. `MDSCR_EL1` held at zero while a guest that is not debugged runs, because its reset value is unknown and the guest cannot clear it | VM7.3, and the first Linux guest (VM12) | absent; seLe4n's VZ4.4 lists `TDE` among the bits set for every guest |
 | X13 | A call that sets a thread's registers: its entry point, its stack and its first argument (seL4's `TCB_WriteRegisters`). Without it the initialiser can build a program's address space and never start it | VM11.4, VM11.7 | absent; planned in seLe4n as SX74.1 |
 | X14 | Labels for a manifest's domains. seLe4n takes an object's label from the untyped it was made from, by ranges of object ids fixed when the kernel starts, and those ranges are compiled in for two domains. The manifest's domains must reach that configuration, and the initialiser needs an untyped in each domain's range | VM11.4, VM11.5 | ranges have landed (SX53.1), for the two built-in domains; no way to configure them from a manifest |
+| X15 | Lean-gz's proved gzip decoder (D23) | VM12.8 | delivered |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.

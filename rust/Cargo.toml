@@ -6,7 +6,7 @@
 # 1. **No third-party crates.**  Every dependency is either an in-tree
 #    `path` crate, one of seLe4n's own userspace crates, pinned to the
 #    commit `lake-manifest.json` pins, or one of Cada's proved allocator
-#    cores, at the commit the gate names.  The trusted computing base is the
+#    cores or Lean-gz's proved gzip decoder, each at the commit the gate names.  The trusted computing base is the
 #    kernel, these crates and the toolchain, nothing else.
 #    `scripts/check_dependency_policy.py` enforces this from `cargo
 #    metadata` (Tier 0).
@@ -47,7 +47,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.34"
+version = "0.1.36"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
@@ -78,6 +78,7 @@ odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }
 # The commits `lakefile.toml` pins; the dependency gate fails if they differ.
 cada-pool = { git = "https://github.com/swva-technologies/cada", rev = "d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57" }
+lean-gz = { git = "https://github.com/swva-technologies/lean-gz", rev = "e53c6394cfa57f515b3234de3e56d9bb303a5332" }
 sele4n-abi = { git = "https://github.com/hatter6822/seLe4n", rev = "7658450cab5090457613294821f0dc24953663a8" }
 sele4n-sys = { git = "https://github.com/hatter6822/seLe4n", rev = "7658450cab5090457613294821f0dc24953663a8" }
 sele4n-types = { git = "https://github.com/hatter6822/seLe4n", rev = "7658450cab5090457613294821f0dc24953663a8" }

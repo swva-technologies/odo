@@ -30,6 +30,7 @@ The plan's §7, with where each one stands.
 | X12. Guest debug exceptions left in the guest | seLe4n | Its plan (VZ4.4) sets `MDCR_EL2.TDE` for every guest; D22 needs it clear unless a VM is created as debugged, with the debug registers still trapped | seLe4n WS-VZ | VM7.3, VM12 |
 | X13. A call that sets a thread's registers | seLe4n | Absent; planned there as SX74.1.  No program can be started at its entry point without it | seLe4n WS-SX | VM11.4, VM11.7 |
 | X14. Labels for a manifest's domains | seLe4n | An object's label comes from its untyped's range of object ids (SX53.1); the ranges are compiled in for two domains, so a manifest cannot name its own | seLe4n | VM11.4, VM11.5 |
+| X15. The proved gzip decoder | Lean-gz | Delivered, and pinned at `e53c639` (v0.7.0) | Lean-gz | VM12.8 |
 
 ## Debt register
 

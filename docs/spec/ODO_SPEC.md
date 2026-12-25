@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.34`
+**Version:** `0.1.36`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;

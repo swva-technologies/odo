@@ -9,6 +9,7 @@
 
 import Lean
 import Cada
+import LeanGz
 import Odo
 import Odo.System
 
@@ -16,8 +17,8 @@ import Odo.System
 # Axiom audit
 
 Building this module runs the audit: for every declaration in an `Odo.*`
-module, and in Cada's library, it asks Lean's own `collectAxioms` which axioms the declaration
-depends on, and fails the build unless every one is among Lean's three
+module, and in the libraries of Cada and Lean-gz, it asks Lean's own
+`collectAxioms` which axioms the declaration depends on, and fails the build unless every one is among Lean's three
 standard axioms.  That covers `sorry` (`sorryAx`), a stray `axiom`
 declaration, and `native_decide` (`Lean.ofReduceBool`, which would add the
 compiler to the trusted base).  It reads the elaborated environment, not
@@ -28,8 +29,8 @@ there.
 
 open Lean Elab Command
 
-/-- The libraries audited: Odo's, and Cada's proved allocators. -/
-def auditedLibraries : List Name := [`Odo, `Cada]
+/-- The libraries audited: Odo's, Cada's proved allocators and Lean-gz's proved decoder. -/
+def auditedLibraries : List Name := [`Odo, `Cada, `LeanGz]
 
 /-- The axioms an audited proof may rest on. -/
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
