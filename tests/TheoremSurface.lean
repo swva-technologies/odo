@@ -905,7 +905,16 @@ example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {fi
       ∀ needs, (∃ x, r'.ask needs = .ok x) ↔ ∃ x, first.ask needs = .ok x :=
   returnAll_restores h reqs hf hr
 
--- With nothing granted, a demand is refused only when it has to be.
+-- A demand is refused only when it has to be, also when blocks are already granted.
+example {r : Reserve} (h : r.Invariant) (hp : r.pending = []) (needs : List Need) :
+    (∃ r', r.ask needs = .ok r') ↔
+      (needs.map Need.ids).sum ≤ r.ids ∧ (needs.map Need.slots).sum ≤ r.slots ∧
+      (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
+      ∃ blocks : List Cada.Block, blocks.map (·.order) = needs.map (·.order) ∧
+        blocks.Pairwise Cada.Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b :=
+  Reserve.ask_accepts_iff h hp needs
+
+-- With nothing granted, that is a count of bytes.
 example {r : Reserve} (h : r.Invariant) (hg : r.grants = []) (hp : r.pending = [])
     (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
       (needs.map Need.ids).sum ≤ r.allotment.ids ∧
@@ -913,7 +922,7 @@ example {r : Reserve} (h : r.Invariant) (hg : r.grants = []) (hp : r.pending = [
       (∀ n ∈ needs, r.allotment.memory.minOrder ≤ n.order) ∧
       ∀ k, ((needs.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum ≤
         ((r.allotment.memory.roots.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum :=
-  Reserve.ask_accepts_iff h hg hp needs
+  Reserve.ask_accepts_iff_counted h hg hp needs
 
 -- Cada's compiled block tree can hold the memory of every domain.
 example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {r : Reserve}

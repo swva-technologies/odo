@@ -38,7 +38,8 @@ fails if one is renamed, removed or weakened.
 | A domain's bytes, object ids and slots are never lost or made, and returning everything restores them | `reserve_conserved`, `returnAll_restores` |
 | What a domain is granted or refused depends on its own reserve alone | `grantResult_local`, `run_local`.  Time is not covered |
 | Granted memory reaches its next holder only after the kernel has accepted its revoke and then its reset | `regrant_after_reset`.  That the kernel's reset clears the memory is seLe4n's to prove |
-| An admitted demand can be finished, and a step the kernel refuses changes nothing | `Reserve.admitted_step`, `Reserve.admitted_finishes`, `abort_unchanged`.  A refusal is proved necessary only while nothing is granted (`Reserve.ask_accepts_iff`) |
+| An admitted demand can be finished, and a step the kernel refuses changes nothing | `Reserve.admitted_step`, `Reserve.admitted_finishes`, `abort_unchanged` |
+| A demand is refused only when it has to be: its ids or slots are not left, or no arrangement of its blocks is free, whatever is already granted | `Reserve.ask_accepts_iff`, by Cada's `fits_ok_iff`.  It speaks of a reserve with no admitted demand waiting; with one, `ask` answers `busy` |
 | Cada's compiled block tree can hold every state a reserve's memory reaches | `Odo.Refinement.Grant.tree_runs`.  No Odo program calls it yet |
 | The kernel untypeds that cover two granted blocks have disjoint regions, as the kernel states it | `Odo.System.grantedUntypeds_disjoint`; for the compiled trees, `treeUntypeds_disjoint` and `runningUntypeds_disjoint`.  That the untypeds a running kernel holds cover the granted blocks is assumed until MM3.4 |
 | Every reason to refuse a manifest has a manifest refused for it | `tests/WholeManifestVectors.lean`, checked when it is built |

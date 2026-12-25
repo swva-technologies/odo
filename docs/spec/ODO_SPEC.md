@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.24`
+**Version:** `0.1.25`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -268,9 +268,10 @@ tells another nothing through this interface.
 then reset it (`regrant_after_reset`).  Returning everything restores the reserve
 (`returnAll_restores`).
 
-**Admission.**  A demand that is admitted fits.  While nothing is granted the
-converse holds too: `ask_accepts_iff` says exactly which demands are admitted.  With
-blocks already granted, a refusal is not proved to be necessary.
+**Admission.**  A demand is refused only when it has to be, also when blocks are
+already granted.  With no demand waiting, `ask_accepts_iff` says that one is admitted
+exactly when its ids and slots are left and some arrangement of its blocks is free.
+With nothing granted, `ask_accepts_iff_counted` says the same by counting bytes.
 
 **The code.**  `tree_runs` proves that calls of Cada's compiled block tree can bring
 it to every memory state a reserve reaches.  No Odo program holds reserves yet.
