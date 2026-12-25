@@ -36,6 +36,7 @@ import Odo.Core.Elf
 import Odo.Core.Exception
 import Odo.Core.KernelImage
 import Odo.Core.DeviceTree
+import Odo.Core.Distributor
 import Odo.Core.Manifest
 import Odo.Core.MemoryMap
 import Odo.Core.Message
@@ -49,6 +50,7 @@ import Odo.Refinement.Exception
 import Odo.Refinement.Exit
 import Odo.Refinement.KernelImage
 import Odo.Refinement.DeviceTree
+import Odo.Refinement.Distributor
 import Odo.Refinement.Manifest
 import Odo.Refinement.MemoryMap
 import Odo.Refinement.Message
