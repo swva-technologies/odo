@@ -3,7 +3,8 @@
 //! while it runs.
 //!
 //! A [`SlotTable`] starts with a run of empty slots in the component's own
-//! capability space and hands them out one at a time.  The kind of object a
+//! capability space and hands them out one at a time, or several side by side for
+//! a system call that makes several objects.  The kind of object a
 //! table's slots may hold is part of its type, so a capability to one kind
 //! cannot be used, or its slot returned, as another.  The capacity is fixed,
 //! and running out is an error the caller sees.  Which slots are free is
@@ -103,6 +104,25 @@ impl<'a, Obj: CapObject> SlotTable<'a, Obj> {
         first: CPtr,
         capacity: u32,
     ) -> Result<Self, OdoError> {
+        Self::with_runs(life, memory, first, capacity, 1)
+    }
+
+    /// A table that can also hand out runs of up to `longest` slots.  It needs
+    /// [`odo_pool::words_with_runs`]`(capacity, longest)` words of `memory`.
+    ///
+    /// Slots taken one at a time can leave no run free, so a table that must
+    /// always have a run is kept for runs of one length.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`new`](Self::new), and what [`Pool::start_with_runs`] refuses.
+    pub fn with_runs(
+        life: &mut Life,
+        memory: &'a mut [u64],
+        first: CPtr,
+        capacity: u32,
+        longest: u32,
+    ) -> Result<Self, OdoError> {
         let first = first.raw();
         let last = u64::from(capacity)
             .checked_sub(1)
@@ -110,7 +130,7 @@ impl<'a, Obj: CapObject> SlotTable<'a, Obj> {
         if first == 0 || last.is_none() {
             return Err(OdoError::InvalidRange);
         }
-        let pool = Pool::start(life, memory, capacity)?;
+        let pool = Pool::start_with_runs(life, memory, capacity, longest)?;
         Ok(Self { first, pool })
     }
 
@@ -121,9 +141,31 @@ impl<'a, Obj: CapObject> SlotTable<'a, Obj> {
     /// [`OdoError::CapacityExhausted`] if every slot is taken.
     pub fn take(&mut self) -> Result<Slot<Obj>, OdoError> {
         let slot = self.pool.take()?;
-        // `new` checked the last address, so this cannot pass it.
-        let address = self.first.wrapping_add(slot.index().into());
-        Ok(Slot { slot, address })
+        Ok(Self::at(self.first, slot))
+    }
+
+    /// The slot of the pool, with its address.
+    fn at(first: u64, slot: odo_pool::Slot<Obj>) -> Slot<Obj> {
+        // `with_runs` checked the last address, so this cannot pass it.
+        let address = first.wrapping_add(slot.index().into());
+        Slot { slot, address }
+    }
+
+    /// Takes `length` free slots with consecutive addresses, for a system call
+    /// that fills them in one go, and passes them to `give`, the lowest address
+    /// first.  Each is given back by itself.
+    ///
+    /// # Errors
+    ///
+    /// What [`Pool::take_run`] refuses.  No slot is taken then.
+    pub fn take_run(
+        &mut self,
+        length: u32,
+        mut give: impl FnMut(Slot<Obj>),
+    ) -> Result<(), OdoError> {
+        let first = self.first;
+        self.pool
+            .take_run(length, |slot| give(Self::at(first, slot)))
     }
 
     /// Gives a slot back.
@@ -154,7 +196,7 @@ impl<Obj: CapObject> fmt::Debug for SlotTable<'_, Obj> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use odo_pool::words;
+    use odo_pool::{words, words_with_runs};
     use sele4n_sys::cap::{Endpoint, FullRights};
 
     fn table<'a>(
@@ -214,6 +256,27 @@ mod tests {
         }
         assert_eq!(new(16, 65), Err(OdoError::CapacityExhausted));
         assert_eq!(new(u64::MAX, 1), Ok(()));
+    }
+
+    #[test]
+    fn a_run_has_consecutive_addresses_or_takes_nothing() {
+        let mut memory = [0; words_with_runs(5, 2)];
+        let life = &mut Life::new(0).unwrap();
+        let first = CPtr::from(16);
+        let mut t = SlotTable::<Endpoint>::with_runs(life, &mut memory, first, 5, 2).unwrap();
+        let _single = t.take().unwrap();
+        for expected in [[17, 18], [19, 20]] {
+            let mut free = expected.iter();
+            t.take_run(2, |slot| {
+                assert_eq!(Some(&slot.address().raw()), free.next());
+            })
+            .unwrap();
+            assert_eq!(free.next(), None);
+        }
+        let refused = |r: Result<(), OdoError>| r.unwrap_err();
+        let none = |_| panic!("a slot of a refused run");
+        assert_eq!(refused(t.take_run(2, none)), OdoError::CapacityExhausted);
+        assert_eq!(refused(t.take_run(3, none)), OdoError::InvalidRange);
     }
 
     #[test]

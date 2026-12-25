@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.1.37 — Gzip kernels are unpacked into guest RAM (WS-VM VM12.8)
+## v0.1.39 — Gzip kernels are unpacked into guest RAM (WS-VM VM12.8)
 
 - `odo-kernel-loader`: `load` hashes a kernel's file, unpacks it straight into guest RAM if
   it is a gzip member or copies it if it is a plain `Image`, and says where the kernel, its
@@ -23,6 +23,23 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   holds what it unpacks to, with what the loader must keep others from writing.  VM18.5
   unpacks again at each reset.  Two debt rows: the component that calls the loader, and how
   it gets a slice of guest RAM.
+
+## v0.1.38 — Grants count the objects that dividing memory costs (WS-MM MM2, MM4.2)
+
+- Cada is pinned at `5e29631` (v0.11.0), for Cargo and Lake.  The pool theorems Odo
+  restates name the pool's last generation now, as Cada's do.
+- `Odo.Spec.Grant` counted the objects carved from a granted block, and not the two that
+  every split makes, so the kernel could have refused a step of an admitted demand for
+  want of an id or a slot.  Each block of a domain's memory now has one of each, and
+  `ask` sets aside two for every split its demand can need, by Cada's `splits`
+  (`split_has_room`, `ask_accepts_iff_tidy`, `splitsFor_runs`).
+- `tidy` names the merges to make while nothing is waiting.  With them, returning
+  everything gives a domain the very reserve it started with (`returnAll_restores`).
+- `odo-pool` and `odo_rt::slots` hand out runs of consecutive slots, all or none, over
+  Cada's `take_run`.  The example `pooling` takes them on the target.
+- Cada's `start_in` is not used: the memory plan (§4.2) says why a pool keeps its name in a
+  word of its own.
+- A new outside need, Y8: a theorem for Cada's `most_divided`.
 
 ## v0.1.36 — Lean-gz's gzip decoder is a dependency (WS-VM VM12.8)
 

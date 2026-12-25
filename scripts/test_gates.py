@@ -148,7 +148,7 @@ def extra_package(packages):
 
 
 CADA = "https://github.com/swva-technologies/cada"
-CADA_COMMIT = "d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57"
+CADA_COMMIT = "5e2963147738e1ddf80be6a32d60bcbaa8d787b7"
 LEAN_GZ = "https://github.com/swva-technologies/lean-gz"
 LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 
@@ -344,6 +344,10 @@ CASES = [
           edit(CADA_HEAP, "| cons c cs ih => exact ih (call_eq hs c).1",
                "| cons c cs ih =>\n    exact ih (call_eq hs c).1 (by simp only [List.length_cons] at *; omega)")),
      "tests/TheoremSurface.lean"),
+    ("lean", "a grant that does not count the blocks it divides", AUDIT,
+     edit("Odo/Spec/Grant.lean", "if r.ids < total Need.ids needs + 2 * splits then",
+          "if r.ids < total Need.ids needs then"),
+     "Odo/Spec/GrantSafety.lean"),
     ("lean", "a cited theorem of Lean-gz's weakened", AUDIT,
      both(editable("LeanGz"),
           edit(LEAN_GZ_PROOF, "    (h : bytes.length ≤ capacity) :\n    gunzip capacity",
@@ -421,6 +425,9 @@ CASES = [
           "        if pool != self.name {\n            return Err(OdoError::NotFound);\n        }\n",
           "        let _ = pool;\n"),
      "a_component_that_restarts_refuses_every_ticket_from_before ... FAILED"),
+    ("rust", "a pool that promises longer runs than it can have", POOL,
+     edit("rust/odo-pool/src/lib.rs", "if longest > LONGEST_RUN {", "if longest > capacity {"),
+     "a_pool_that_cannot_be_is_refused ... FAILED"),
     ("rust", "a slot given to a table of another kind", CARGO_BUILD,
      component("let _ = (n.give_back(s), t, call);"),
      "expected `Slot<Notification>`, found `Slot<Endpoint>`"),

@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Grant
+import Odo.Spec.GrantReturn
 
 /-!
 # Worked examples of grants
@@ -25,7 +25,8 @@ namespace GrantExamples
 /-- 2 MiB. -/
 def small : Nat := 21
 
-/-- Domain 0 has 8 MiB at 1 GiB, 10 ids and 20 slots; domain 1 the next 4 MiB. -/
+/-- Domain 0 has 8 MiB at 1 GiB, 10 ids and 20 slots; domain 1 the next 4 MiB.  One id and
+one slot of each is its root's. -/
 def domains : List Allotment :=
   [⟨⟨small, [⟨0x40000000, 23⟩]⟩, 10, 20⟩, ⟨⟨small, [⟨0x40800000, 22⟩]⟩, 5, 5⟩]
 
@@ -53,7 +54,12 @@ def served : List (Nat × Request) := asked ++
 #guard answer asked 0 .next = .step (.split ⟨0x40000000, 23⟩)
 #guard answer (served.take 2) 0 .next = .step (.take ⟨0x40000000, 22⟩)
 #guard held (after served) 0 = [⟨block 2, 1, 2, false⟩, ⟨⟨0x40000000, 22⟩, 3, 4, false⟩]
-#guard ((after served)[0]?.map fun r => (r.ids, r.slots, r.pending)) = some (6, 14, [])
+#guard ((after served)[0]?.map fun r => (r.ids, r.slots, r.pending)) = some (1, 9, [])
+
+-- The admitted demand can need two splits, so four ids and four slots are set aside with
+-- its own, and dividing the blocks takes them without touching what is left.
+#guard ((after asked)[0]?.map fun r => (r.splits, r.ids, r.slots)) = some (2, 1, 9)
+#guard ((after served)[0]?.map fun r => (r.splits, r.tree.blocks.length)) = some (0, 5)
 
 -- With blocks granted, what still fits is admitted and what does not is refused.
 #guard answer served 0 (.ask [⟨21, 1, 1⟩]) = .done
@@ -78,9 +84,29 @@ def returned : List (Nat × Request) :=
 #guard answer returned 0 (.ask [⟨22, 0, 0⟩]) = .done
 #guard answer (returned ++ [(0, .ask [⟨22, 0, 0⟩])]) 0 .next = .step (.merge ⟨0x40400000, 22⟩)
 
+-- While that demand waits there is nothing to tidy.  Dropped, it leaves its two halves to
+-- join, and once they and those above them are joined domain 0 has its first reserve again.
+#guard answer returned 0 .tidy = .step (.merge ⟨0x40400000, 22⟩)
+#guard answer (returned ++ [(0, .ask [⟨22, 0, 0⟩])]) 0 .tidy = .refused .busy
+#guard ((after returned)[0]?.map fun r => (r.ids, r.slots)) = some (2, 11)
+#guard ((after (returned ++ [(0, .commit (.merge ⟨0x40400000, 22⟩))]))[0]?.map
+  fun r => (r.ids, r.slots)) = some (4, 13)
+#guard (after (served ++ ((after served)[0]?.elim [] Reserve.returnAll).map (0, ·)))[0]? =
+  (after [])[0]?
+
+-- Two ids and two slots for each split count: domain 1 has four of each left, and one of
+-- its two halves takes one split.
+#guard answer [] 1 (.ask [⟨21, 2, 2⟩]) = .done
+#guard answer [] 1 (.ask [⟨21, 3, 2⟩]) = .refused .noIds
+#guard answer [] 1 (.ask [⟨21, 2, 3⟩]) = .refused .noSlots
+#guard answer [] 1 (.ask [⟨22, 4, 4⟩]) = .done
+
 -- Every refusal has a call that gets it.
+#guard start [⟨⟨small, [⟨0, 21⟩]⟩, 0, 1⟩] matches .error .noIds
+#guard start [⟨⟨small, [⟨0, 21⟩]⟩, 1, 0⟩] matches .error .noSlots
+#guard answer [] 0 .tidy = .refused .nothingToMerge
 #guard start [⟨⟨small, [⟨0x100000, 21⟩]⟩, 0, 0⟩] matches .error .badAllotment
-#guard start [⟨⟨small, [⟨0, 23⟩]⟩, 0, 0⟩, ⟨⟨small, [⟨0x400000, 22⟩]⟩, 0, 0⟩]
+#guard start [⟨⟨small, [⟨0, 23⟩]⟩, 1, 1⟩, ⟨⟨small, [⟨0x400000, 22⟩]⟩, 1, 1⟩]
   matches .error .overlap
 #guard answer [] 2 .next = .refused .noSuchDomain
 #guard answer asked 0 (.ask []) = .refused .busy

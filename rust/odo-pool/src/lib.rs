@@ -58,6 +58,14 @@
 //! was given back, when it is another pool's, and when the component has
 //! started again since.
 //!
+//! # Runs
+//!
+//! A pool from [`Pool::start_with_runs`] also hands out slots that lie side by
+//! side ([`Pool::take_run`]), all of them or none.  Slots taken one at a time can
+//! leave no run free although enough slots are.  A pool that must always have a
+//! run is therefore kept for runs of one length, which divides 64, each given
+//! back whole.
+//!
 //! # Safety
 //!
 //! This crate contains no `unsafe` code (`#![forbid(unsafe_code)]`).
@@ -75,12 +83,22 @@ use odo_untrusted::open;
 /// The most slots a pool can have.
 pub const MOST_SLOTS: u32 = 1 << 16;
 
+/// The longest run a pool can hand out.
+pub const LONGEST_RUN: u32 = 64;
+
 /// How many words of memory a pool of `slots` slots needs.
 #[must_use]
 pub const fn words(slots: usize) -> usize {
-    // The core's fixed words, one for each slot, a bit for each, and one more
-    // for the slot a call hands out.
-    21 + slots + slots.div_ceil(64) + 1
+    words_with_runs(slots, 1)
+}
+
+/// How many words of memory a pool of `slots` slots needs if it hands out runs of
+/// up to `longest`.
+#[must_use]
+pub const fn words_with_runs(slots: usize, longest: usize) -> usize {
+    // The core's fixed words, one for each slot, a bit for each, and one for each
+    // slot that a call hands out.
+    21 + slots + slots.div_ceil(64) + longest
 }
 
 /// One run of the component, from its start to its stop.  It names the pools.
@@ -172,7 +190,26 @@ impl<'a, T> Pool<'a, T> {
     /// - [`OdoError::CapacityExhausted`] if the memory is too small, or this life
     ///   has had 65,536 pools.
     pub fn start(life: &mut Life, memory: &'a mut [u64], capacity: u32) -> Result<Self, OdoError> {
-        let slots = cada_pool::Pool::start(memory, capacity, 1).map_err(|e| match e {
+        Self::start_with_runs(life, memory, capacity, 1)
+    }
+
+    /// A pool that can also hand out runs of up to `longest` slots.  It needs
+    /// [`words_with_runs`]`(capacity, longest)` words of `memory`.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`start`](Self::start), and [`OdoError::InvalidRange`] if
+    /// `longest` is not 1 to [`LONGEST_RUN`], or is more than `capacity`.
+    pub fn start_with_runs(
+        life: &mut Life,
+        memory: &'a mut [u64],
+        capacity: u32,
+        longest: u32,
+    ) -> Result<Self, OdoError> {
+        if longest > LONGEST_RUN {
+            return Err(OdoError::InvalidRange);
+        }
+        let slots = cada_pool::Pool::start(memory, capacity, longest).map_err(|e| match e {
             cada_pool::StartError::Shape => OdoError::InvalidRange,
             cada_pool::StartError::Memory(_) => OdoError::CapacityExhausted,
         })?;
@@ -194,6 +231,30 @@ impl<'a, T> Pool<'a, T> {
             }),
             Err(cada_pool::Exhausted) => Err(OdoError::CapacityExhausted),
         }
+    }
+
+    /// Takes `length` free slots that lie side by side, and passes them to `give`,
+    /// the lowest index first.  Each is given back by itself.
+    ///
+    /// All of a run is in one group of 64 slots, the first of which has an index
+    /// that 64 divides.  This looks at every group, so it is not for a guest exit
+    /// or an I/O path.
+    ///
+    /// # Errors
+    ///
+    /// No slot is taken, and `give` is not called:
+    ///
+    /// - [`OdoError::InvalidRange`] if `length` is 0 or more than the pool was
+    ///   started for.
+    /// - [`OdoError::CapacityExhausted`] if no group has such a run free.
+    pub fn take_run(&mut self, length: u32, mut give: impl FnMut(Slot<T>)) -> Result<(), OdoError> {
+        let pool = self.name;
+        self.slots
+            .take_run(length, |slot| give(Slot { slot, pool }))
+            .map_err(|e| match e {
+                cada_pool::RunError::Length => OdoError::InvalidRange,
+                cada_pool::RunError::Exhausted => OdoError::CapacityExhausted,
+            })
     }
 
     /// Gives a slot back.  Its tickets are refused from now on.
@@ -259,6 +320,85 @@ mod tests {
             let core = cada_pool::Pool::<()>::words(slots, 1);
             assert_eq!(core, Some(words(usize::try_from(slots).unwrap())));
         }
+        for longest in 1..=LONGEST_RUN {
+            let core = cada_pool::Pool::<()>::words(64, longest);
+            let longest = usize::try_from(longest).unwrap();
+            assert_eq!(core, Some(words_with_runs(64, longest)));
+        }
+    }
+
+    /// The indices of a run, lowest first, and the slots.
+    fn run<const N: usize>(pool: &mut Pool<'_, ()>) -> Result<[Slot<()>; N], OdoError> {
+        let mut slots = [(); N].map(|()| None);
+        let mut free = slots.iter_mut();
+        pool.take_run(N.try_into().unwrap(), |slot| {
+            *free.next().unwrap() = Some(slot);
+        })?;
+        assert!(free.next().is_none());
+        Ok(slots.map(Option::unwrap))
+    }
+
+    #[test]
+    fn a_run_is_side_by_side_or_nothing() {
+        let mut memory = [u64::MAX; words_with_runs(SLOTS, 4)];
+        let life = &mut Life::new(0).unwrap();
+        let mut pool = Pool::<()>::start_with_runs(life, &mut memory, 70, 4).unwrap();
+        for bad in [0, 5, 64, u32::MAX] {
+            let refused = pool.take_run(bad, |_| panic!("a slot of a refused run"));
+            assert_eq!(refused, Err(OdoError::InvalidRange));
+        }
+        // Three single slots, and the middle one back: the gap is too small.
+        let [_a, b, _c] = [(); 3].map(|()| pool.take().unwrap());
+        pool.release(b).unwrap();
+        let four = run::<4>(&mut pool).unwrap();
+        assert_eq!(four.each_ref().map(Slot::index), [3, 4, 5, 6]);
+        for slot in &four {
+            assert_eq!(ask(&mut pool, slot.ticket()), Ok(slot.index()));
+        }
+        // One slot of it goes back by itself, and its ticket ends.
+        let [_, second, _, _] = four;
+        let ticket = second.ticket();
+        pool.release(second).unwrap();
+        assert_eq!(ask(&mut pool, ticket), Err(OdoError::NotFound));
+    }
+
+    #[test]
+    fn a_run_does_not_cross_a_group_of_64() {
+        let mut memory = [0; words_with_runs(SLOTS, 4)];
+        let life = &mut Life::new(0).unwrap();
+        let mut pool = Pool::<()>::start_with_runs(life, &mut memory, 70, 4).unwrap();
+        for _ in 0..62 {
+            let _ = pool.take().unwrap();
+        }
+        // 62 and 63 are free, and so are 64 to 69.
+        let four = run::<4>(&mut pool).unwrap();
+        assert_eq!(four.map(|slot| slot.index()), [64, 65, 66, 67]);
+        // Four slots are free, in two pairs, so there is no run of four.
+        let refused = pool.take_run(4, |_| panic!("a slot of a refused run"));
+        assert_eq!(refused, Err(OdoError::CapacityExhausted));
+        for index in [62, 63, 68, 69] {
+            assert_eq!(pool.take().unwrap().index(), index);
+        }
+    }
+
+    #[test]
+    fn a_pool_kept_for_runs_of_one_length_has_one_while_it_has_slots() {
+        let mut memory = [0; words_with_runs(64, 4)];
+        let life = &mut Life::new(0).unwrap();
+        let mut pool = Pool::<()>::start_with_runs(life, &mut memory, 64, 4).unwrap();
+        for round in 0..16 {
+            let mut runs = [(); 16].map(|()| Some(run::<4>(&mut pool).unwrap()));
+            assert!(pool.take().is_err());
+            // Any one given back whole is there to be taken again.
+            for slot in runs[round].take().unwrap() {
+                pool.release(slot).unwrap();
+            }
+            let again = run::<4>(&mut pool).unwrap();
+            assert_eq!(usize::from(again[0].index()), 4 * round);
+            for slot in runs.into_iter().flatten().flatten().chain(again) {
+                pool.release(slot).unwrap();
+            }
+        }
     }
 
     #[test]
@@ -270,6 +410,18 @@ mod tests {
         assert_eq!(start(MOST_SLOTS + 1), Err(OdoError::InvalidRange));
         assert_eq!(start(5), Err(OdoError::CapacityExhausted));
         assert_eq!(start(4), Ok(()));
+        let mut memory = [0; words_with_runs(100, 65)];
+        let mut start = |capacity, longest| {
+            Pool::<()>::start_with_runs(&mut life, &mut memory, capacity, longest).map(drop)
+        };
+        for (capacity, longest) in [(4, 0), (4, 5), (100, LONGEST_RUN + 1)] {
+            assert_eq!(start(capacity, longest), Err(OdoError::InvalidRange));
+        }
+        assert_eq!(start(100, LONGEST_RUN), Ok(()));
+        // The memory of a pool without runs is too small for one with them.
+        let mut memory = [0; words(4)];
+        let start = Pool::<()>::start_with_runs(&mut life, &mut memory, 4, 2).map(drop);
+        assert_eq!(start, Err(OdoError::CapacityExhausted));
     }
 
     #[test]

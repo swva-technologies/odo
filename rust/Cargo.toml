@@ -48,7 +48,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.37"
+version = "0.1.39"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/swva-technologies/odo"
@@ -79,7 +79,7 @@ odo-rt = { path = "odo-rt" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }
 # The commits `lakefile.toml` pins; the dependency gate fails if they differ.
-cada-pool = { git = "https://github.com/swva-technologies/cada", rev = "d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57" }
+cada-pool = { git = "https://github.com/swva-technologies/cada", rev = "5e2963147738e1ddf80be6a32d60bcbaa8d787b7" }
 lean-gz = { git = "https://github.com/swva-technologies/lean-gz", rev = "e53c6394cfa57f515b3234de3e56d9bb303a5332" }
 sele4n-abi = { git = "https://github.com/hatter6822/seLe4n", rev = "7658450cab5090457613294821f0dc24953663a8" }
 sele4n-sys = { git = "https://github.com/hatter6822/seLe4n", rev = "7658450cab5090457613294821f0dc24953663a8" }
