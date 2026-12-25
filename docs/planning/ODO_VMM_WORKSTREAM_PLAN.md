@@ -510,9 +510,10 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
 - **The cores of VM12 to VM15 may be written and proved ahead of their
   phases**, on the specification track, because each needs only VM3's finished
   specifications and VM2's way to link a core. They are the cores of VM12.1 to
-  VM12.3, VM12.5 to VM12.9, VM13.1, VM13.2, VM13.4, VM14.3, VM15.1 and VM15.2,
-  taken in that order; VM15.8's tests come with the last. What is left of each row, the shell that uses its core
-  on a running guest, stays in its phase, and the row closes there. This takes
+  VM12.3, VM12.5 to VM12.9, VM13.1, VM13.2, VM13.4, VM14.3 and VM15.1 to VM15.3,
+  taken in that order; VM15.8's tests come with VM15.2. What is left of each
+  row, the shell that uses its core on a running guest, stays in its phase, and
+  the row closes there. This takes
   the time VM11.4 to VM11.8 and VM11.11 spend waiting for seLe4n (X9, X13,
   X14).
 - **Within VM16**, the device groups (console, entropy, block, network,

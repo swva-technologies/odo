@@ -20,14 +20,17 @@ first of which says what the rest are:
 
 | First | Rest |
 |---|---|
-| 0 | a new queue: its size, then the use (0 RAM, 1 ROM), base and size of three regions |
+| 0 | a new queue: its size and features, then the use (0 RAM, 1 ROM), base and size of three regions |
 | 1 | a take into one of two chains, as below |
 | 2 | that chain given back: which, the bytes written, and 0, or 1 with the place, element and index |
+| 3 | an ask whether to interrupt: whether the driver names an index, its flags, the index, and 0 or 1 |
+| 4 | a device about to sleep: the index published, 0, or 1 and the index it names, and as below |
 
 A take is the chain, the index published, the place read of the available ring (2^16 if
 none) and what it held, the number of descriptors read and for each its entry, address
 and detail, and then 0 (no chain waits), 1 with the number of buffers and for each its
-region, offset, length and whether it is written, or 2 and the refusal's number.
+region, offset, length and whether it is written, or 2 and the refusal's number.  A
+device that would sleep is told 0 if no chain waits, 1 if one does, or 2 for too many.
 -/
 
 open Odo.Spec.MemoryMap Odo.Spec.Virtqueue
@@ -91,11 +94,13 @@ def script (size length head fault : Nat) (draw : Nat → Nat) : List Descriptor
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
   let mut seed : UInt64 := 1
-  for (size, rounds) in ([(1, 200), (2, 300), (8, 1200), (64, 500), (128, 200)] :
-      List (Nat × Nat)) do
-    say ([0, size] ++ regions.flatMap fun (use, base, length) =>
-      [if use = .rom then 1 else 0, base, length])
-    let mut p : Position := ⟨size, 0, 0⟩
+  for (size, rounds, named) in ([(1, 200, true), (2, 300, false), (8, 1200, true), (8, 300, false),
+      (64, 500, true), (128, 200, true)] : List (Nat × Nat × Bool)) do
+    -- The other features are none of the queue's concern.
+    say ([0, size, 2 ^ 32 + 2 ^ 28 + if named then 2 ^ 29 else 0] ++
+      regions.flatMap fun (use, base, length) =>
+        [if use = .rom then 1 else 0, base, length])
+    let mut p : Position := ⟨size, 0, 0, 0⟩
     let mut held : List (Option Nat) := [none, none]
     let mut published : UInt16 := 0
     for i in List.range rounds do
@@ -147,3 +152,20 @@ def main : IO Unit := do
           p := after
           held := held.set which none
           say [2, which, written, 1, r.place, r.element, r.index.toNat]
+      -- The driver names an index near the last one given back, and sets its flags as it likes.
+      if draw 1013 % 3 = 0 then
+        let flags := UInt16.ofNat (draw 1014)
+        let event := p.given + 1 - UInt16.ofNat (draw 1015 % 6)
+        let (told, after) := signal p (if named then .index event else .flags flags)
+        p := after
+        say [3, named.toNat, flags.toNat, event.toNat, told.toNat]
+      if draw 1016 % 4 = 0 then
+        let index := match draw 1017 % 8 with
+          | 0 => UInt16.ofNat (draw 1018)
+          | 1 | 2 => p.taken
+          | _ => published
+        let named := if named then [1, (listen p).toNat] else [0]
+        say ([4, index.toNat] ++ named ++ [match waiting size index p.taken with
+          | none => 2
+          | some 0 => 0
+          | some _ => 1])

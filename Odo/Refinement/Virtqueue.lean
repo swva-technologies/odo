@@ -90,6 +90,8 @@ structure Device where
   taken : UInt64
   /-- The index of the next chain to give back. -/
   given : UInt64
+  /-- How many it gave back since it last asked whether to interrupt. -/
+  owed : UInt64
 
 /-- Takes the next chain, if one waits. -/
 def Device.take (table : List Line) (count : Nat) (d : Device) (published : UInt16)
@@ -109,7 +111,12 @@ def Device.give (d : Device) (head : UInt16) (written : UInt32) :
     UInt64 × UInt64 × UInt64 × Device :=
   let index := Core.Virtqueue.advance d.given
   (Core.Virtqueue.slot d.size d.given, Core.Virtqueue.element head.toUInt64 written.toUInt64, index,
-    { d with given := index })
+    { d with given := index, owed := Core.Virtqueue.owe d.owed })
+
+/-- Asks whether to interrupt the driver. -/
+def Device.signal (d : Device) (named : Bool) (asked : UInt16) : Bool × Device :=
+  (Core.Virtqueue.signal (if named then 1 else 0) asked.toUInt64 d.given d.owed != 0,
+    { d with owed := 0 })
 
 /-! ## Words -/
 
@@ -447,7 +454,8 @@ theorem walk_bounded (table : List Line) {count : Nat} {size : UInt64}
 /-! ## The rings -/
 
 /-- What the face keeps of a position. -/
-def deviceOf (p : Position) : Device := ⟨.ofNat p.size, p.taken.toUInt64, p.given.toUInt64⟩
+def deviceOf (p : Position) : Device := 
+  ⟨.ofNat p.size, p.taken.toUInt64, p.given.toUInt64, .ofNat (min p.owed 0x10000)⟩
 
 private theorem low16 (w : UInt64) : (w &&& 0xffff).toNat = w.toNat % 2 ^ 16 := by
   rw [UInt64.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod w.toNat 16
@@ -513,6 +521,15 @@ theorem take_eq_spec {table : List Line} (o : Ordered (mapOf table))
       cases Spec.Virtqueue.walk (mapOf table) p.size (readsOf words)
         (heads (slot p.size p.taken)).toNat <;> rfl
 
+private theorem owed_toNat (n : Nat) : (UInt64.ofNat (min n 0x10000)).toNat = min n 0x10000 :=
+  UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) (by decide))
+
+private theorem owe_eq (n : Nat) : Core.Virtqueue.owe (.ofNat (min n 0x10000)) =
+    .ofNat (min (n + 1) 0x10000) := by
+  rw [← UInt64.toNat_inj, owed_toNat, Core.Virtqueue.owe]
+  simp only [UInt64.lt_iff_toNat_lt, owed_toNat]
+  split <;> simp only [UInt64.toNat_add, owed_toNat, UInt64.reduceToNat] at * <;> omega
+
 /-- Giving a chain back writes what the specification says. -/
 theorem give_eq_spec {p : Position} (hs : p.size < 2 ^ 16) (head : UInt16) (written : UInt32) :
     let (place, element, index, d) := (deviceOf p).give head written
@@ -525,6 +542,58 @@ theorem give_eq_spec {p : Position} (hs : p.size < 2 ^ 16) (head : UInt16) (writ
   · simp only [Core.Virtqueue.element, UInt64.toNat_add, UInt64.toNat_mul,
       UInt16.toNat_toUInt64, UInt32.toNat_toUInt64, UInt64.reduceToNat]
     omega
-  · simp only [deviceOf, advance_eq]
+  · simp only [deviceOf, advance_eq, owe_eq]
+
+/-- **The driver is interrupted when the specification says**, whatever was read of its
+wish and however many chains were given back. -/
+theorem signal_eq_spec (p : Position) (named : Bool) (asked : UInt16) :
+    (deviceOf p).signal named asked =
+      let (told, p) := signal p (if named then .index asked else .flags asked)
+      (told, deviceOf p) := by
+  have ho := owed_toNat p.owed
+  have ha := asked.toNat_lt
+  have hg := p.given.toNat_lt
+  cases named with
+  | false =>
+    have hz : (UInt64.ofNat (min p.owed 0x10000) == 0) = decide (p.owed = 0) := by
+      rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq, ← UInt64.toNat_inj, ho]
+      simp only [UInt64.reduceToNat]; omega
+    have hb : ((asked.toUInt64 &&& 1) ^^^ 1 != 0) = (asked &&& 1 == 0) := by
+      have h1 : (asked.toUInt64 &&& 1).toNat = asked.toNat % 2 := by
+        rw [UInt64.toNat_and, UInt16.toNat_toUInt64]; exact Nat.and_one_is_mod _
+      have h2 : (asked &&& 1).toNat = asked.toNat % 2 := by
+        rw [UInt16.toNat_and]; exact Nat.and_one_is_mod _
+      rcases Nat.mod_two_eq_zero_or_one asked.toNat with h | h
+      · rw [show asked.toUInt64 &&& 1 = 0 from UInt64.toNat_inj.mp (h1.trans h),
+          show asked &&& 1 = 0 from UInt16.toNat_inj.mp (h2.trans h)]; rfl
+      · rw [show asked.toUInt64 &&& 1 = 1 from UInt64.toNat_inj.mp (h1.trans h),
+          show asked &&& 1 = 1 from UInt16.toNat_inj.mp (h2.trans h)]; rfl
+    simp only [Device.signal, deviceOf, Core.Virtqueue.signal, signal, hz, Bool.false_eq_true,
+      if_false, beq_self_eq_true, if_true]
+    by_cases h : p.owed = 0
+    · simp [h]
+    · simp [h, Nat.pos_of_ne_zero h, hb]
+  | true =>
+    -- Past 2^16 the core's count stands still, and then every index has been passed.
+    have hn : (((asked.toUInt64 - (p.given.toUInt64 - .ofNat (min p.owed 0x10000))) &&&
+        0xffff).toNat < min p.owed 0x10000) =
+          ((asked - (p.given - .ofNat p.owed)).toNat < p.owed) := by
+      have hl := (asked - (p.given - .ofNat p.owed)).toNat_lt
+      rw [low16]
+      by_cases h : p.owed ≤ 0x10000
+      · rw [Nat.min_eq_left h] at ho ⊢
+        simp only [UInt64.toNat_sub, UInt16.toNat_sub, UInt16.toNat_toUInt64, ho,
+          UInt16.toNat_ofNat']
+        congr 1
+        omega
+      · rw [Nat.min_eq_right (by omega)]
+        exact propext ⟨fun _ => by omega, fun _ => Nat.mod_lt _ (by decide)⟩
+    simp only [Device.signal, deviceOf, Core.Virtqueue.signal, signal, if_true,
+      show ((1 : UInt64) == 0) = false from rfl, Bool.false_eq_true, if_false,
+      UInt64.lt_iff_toNat_lt, ho, hn]
+    refine Prod.ext ?_ rfl
+    by_cases h : (asked - (p.given - .ofNat p.owed)).toNat < p.owed
+    · simp only [h, if_true, decide_true]; rfl
+    · simp only [h, if_false, decide_false]; rfl
 
 end Odo.Refinement.Virtqueue

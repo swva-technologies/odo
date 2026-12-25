@@ -554,6 +554,10 @@ struct Script {
     read: (usize, usize),
     /// The element written and its place, and the index written after it.
     written: (Option<(usize, u64)>, Option<u16>),
+    /// The driver's flags and `used_event`, and whether the second is read.
+    wishes: ([u16; 2], bool),
+    /// The index the device waits for.
+    listened: Option<u16>,
     agrees: bool,
 }
 
@@ -565,6 +569,8 @@ impl Script {
         count: 0,
         read: (0, 0),
         written: (None, None),
+        wishes: ([0; 2], false),
+        listened: None,
         agrees: true,
     };
 }
@@ -598,19 +604,29 @@ impl Rings for Script {
         self.agrees &= self.written.0.is_some();
         self.written.1 = Some(index);
     }
+
+    fn wish(&mut self, named: bool) -> Untrusted<u16> {
+        self.agrees &= self.wishes.1 == named;
+        let [flags, event] = self.wishes.0;
+        Untrusted::new(if named { event } else { flags })
+    }
+
+    fn listen(&mut self, index: u16) {
+        self.listened = Some(index);
+    }
 }
 
 /// Follows each device's use of a queue in hostile memory.
 fn queues() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholevirtqueue.vectors"));
     let mut map = MemoryMap::<3>::new();
-    let mut queue = Virtqueue::<LARGEST, 2>::new(1).ok_or(Failure::Malformed(0))?;
+    let mut queue = Virtqueue::<LARGEST, 2>::new(1, 0).ok_or(Failure::Malformed(0))?;
     let mut chains = [const { Chain::new() }; 2];
     let mut rings = Script::NOTHING;
-    each(VECTORS, 4004, |line| {
+    each(VECTORS, 6113, |line| {
         let kind = line.next()?;
         if kind == 0 {
-            queue = Virtqueue::new(line.short()?)?;
+            queue = Virtqueue::new(line.short()?, line.next()?)?;
             chains = [const { Chain::new() }; 2];
             map = MemoryMap::new();
             for _ in 0..3 {
@@ -623,6 +639,27 @@ fn queues() -> Result<usize, Failure> {
                 map.add(used_for, Ipa::new(base), size).ok()?;
             }
             return Some(true);
+        }
+        if kind == 3 {
+            let named = line.next()? == 1;
+            (rings.wishes, rings.agrees) = (([line.short()?, line.short()?], named), true);
+            let told = queue.signal(&mut rings);
+            return Some(rings.agrees && told == (line.next()? == 1));
+        }
+        if kind == 4 {
+            (rings.published, rings.listened) = (line.short()?, None);
+            let answer = queue.listen(&mut rings);
+            let expected = if line.next()? == 0 {
+                None
+            } else {
+                Some(line.short()?)
+            };
+            let waits = match line.next()? {
+                0 => Ok(false),
+                1 => Ok(true),
+                _ => Err(odo_core_virtqueue::Refusal::Overrun),
+            };
+            return Some(rings.listened == expected && answer == waits);
         }
         let chain = chains.get_mut(line.size()?)?;
         (rings.read, rings.written, rings.agrees) = ((0, 0), (None, None), true);
