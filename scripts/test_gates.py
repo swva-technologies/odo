@@ -46,6 +46,7 @@ TYPES = "rust/odo-types/src/lib.rs"
 CORE = "Odo/Core/Decode.lean"
 START = "rust/odo-rt/src/start.rs"
 CADA_HEAP = ".lake/packages/Cada/lean/Cada/Refinement/Heap.lean"
+LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Refinement/Gzip.lean"
 
 
 def edit(path, old, new):
@@ -94,11 +95,11 @@ def outside_crate(tree):
     relock(tree)
 
 
-def optional_dependency(crate, rev=None):
+def optional_dependency(crate, url, rev):
     """One that Cargo leaves out of the resolved graph: its feature is off."""
     def change(tree):
         edit("rust/odo-types/Cargo.toml", "[dependencies]\n",
-             f'[dependencies]\n{crate} = {{ git = "{CADA}", rev = "{rev or CADA_COMMIT}", '
+             f'[dependencies]\n{crate} = {{ git = "{url}", rev = "{rev}", '
              "optional = true }\n")(tree)
         metadata = ["cargo", "metadata", "--format-version", "1", "--no-deps"]
         saved = subprocess.run(
@@ -146,24 +147,33 @@ def extra_package(packages):
 
 CADA = "https://github.com/swva-technologies/cada"
 CADA_COMMIT = "d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57"
+LEAN_GZ = "https://github.com/swva-technologies/lean-gz"
+LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 
 
-def cada_package(**changes):
-    """Changes the entry of Cada in the resolved Lake packages."""
-    return lake_manifest(lambda packages: pin(packages, "Cada").update(changes))
+def lake_package(name, **changes):
+    """Changes the entry of `name` in the resolved Lake packages."""
+    return lake_manifest(lambda packages: pin(packages, name).update(changes))
 
 
-def without_cada(packages):
-    packages.remove(pin(packages, "Cada"))
+def without_package(name):
+    return lake_manifest(lambda packages: packages.remove(pin(packages, name)))
 
 
-def editable_cada(tree):
-    """Gives the tree a Cada of its own to change; the one it links to is shared."""
-    packages = tree / ".lake/packages"
-    packages.unlink()
-    packages.mkdir()
-    (packages / "seLe4n").symlink_to(ROOT / ".lake/packages/seLe4n")
-    shutil.copytree(ROOT / ".lake/packages/Cada", packages / "Cada")
+def editable(name):
+    """Gives the tree a package of its own to change; the others stay shared."""
+
+    def apply(tree):
+        packages = tree / ".lake/packages"
+        packages.unlink()
+        packages.mkdir()
+        for package in (ROOT / ".lake/packages").iterdir():
+            if package.name == name:
+                shutil.copytree(package, packages / name)
+            else:
+                (packages / package.name).symlink_to(package)
+
+    return apply
 
 
 def saved_crates(*crates):
@@ -197,6 +207,11 @@ def kernel_crate(rev):
 def cada_crates(*names, rev=CADA_COMMIT, url=CADA):
     """Crates from the Cada repository."""
     return saved_crates(*[(name, f"git+{url}?rev={rev}#{rev}") for name in names])
+
+
+def lean_gz_crates(*names, rev=LEAN_GZ_COMMIT, url=LEAN_GZ):
+    """Crates from the Lean-gz repository."""
+    return cada_crates(*names, rev=rev, url=url)
 
 
 def shell(body):
@@ -252,10 +267,10 @@ CASES = [
     ("hygiene", "another crate of Cada's", SAVED_METADATA,
      cada_crates("cada-tree", "cada-image"), "cada-image: third-party dependency"),
     ("hygiene", "another crate of Cada's, declared and left out of the graph", SAVED_METADATA,
-     optional_dependency("cada-image"),
+     optional_dependency("cada-image", CADA, CADA_COMMIT),
      "odo-types: declares a third-party dependency, cada-image"),
     ("hygiene", "Cada's core at another commit, declared and left out of the graph", SAVED_METADATA,
-     optional_dependency("cada-tree", rev="0" * 40), "Cada is not at the one commit allowed"),
+     optional_dependency("cada-tree", CADA, "0" * 40), "Cada is not at the one commit allowed"),
     ("hygiene", "Cada's cores at another commit", SAVED_METADATA,
      cada_crates("cada-tree", rev="0" * 40), "Cada is not at the one commit allowed"),
     ("hygiene", "Cargo and Lake pin different Cadas", SAVED_METADATA,
@@ -269,15 +284,41 @@ CASES = [
          ("libc", "registry+https://github.com/rust-lang/crates.io-index")),
      "libc: third-party dependency"),
     ("hygiene", "the Lean library Cada at another commit", DEPENDENCIES,
-     cada_package(rev="0" * 40, inputRev="0" * 40), "Cada is not at the one commit allowed"),
+     lake_package("Cada", rev="0" * 40, inputRev="0" * 40), "Cada is not at the one commit allowed"),
     ("hygiene", "the Lean library Cada missing", DEPENDENCIES,
-     lake_manifest(without_cada), "lake-manifest.json resolves no Cada package"),
+     without_package("Cada"), "lake-manifest.json resolves no Cada package"),
     ("hygiene", "the Lean library Cada from a branch", DEPENDENCIES,
-     cada_package(inputRev="main"), "Cada: `rev` in lakefile.toml is not an exact commit"),
+     lake_package("Cada", inputRev="main"), "Cada: `rev` in lakefile.toml is not an exact commit"),
     ("hygiene", "the Lean library Cada from another repository", DEPENDENCIES,
-     cada_package(url="https://example.invalid/cada"), "'Cada': third-party"),
+     lake_package("Cada", url="https://example.invalid/cada"), "'Cada': third-party"),
     ("hygiene", "the Lean library Cada brought in by another package", DEPENDENCIES,
-     cada_package(inherited=True), "'Cada': brought in by another package"),
+     lake_package("Cada", inherited=True), "'Cada': brought in by another package"),
+    ("hygiene", "Lean-gz's decoder is accepted at the pin", SAVED_METADATA,
+     lean_gz_crates("lean-gz"), ""),
+    ("hygiene", "another crate of Lean-gz's", SAVED_METADATA,
+     lean_gz_crates("lean-gz", "lean-gz-inflate"), "lean-gz-inflate: third-party dependency"),
+    ("hygiene", "another crate of Lean-gz's, declared and left out of the graph", SAVED_METADATA,
+     optional_dependency("lean-gz-crc32", LEAN_GZ, LEAN_GZ_COMMIT),
+     "odo-types: declares a third-party dependency, lean-gz-crc32"),
+    ("hygiene", "Lean-gz's decoder at another commit", SAVED_METADATA,
+     lean_gz_crates("lean-gz", rev="0" * 40), "LeanGz is not at the one commit allowed"),
+    ("hygiene", "Cargo and Lake pin different Lean-gzs", SAVED_METADATA,
+     lean_gz_crates("lean-gz", rev="0" * 40), "LeanGz pinned to 2 commits"),
+    ("hygiene", "Lean-gz's decoder from another repository", SAVED_METADATA,
+     lean_gz_crates("lean-gz", url="https://example.invalid/lean-gz"),
+     "lean-gz: third-party dependency"),
+    ("hygiene", "the Lean library LeanGz at another commit", DEPENDENCIES,
+     lake_package("LeanGz", rev="0" * 40, inputRev="0" * 40),
+     "LeanGz is not at the one commit allowed"),
+    ("hygiene", "the Lean library LeanGz missing", DEPENDENCIES,
+     without_package("LeanGz"), "lake-manifest.json resolves no LeanGz package"),
+    ("hygiene", "the Lean library LeanGz from a branch", DEPENDENCIES,
+     lake_package("LeanGz", inputRev="main"),
+     "LeanGz: `rev` in lakefile.toml is not an exact commit"),
+    ("hygiene", "the Lean library LeanGz from another repository", DEPENDENCIES,
+     lake_package("LeanGz", url="https://example.invalid/lean-gz"), "'LeanGz': third-party"),
+    ("hygiene", "the Lean library LeanGz brought in by another package", DEPENDENCIES,
+     lake_package("LeanGz", inherited=True), "'LeanGz': brought in by another package"),
     ("hygiene", "a plan code in a file name", [*NAMES, "paths"],
      create("scripts/vm3_helper.sh", ""), "scripts/vm3_helper.sh"),
     ("hygiene", "a memory plan code in a file name", [*NAMES, "paths"],
@@ -295,11 +336,17 @@ CASES = [
      edit(PRELUDE, "(h : a.code = b.code) : a = b",
           "(h : a.code = b.code) (_ : a ≠ .notFound) : a = b"), "tests/TheoremSurface.lean"),
     ("lean", "a cited theorem of Cada's weakened", AUDIT,
-     both(editable_cada,
+     both(editable("Cada"),
           edit(CADA_HEAP, "(hs : h.Stands s) (cs : List Call) :",
                "(hs : h.Stands s) (cs : List Call)\n    (_ : cs.length < 2) :"),
           edit(CADA_HEAP, "| cons c cs ih => exact ih (call_eq hs c).1",
                "| cons c cs ih =>\n    exact ih (call_eq hs c).1 (by simp only [List.length_cons] at *; omega)")),
+     "tests/TheoremSurface.lean"),
+    ("lean", "a cited theorem of Lean-gz's weakened", AUDIT,
+     both(editable("LeanGz"),
+          edit(LEAN_GZ_PROOF, "theorem gunzip_keeps : Gzip.Promise gunzipDecoder",
+               "theorem gunzip_keeps (_ : ∀ input : List UInt8, input.length < 2 ^ 20) :\n"
+               "    Gzip.Promise gunzipDecoder")),
      "tests/TheoremSurface.lean"),
     ("lean", "a specification importing the kernel", MODULES,
      planted_module("Odo.Spec.Planted", "SeLe4n.Prelude"),
@@ -315,8 +362,15 @@ CASES = [
      planted_module("Odo.Spec.Planted", "Lean.Data.Json"),
      "Odo.Spec.Planted: imports Lean.Data.Json, of a library Odo may not use"),
     ("lean", "a module importing Cada's other library", MODULES,
-     both(editable_cada, planted_module("Odo.Spec.Planted", "CadaTable")),
+     both(editable("Cada"), planted_module("Odo.Spec.Planted", "CadaTable")),
      "Odo.Spec.Planted: imports CadaTable, of a library Odo may not use"),
+    ("lean", "a module importing Lean-gz's other library", MODULES,
+     both(editable("LeanGz"),
+          planted_module("Odo.Refinement.Planted", "LeanGzAudit.Consistent")),
+     "Odo.Refinement.Planted: imports LeanGzAudit.Consistent, of a library Odo may not use"),
+    ("lean", "a specification importing Lean-gz's code", MODULES,
+     planted_module("Odo.Spec.Planted", "LeanGz.Core.Gzip"),
+     "Odo.Spec.Planted: imports LeanGz.Core.Gzip, which is not a specification"),
     ("lean", "a module in no layer", MODULES,
      planted_module("Odo.Planted", "Odo.Prelude"),
      "Odo.Planted: in no known layer"),

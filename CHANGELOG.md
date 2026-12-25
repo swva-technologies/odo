@@ -3,6 +3,22 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.36 — Lean-gz's gzip decoder is a dependency (WS-VM VM12.8)
+
+- Decision D23: Lean-gz's proved gzip decoder is a first-party dependency, pinned to one
+  commit as Cada is.  An arm64 kernel usually comes as `Image.gz` and cannot unpack itself.
+- `lakefile.toml` and `rust/Cargo.toml` name Lean-gz's `e53c639` (v0.7.0).  The dependency
+  gate accepts the crate `lean-gz` and the Lake package `LeanGz` at that commit and no
+  other.  Lean-gz's other crates stay refused.
+- `tests/TheoremSurface.lean` restates what Odo relies on: the bytes and the answer are the
+  specification's, every access is inside the memory given, bytes past the end stay as they
+  were, and the work is bounded.  The axiom audit covers the library.
+- The module audit lets a specification import only what Lean-gz specifies, and refuses its
+  code and proofs there.
+- 14 planted faults show that these gates fail when they should.
+- No Rust crate uses the decoder yet, so `rust/Cargo.lock` does not name it.  The next pull
+  request adds the crate that unpacks a guest's kernel.
+
 ## v0.1.35 — The emulated board's virtualisation is tested (WS-VM VM4)
 
 - rpi5_machine's bare-metal suite now covers what Odo's kernel phases rely on: stage-2

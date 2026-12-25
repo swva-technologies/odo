@@ -5,7 +5,7 @@
 # under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.1.35"
+version = "0.1.36"
 defaultTargets = ["Odo"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
@@ -18,7 +18,7 @@ relaxedAutoImplicit = false
 warningAsError = true
 linter.missingDocs = true
 
-# Odo's Lean dependencies are seLe4n and Cada (no Mathlib, no Batteries).  seLe4n
+# Odo's Lean dependencies are seLe4n, Cada and Lean-gz (no Mathlib, no Batteries).  seLe4n
 # is pinned to one commit; a Rust crate that uses seLe4n's crates pins the same one.  Only the
 # `OdoSystem` library imports it, so `lake build` of the default targets
 # never compiles the kernel.
@@ -34,6 +34,13 @@ rev = "7658450cab5090457613294821f0dc24953663a8"
 name = "Cada"
 git = "https://github.com/swva-technologies/cada"
 rev = "d1a72bf3899d9a7be88fdc1bfd48df5e6db94e57"
+
+# The proved gzip decoder (decision D23), pinned to the one commit the same script
+# allows.  Its library `LeanGz` rests on nothing but Lean's `Init` and `Std`.
+[[require]]
+name = "LeanGz"
+git = "https://github.com/swva-technologies/lean-gz"
+rev = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 
 # The VMM's specifications, its proved cores (written in Lean) and the
 # refinement proofs between them.  Kernel-independent.

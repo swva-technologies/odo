@@ -24,8 +24,10 @@ the compiled modules:
   specification cannot be written in terms of the code it specifies.  A
   module in no known layer is refused.
 * **Libraries.**  A module imports only Odo, Lean's `Init` and `Std`, Cada's
-  proved allocators (the library `Cada`, not the others in its package) and
-  seLe4n.
+  proved allocators (the library `Cada`, not the others in its package),
+  Lean-gz's proved decoder (the library `LeanGz`, likewise) and seLe4n.  A
+  specification may import only what Lean-gz specifies (`LeanGz.Spec`), not its
+  code or its proofs.
 * **Coverage.**  Every file under `Odo/` is a module this audit loaded.  An
   unimported module would otherwise escape this audit and the axiom audit.
 
@@ -48,7 +50,7 @@ def moduleLayer? : Name → Option Nat
     | _ => none
 
 /-- The libraries an `Odo` module may import, by the root of a module's name. -/
-def allowedLibraries : List Name := [`Odo, `Init, `Std, `Cada, `SeLe4n]
+def allowedLibraries : List Name := [`Odo, `Init, `Std, `Cada, `LeanGz, `SeLe4n]
 
 /-- The module a source path names (`Odo/Spec/X.lean` is `Odo.Spec.X`). -/
 def moduleOfPath (path : System.FilePath) : Name :=
@@ -77,6 +79,8 @@ run_cmd do
     for imp in imports do
       unless allowedLibraries.contains imp.getRoot do
         violations := violations.push s!"{name}: imports {imp}, of a library Odo may not use"
+      if layer ≤ 1 && imp.getRoot == `LeanGz && !(`LeanGz.Spec).isPrefixOf imp then
+        violations := violations.push s!"{name}: imports {imp}, which is not a specification"
       if imp.getRoot == `Odo then
         match moduleLayer? imp with
         | some l =>
