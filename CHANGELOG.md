@@ -3,6 +3,13 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.19 — The memory plan names Cada
+
+- The plans and decisions say Cada where they said Topomalloc, and the memory plan
+  stands on Cada's `fc3292a` in place of Topomalloc's `d833117`.
+- The memory plan's §6 names what Cada delivered for each need (Y1 to Y4 and Y7).
+- Its new §4.6 lists what Cada asks of its caller, and the row that keeps each rule.
+
 ## v0.1.18 — The dependency gate accepts Cada's cores (WS-MM MM1.3)
 
 - `scripts/check_dependency_policy.py` accepts `cada-pool`, `cada-tree`,
