@@ -4,9 +4,10 @@
 > **Status**: the live status is the workstream index in
 > `docs/REGISTERED_DEBT.md`.
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
-> Topomalloc `d833117`.
+> Cada `fc3292a37e9702e712d22cbf645c7cafe82c7add` (`v0.6.3`). Cada is the new
+> name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
-> Topomalloc's (§6, needs Y1 to Y4 and Y7) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
+> Cada's (§6, needs Y1 to Y4 and Y7) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
 > **Rows**: phases MM1–MM7, numbered in the order they are implemented. A row
 > consumes only lower-numbered MM rows, and the WS-VM rows and outside needs
 > its *Needs* cell names. §7 says where each phase sits in WS-VM's schedule.
@@ -150,7 +151,7 @@ A core allocates nothing in either case (D2 is unchanged).
 
 D21 makes VM isolation one theorem from the manifest to the kernel, with the
 allocator in it. Each layer of memory contributes the fact that no two owners
-share a byte, and each fact is a Topomalloc theorem applied, not restated:
+share a byte, and each fact is a Cada theorem applied, not restated:
 
 | Layer | What it contributes | Rests on | Enters the theorem at |
 |---|---|---|---|
@@ -165,6 +166,22 @@ last two are inside one component, which the kernel cannot see. They matter to
 isolation only where a component serves two VMs. A monitor serves one, so a
 fault in its own heap costs its own VM and T6 does not need it.
 
+### 4.6 What Cada asks of its caller
+
+Cada's theorems hold for a caller that keeps these rules. Each one has a place
+where Odo keeps it.
+
+| Rule | Kept by |
+|---|---|
+| A tree's roots are listed by increasing offset, and blocks never merge across two roots, so a reserve gets the largest roots its memory allows | the reserve's well-formedness (MM2.2) and the manifest (MM3.1) |
+| A tree has at most 65,536 roots, and at most 30 orders between its smallest block and a root | the same |
+| One `take` can need many steps, each a kernel call: up to 511 merges to rebuild 1 GiB from 2 MiB blocks | the plan and commit steps (MM2.2), bounded per step at run time (MM6.1) |
+| Alignment is proved for offsets, so an address is aligned only as far as its base is | grants use physical addresses as offsets (MM2.2); the heap is told its region's alignment (MM5.2) |
+| No handle outlives its pool: none is kept after a new pool starts in the same memory. A slot retires after 2^48 releases | the pool in the runtime (MM4.1) |
+| `take_many(k)` may return fewer than `k` | request tables (MM4.3) |
+| The heap's `free` takes an offset, and cannot tell an old owner from a new one at the same offset | an allocation is an owned value that freeing consumes (MM5.3) |
+| The heap's pages are at least 512 bytes | the region (MM5.2) |
+
 ## 5. The rows
 
 Columns and sizes are the WS-VM plan's.
@@ -175,25 +192,25 @@ Columns and sizes are the WS-VM plan's.
 |---|---|---|---|---|
 | MM1.1 | D18, D19 and D20 recorded; the repository rules, threat model and WS-VM rows follow them | — | no document states the superseded rule | S |
 | MM1.2 | Allocation gate: no Odo library or program refers to Rust's allocation symbols, read from the symbol table of the target build (`scripts/check_no_allocation.py`) | — | a planted `extern crate alloc` with a `Vec` fails | S |
-| MM1.3 | Dependency gate (D19): accept Topomalloc's named kernel-independent crates and Lake library, at one commit across Cargo and Lake, and nothing they would bring with them | Y1 | planted cases fail: another Topomalloc crate, two commits, a transitive dependency | M |
+| MM1.3 | Dependency gate (D19): accept Cada's named kernel-independent crates and Lake library, at one commit across Cargo and Lake, and nothing they would bring with them | Y1 | planted cases fail: another Cada crate, two commits, a transitive dependency | M |
 
 ### MM2 — Grants, specified (`Odo.Spec`)
 
 | Row | Work | Needs | Done when | Size |
 |---|---|---|---|---|
-| MM2.1 | Pin Topomalloc's specifications and restate in `tests/TheoremSurface.lean` each theorem Odo cites | MM1.3 | a weakened upstream theorem fails Odo's build | S |
+| MM2.1 | Pin Cada's specifications and restate in `tests/TheoremSurface.lean` each theorem Odo cites | MM1.3 | a weakened upstream theorem fails Odo's build | S |
 | MM2.2 | `Odo.Spec.Grant`: reserves, demands as vectors, and the plan, commit and abort steps over a block tree per reserve | MM2.1 | total; every refusal is named | M |
 | MM2.3 | Safety: grants are disjoint across domains; bytes, ids and slots are conserved; a step's result depends only on its own reserve; an aborted step changes nothing | MM2.2 | `grants_disjoint`, `reserve_conserved`, `grantResult_local`, `abort_unchanged` | M |
 | MM2.4 | Return: a block is granted again only after its revoke and reset committed, and returning everything restores the reserve | MM2.3 | `regrant_after_reset`, `returnAll_restores` | M |
-| MM2.5 | The demand of a VM: frames, tables, objects and slots from its manifest row, in `Odo.System` against seLe4n's own constants | MM2.2 | `vmDemand_covers`: no kernel call in the VM's plan is refused for want of memory, ids or slots | M |
-| MM2.6 | The two libraries in one proof (D21): a theorem in `Odo.System` that takes a grant state reached by any run of the block tree and concludes that the seLe4n untypeds at two domains' blocks have disjoint regions, in seLe4n's own terms | MM2.4, Y7 | `grantedUntypeds_disjoint`; its proof applies Topomalloc's theorem and mentions no Odo copy of the block tree | M |
+| MM2.5 | The demand of a VM: frames, tables, objects and slots from its manifest row, in `Odo.System` against seLe4n's own constants | MM2.2, and seLe4n's vCPU and stage-2 objects (WS-VZ), whose sizes are part of the demand | `vmDemand_covers`: no kernel call in the VM's plan is refused for want of memory, ids or slots | M |
+| MM2.6 | The two libraries in one proof (D21): a theorem in `Odo.System` that takes a grant state reached by any run of the block tree and concludes that the seLe4n untypeds at two domains' blocks have disjoint regions, in seLe4n's own terms | MM2.4, Y7 | `grantedUntypeds_disjoint`; its proof applies Cada's theorem and mentions no Odo copy of the block tree | M |
 
 ### MM3 — Grants at boot
 
 | Row | Work | Needs | Done when | Size |
 |---|---|---|---|---|
 | MM3.1 | The manifest states each domain's reserve, and `wellFormed` gains one conjunct per resource, each with a named refusal | MM2.5, VM11.2 | a negative manifest for each conjunct (VM11.10) | M |
-| MM3.2 | Placement in the validator, from Topomalloc's `place` | MM3.1, Y3 | `placement_complete`: a manifest is refused for memory only when no placement exists | M |
+| MM3.2 | Placement in the validator, from Cada's `place` | MM3.1, Y3 | `placement_complete`: a manifest is refused for memory only when no placement exists | M |
 | MM3.3 | The plan core emits the split, retype and map calls in batches at the kernel's fan-out limit, and pre-sizes every slot table | MM3.2, VM11.4 | the call count equals the bound of MM2.5 | M |
 | MM3.4 | Refinement: running the plan on seLe4n's model yields the granted untypeds and no others | MM3.3, VM11.5, Y6 | `bootGrants_refine`, cited by T5 | L |
 
@@ -235,25 +252,27 @@ Columns and sizes are the WS-VM plan's.
 
 ## 6. What the plan needs from outside
 
+Cada delivered Y1 to Y4 and Y7 at the commit this plan names. Every statement it
+promises is in its `lean/CadaAudit/Surface.lean`.
+
 | ID | Need | Where | Needed by |
 |---|---|---|---|
-| Y1 | A Lake library and `no_std` crates that depend on nothing but Lean's core and `Std`, with the specifications and theorem statements | Topomalloc | MM1.3 |
-| Y2 | The slot pool core, proved, with its Rust face | Topomalloc, after VM2.8 | MM4.1 |
-| Y3 | The block tree core, with plan and commit, and `place` | Topomalloc, after VM2.8 | MM3.2 |
-| Y4 | The region heap as a composition of the two | Topomalloc | MM5.2 |
+| Y1 | A Lake library and `no_std` crates that depend on nothing but Lean's core and `Std`, with the specifications and theorem statements | Cada: the library `Cada`; `cada-pool`, `cada-tree`, `cada-heap` | MM1.3 |
+| Y2 | The slot pool core, proved, with its Rust face | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.1 |
+| Y3 | The block tree core, with plan and commit, and `place` | Cada: `Cada.Core.BlockTree`, `cada-tree` | MM3.2 |
+| Y4 | The region heap as a composition of the two | Cada: `Cada.Core.Heap`, `cada-heap` | MM5.2 |
 | Y5 | 2 MiB frames for guest and native mappings, cleared in bounded units | seLe4n WS-VZ, Odo VM6.11 to VM6.13 | VM12 |
 | Y6 | Disjointness of untypeds at every nesting depth | seLe4n debt rows 24 and 27 | MM3.4 |
-| Y7 | Theorems that Odo's isolation theorem can apply (D21): importable from Y1's library under seLe4n's exact Lean toolchain; stated over every run of operations from the initial state, not one step; in plain numbers (offset, length, owner), so they join to seLe4n's untyped regions; with the refinement theorem that ties each to the compiled core exported beside it; and resting on `propext`, `Classical.choice` and `Quot.sound` alone, so nothing Odo imports may reach the RSEQ axioms of Topomalloc's present model | Topomalloc | MM2.6 |
+| Y7 | Theorems that Odo's isolation theorem can apply (D21): importable from Y1's library under seLe4n's exact Lean toolchain; covering every run of operations from the initial state, which `start_spec` and `exec_invariant` do together; in plain numbers (offset and order), so they join to seLe4n's untyped regions, with the owner of each block kept by Odo (MM2.2); with the refinement theorem that ties each to the compiled core exported beside it; and resting on `propext`, `Classical.choice` and `Quot.sound` alone | Cada: `Cada.BlockTree`, `Cada.Pool`, `Cada.Heap` and the refinement theorems of each core | MM2.6 |
 
-If Topomalloc's cores arrive late, VM10 and VM11 do not wait: the capability
-slot table and boot placement start with their own fixed arrays, and MM4.2 and
-MM3.2 replace them.
+The capability slot table (VM10.2) was written before Cada's pool, over a fixed
+array of its own, and MM4.2 replaces that.
 
 ## 7. Where the phases sit in WS-VM
 
 | Phase | Lands |
 |---|---|
-| MM1, MM2 | beside VM2 and VM3; MM1.3 onward once Y1 exists |
+| MM1, MM2 | beside VM2 and VM3; MM1.3 onward since Y1 exists |
 | MM3 | with VM11 |
 | MM4 | MM4.1 and MM4.2 with VM10; the rest with VM15 |
 | MM5 | after VM12 and MM4 |
@@ -268,7 +287,7 @@ different components. Everything else is in sequence.
 | Alternative | Why not |
 |---|---|
 | One heap that owns all the board's memory | Its owner could reach every guest, which ends the rule that a compromised monitor is one compromised VM. Its refusals and timing join all VMs. A heap proof covers neither |
-| Topomalloc's general engine in each monitor | Far more code to trust than Odo uses, and its Lean model is separate from the Rust that runs |
+| The general-purpose allocator Cada had until its 0.5.0, in each monitor | Far more code to trust than Odo uses, and its Lean model was separate from the Rust that ran |
 | Only fixed arrays, no allocator | Right for fixed VMs, and it is what MM3 amounts to when no VM is created at run time. It cannot reuse a destroyed VM's memory for a different size |
 | Cache colouring in the block tree | Colours need 4 KiB placement, which gives up 2 MiB blocks. Cache timing stays a documented channel (D14) until the board is measured |
 | A lock-free pool shared by threads | D9 already gives shared state one owner |

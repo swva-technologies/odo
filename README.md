@@ -15,10 +15,11 @@ component, one monitor per guest, and is designed for two things: **security**
 |---|---|
 | Version | `0.1.23` |
 | Kernel | seLe4n, pinned by commit |
+| Memory allocators | [Cada](https://github.com/swva-technologies/cada)'s proved cores, pinned by commit; not linked yet |
 | First hardware target | Raspberry Pi 5 (BCM2712, Cortex-A76, GIC-400); emulated by [rpi5_machine](https://github.com/hatter6822/rpi5_machine) |
 | Toolchains | Lean `4.28.0`, Rust `1.94.1`, target `aarch64-unknown-none-softfloat` |
 | Third-party dependencies | none |
-| Status | The first proved core is linked into Rust and measured, the guest architecture is specified, and the runtime for Odo's own programs is written as far as it can be before seLe4n can start them; a system's description, the manifest, is specified, and its validator and the hash that names each image are proved (WS-VM phase VM11); the monitor's first nine cores, which read a guest's exit, check its memory accesses, answer its trapped registers and power calls, hand it exceptions, place its kernel in memory, describe its board to it, keep the state of its interrupts, choose which one a processor sees next and keep its physical timer, are proved; no monitor and no guest runs yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
+| Status | The first proved core is linked into Rust and measured, the guest architecture is specified, and the runtime for Odo's own programs is written as far as it can be before seLe4n can start them; a system's description, the manifest, is specified, and its validator and the hash that names each image are proved (WS-VM phase VM11); which program owns which memory is specified and proved over Cada's allocator (WS-MM phase MM2); the monitor's first nine cores, which read a guest's exit, check its memory accesses, answer its trapped registers and power calls, hand it exceptions, place its kernel in memory, describe its board to it, keep the state of its interrupts, choose which one a processor sees next and keep its physical timer, are proved; no monitor and no guest runs yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
 
 ## How Odo is built
 

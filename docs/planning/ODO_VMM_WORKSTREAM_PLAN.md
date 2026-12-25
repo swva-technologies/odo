@@ -285,10 +285,10 @@ Reopening one changes the rows that cite it.
 - **D17. Dependencies.** *Decided by the owner:* as few as possible, none
   where possible. This plan reads that as four rules.
   1. **Nothing third-party is linked.** The Rust workspace depends only on
-     its own crates, on Topomalloc's named cores (D19) and on seLe4n's (`sele4n-types`, `sele4n-abi`,
-     `sele4n-sys`), pinned by commit. The Lean project depends only on Lean's
-     core and standard library and, in `Odo.System` alone, on seLe4n. No
-     Mathlib.
+     its own crates, on Cada's named cores (D19) and on seLe4n's (`sele4n-types`,
+     `sele4n-abi`, `sele4n-sys`), pinned by commit. The Lean project depends only on Lean's
+     core and standard library, on Cada's library and, in `Odo.System` alone, on
+     seLe4n. No Mathlib.
   2. **Formats and protocols are written in tree**: ELF, the device tree,
      virtio, the GIC, PSCI, SHA-256, the manifest's encoding. Each is small
      when restricted to what Odo uses, and each is a proved core.
@@ -311,11 +311,12 @@ Reopening one changes the rows that cite it.
   cannot reuse a destroyed VM's memory for another size; one heap over all
   memory, whose owner could reach every guest. *Changes:* the
   [memory plan](ODO_MEMORY_PLAN.md) (WS-MM), VM10, VM11, VM15, VM18.
-- **D19. Topomalloc.** *Decided by the owner (2026-12-23):* the two proved
-  allocator primitives come from Topomalloc, a first-party project, as
-  kernel-independent crates and one Lake library pinned to one commit. They
-  may bring no dependency of their own, and Topomalloc's general heap is never
-  linked. This extends D17's first rule by name and leaves the rest of it
+- **D19. Cada.** *Decided by the owner (2026-12-23), when the project was called
+  Topomalloc:* the two proved allocator primitives, and the region heap made of
+  them, come from Cada, a first-party project, as kernel-independent crates and
+  one Lake library pinned to one commit. They may bring no dependency of their
+  own. The general-purpose heap Topomalloc had is never linked; Cada retired it
+  in its 0.5.0. This extends D17's first rule by name and leaves the rest of it
   unchanged. *Changes:* the dependency gate (MM1.3).
 - **D20. Guest RAM is 2 MiB blocks from the first guest.** *Decided by the
   owner (2026-12-23):* a frame is a kernel object and the kernel holds 65,536
@@ -325,14 +326,14 @@ Reopening one changes the rows that cite it.
 - **D21. One isolation theorem, down to the kernel.** *Decided by the owner
   (2026-12-24):* VM isolation (T6) is **one Lean theorem** that runs from the
   manifest to the kernel's own transitions, through the memory each VM is
-  given, and applies seLe4n's and Topomalloc's theorems directly. Its states
+  given, and applies seLe4n's and Cada's theorems directly. Its states
   are seLe4n's `SystemState`, its steps are seLe4n's steps, and what a VM
   observes is seLe4n's `lowEquivalent`. Odo restates no kernel type and assumes
   no kernel property: whatever T6 needs of the kernel is a seLe4n theorem its
   proof applies, and one that is missing is proved in seLe4n (X9), never taken
   as a hypothesis in Odo. The hypotheses left are the named hardware contracts.
   The allocator is inside the theorem (the owner's second message, same day):
-  that two VMs' memory is disjoint is concluded from Topomalloc's theorems
+  that two VMs' memory is disjoint is concluded from Cada's theorems
   about the cores that run, and is not assumed. *Alternative:* an abstract
   kernel interface in Odo that seLe4n is separately shown to meet, which leaves
   a second kernel model that can drift from the first. *Changes:* VM11.11,
@@ -410,7 +411,7 @@ closes it. All are zero-`sorry`, zero-`axiom`.
 - **T6. VM isolation (Odo over seLe4n).** For two VMs in domains with no
   declared flow, the observations of one are independent of the other's
   behaviour. One theorem over seLe4n's own state, steps and observation (D21),
-  its proof applying seLe4n's trace non-interference theorem (T2), Topomalloc's
+  its proof applying seLe4n's trace non-interference theorem (T2), Cada's
   allocator theorems (the memory plan's §4.5), T5 and the backends' refinement
   theorems (T3). Its only hypotheses are a manifest the validator accepts and
   the named hardware contracts. *Its native form VM11, whole VM20.*
@@ -543,7 +544,7 @@ The milestones:
 | X4 | rpi5_machine's RP1 model (its M5) | VM17.5–VM17.8 under emulation | not done (F9) |
 | X5 | A Raspberry Pi 5 with a serial console, for the rows marked *track H* | VM4.7, VM4.9, VM21 | owner's |
 | X6 | seLe4n's Rust Lean runtime as a crate a user program can link (today it is a module of the kernel's HAL crate) | VM2.3 | not factored out (F8) |
-| X7 | Topomalloc's proved block tree, slot pool and region heap (D19) | MM1.3, then VM10, VM11, VM15 | not started; the memory plan's §6 lists each part |
+| X7 | Cada's proved block tree, slot pool and region heap (D19) | MM1.3, then VM10, VM11, VM15 | delivered; the memory plan's §6 lists each part |
 | X9 | Non-interference for the observer's own steps. seLe4n's `NonInterferenceTrace` admits only steps an observer cannot see; T6 follows two VMs that both run, so it also needs that a step the observer takes from two low-equivalent states ends in low-equivalent states, for every step, and that the facts each link of a trace asks for (`bindingLabelsEqual` among them) follow from the kernel's invariant | VM11.11 for native steps, VM20.2 for guest steps | partial: two-run theorems exist for some operations (the notification lend, the domain switch), and none composes them over a trace |
 | X10 | More than two mutually isolated security labels. seLe4n's flow checks and its non-interference theorems use a label with four values, of which one pair alone has no flow in either direction, so T6 can speak of at most two VMs isolated from each other | VM11.2 for the labels a manifest may give, VM11.11, VM20.2 | absent; seLe4n has a policy type over any number of domains (`DomainFlowPolicy`), but its kernel entries reach that only through the four-valued label |
 | X11 | Budgets admitted per core: seLe4n admits a budget only if all of them together stay within one core | VM11.2, VM14.2 | registered in seLe4n as CB5.2 |
@@ -747,7 +748,7 @@ May run beside VM4–VM9 (§6). Needs only the kernel as it is, plus X2.
 | VM11.8 | The initialiser gives up its authority and stops | VM11.7 | `initialiserHoldsNothing` in the final state | M |
 | VM11.9 | SHA-256 as a core (D13) | VM2 | `sha256_eq_spec`; the published test vectors | M |
 | VM11.10 | Negative manifests: for each conjunct of `wellFormed`, a manifest that breaks that relation and no other | VM11.3 | each is refused with that conjunct's refusal | M |
-| VM11.11 | T6 over native subjects (D21): two subjects of an accepted manifest with no declared flow between them, over any run of the kernel from the initialised state in which both take steps. It fixes T6's form while the kernel's hypervisor steps are still being designed. The two subjects' memory comes from the grants, so its disjointness is Topomalloc's theorem carried through `bootGrants_refine` | VM11.6, MM2.6, MM3.4, X9 | `subjectIsolation`, stated over seLe4n's `SystemState` and `lowEquivalent`; an audit over the compiled proof fails if it does not reach seLe4n's trace theorem and Topomalloc's disjointness theorem, or if a hypothesis is not on its named list | L |
+| VM11.11 | T6 over native subjects (D21): two subjects of an accepted manifest with no declared flow between them, over any run of the kernel from the initialised state in which both take steps. It fixes T6's form while the kernel's hypervisor steps are still being designed. The two subjects' memory comes from the grants, so its disjointness is Cada's theorem carried through `bootGrants_refine` | VM11.6, MM2.6, MM3.4, X9 | `subjectIsolation`, stated over seLe4n's `SystemState` and `lowEquivalent`; an audit over the compiled proof fails if it does not reach seLe4n's trace theorem and Cada's disjointness theorem, or if a hypothesis is not on its named list | L |
 
 ### VM12 — The monitor core (`Odo`)
 

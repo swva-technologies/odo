@@ -7,6 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
+import Cada
 import Odo
 import Odo.System
 
@@ -559,3 +560,380 @@ example {a : System.VmAuthority} (wf : a.vcpuThreads.Nodup) {v w : VcpuId}
     {t : SeLe4n.ThreadId} (hv : a.vcpuThreads[v.val.toNat]? = some t)
     (hw : a.vcpuThreads[w.val.toNat]? = some t) : v = w :=
   System.VmAuthority.vcpuThread?_injective wf hv hw
+
+/-!
+## The allocators
+
+What Odo cites of Cada (decision D19).  Cada states all that it promises in its
+own `lean/CadaAudit/Surface.lean`, which Odo does not build; these are the ones
+Odo's grants, slot pools and heaps rest on, so moving to a commit of Cada that
+weakens one fails here.
+-/
+
+section GrantTree
+open Cada Cada.BlockTree
+
+variable {c : Config} {s s' : State}
+
+-- The invariant holds at start and survives every call, valid or not.
+example (h : start c = .ok s) : s.Invariant ∧ s.config = c ∧ s.live = [] := start_spec h
+example (hs : s.Invariant) (req : Request) :
+    (exec s req).1.Invariant ∧ (exec s req).1.config = s.config := exec_invariant hs req
+
+-- Live blocks share no byte, are aligned to their size, and are inside a root.
+example (hs : s.Invariant) : s.live.Pairwise fun a b =>
+    a.offset + 2 ^ a.order ≤ b.offset ∨ b.offset + 2 ^ b.order ≤ a.offset := live_pairwise hs
+example (hs : s.Invariant) {b : Block} (hb : b ∈ s.live) :
+    b.offset % 2 ^ b.order = 0 ∧
+      (∃ r ∈ s.config.roots,
+        r.offset ≤ b.offset ∧ b.offset + 2 ^ b.order ≤ r.offset + 2 ^ r.order) ∧
+      s.minOrder ≤ b.order := live_geometry hs hb
+
+-- Bytes are conserved.
+example (hs : s.Invariant) : (s.live.map (2 ^ ·.order)).sum + (s.free.map (2 ^ ·.order)).sum =
+    (s.config.roots.map (2 ^ ·.order)).sum := bytes_conserved hs
+
+-- What an accepted take and release do to the live blocks; splits and merges leave them.
+example (hs : s.Invariant) {b : Block} (h : commit s (.take b) = .ok s') :
+    s'.live.Perm (b :: s.live) ∧ s.free.Perm (b :: s'.free) := (commit_spec hs h).2.2
+example (hs : s.Invariant) {b : Block} (h : commit s (.release b) = .ok s') :
+    s.live.Perm (b :: s'.live) ∧ s'.free.Perm (b :: s.free) := (commit_spec hs h).2.2
+example (hs : s.Invariant) {b : Block} (h : commit s (.split b) = .ok s') : s'.live = s.live :=
+  (commit_spec hs h).2.2.2.1
+example (hs : s.Invariant) {b : Block} (h : commit s (.merge b) = .ok s') : s'.live = s.live :=
+  (commit_spec hs h).2.2.2.1
+
+-- A release is accepted exactly for a live block; every other call that is not an
+-- accepted commit changes nothing.
+example (hs : s.Invariant) (b : Block) : (∃ s', release s b = .ok s') ↔ b ∈ s.live :=
+  release_accepts_iff hs b
+example (req : Request) : (exec s req).1 = s ∨ ∃ step, req = .commit step ∧ (exec s req).2 = .done :=
+  exec_unchanged s req
+
+-- A block of order `k` is refused only when no free aligned one exists, merges counted.
+example (hs : s.Invariant) (k : Nat) : (∃ b s', take s k = .ok (b, s')) ↔
+    s.minOrder ≤ k ∧ ∃ b : Block, b.order = k ∧ b.offset % 2 ^ b.order = 0 ∧
+      (∃ r ∈ s.config.roots, r.offset ≤ b.offset ∧ b.offset + 2 ^ b.order ≤ r.offset + 2 ^ r.order) ∧
+      ∀ l ∈ s.live, b.offset + 2 ^ b.order ≤ l.offset ∨ l.offset + 2 ^ l.order ≤ b.offset :=
+  take_ok_iff hs k
+
+-- Whatever the kernel answers, one take asks it for a bounded number of steps, and
+-- changes the live blocks only by the block it returns.
+example {κ : Type} (call : κ → Step → κ × Bool) (x : κ) (hs : s.Invariant) (k : Nat) :
+    let d := drive call k (s.config.stepBound k) x s
+    d.trace.length ≤ max (s.config.maxOrder - k) (2 ^ (k - s.config.minOrder) - 1) + 1 ∧
+      d.result ≠ .error .unfinished ∧
+      (∀ b, d.result = .ok b → b.order = k ∧ d.state.live.Perm (b :: s.live)) ∧
+      ∀ e, d.result = .error e → d.state.live = s.live := drive_finishes call x hs k
+
+-- A relation between tree and kernel that each call keeps holds at the end.
+example {κ : Type} (call : κ → Step → κ × Bool) (R : State → κ → Prop)
+    (accepted : ∀ {s s' x x' step}, s.Invariant → R s x → commit s step = .ok s' →
+      call x step = (x', true) → R s' x')
+    (refused : ∀ {s x x' step}, s.Invariant → R s x → call x step = (x', false) → R s x')
+    (k fuel : Nat) {x : κ} (hs : s.Invariant) (h : R s x) :
+    R (drive call k fuel x s).state (drive call k fuel x s).kernel :=
+  drive_simulates call R accepted refused k hs h
+
+-- Placement at boot refuses only what no arrangement could satisfy.
+example (hc : c.Valid) (demands : List Demand) : (∃ r, place c demands = .ok r) ↔
+    (∀ d ∈ demands, c.minOrder ≤ d.order) ∧
+      ∀ k, ((demands.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum ≤
+        ((c.roots.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum := place_ok_iff hc demands
+example (hc : c.Valid) {demands : List Demand} {blocks : List Block}
+    (hmin : ∀ d ∈ demands, c.minOrder ≤ d.order)
+    (ho : blocks.map (·.order) = demands.map (·.order))
+    (hd : blocks.Pairwise fun a b =>
+      a.offset + 2 ^ a.order ≤ b.offset ∨ b.offset + 2 ^ b.order ≤ a.offset)
+    (hi : ∀ b ∈ blocks, ∃ r ∈ c.roots,
+      r.offset ≤ b.offset ∧ b.offset + 2 ^ b.order ≤ r.offset + 2 ^ r.order) :
+    ∃ r, place c demands = .ok r := place_optimal hc hmin ho hd hi
+example {demands : List Demand} {placed : List (Demand × Block)}
+    (h : place c demands = .ok (placed, s)) :
+    (placed.map (·.1)).Perm demands ∧ (∀ p ∈ placed, p.2.order = p.1.order) ∧
+      s.Invariant ∧ s.config = c ∧ s.live.Perm (placed.map (·.2)) := place_spec h
+
+end GrantTree
+
+section GrantTreeThatRuns
+open Cada Cada.Core.BlockTree
+
+variable (p : Core.BlockTree.BlockTree)
+
+-- It starts exactly the valid configurations that are within its limits and fit.
+example (mn n len : UInt64) (s : Roots len) : (start mn n len s).read 0 = 0 ↔
+    (configIn s.mem mn n).Valid ∧ Supported (configIn s.mem mn n) ∧
+      wordsOf (configIn s.mem mn n) ≤ len.toNat := (start_eq mn n len s).1
+example (mn n len : UInt64) (s : Roots len) (h : (start mn n len s).read 0 = 0) :
+    ∃ p : Core.BlockTree.BlockTree, p.mem = start mn n len s ∧
+      BlockTree.start (configIn s.mem mn n) = .ok p.state := (start_eq mn n len s).2 h
+example (c : BlockTree.Config) : Supported c ↔
+    c.roots.length ≤ 65536 ∧ ∀ r ∈ c.roots, r.order ≤ 63 ∧ r.order - c.minOrder ≤ 30 := Iff.rfl
+
+-- Each call, and any sequence of them, does what the specification does.
+example (o : UInt64) :
+    BlockTree.exec p.state (.plan o.toNat) = ((plan p o).state, (plan p o).planReply) :=
+  plan_eq p o
+example (kind off ord : UInt64) :
+    BlockTree.exec p.state (.commit (stepOf kind ⟨off.toNat, ord.toNat⟩)) =
+      ((commit p kind off ord).state, (commit p kind off ord).commitReply) :=
+  commit_eq p kind off ord
+example (o : UInt64) : match (take p o).takeReply with
+    | .ok b => BlockTree.take p.state o.toNat = .ok (b, (take p o).state)
+    | .error r => BlockTree.take p.state o.toNat = .error r ∧ (take p o).state = p.state :=
+  take_eq p o
+example (cs : List Call) : (cs.foldl Call.run p).state =
+    cs.foldl (fun s c => (BlockTree.exec s c.request).1) p.state := run_eq cs p
+example (len a n : UInt64) (s : Tail len) {c : BlockTree.Config}
+    (hp : BlockTree.start c = .ok s.tree.state) (hf : fitsAt len a n s) :
+    let ds := demandsAt s.tree.mem a.toNat n.toNat
+    let q := place len a n s
+    (q.mem.read 0 = 0 ∧ ∃ placed, BlockTree.place c ds = .ok (placed, q.state) ∧
+        ∀ x ∈ placed, (q.mem.read (a.toNat + 2 * x.1.tag + 1)).toNat = x.2.offset) ∨
+      (q.mem.read 0 ≠ 0 ∧ ∃ r, BlockTree.place c ds = .error r) := place_eq len a n s hp hf
+
+end GrantTreeThatRuns
+
+section SlotPool
+open Cada Cada.Pool
+
+variable {s s' : State}
+
+-- A slot is handed out only when nobody holds it, and no other slot changes.
+example {h : Handle} (e : take s = .ok (h, s')) : (¬ ∃ g, s.slots[h.index]? = some (.live g)) ∧
+    s'.slots[h.index]? = some (.live h.generation) ∧
+    ∀ j, j ≠ h.index → s'.slots[j]? = s.slots[j]? := take_exclusive e
+
+-- Free, live and retired slots add up to the capacity.
+example : s.freeCount + s.liveCount + s.retiredCount = s.slots.length := counts_conserved s
+
+-- A handle given back is refused for ever, and never issued again.
+example {h : Handle} (hk : s.kind = .tagged) (hh : s.Holds h) (e : release s h.index = .ok s')
+    (reqs : List Request) : resolve (run s' reqs) h = .error .stale ∧
+      releaseHandle (run s' reqs) h = .error .stale := stale_refused hk hh e reqs
+example {s₁ s₂ : State} {h h' : Handle} (hk : s.kind = .tagged) (e : take s = .ok (h, s₁))
+    (reqs : List Request) (e' : take (run s₁ reqs) = .ok (h', s₂)) : h ≠ h' :=
+  handles_never_repeat hk e reqs e'
+
+-- No slot is out of service before 2^48 releases.
+example {kind : Kind} {n : Nat} (h : start kind n = .ok s) (reqs : List Request)
+    (hr : releases s reqs < 2 ^ 48) : (run s reqs).retiredCount = 0 := no_retirement_before h reqs hr
+
+end SlotPool
+
+section SlotPoolThatRuns
+open Cada Cada.Core.Pool
+
+variable (p : Core.Pool.Pool)
+
+-- Each call, and any sequence of them, does what the specification does.
+example (c b : UInt64) (s : Storage c b) : Pool.start .tagged c.toNat = .ok (start c b s).state ∧
+    (start c b s).limit = b.toNat := start_eq c b s
+example : Pool.exec p.state .take = ((take p).state, (take p).takeReply) := take_eq p
+example (n : UInt64) : Pool.exec p.state (.takeMany (min n.toNat p.limit)) =
+    ((takeMany p n).state, (takeMany p n).takeManyReply) := takeMany_eq p n
+example (h : UInt64) : Pool.exec p.state (.resolve (.decode h.toNat)) =
+    ((resolve p h).state, (resolve p h).resolveReply) := resolve_eq p h
+example (h : UInt64) : Pool.exec p.state (.releaseHandle (.decode h.toNat)) =
+    ((releaseHandle p h).state, (releaseHandle p h).releaseHandleReply) := releaseHandle_eq p h
+example (cs : List Call) : (cs.foldl Call.run p).state =
+    Pool.run p.state (cs.map (Call.request p.limit)) := run_eq cs p
+
+end SlotPoolThatRuns
+
+section RegionHeap
+open Cada Cada.Heap
+
+variable {s s' : State}
+
+-- Live allocations share no byte and are inside the region.
+example (hs : s.Invariant) : s.live.Pairwise fun a b =>
+    a.offset + a.size ≤ b.offset ∨ b.offset + b.size ≤ a.offset := live_pairwise hs
+example (hs : s.Invariant) {a : Span} (h : a ∈ s.live) : ∃ r ∈ s.config.region.roots,
+    r.offset ≤ a.offset ∧ a.offset + a.size ≤ r.offset + 2 ^ r.order := live_inside hs h
+
+-- An allocation is large enough, aligned, and the only change to the live ones.
+example (hs : s.Invariant) {size align : Nat} {a : Span}
+    (h : alloc s size align = .ok (a, s')) : s'.Invariant ∧ s'.config = s.config ∧
+      s'.live.Perm (a :: s.live) ∧ size ≤ a.size ∧ align ∣ a.offset := alloc_spec hs h
+example {size : Nat} {a : Span} (hpos : 0 < size) (hmax : size ≤ 4096)
+    (h : alloc s size 8 = .ok (a, s')) : a.size = (size + 8 - 1) / 8 * 8 :=
+  alloc_small_exact hpos hmax h
+
+-- A free is accepted exactly for a live allocation's first byte.
+example (hs : s.Invariant) (o : Nat) : (∃ s', free s o = .ok s') ↔ ∃ a ∈ s.live, a.offset = o :=
+  free_accepts_iff hs o
+
+-- A request inside its class's budget succeeds.
+example (hs : s.Invariant) {size align c : Nat} (hr : route s.config size align = .ok (.small c))
+    (hb : s.liveInClass c < s.config.budget c) : ∃ a s', alloc s size align = .ok (a, s') :=
+  alloc_within_budget hs hr hb
+
+end RegionHeap
+
+section RegionHeapThatRuns
+open Cada Cada.Core.Heap
+
+variable {h : Core.Heap.Heap} {s : Heap.State}
+
+-- Each call, and any sequence of them, does what the specification does.
+example (ao len : UInt64) (s : Fresh len) :
+    let cfg := configIn ao len s
+    let m := start ao len s
+    (m.read 0 = 0 ∧ ∃ h : Core.Heap.Heap, h.tree.mem = m ∧
+      ∃ st, Heap.start cfg = .ok st ∧ h.Stands st) ∨
+    (m.read 0 = 1 ∧ ¬ (cfg.Valid ∧ 9 ≤ cfg.region.minOrder ∧ cfg.alignOrder ≤ 63)) ∨
+    (m.read 0 = 6 ∧ len.toNat < wordsOf s) ∨
+    (m.read 0 = 7 ∧ Heap.start cfg = .error .budgetsDoNotFit) := start_eq ao len s
+example (hs : h.Stands s) (size align : UInt64) :
+    let x := Heap.exec s (.alloc size.toNat align.toNat)
+    (alloc h size align).Stands x.1 ∧ allocReply (alloc h size align).tree.mem = x.2 :=
+  alloc_eq hs size align
+example (hs : h.Stands s) (off : UInt64) :
+    let x := Heap.exec s (.free off.toNat)
+    (free h off).Stands x.1 ∧ freeReply (free h off).tree.mem = x.2 := free_eq hs off
+example (hs : h.Stands s) (off : UInt64) :
+    let x := Heap.exec s (.usableSize off.toNat)
+    (usableSize h off).Stands x.1 ∧ sizeReply (usableSize h off).tree.mem = x.2 :=
+  usableSize_eq hs off
+example (hs : h.Stands s) (cs : List Call) : (cs.foldl Call.run h).Stands
+    (cs.foldl (fun s c => (Heap.exec s c.request).1) s) := run_eq hs cs
+
+end RegionHeapThatRuns
+
+/-! ## Grants -/
+
+section Grants
+open Odo.Spec.Grant
+
+variable {domains : List Allotment} {s : State}
+
+-- After any calls by any domains, no two granted blocks share a byte.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d e i j : Nat} {a b : Grant}
+    (ha : (held (run s reqs) d)[i]? = some a) (hb : (held (run s reqs) e)[j]? = some b)
+    (hne : d ≠ e ∨ i ≠ j) :
+    a.block.offset + 2 ^ a.block.order ≤ b.block.offset ∨
+      b.block.offset + 2 ^ b.block.order ≤ a.block.offset := grants_disjoint h reqs ha hb hne
+
+-- Bytes, ids and slots are neither lost nor made.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {r : Reserve}
+    (hr : (run s reqs)[d]? = some r) : ∃ a, domains[d]? = some a ∧
+      (r.grants.map (2 ^ ·.block.order)).sum + (r.tree.free.map (2 ^ ·.order)).sum =
+        (a.memory.roots.map (2 ^ ·.order)).sum ∧
+      (r.grants.map Grant.ids).sum + (r.pending.map Need.ids).sum + r.ids = a.ids ∧
+      (r.grants.map Grant.slots).sum + (r.pending.map Need.slots).sum + r.slots = a.slots :=
+  reserve_conserved h reqs hr
+
+-- What a call does and answers depends on its own domain's reserve alone.
+example {s t : State} {d : Nat} (h : s[d]? = t[d]?) (req : Request) :
+    (exec s d req).2 = (exec t d req).2 ∧ (exec s d req).1[d]? = (exec t d req).1[d]? ∧
+      ∀ e, d ≠ e → (exec s d req).1[e]? = s[e]? := grantResult_local h req
+example (s : State) (reqs : List (Nat × Request)) (d : Nat) :
+    (run s reqs)[d]? = (run s (reqs.filter (·.1 = d)))[d]? := run_local s reqs d
+
+-- A step the kernel refused, and a refused call, change nothing.
+example (s : State) (d : Nat) (step : Step) : (exec s d (.abort step)).1 = s :=
+  abort_unchanged s d step
+example {d : Nat} {req : Request} {e : Refusal} (h : (exec s d req).2 = .refused e) :
+    (exec s d req).1 = s := refused_unchanged h
+
+-- An admitted demand is never refused later, and can be finished.
+example {r : Reserve} (h : r.Invariant) (hp : r.pending ≠ []) :
+    ∃ step, r.exec .next = (r, .step step) ∧ (r.exec (.commit step)).2 = .done :=
+  Reserve.admitted_step h hp
+example {r : Reserve} (h : r.Invariant) : ∃ steps : List Step,
+    let r' := steps.foldl (fun r step => (r.exec (.commit step)).1) r
+    r'.pending = [] ∧ r'.grants.map (fun g => (⟨g.block.order, g.ids, g.slots⟩ : Need)) =
+      r.pending.reverse ++ r.grants.map (fun g => ⟨g.block.order, g.ids, g.slots⟩) :=
+  Reserve.admitted_finishes h
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) :
+    ∀ r ∈ run s reqs, r.Invariant := (run_invariant (start_spec h).1 reqs).1.each
+
+-- Granted memory is granted again only after its revoke and then its reset.
+example (h : start domains = .ok s) (before : List (Nat × Request)) {d : Nat} {g : Grant}
+    (hg : g ∈ held (run s before) d) (hr : g.revoked = false) (reqs : List (Nat × Request))
+    {e : Nat} {c : Cada.Block}
+    (ht : (exec (run (run s before) reqs) e (.commit (.take c))).2 = .done)
+    (hc : ¬ (c.offset + 2 ^ c.order ≤ g.block.offset ∨
+      g.block.offset + 2 ^ g.block.order ≤ c.offset)) :
+    ∃ a b z, reqs = a ++ (d, .commit (.revoke g.block)) :: b ++
+        (d, .commit (.reset g.block)) :: z ∧
+      (exec (run (run s before) a) d (.commit (.revoke g.block))).2 = .done ∧
+      (exec (run (run s before) (a ++ (d, .commit (.revoke g.block)) :: b)) d
+        (.commit (.reset g.block))).2 = .done := regrant_after_reset h before hg hr reqs ht hc
+
+-- Returning everything restores what the domain can have.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {first r : Reserve}
+    (hf : s[d]? = some first) (hr : (run s reqs)[d]? = some r) : ∃ r',
+    (run s (reqs ++ r.returnAll.map (d, ·)))[d]? = some r' ∧ r'.grants = [] ∧ r'.pending = [] ∧
+      (r'.tree.free.map (2 ^ ·.order)).sum = (first.tree.free.map (2 ^ ·.order)).sum ∧
+      r'.ids = first.ids ∧ r'.slots = first.slots ∧
+      ∀ needs, (∃ x, r'.ask needs = .ok x) ↔ ∃ x, first.ask needs = .ok x :=
+  returnAll_restores h reqs hf hr
+
+-- With nothing granted, a demand is refused only when it has to be.
+example {r : Reserve} (h : r.Invariant) (hg : r.grants = []) (hp : r.pending = [])
+    (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
+      (needs.map Need.ids).sum ≤ r.allotment.ids ∧
+      (needs.map Need.slots).sum ≤ r.allotment.slots ∧
+      (∀ n ∈ needs, r.allotment.memory.minOrder ≤ n.order) ∧
+      ∀ k, ((needs.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum ≤
+        ((r.allotment.memory.roots.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum :=
+  Reserve.ask_accepts_iff h hg hp needs
+
+-- Cada's compiled block tree can hold the memory of every domain.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {r : Reserve}
+    (hr : (run s reqs)[d]? = some r) {smallest count words : UInt64}
+    (memory : Cada.Core.BlockTree.Roots words)
+    (hstart : (Cada.Core.BlockTree.start smallest count words memory).read 0 = 0)
+    (hconfig : Cada.Core.BlockTree.configIn memory.mem smallest count = r.allotment.memory) :
+    ∃ (p : Cada.Core.BlockTree.BlockTree) (calls : List Cada.Core.BlockTree.Call),
+      p.mem = Cada.Core.BlockTree.start smallest count words memory ∧
+      (calls.foldl Cada.Core.BlockTree.Call.run p).state = r.tree :=
+  Refinement.Grant.tree_runs h reqs hr memory hstart hconfig
+
+end Grants
+
+/-! ## Grants in the kernel's terms -/
+
+section GrantedUntypeds
+open Odo.Spec.Grant Odo.System
+open Cada.Core.BlockTree (Call Roots configIn)
+open SeLe4n.Model (UntypedObject)
+
+variable {domains : List Allotment} {s : State}
+
+example (u : UntypedObject) (b : Cada.Block) : Covers u b ↔
+    u.regionBase.val = b.offset ∧ u.regionSize = 2 ^ b.order :=
+  ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
+
+-- Untypeds that cover two granted blocks have disjoint regions, whoever holds them.
+example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d e i j : Nat} {a b : Grant}
+    (ha : (held (run s reqs) d)[i]? = some a) (hb : (held (run s reqs) e)[j]? = some b)
+    (hne : d ≠ e ∨ i ≠ j) {u v : UntypedObject} (hu : Covers u a.block) (hv : Covers v b.block) :
+    u.regionBase.val + u.regionSize ≤ v.regionBase.val ∨
+      v.regionBase.val + v.regionSize ≤ u.regionBase.val :=
+  grantedUntypeds_disjoint h reqs ha hb hne hu hv
+
+-- So have those that cover blocks of one compiled tree, or of two domains' trees.
+example {words smallest count : UInt64} {memory : Roots words} {calls : List Call}
+    {tree : Cada.Core.BlockTree.BlockTree} (h : Running smallest count memory calls tree)
+    {i j : Nat} {a b : Cada.Block} (ha : tree.state.live[i]? = some a)
+    (hb : tree.state.live[j]? = some b) (hne : i ≠ j) {u v : UntypedObject} (hu : Covers u a)
+    (hv : Covers v b) : u.regionBase.val + u.regionSize ≤ v.regionBase.val ∨
+      v.regionBase.val + v.regionSize ≤ u.regionBase.val :=
+  treeUntypeds_disjoint h ha hb hne hu hv
+example (h : start domains = .ok s) {d e : Nat} (hne : d ≠ e) {x y : Allotment}
+    (hx : domains[d]? = some x) (hy : domains[e]? = some y)
+    {words₁ smallest₁ count₁ : UInt64} {memory₁ : Roots words₁} {calls₁ : List Call}
+    {tree₁ : Cada.Core.BlockTree.BlockTree} (h₁ : Running smallest₁ count₁ memory₁ calls₁ tree₁)
+    (c₁ : configIn memory₁.mem smallest₁ count₁ = x.memory)
+    {words₂ smallest₂ count₂ : UInt64} {memory₂ : Roots words₂} {calls₂ : List Call}
+    {tree₂ : Cada.Core.BlockTree.BlockTree} (h₂ : Running smallest₂ count₂ memory₂ calls₂ tree₂)
+    (c₂ : configIn memory₂.mem smallest₂ count₂ = y.memory) {a b : Cada.Block}
+    (ha : a ∈ tree₁.state.live) (hb : b ∈ tree₂.state.live) {u v : UntypedObject}
+    (hu : Covers u a) (hv : Covers v b) : u.regionBase.val + u.regionSize ≤ v.regionBase.val ∨
+      v.regionBase.val + v.regionSize ≤ u.regionBase.val :=
+  runningUntypeds_disjoint h hne hx hy h₁ c₁ h₂ c₂ ha hb hu hv
+
+end GrantedUntypeds

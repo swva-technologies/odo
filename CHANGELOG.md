@@ -26,6 +26,70 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   record of them.  Every build made them again, and so did each of the gates' tests,
   which ran out of their 30 minutes on GitHub.
 
+## v0.1.22 — Granted blocks are disjoint untypeds (WS-MM MM2.6)
+
+- `Odo.System.Grant`: `grantedUntypeds_disjoint` joins Cada's theorem that live
+  blocks share no byte to seLe4n's record of an untyped region.  After any calls by
+  any domains, untypeds that cover two granted blocks have disjoint regions, in the
+  form of the kernel's own `untypedRegionsDisjoint`.
+- `runningUntypeds_disjoint` and `treeUntypeds_disjoint` say the same of the blocks
+  in the memory of Cada's compiled trees.
+- That a running kernel's untypeds cover the granted blocks is a premise until the
+  boot plan proves it (MM3.4).
+- The memory plan records that MM2.5, the demand of a VM, needs the kernel's vCPU
+  and stage-2 objects, which the pinned seLe4n does not have.
+
+## v0.1.21 — Memory grants, specified and proved (WS-MM MM2.2 to MM2.4)
+
+- `Odo.Spec.Grant`: which domain owns which physical block.  Each domain's reserve
+  holds one of Cada's block trees, a count of object ids and a count of slots, and
+  every change to memory is one kernel call that may be refused.
+- `Odo.Spec.GrantSafety`: `grants_disjoint`, `reserve_conserved`,
+  `grantResult_local`, `abort_unchanged`, and that an admitted demand can always be
+  finished.
+- `Odo.Spec.GrantReturn`: `regrant_after_reset` and `returnAll_restores`, and
+  `ask_accepts_iff`, which says exactly which demands a reserve with nothing
+  granted admits.
+- `Odo.Refinement.Grant`: `tree_runs`, that Cada's compiled tree can hold every
+  state a reserve's memory reaches.
+- `tests/GrantExamples.lean` runs the specification, with every refusal it can give.
+
+## v0.1.20 — Cada's theorems are pinned (WS-MM MM2.1)
+
+- `lakefile.toml` requires Cada at the commit the dependency gate names, and the
+  gate now fails if it is missing.
+- `tests/TheoremSurface.lean` restates the 42 theorems Odo cites of Cada's block
+  tree, slot pool and region heap, about their specifications and about the code
+  that runs.  A commit of Cada that weakens one fails Odo's build, which a planted
+  weakening shows.
+- `tests/AxiomAudit.lean` covers Cada's library as well as Odo's: 5,898 of its
+  declarations rest on Lean's three standard axioms and no other.  It now visits
+  each constant once, so the longer audit takes three seconds.
+- The pre-commit hook works in a Git worktree: Git's variables for the hook no longer
+  reach the Git calls Lake makes in a dependency's checkout.
+
+## v0.1.19 — The memory plan names Cada
+
+- The plans and decisions say Cada where they said Topomalloc, and the memory plan
+  stands on Cada's `fc3292a` in place of Topomalloc's `d833117`.
+- The memory plan's §6 names what Cada delivered for each need (Y1 to Y4 and Y7).
+- Its new §4.6 lists what Cada asks of its caller, and the row that keeps each rule.
+
+## v0.1.18 — The dependency gate accepts Cada's cores (WS-MM MM1.3)
+
+- `scripts/check_dependency_policy.py` accepts `cada-pool`, `cada-tree`,
+  `cada-heap` and the Lean package `Cada`, from Cada's repository at commit
+  `fc3292a` and no other.  Cada is the new name of Topomalloc (D19).
+- It still refuses everything else, now with a planted case for each way around
+  it: Cada's other crates, another commit, two commits, a branch, another
+  repository, a dependency a core would bring, and a Lake package that another
+  package brings.
+- It also reads what each crate declares, because Cargo leaves out of the graph it
+  resolves a dependency whose feature is off, and one that has no library.
+- `tests/ModuleAudit.lean` names the libraries an `Odo` module may import.  Lake
+  fetches Cada's whole package, and only its library `Cada` is for Odo.
+- Nothing in Odo depends on Cada yet.
+
 ## v0.1.17 — The interrupt distributor's core (WS-VM VM13.1)
 
 - `Odo.Core.Distributor` and `odo-core-distributor`: the state of a guest's
