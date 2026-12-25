@@ -94,8 +94,13 @@ def main() -> int:
     for pkg in packages:
         name, source = pkg["name"], pkg["source"]
         for d in pkg["dependencies"]:
-            if d["source"] is not None and owner(d["name"], d["source"]) is None:
+            if d["source"] is None:
+                continue
+            declared = owner(d["name"], d["source"])
+            if declared is None:
                 errors.append(f"{name}: declares a third-party dependency, {d['name']}")
+            else:
+                revs[declared[0]].add(declared[1])
         if source is None:
             if name not in OPENERS and any(
                 d["name"] == "odo-untrusted" for d in pkg["dependencies"]
