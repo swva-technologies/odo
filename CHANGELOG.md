@@ -3,6 +3,15 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.25 — A demand is refused only when it has to be
+
+- `ask_accepts_iff` now speaks of every reserve with no demand waiting, also one with
+  blocks already granted: `ask` admits a demand exactly when its ids and slots are left
+  and some arrangement of its blocks is free.  It rests on Cada's `fits_ok_iff`, and
+  removes the limit v0.1.21 named.
+- The earlier theorem, for a reserve with nothing granted, is
+  `ask_accepts_iff_counted`: there the arrangement is a count of bytes.
+
 ## v0.1.24 — Cada v0.8.0
 
 - The pin moves from Cada's `fc3292a` to `9b0eec2` for Cargo and Lake.  Every theorem

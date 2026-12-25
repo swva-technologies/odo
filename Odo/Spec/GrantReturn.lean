@@ -8,6 +8,7 @@
 -/
 
 import Odo.Spec.GrantSafety
+import Cada.Theorems.Admission
 
 /-!
 # Grants: return and reuse
@@ -17,9 +18,10 @@ import Odo.Spec.GrantSafety
 * `returnAll_restores`: a domain that returns everything has all its bytes, ids and
   slots again, and is admitted exactly the demands it was when it started, however
   its memory has been divided meanwhile.
-* `ask_accepts_iff`: with nothing granted, a demand is admitted exactly when its ids
-  and its slots are allotted and its blocks fit, so it is refused only when it has
-  to be.
+* `ask_accepts_iff`: whatever is granted, a demand is admitted exactly when its ids and
+  its slots are left and some arrangement of its blocks is free, so it is refused only
+  when it has to be.
+* `ask_accepts_iff_counted`: with nothing granted, the same by counting bytes.
 -/
 
 namespace Odo.Spec.Grant
@@ -248,6 +250,69 @@ theorem regrant_after_reset {domains : List Allotment} {s₀ : State} (h : start
     cases ht) h3
   exact ⟨a, b, z, rfl, h4, h2⟩
 
+/-! ## A demand is refused only when it has to be -/
+
+/-- Cada's admission question answers exactly whether taking the demands largest first
+succeeds. -/
+theorem takeAll_iff_fits {s : Cada.BlockTree.State} (hs : s.Invariant)
+    {ds : List Cada.BlockTree.Demand} (hsort : ds.Pairwise fun a b => b.order ≤ a.order) :
+    (∃ x, Cada.BlockTree.takeAll s ds = .ok x) ↔ Cada.BlockTree.fits s ds = .ok () := by
+  refine ⟨fun ⟨⟨placed, s'⟩, h⟩ => ?_, Cada.BlockTree.fits_takeAll hs hsort⟩
+  obtain ⟨h1, h2, h3, h4, h5⟩ := Cada.BlockTree.takeAll_ok hs h
+  have hp := (h5.pairwise_iff fun h => Block.Disjoint.symm h).mp
+    (Cada.BlockTree.live_pairwise h3)
+  rw [List.pairwise_append] at hp
+  refine (Cada.BlockTree.fits_ok_iff hs ds).mpr ⟨fun d hd => ?_, placed.map (·.2), ?_, hp.1, ?_⟩
+  · rw [← h1] at hd
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hd
+    exact (h2 p hp).2
+  · rw [← h1, List.map_map, List.map_map]
+    exact List.map_congr_left fun p hp => (h2 p hp).1
+  · intro b hb
+    have hg := Cada.BlockTree.live_geometry h3 (h5.mem_iff.mpr (List.mem_append_left _ hb))
+    rw [h4] at hg
+    exact ⟨hg.1, hg.2.1, fun l hl => hp.2.2 b hb l hl⟩
+
+namespace Reserve
+
+/-- **A demand is refused only when it has to be**, also when blocks are already
+granted.  With nothing waiting, `ask` admits it exactly when its ids and slots are left
+and some arrangement of its blocks is free. -/
+theorem ask_accepts_iff {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
+    (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
+      total Need.ids needs ≤ r.ids ∧ total Need.slots needs ≤ r.slots ∧
+      (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
+      ∃ blocks : List Block, blocks.map (·.order) = needs.map (·.order) ∧
+        blocks.Pairwise Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b := by
+  have hsort : (demands (largestFirst needs)).Pairwise fun a b => b.order ≤ a.order := by
+    refine List.pairwise_map.mpr ?_
+    refine (List.pairwise_mergeSort (fun a b c h1 h2 => ?_) (fun a b => ?_) needs).imp ?_
+    · simp only [decide_eq_true_eq] at *; omega
+    · simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
+    · exact fun h => by simpa using h
+  have hperm : (demands (largestFirst needs)).Perm (demands needs) :=
+    (largestFirst_perm needs).map _
+  have key : (∃ x, Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) = .ok x) ↔
+      (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
+      ∃ blocks : List Block, blocks.map (·.order) = needs.map (·.order) ∧
+        blocks.Pairwise Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b := by
+    rw [takeAll_iff_fits h.tree hsort, Cada.BlockTree.fits_perm hperm,
+      Cada.BlockTree.fits_ok_iff h.tree]
+    simp [demands, List.map_map, Function.comp_def]
+  rw [← key]
+  unfold ask
+  rw [if_neg (by simp [hp])]
+  by_cases hi : r.ids < total Need.ids needs
+  · simp [hi, Nat.not_le.mpr hi]
+  by_cases hs : r.slots < total Need.slots needs
+  · simp [hi, hs, Nat.not_le.mpr hs]
+  rw [if_neg hi, if_neg hs]
+  rcases ht : Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) with e | x
+  · simp
+  · simp [Nat.not_lt.mp hi, Nat.not_lt.mp hs]
+
+end Reserve
+
 /-! ## Returning everything -/
 
 namespace Reserve
@@ -255,7 +320,7 @@ namespace Reserve
 /-- With nothing granted and nothing waiting, a demand is admitted exactly when its
 ids and slots were allotted, no block is below the smallest, and for every order
 the blocks of that order or more fit in the roots of that order or more. -/
-theorem ask_accepts_iff {r : Reserve} (h : r.Invariant) (hg : r.grants = [])
+theorem ask_accepts_iff_counted {r : Reserve} (h : r.Invariant) (hg : r.grants = [])
     (hp : r.pending = []) (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
       total Need.ids needs ≤ r.allotment.ids ∧ total Need.slots needs ≤ r.allotment.slots ∧
       (∀ n ∈ needs, r.allotment.memory.minOrder ≤ n.order) ∧
@@ -431,6 +496,6 @@ theorem returnAll_restores {domains : List Allotment} {s : State} (h : start dom
   · have h1 := i.slots; have h2 := fi.slots
     rw [g, p, a] at h1; rw [fg, fp] at h2
     omega
-  · rw [Reserve.ask_accepts_iff i g p, Reserve.ask_accepts_iff fi fg fp, a]
+  · rw [Reserve.ask_accepts_iff_counted i g p, Reserve.ask_accepts_iff_counted fi fg fp, a]
 
 end Odo.Spec.Grant
