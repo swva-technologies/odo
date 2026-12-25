@@ -3,6 +3,15 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.35 — The emulated board's virtualisation is tested (WS-VM VM4)
+
+- rpi5_machine's bare-metal suite now covers what Odo's kernel phases rely on: stage-2
+  aborts, VMIDs, a guest's timers, the trap controls, virtual interrupts and the host
+  extensions (VM4.2 to VM4.6, and VM4.1 on `raspi5b`).  It found no fault in the board.
+- VM4.6's row lists the trap bits, and says which ones this CPU cannot show.
+- Two debt rows: VM4.1's test on QEMU's `virt` board, and seLe4n's plan to set
+  `MDCR_EL2.HPMN` to 0, which this CPU leaves unpredictable.
+
 ## v0.1.34 — Slot pools over Cada's proved core (WS-MM MM4.1, MM4.2)
 
 - `odo-pool`: a fixed number of slots in memory given at the start.  A held slot is a
