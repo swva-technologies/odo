@@ -8,6 +8,7 @@
 -/
 
 import Cada
+import LeanGz
 import Odo
 import Odo.System
 
@@ -977,6 +978,90 @@ example (hs : h.Stands s) (cs : List Call) : (cs.foldl Call.run h).Stands
     (cs.foldl (fun s c => (Heap.exec s c.request).1) s) := run_eq hs cs
 
 end RegionHeapThatRuns
+
+/-!
+## The gzip decoder
+
+What Odo relies on of Lean-gz (decision D23), about the decoder that runs.  Lean-gz
+states all that it promises in its own `lean/LeanGz/Promises.lean`.  Odo makes one
+call for each decode, so these are the promises for one call, spelled out.
+-/
+
+section GzipDecoder
+open LeanGz
+
+variable {input : List UInt8} {capacity limit : Nat} {before : Memory}
+
+-- The work area is the array `lean_gz::WORK_WORDS` long.
+example : gunzipDecoder.workWords = 3128 := rfl
+
+-- The answer is the specification's: `more` exactly when there is another byte after
+-- `limit`, and otherwise how the specification ends.  Up to the length it names, the
+-- output holds the specification's bytes.
+example (hi : input.length < 2 ^ 63) (hc : capacity < 2 ^ 63) (hl : limit < 2 ^ 64) :
+    let o := gunzipDecoder.call true input capacity limit before
+    let r := gunzip capacity input
+    (o.answer = if limit < r.bytes.size then .more limit
+      else match r.ending with
+        | .ok consumed => .done consumed r.bytes.size
+        | .error why => .refused why) ∧
+      ∀ w, (o.answer = .more w ∨ ∃ consumed, o.answer = .done consumed w) →
+        ∀ p, p < w → o.after.output p = r.bytes.getD p 0 := by
+  intro o r
+  obtain ⟨answer, bytes⟩ :=
+    gunzip_keeps.exact input capacity limit before ⟨hi, hc, by simpa using hl⟩
+  refine ⟨answer, fun w hw => bytes w ?_⟩
+  rcases hw with hw | ⟨_, hw⟩ <;> exact hw ▸ rfl
+
+-- Every load is inside the input or the work area, or of a byte of the output this call
+-- has stored.  Every store is inside the output or the work area.
+example (hi : input.length < 2 ^ 63) (hc : capacity < 2 ^ 63) (hl : limit < 2 ^ 64)
+    {earlier later : List Access} {a : Access}
+    (h : (gunzipDecoder.call true input capacity limit before).accesses = earlier ++ a :: later) :
+    match a.region, a.store with
+    | .input, false => a.start + a.length ≤ input.length
+    | .input, true => False
+    | .output, false => ∀ p, a.start ≤ p ∧ p < a.start + a.length →
+        ∃ w ∈ earlier, w.region = .output ∧ w.store ∧ w.start ≤ p ∧ p < w.start + w.length
+    | .output, true => a.start + a.length ≤ capacity
+    | .work, _ => a.start + a.length ≤ 25024 := by
+  have := gunzip_keeps.in_bounds input capacity [limit] before ⟨hi, hc, by simpa using hl⟩
+    earlier a later (by simpa [Decoder.calls, Decoder.goOn] using h)
+  exact this
+
+-- A byte of the output or a word of the work area that changed was stored to.
+example (hi : input.length < 2 ^ 63) (hc : capacity < 2 ^ 63) (hl : limit < 2 ^ 64) :
+    let o := gunzipDecoder.call true input capacity limit before
+    (∀ p, o.after.output p ≠ before.output p → ∃ a ∈ o.accesses,
+      a.region = .output ∧ a.store ∧ a.start ≤ p ∧ p < a.start + a.length) ∧
+    ∀ i, o.after.work i ≠ before.work i → ∃ a ∈ o.accesses,
+      a.region = .work ∧ a.store ∧ ∃ p, (a.start ≤ p ∧ p < a.start + a.length) ∧ p / 8 = i :=
+  gunzip_keeps.changes_are_stores true input capacity limit before ⟨hi, hc, by simpa using hl⟩
+
+-- An accepted file leaves the output past its last byte as it was.
+example (hi : input.length < 2 ^ 63) (hc : capacity < 2 ^ 63) (hl : limit < 2 ^ 64)
+    {consumed written p : Nat}
+    (h : (gunzipDecoder.call true input capacity limit before).answer = .done consumed written)
+    (hp : written ≤ p) :
+    (gunzipDecoder.call true input capacity limit before).after.output p = before.output p :=
+  gunzip_keeps.frame input capacity [limit] before ⟨hi, hc, by simpa using hl⟩
+    _ (by simp [Decoder.calls, Decoder.goOn, h, Answer.isMore]) written
+    (by simp [h, Answer.written]) p hp
+
+-- The work is bounded by the lengths of the input and of what may come out.
+example (hi : input.length < 2 ^ 63) (hc : capacity < 2 ^ 63) (hl : limit < 2 ^ 64) :
+    (gunzipDecoder.call true input capacity limit before).rounds ≤
+      1024 * input.length + 4 * min limit capacity + 8192 :=
+  gunzip_keeps.bounded input capacity [limit] before ⟨hi, hc, by simpa using hl⟩
+    (limit, _) (by simp [Decoder.calls, Decoder.goOn])
+
+-- The specification gives back what a simple encoder made, and how long the member was,
+-- whatever follows it.
+example (bytes rest : List UInt8) (h : bytes.length ≤ capacity) :
+    gunzip capacity (gzipStored bytes ++ rest) = ⟨bytes.toArray, .ok (gzipStored bytes).length⟩ :=
+  gunzip_gzipStored bytes rest capacity h
+
+end GzipDecoder
 
 /-! ## Grants -/
 

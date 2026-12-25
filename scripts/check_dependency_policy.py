@@ -12,9 +12,11 @@ dependency graph of every target and platform, and fails unless every package is
 
 * an in-tree workspace crate (no `source`),
 * one of seLe4n's userspace crates, fetched from the seLe4n repository at
-  an exact commit, or
+  an exact commit,
 * one of Cada's proved allocator cores (decision D19), fetched from the Cada
-  repository at CADA_COMMIT.
+  repository at CADA_COMMIT, or
+* Lean-gz's proved gzip decoder (decision D23), fetched from the Lean-gz
+  repository at LEAN_GZ_COMMIT.
 
 A package it cannot classify is refused (fail closed).  What each package
 declares is held to the same list, because Cargo leaves out of the graph a
@@ -26,10 +28,11 @@ re-exports the type alone, and the Rust face of each proved core.  A new
 core's face is added to OPENERS.
 
 The Lean side gets the same treatment from `lake-manifest.json` (Lake's own
-resolved lock file, read as JSON): the only Lake packages are seLe4n and
-Cada, and both must be there.  Each is required by Odo itself and pinned to
+resolved lock file, read as JSON): the only Lake packages are seLe4n, Cada and
+Lean-gz, and all must be there.  Each is required by Odo itself and pinned to
 the commit its Rust crates are, so the Rust and Lean views of the kernel are
-always one kernel, and the allocator Odo proves things about is the one it links.
+always one kernel, and the allocator and the decoder Odo proves things about are
+the ones it links.
 `tests/ModuleAudit.lean` holds what Odo's modules may import from them.
 """
 
@@ -45,6 +48,8 @@ LAKE_MANIFEST = ROOT / "lake-manifest.json"
 # The commit of Cada that was reviewed.  Moving to another one changes this line,
 # `lakefile.toml` and `rust/Cargo.toml` together.
 CADA_COMMIT = "5e2963147738e1ddf80be6a32d60bcbaa8d787b7"
+# The commit of Lean-gz that was reviewed, held the same way.
+LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 # Lake package name -> (repository, the crates Odo may use, the one commit
 # allowed, or None where every use must only agree).
 FIRST_PARTY = {
@@ -52,6 +57,7 @@ FIRST_PARTY = {
                {"sele4n-types", "sele4n-abi", "sele4n-sys"}, None),
     "Cada": ("https://github.com/swva-technologies/cada",
              {"cada-pool", "cada-tree", "cada-heap"}, CADA_COMMIT),
+    "LeanGz": ("https://github.com/swva-technologies/lean-gz", {"lean-gz"}, LEAN_GZ_COMMIT),
 }
 GIT_SOURCE = re.compile(r"git\+([^?#]+)\?rev=([0-9a-f]{40})(?:#([0-9a-f]{40}))?")
 OPENERS = {

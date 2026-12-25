@@ -104,6 +104,9 @@ Cada's allocators are pinned the same way (`lake update Cada`), to the one commi
 if a theorem Odo cites is gone or weaker; report that to Cada, and do not weaken
 the statement in Odo.
 
+Lean-gz's decoder follows the same steps: `lake update LeanGz`, `LEAN_GZ_COMMIT` in that
+script, and Lean-gz's `lean/LeanGz/Promises.lean`.
+
 ## 6. Versioning
 
 ```bash
