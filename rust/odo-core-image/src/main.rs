@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Test program for the linked cores.
 //!
 //! It replays each specification's vectors against the core that was compiled

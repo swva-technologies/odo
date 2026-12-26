@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! How a component ends.
 //!
 //! A component cannot end itself quietly.  It executes a breakpoint, which

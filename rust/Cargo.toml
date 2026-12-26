@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Odo - a verified virtual machine monitor for the seLe4n microkernel.
 #
 # One workspace for every Rust crate in Odo.  Two rules shape it:
@@ -48,9 +48,9 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.1.41"
+version = "0.1.42"
 edition = "2021"
-license = "GPL-3.0-or-later"
+license = "MIT"
 repository = "https://github.com/swva-technologies/odo"
 # MSRV.  Kept in lockstep with `rust-toolchain.toml` (`channel`); matches
 # seLe4n's pin.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Rust face of the proved SHA-256 core, `Odo.Core.Sha256`.
 //!
 //! `Odo.Spec.Sha256` states the hash function of FIPS 180-4.  The core computes

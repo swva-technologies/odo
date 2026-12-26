@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Runs Lake, and other tools, from a build script.
 
 use std::fs::{self, File};

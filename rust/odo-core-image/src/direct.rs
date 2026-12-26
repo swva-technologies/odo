@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! The same decoder written directly in Rust, only to measure the linked core
 //! against.  No component uses it.
 

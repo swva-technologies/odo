@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! The smallest component: it starts, does nothing and stops.
 
 #![cfg_attr(target_os = "none", no_std, no_main)]

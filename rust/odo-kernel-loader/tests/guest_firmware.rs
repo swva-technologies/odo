@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! The pinned guest firmware loads as a kernel does.
 //!
 //! `scripts/check_guest_firmware.py build` makes the image and runs this test.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Compiles a proved core and links it into the crate whose build script this
 //! is.  Every `odo-core-*` crate uses it:
 //!

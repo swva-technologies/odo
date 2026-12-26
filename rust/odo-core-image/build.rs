@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Runs the specification's vector generator and, for the bare-metal target,
 //! passes the linker script.  The vectors are never committed, and are made again
 //! whenever Lake would build their generator again, so they cannot be older than the

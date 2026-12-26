@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Replays the specification's address maps (`tests/WholeMemoryMapVectors.lean`)
 //! against the linked core and the table and the search around it.
 

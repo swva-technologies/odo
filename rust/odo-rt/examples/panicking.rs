@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! A component that panics, to show that a panic stops it and is reported.
 
 #![cfg_attr(target_os = "none", no_std, no_main)]

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! A component that hands out capability slots, takes them back and refuses a
 //! stale ticket.  It returns if every answer was right and panics if one was not.
 

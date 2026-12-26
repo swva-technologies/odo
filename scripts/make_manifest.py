@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Write a manifest from its source form, by the layout `Odo/Spec/Manifest.lean`
 states.
 

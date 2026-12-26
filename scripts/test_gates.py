@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Show that every gate fails on a change that breaks what it checks.
 
     scripts/test_gates.py [hygiene|lean|rust]      # one lane, or all

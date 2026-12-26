@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Memory that another protection domain, or a guest, can write at any time.
 //!
 //! [`SharedRegion`] is the one way Odo reads and writes such memory.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Typed identifiers and errors shared by every Odo crate.
 //!
 //! Each type here mirrors a definition in `Odo/Prelude.lean` field for field:

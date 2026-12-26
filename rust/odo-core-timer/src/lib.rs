@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Rust face of the proved core of a guest's timer, `Odo.Core.Timer`.
 //!
 //! The virtual timer is hardware.  A guest that uses the physical timer instead

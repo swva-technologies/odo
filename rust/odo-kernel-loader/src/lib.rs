@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Puts a guest's kernel in its RAM.
 //!
 //! [`load`] hashes the kernel's file where it lies, compares the hash with the

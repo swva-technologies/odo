@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Why a manifest is refused.
 
 /// Why a manifest is refused, `Odo.Spec.Manifest.Refusal`.  The replay of the

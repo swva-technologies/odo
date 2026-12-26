@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Replays the vectors that go through a core's whole Rust face: the core, and
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,

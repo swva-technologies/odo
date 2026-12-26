@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Hold every dependency to what the project allows it to be.
 
     scripts/check_dependency_policy.py                    # judge the tree

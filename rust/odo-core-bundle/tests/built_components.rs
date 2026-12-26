@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! The real tools' output is accepted: `odo-rt`'s example components, as the
 //! linker made them, in a bundle as `scripts/make_bundle.py` wrote it.
 

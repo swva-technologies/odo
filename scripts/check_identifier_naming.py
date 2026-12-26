@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Refuse a workstream or phase code in an identifier or a path.
 
     scripts/check_identifier_naming.py paths    # every file git knows
