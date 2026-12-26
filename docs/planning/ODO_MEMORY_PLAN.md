@@ -4,7 +4,7 @@
 > **Status**: the live status is the workstream index in
 > `docs/REGISTERED_DEBT.md`.
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
-> Cada `5e2963147738e1ddf80be6a32d60bcbaa8d787b7` (`v0.11.0`). Cada is the new
+> Cada `cf1a687e2b0bd17ea74e1c502fea7435baabba42` (`v0.14.0`). Cada is the new
 > name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
 > Cada's (§6, needs Y1 to Y4 and Y7) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
@@ -132,6 +132,9 @@ No number in this plan is a speed claim. MM7 sets budgets from measurements.
 - **A run of slots is for setup.** `take_run` gives a retype consecutive slots, or
   none, from one aligned group of 64. Single takes can leave gaps, so a table that
   must always have a run is kept for runs of one length.
+- **A slot that a device may still write is given back in two steps.** Cada's `close`
+  ends the slot's handle at once and keeps the slot out of use; `reuse` lets it be taken
+  again. §4.7 says who calls `reuse`, and when.
 - **One owner thread** (D9). Requests from elsewhere arrive as messages, so
   the pool needs no atomic.
 - **One pool per client VM** in a shared backend, so a client exhausts only
@@ -202,8 +205,56 @@ where Odo keeps it.
 | The heap's pages are at least 512 bytes | the region (MM5.2) |
 | A yes from `fits` holds while the blocks are taken largest first and nothing else is taken. Splits, merges and a step the kernel refuses do not change it | run-time admission: the demand it admitted is finished or given up before the reserve admits another (MM6.3) |
 | `plan_merge` changes nothing: make the kernel call, then commit the step. Merging early is optional, and a small request may then need splits again | the manager, between VMs (MM6.4) |
-| `fits`, `splits`, `divided`, `plan_merge`, `take_run` and `release_all` can pass over the whole tree or pool, so none is called on a guest exit or an I/O path | the gate over the linked call graph (MM4.5) |
+| `fits`, `splits`, `divided`, `plan_merge`, `take_run`, `release_all` and `next_used` can pass over the whole tree or pool, so none is called on a guest exit or an I/O path | the gate over the linked call graph (MM4.5) |
 | `release_all` ends every handle issued before it, but only in a pool whose memory is kept. A process that lost its pool's memory must not accept handles it issued before | the backend, when a client VM goes away (MM4.3); one that restarts takes no old handle, because each start has a number and a ticket carries it (MM4.1) |
+| `release` and `release_all` let a held slot be taken again at once, and `release_all` leaves a closed slot closed. A slot whose buffer a device may still write is closed instead | the backend (§4.7, MM4.3) |
+| The pool cannot tell when a device has finished, so `reuse` is Odo's word for it. A handle that a client sent is never a reason to call it | the driver in the backend, which alone hears the device (§4.7, MM4.3) |
+
+### 4.7 Who waits for the device
+
+A client can go away, or reset its device, while the hardware still writes to buffers of
+its requests. Ending the handles is not enough then: a slot taken again would put
+another request's data where that write lands.
+
+**The backend waits, and nobody else can.** It holds the driver, so it alone gives the
+hardware addresses and hears when a transfer ends. The monitor may be gone by then, and the
+manager does not know the device.
+
+1. **Close.** The backend passes over the client's table with `next_used`. It closes each
+   held slot whose buffer a device may still write, and releases the others. All the
+   client's tickets are refused from here on. A table whose slots never stand for such
+   buffers is emptied with `release_all`.
+2. **Go on.** The backend does not block. It serves its other clients, and the closed slots
+   wait in the table, where `next_used` finds them again.
+3. **Reuse.** The driver calls `reuse` for a slot in two cases only: the device reported the
+   end of that slot's transfer, or the driver stopped the device and the device confirmed
+   it. The driver uses the handle it closed the slot under, and never one from a message.
+
+**No time limit ends the wait.** A device that says nothing has not finished, so its slots
+stay closed. When the driver gives up on a transfer it stops the device, and
+that confirmation is the second case. If this fails as well, the slots are lost until the
+backend starts again, and its driver stops the device before it starts a pool.
+
+**While slots are closed the table is smaller.** A request that finds no free slot stays in
+its queue and is taken after the next `reuse`. It is not refused.
+
+**A guest's reset follows the same rule.** The monitor holds the guest's write until the
+backend has let go of the queues, for a limited time
+([firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §3.3). To let go means that neither the backend
+nor a device it drives will touch the client's memory again:
+
+- If the device writes only to the backend's own memory, the backend lets go once it has
+  closed the slots and stopped copying. The guest does not wait for the device.
+- If the device writes straight to the client's pool, the backend lets go only after the last
+  of those slots was given to `reuse`.
+
+The time limit there bounds how long the guest's write is held. It lets no slot be
+reused: status then reads `DEVICE_NEEDS_RESET`, and the slots stay closed.
+
+**A destroyed VM's memory waits too.** Revoking a capability does not stop a device. So a pool
+that a device may write goes back to the kernel's reset, and to its next owner, only after the
+backend has let go of it (MM6.1). If the backend itself failed, that is after its next start
+has stopped the device.
 
 ## 5. The rows
 
@@ -243,9 +294,9 @@ Columns and sizes are the WS-VM plan's.
 |---|---|---|---|---|
 | MM4.1 | The pool in the runtime: storage given at start, owned slots, checked handles | Y2, VM10.1 | compile-fail tests for a double release and a copied slot; a stale handle is refused; a component that restarts refuses every handle issued before | M |
 | MM4.2 | The capability slot table (VM10.2) stands on it | MM4.1, VM10.2 | VM10.2's acceptance holds; no second free-slot search exists in the tree | S |
-| MM4.3 | Request tables sized from the negotiated queue, one per client; a descriptor head already in flight is refused before a slot is taken; when a client VM goes away, its table is emptied in place with Cada's `release_all` | MM4.1, VM15.2 | `requestPool_never_exhausted` for queues within the manifest's bound; a handle issued before the client went away is refused | M |
+| MM4.3 | Request tables sized from the negotiated queue, one per client; a descriptor head already in flight is refused before a slot is taken; when a client VM goes away, or resets its device, its table is emptied in place. Slots that stand for buffers a device may still write are found with Cada's `next_used` and closed, and the backend's driver calls `reuse` for each once the device has finished with it (§4.7); any other table is emptied with `release_all` | MM4.1, VM15.2 | `requestPool_never_exhausted` for queues within the manifest's bound while no slot is closed; a handle issued before the client went away is refused; with a test device that finishes late, a closed slot is not taken before its `reuse`; by type, a ticket cannot be given to `reuse` | M |
 | MM4.4 | Contents: a slot is initialised when taken, and a buffer that held one client's data is never handed to another | MM4.3 | by type: a pool's storage names its client | S |
-| MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol, and not the pool's `take_run` or `release_all` | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
+| MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol, and not the pool's `take_run`, `release_all` or `next_used` | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
 
 ### MM5 — The region heap
 
@@ -260,9 +311,9 @@ Columns and sizes are the WS-VM plan's.
 
 | Row | Work | Needs | Done when | Size |
 |---|---|---|---|---|
-| MM6.1 | Destroy returns the VM's grants: revoke, reset, commit, one bounded step at a time, resumable by the manager | MM3.4, VM18.6 | a stop at any step resumes to the same final state | M |
+| MM6.1 | Destroy returns the VM's grants: revoke, reset, commit, one bounded step at a time, resumable by the manager. A pool that a device may write is reset only after its backend has let go of it (§4.7) | MM3.4, MM4.3, VM18.6 | a stop at any step resumes to the same final state; no reset of a pool comes before its backend's answer | M |
 | MM6.2 | Refinement of the return against seLe4n's revoke and reset | MM6.1 | `returnedGrant_unreachable`, used by `destroyedVm_unreachable` | L |
-| MM6.3 | Templates draw from their own reserve. Cada's `fits` and `splits` answer `ask` in the code that runs, before the first kernel call and with other VMs' blocks already granted | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants; the code admits exactly what `ask` admits (`takeAll_iff_fits`, `fits_eq`, `splitsFor_runs`), which needs Y8 | M |
+| MM6.3 | Templates draw from their own reserve. Cada's `fits` and `splits` answer `ask` in the code that runs, before the first kernel call and with other VMs' blocks already granted | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants; the code admits exactly what `ask` admits (`takeAll_iff_fits`, `fits_eq`, `splitsFor_runs`, which rests on Y8) | M |
 | MM6.4 | Soak: create, run and destroy at mixed sizes. Between VMs the manager makes the merges that Cada's `plan_merge` names, one kernel call each | MM6.3, VM18.10 | bytes, ids, slots and the largest free order all return to their boot values | M |
 
 ### MM7 — Budgets
@@ -275,19 +326,19 @@ Columns and sizes are the WS-VM plan's.
 
 ## 6. What the plan needs from outside
 
-Cada has delivered Y1 to Y4 and Y7, and the commit this plan names has them all. Every statement it
+Cada has delivered Y1 to Y4, Y7 and Y8, and the commit this plan names has them all. Every statement it
 promises is in its `lean/CadaAudit/Surface.lean`.
 
 | ID | Need | Where | Needed by |
 |---|---|---|---|
 | Y1 | A Lake library and `no_std` crates that depend on nothing but Lean's core and `Std`, with the specifications and theorem statements | Cada: the library `Cada`; `cada-pool`, `cada-tree`, `cada-heap` | MM1.3 |
-| Y2 | The slot pool core, proved, with its Rust face, `take_run` and `release_all` | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.1 |
+| Y2 | The slot pool core, proved, with its Rust face, `take_run`, `release_all`, and giving a slot back in two steps: `close`, `reuse` and `next_used` | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.1 |
 | Y3 | The block tree core, with plan and commit, `place`, `fits`, `splits` and `plan_merge` | Cada: `Cada.Core.BlockTree`, `cada-tree` | MM3.2 |
 | Y4 | The region heap as a composition of the two | Cada: `Cada.Core.Heap`, `cada-heap` | MM5.2 |
 | Y5 | 2 MiB frames for guest and native mappings, cleared in bounded units | seLe4n WS-VZ, Odo VM6.11 to VM6.13 | VM12 |
 | Y6 | Disjointness of untypeds at every nesting depth | seLe4n debt rows 24 and 27 | MM3.4 |
 | Y7 | Theorems that Odo's isolation theorem can apply (D21): importable from Y1's library under seLe4n's exact Lean toolchain; covering every run of operations from the initial state, which `start_spec` and `exec_invariant` do together; in plain numbers (offset and order), so they join to seLe4n's untyped regions, with the owner of each block kept by Odo (MM2.2); with the refinement theorem that ties each to the compiled core exported beside it; and resting on `propext`, `Classical.choice` and `Quot.sound` alone | Cada: `Cada.BlockTree`, `Cada.Pool`, `Cada.Heap` and the refinement theorems of each core | MM2.6 |
-| Y8 | A theorem that `most_divided` answers the specification's `Config.maxNodes`. It is computed in Rust beside the core, so the count `ask` falls back on is not proved for the code that runs | Cada: `cada-tree` | MM6.3 |
+| Y8 | A theorem that `most_divided` answers the specification's `Config.maxNodes`, so that the count `ask` falls back on is proved for the code that runs. The core computes it, for a started tree | Cada: `Cada.Core.BlockTree.mostDivided_eq`, `cada-tree` | MM6.3 |
 
 The capability slot table (VM10.2) was written before Cada's pool, over a fixed
 array of its own, and MM4.2 replaces that.

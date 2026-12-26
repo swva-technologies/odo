@@ -139,8 +139,13 @@ status write would be lost.  So the monitor **holds the guest's write** until th
 answered that it let go.  Only the processor that wrote waits: its handler thread keeps the reply, and the
 VM's server goes on serving the others (D9).
 
+**What letting go means** is in the [memory plan](ODO_MEMORY_PLAN.md) §4.7: neither the backend nor a
+device it drives will touch the guest's memory again.  The backend waits for its device, and the
+monitor waits for the backend.
+
 **A backend that does not answer** must not hold a guest for ever.  After a time limit the write is
-answered, and status reads `DEVICE_NEEDS_RESET`, not 0, until the backend lets go.  lean-boot
+answered, and status reads `DEVICE_NEEDS_RESET`, not 0, until the backend lets go.  The limit frees
+the guest's processor only: a slot that waits for the device stays closed.  lean-boot
 waits for 0 and gives the device up.  Linux may reuse the memory, which costs it nothing that a
 faulty backend could not do to the pool at any time.
 
