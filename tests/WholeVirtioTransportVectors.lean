@@ -18,10 +18,10 @@ three queues.  A line is decimal numbers, the first of which says what the rest 
 
 | First | Rest |
 |---|---|
-| 0 | a new device: RAM's base and size, then its kind, vendor, features and queue limits |
-| 1 | a write's offset, width and value; 0, 1 (reset), 2 (start) or 3 and the queue notified |
+| 0 | a new device: RAM's base and size, then its kind, vendor, features and queue limits, and 0, or 1 with its pool's base and size |
+| 1 | a write's offset, width and value; 0, 1 (reset), 2 (start), 3 and the queue notified, 4 (reset, let go), 5 and the queue to let go of, or 6 (wait) |
 | 2 | a read: the offset, the width and the value |
-| 3 | an event: 0 a buffer used, 1 the configuration changed, 2 the device is broken |
+| 3 | an event: 0 a buffer used, 1 the configuration changed, 2 the device is broken, 3 it let go of every queue, 4 and the queue that it let go of |
 | 4 | the interrupt line, the features taken, and for each queue 0, or 1 with its size and areas |
 -/
 
@@ -47,13 +47,20 @@ def main : IO Unit := do
   let mut seed : UInt64 := 1
   let base := 0x40000000
   -- The last device's memory ends at the last page of the address space.
-  for (base, size, d) in ([
-      (base, 0x10000, ⟨2, 0x6f646f, 2 ^ 32 + 0x25, 1, [256, 256, 256]⟩),
-      (base, 0x3000, ⟨1, 0xffffffff, 0xffffffffffffffff, 2 ^ 63 + 1, [8, 0, 0xffffffff]⟩),
-      (0xfffffffffffe0000, 0x1f000, ⟨4, 0, 2 ^ 32, 0, [0x8000, 1, 64]⟩)] :
-      List (Nat × Nat × Device)) do
-    say ([0, base, size, d.id, d.vendor, d.offered, d.required] ++ d.limits)
-    let map : Map := [⟨⟨⟨.ofNat base⟩, .ofNat size⟩, .ram⟩]
+  for (base, size, d, pool) in ([
+      (base, 0x10000, ⟨2, 0x6f646f, 2 ^ 32 + 0x25, 1, [256, 256, 256]⟩, none),
+      (base, 0x3000, ⟨1, 0xffffffff, 0xffffffffffffffff, 2 ^ 63 + 1, [8, 0, 0xffffffff]⟩, none),
+      (0xfffffffffffe0000, 0x1f000, ⟨4, 0, 2 ^ 32, 0, [0x8000, 1, 64]⟩, none),
+      -- A device confined to a pool in the middle of RAM.
+      (base, 0x20000, ⟨2, 0x6f646f, 2 ^ 32 + 0x200, 0, [256, 64, 8]⟩, some (base + 0x8000, 0x4000))] :
+      List (Nat × Nat × Device × Option (Nat × Nat))) do
+    say ([0, base, size, d.id, d.vendor, d.offered, d.required] ++ d.limits ++
+      match pool with
+        | some (base, size) => [1, base, size]
+        | none => [0])
+    let map := reach [⟨⟨⟨.ofNat base⟩, .ofNat size⟩, .ram⟩]
+      (pool.map fun (base, size) => ⟨⟨.ofNat base⟩, .ofNat size⟩)
+    let d := if pool.isSome then d.confined else d
     let mut s := State.reset d 0
     answers d s
     -- The writes that take features or that describe and enable a queue.  The driver
@@ -67,12 +74,15 @@ def main : IO Unit := do
       let [a, b, c] := drawn | continue
       if a % 16 = 0 then
         -- The device acts.  It breaks seldom, for only a reset mends it.
-        let kind := if b % 64 = 0 then 2 else b % 2
+        let kind := if b % 64 = 0 then 2 else if s.releasing && c % 2 = 0 then 3
+          else if s.phase = .live && c % 4 = 0 then 4 else b % 2
         s := match kind with
           | 0 => s.usedBuffer
           | 1 => s.configurationChanged
-          | _ => s.broken
-        say [3, kind]
+          | 2 => s.broken
+          | 3 => s.released
+          | _ => s.stopped (b / 64 % 4)
+        say ([3, kind] ++ if kind = 4 then [b / 64 % 4] else [])
       else
         let next := (s.phase.next.getD .live).bits
         let address := base + b % (size + 0x400) / 4 * 4
@@ -82,6 +92,8 @@ def main : IO Unit := do
         if s.phase = .agreed && planned.isEmpty && b % 3 = 0 then
           -- One of the areas ends where memory does, or up to 16 bytes from there.
           let n := 2 ^ (c % 9)
+          -- Seldom, a confined device's driver does not keep to the pool.
+          let (base, size) := if a / 64 % 8 = 0 then (base, size) else pool.getD (base, size)
           let last := fun which align length =>
             if c / 16 % 4 = which then (base + size - length + a / 512 % 32 - 8) / align * align
             else base + b / 8 % 0x2000 / align * align
@@ -120,6 +132,9 @@ def main : IO Unit := do
           | .none => [0]
           | .reset => [1]
           | .start => [2]
-          | .notify queue => [3, queue])
+          | .notify queue => [3, queue]
+          | .release => [4]
+          | .wait => [6]
+          | .stop queue => [5, queue])
       if i % 16 = 0 then answers d s
     answers d s

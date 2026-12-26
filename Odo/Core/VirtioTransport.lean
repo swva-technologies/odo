@@ -14,7 +14,7 @@ The code that runs.  A device's state is four words, and four for each queue:
 
 | Place | Word | Low half | High half |
 |---|---|---|---|
-| 0 | `status` | the status register in bits 7:0, `InterruptStatus` in 9:8 | |
+| 0 | `status` | the status register in bits 7:0, but bit 5 is set, and bit 6 not, while a reset waits for the device; `InterruptStatus` in 9:8 | |
 | 1 | `halves` | which half of the offered features is read | which of the taken is written |
 | 2 | `turn` | the selected queue | the configuration's generation |
 | 3 | `taken` | the features taken | |
@@ -70,15 +70,17 @@ def write (offset value old status halves shape : UInt64) : UInt64 :=
   else if offset &&& 4 == 0 then low old value
   else high old value
 
-/-- The status word after a write to the status register, with 1 in bits 17:16 if the
-device was reset and 2 if it may start. -/
+/-- The status word after a write to the status register, with a number above bit 16: 0 if
+the device is told nothing, 1 if it was reset, 2 if it may start, 3 if it was reset while
+it ran and must let go of its queues, and 4 if it was reset and is letting go already. -/
 @[export odo_core_transport_status]
 def status (status value offered required taken : UInt64) : UInt64 :=
   let phase := status &&& 15
   let bits := value &&& 0xbf
-  if value &&& 0xff == 0 then 0x10000
+  if value &&& 0xff == 0 then
+    if status &&& 0x20 != 0 then 0x40020 else if phase == 15 then 0x30020 else 0x10000
   else if bits == phase + 128 then status ||| 128
-  else if status &&& 0xc0 != 0 then status
+  else if status &&& 0xe0 != 0 then status
   else if phase == 11 then if bits == 15 then status + 0x20004 else status
   else if phase == 3 then
     if bits == 11 && (taken &&& offered == taken && required &&& taken == required &&
@@ -99,12 +101,22 @@ def area (which address shape limit : UInt64) : UInt64 :=
   else 0
 
 /-- A queue's shape after a write to `QueueReady`.  `usable` is 1 if the device can use
-all three of its areas. -/
+all three of its areas.  A running device's queue stays enabled until `stopped`. -/
 @[export odo_core_transport_enable]
 def enable (status value shape usable : UInt64) : UInt64 :=
-  if value &&& 1 == 0 then shape % 0x100000000
+  if value &&& 1 == 0 then if status &&& 15 == 15 then shape else shape % 0x100000000
   else if status &&& 15 == 11 && usable == 1 then shape % 0x100000000 + 0x100000000
   else shape
+
+/-- Whether a write to `QueueReady` asks the device to let go of the queue, 1 or 0. -/
+@[export odo_core_transport_stops]
+def stops (status value shape : UInt64) : UInt64 :=
+  if value &&& 1 == 0 && status &&& 15 == 15 && 0x100000000 ≤ shape then 1 else 0
+
+/-- A queue's shape once the device has let go of it. -/
+@[export odo_core_transport_stopped]
+def stopped (status shape : UInt64) : UInt64 :=
+  if status &&& 15 == 15 then shape % 0x100000000 else shape
 
 /-- Whether the device hears of a queue that the driver notifies, 1 or 0. -/
 @[export odo_core_transport_hears]
@@ -112,13 +124,14 @@ def hears (status shape : UInt64) : UInt64 :=
   if status &&& 0x4f == 15 && 0x100000000 ≤ shape then 1 else 0
 
 /-- The status word after the device used a buffer (`cause` 0), changed its
-configuration (1) or cannot go on (2). -/
+configuration (1), cannot go on (2) or has let go of every queue (3). -/
 @[export odo_core_transport_signal]
 def signal (status cause : UInt64) : UInt64 :=
   if cause == 0 then status ||| 0x100
   else if cause == 1 then status ||| 0x200
-  else if status &&& 15 == 15 then status ||| 0x240
-  else status ||| 0x40
+  else if cause == 2 then
+    if status &&& 15 == 15 then status ||| 0x240 else status ||| 0x40
+  else status &&& 0xffffffffffffffdf
 
 /-- The `turn` word with the next generation. -/
 @[export odo_core_transport_renew]
@@ -138,7 +151,8 @@ half; `limit` and `shape` are the selected queue's, or 0 if there is none. -/
 def read (offset width status halves turn identity offered limit shape : UInt64) : UInt64 :=
   if width != 4 then 0
   else if offset == 0x60 then status / 0x100
-  else if offset == 0x70 then status % 0x100
+  else if offset == 0x70 then
+    if status &&& 0x20 == 0 then status % 0x100 else (status ||| 0x40) &&& 0xdf
   else if offset == 0xfc then turn / 0x100000000
   else if offset == 0x00 then 0x74726976
   else if offset == 0x04 then 2

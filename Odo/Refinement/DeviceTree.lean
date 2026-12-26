@@ -484,7 +484,7 @@ theorem valid_iff {g : Guest} (hp : g.processors < 2 ^ 64) (hc : g.commandLine.l
       (0 : UInt8) ∉ g.commandLine := by
   have hN : ∀ n, n < 2 ^ 64 → (UInt64.ofNat n).toNat = n := fun n h => UInt64.toNat_ofNat_of_lt' h
   have hfits : Core.DeviceTree.fits g.ramSize g.initramfsStart g.initramfsEnd = 1 ↔
-      (0 < g.ramSize.toNat ∧ g.ramSize.toNat % 4096 = 0 ∧ ramBase + g.ramSize.toNat ≤ 2 ^ 40) ∧
+      (0 < g.ramSize.toNat ∧ g.ramSize.toNat % 4096 = 0 ∧ ramBase + g.ramSize.toNat ≤ 2 ^ 39) ∧
       (ramBase ≤ g.initramfsStart.toNat ∧ g.initramfsStart.toNat ≤ g.initramfsEnd.toNat ∧
         g.initramfsEnd.toNat ≤ ramBase + g.ramSize.toNat) := by
     unfold Core.DeviceTree.fits ramBase

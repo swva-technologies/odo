@@ -34,7 +34,7 @@ pub enum Refusal {
     TooMany,
     /// The command line has a zero, which would end it early.
     ZeroInCommandLine,
-    /// The RAM is not whole pages below 2^40, or does not hold the initial file
+    /// The RAM is not whole pages below 2^39, or does not hold the initial file
     /// system.
     Memory,
     /// The buffer is shorter than the tree.

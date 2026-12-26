@@ -303,7 +303,7 @@ pub(crate) const CORES: [Core; 15] = [
     Core {
         name: "virtio transport",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/virtiotransport.vectors")),
-        fewest: 79135,
+        fewest: 98112,
         call: |function, [a, b, c, d, e, f, g, h, i, ..]| match function {
             0 => Some(linked::odo_core_transport_place(a, b)),
             1 => Some(linked::odo_core_transport_read(a, b, c, d, e, f, g, h, i)),
@@ -316,6 +316,8 @@ pub(crate) const CORES: [Core; 15] = [
             8 => Some(linked::odo_core_transport_renew(a)),
             9 => Some(linked::odo_core_transport_reset(a)),
             10 => Some(linked::odo_core_transport_line(a)),
+            11 => Some(linked::odo_core_transport_stops(a, b, c)),
+            12 => Some(linked::odo_core_transport_stopped(a, b)),
             _ => None,
         },
         // Reads a register that is not there, which every other one comes before.

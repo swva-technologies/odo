@@ -13,10 +13,10 @@ import tests.WordVectors
 /-!
 # Virtio transport vectors
 
-Prints inputs of the core's eleven functions and the specification's answers, for
+Prints inputs of the core's thirteen functions and the specification's answers, for
 `rust/odo-core-image`.  This file does not import the core.  The functions are `place`
-(0), `read`, `write`, `status`, `area`, `enable`, `hears`, `signal`, `renew`, `reset` and
-`line` (10), each with its words in the core's order.
+(0), `read`, `write`, `status`, `area`, `enable`, `hears`, `signal`, `renew`, `reset`,
+`line`, `stops` and `stopped` (12), each with its words in the core's order.
 -/
 
 open Odo.Spec.Decode Odo.Spec.MemoryMap Odo.Spec.VirtioTransport WordVectors
@@ -27,14 +27,17 @@ def everywhere : Map := [⟨⟨⟨0⟩, 0xfffffffffffff000⟩, .ram⟩]
 /-- Every phase. -/
 def phases : List Phase := [.reset, .acknowledged, .driver, .agreed, .live]
 
-/-- Every state of the status register and the interrupt, with one queue. -/
+/-- Every state of the status register and the interrupt, with one queue.  A reset can wait
+for the device only in the first phase. -/
 def states : List State := phases.flatMap fun phase =>
   [false, true].flatMap fun failed => [false, true].flatMap fun needsReset =>
+    (if phase = .reset then [false, true] else [false]).flatMap fun releasing =>
     (List.range 4).map fun interrupt =>
-      ⟨phase, failed, needsReset, 0, 0, 0, 0, [.reset], interrupt, 0⟩
+      ⟨phase, failed, needsReset, releasing, 0, 0, 0, 0, [.reset], interrupt, 0⟩
 
 /-- The core's words for the parts of a state. -/
-def statusWord (s : State) : Nat := s.status + 256 * s.interrupt
+def statusWord (s : State) : Nat :=
+  { s with releasing := false }.status + 32 * s.releasing.toNat + 256 * s.interrupt
 /-- The two halves selected. -/
 def halvesWord (s : State) : Nat := s.offeredSelect + 2 ^ 32 * s.takenSelect
 /-- The queue selected, and the generation. -/
@@ -59,10 +62,11 @@ def concern (offset : Nat) (width : Width) : Nat :=
   let queue : Queue := ⟨1, 0, 0, 0, false⟩
   let tries := [(Phase.driver, false, 5), (.agreed, false, 5), (.live, true, 0)].map
     fun (phase, ready, value) =>
-      let s : State := ⟨phase, false, false, 0, 0, 0, 0, [{ queue with ready }], 1, 0⟩
+      let s : State := ⟨phase, false, false, false, 0, 0, 0, 0, [{ queue with ready }], 1, 0⟩
       (s, write everywhere (device 0 0 8) s offset width value)
   let found := tries.findSome? fun (s, s', effect) => match effect with
-    | .reset => some 8
+    | .reset | .release | .wait => some 8
+    | .stop _ => some 9
     | .notify _ => some 10
     | _ =>
       if s'.queues.map (·.ready) != s.queues.map (·.ready) then some 9
@@ -132,6 +136,8 @@ def main : IO Unit := do
           let told := match effect with
             | .reset => 1
             | .start => 2
+            | .release => 3
+            | .wait => 4
             | _ => 0
           say 3 [statusWord s, value.toNat, offered, required, taken]
             (statusWord after + 65536 * told)
@@ -160,9 +166,14 @@ def main : IO Unit := do
             let s := { s with queues := [q] }
             let after := setReady everywhere (device 0 0 limit) s (value % 2 == 1)
             say 5 [statusWord s, value, shapeWord q, usable] ((after.queues.map shapeWord).headD 0)
+            if usable = 1 then
+              let told := readyEffect s (value % 2 == 1)
+              say 11 [statusWord s, value, shapeWord q] (decide (told = .stop 0)).toNat
+        let after := ({ s with queues := [q] } : State).stopped 0
+        say 12 [statusWord s, shapeWord q] ((after.queues.map shapeWord).headD 0)
         let heard := (write [] (device 0 0 0) { s with queues := [q] } 0x50 .word 0).2
         say 6 [statusWord s, shapeWord q] (decide (heard = .notify 0)).toNat
-    for (after, cause) in [s.usedBuffer, s.configurationChanged, s.broken].zipIdx do
+    for (after, cause) in [s.usedBuffer, s.configurationChanged, s.broken, s.released].zipIdx do
       say 7 [statusWord s, cause] (statusWord after)
     say 10 [statusWord s] s.line.toNat
   for queueSelect in [0, 1, 0xffffffff] do

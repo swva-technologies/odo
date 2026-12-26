@@ -156,6 +156,12 @@ example : (drive agree).status = 11 := by decide
 example : (drive (agree ++ queue ++ [(0x070, 15)])).status = 15 := by decide
 example : (VirtioTransport.write board disk (drive (agree ++ queue ++ [(0x070, 15)])) 0x050 .word
     0).2 = .notify 0 := by decide
+-- Resetting it while it runs waits for the device, which is told once.
+example : let live := drive (agree ++ queue ++ [(0x070, 15)])
+    let write := fun s offset value => VirtioTransport.write board disk s offset .word value
+    let (s, effect) := write live 0x070 0
+    effect = .release ∧ s.status = 64 ∧ (write s 0x070 0).2 = .wait ∧
+      (write s 0x070 1).1.status = 64 ∧ s.released.status = 0 := by decide
 -- Skipping a step, or taking a feature that is not offered, does not advance.
 example : (drive [(0x070, 1), (0x070, 11)]).status = 1 := by decide
 example : (drive [(0x070, 1), (0x070, 3), (0x024, 1), (0x020, 3), (0x070, 11)]).status = 3 := by

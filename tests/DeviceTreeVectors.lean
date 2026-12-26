@@ -52,8 +52,8 @@ def main : IO Unit := do
   for processors in [1, 2, 3, 4, 5, 6, 7, 8] do
     for text in [0, 3, 4, 61] do
       words ⟨processors, 0x3fc0201000, 0x4123456789, 0x41fedcba98, List.replicate text 97⟩
-  words ⟨8, 0xffc0000000, 0x40000000, 0x10000000000, List.replicate 2047 97⟩
-  for b in [[0x10000000, 0x42000000, 0x42123456], [0xffc0000000, 0xffffffffff, 0x10000000000]] do
+  words ⟨8, 0x7fc0000000, 0x40000000, 0x8000000000, List.replicate 2047 97⟩
+  for b in [[0x10000000, 0x42000000, 0x42123456], [0x7fc0000000, 0x7fffffffff, 0x8000000000]] do
     for w in around b do
       if let [ram, start, stop] := w then
         let g := { base with ramSize := ram, initramfsStart := start, initramfsEnd := stop }

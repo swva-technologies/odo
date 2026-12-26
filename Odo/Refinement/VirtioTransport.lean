@@ -81,9 +81,15 @@ def slotOf (q : Queue) : Slot where
   available := .ofNat q.available
   used := .ofNat q.used
 
+/-- The low byte of the status word: the status register, but with a bit of its own for a
+reset that waits for the device. -/
+def stored (s : State) : Nat :=
+  s.phase.bits + (if s.needsReset then 64 else 0) + (if s.failed then 128 else 0) +
+    (if s.releasing then 32 else 0)
+
 /-- The words of a state. -/
 def wordsOf (s : State) : Words where
-  status := .ofNat (s.status + 256 * s.interrupt)
+  status := .ofNat (stored s + 256 * s.interrupt)
   halves := .ofNat (s.offeredSelect + 2 ^ 32 * s.takenSelect)
   turn := .ofNat (s.queueSelect + 2 ^ 32 * s.generation)
   taken := .ofNat s.taken
@@ -141,16 +147,20 @@ def Words.write (table : List Line) (f : Fixed) (w : Words) (offset : UInt64) (w
   | 7 => (w.change fun q => { q with used := put q.used q.shape }, .none)
   | 8 =>
     let next := Core.VirtioTransport.status w.status value f.offered f.required w.taken
-    if next / 0x10000 = 1 then
-      (⟨next % 0x10000, 0, Core.VirtioTransport.reset w.turn, 0,
-        w.queues.map fun _ => ⟨0, 0, 0, 0⟩⟩, .reset)
-    else ({ w with status := next % 0x10000 }, if next / 0x10000 = 2 then .start else .none)
+    let told := next / 0x10000
+    if told = 0 then ({ w with status := next % 0x10000 }, .none)
+    else if told = 2 then ({ w with status := next % 0x10000 }, .start)
+    else (⟨next % 0x10000, 0, Core.VirtioTransport.reset w.turn, 0,
+      w.queues.map fun _ => ⟨0, 0, 0, 0⟩⟩,
+      if told = 1 then .reset else if told = 3 then .release else .wait)
   | 9 =>
     let usable := match w.queues[position w.turn]? with
       | some q => q.usable table (w.selected f).2
       | none => false
     (w.change fun q => { q with
-      shape := Core.VirtioTransport.enable w.status value q.shape usable.toUInt64 }, .none)
+      shape := Core.VirtioTransport.enable w.status value q.shape usable.toUInt64 },
+      if Core.VirtioTransport.stops w.status value (w.selected f).1 = 1 then
+        .stop (position w.turn) else .none)
   | 10 => match w.queues[position value]? with
     | some q =>
       (w, if Core.VirtioTransport.hears w.status q.shape = 1 then .notify (position value)
@@ -168,6 +178,10 @@ inductive Event where
   | configurationChanged
   /-- The device cannot go on. -/
   | broken
+  /-- The device has let go of every queue, as a reset asked. -/
+  | released
+  /-- The device has let go of one queue, as the driver asked. -/
+  | stopped (queue : Nat)
 
 /-- What the face does at an event. -/
 def Words.step (table : List Line) (f : Fixed) (w : Words) : Event → Words × Effect
@@ -178,6 +192,11 @@ def Words.step (table : List Line) (f : Fixed) (w : Words) : Event → Words × 
       status := Core.VirtioTransport.signal w.status 1
       turn := Core.VirtioTransport.renew w.turn }, .none)
   | .broken => ({ w with status := Core.VirtioTransport.signal w.status 2 }, .none)
+  | .released => ({ w with status := Core.VirtioTransport.signal w.status 3 }, .none)
+  | .stopped queue => match w.queues[queue]? with
+    | some q => ({ w with queues := w.queues.set queue { q with
+        shape := Core.VirtioTransport.stopped w.status q.shape } }, .none)
+    | none => (w, .none)
 
 /-- What the specification does at an event. -/
 def specStep (table : List Line) (f : Fixed) (s : State) : Event → State × Effect
@@ -186,6 +205,8 @@ def specStep (table : List Line) (f : Fixed) (s : State) : Event → State × Ef
   | .usedBuffer => (s.usedBuffer, .none)
   | .configurationChanged => (s.configurationChanged, .none)
   | .broken => (s.broken, .none)
+  | .released => (s.released, .none)
+  | .stopped queue => (s.stopped queue, .none)
 
 /-- The interrupt line. -/
 def Words.line (w : Words) : Bool := Core.VirtioTransport.line w.status == 1
@@ -418,8 +439,9 @@ theorem usable_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.
 /-! ## The status word -/
 
 /-- The status register's value and the interrupt causes of a state, in one word. -/
-def statusWord (p : Phase) (needsReset failed : Bool) (interrupt : Nat) : UInt64 :=
-  .ofNat (p.bits + (if needsReset then 64 else 0) + (if failed then 128 else 0) + 256 * interrupt)
+def statusWord (p : Phase) (needsReset failed releasing : Bool) (interrupt : Nat) : UInt64 :=
+  .ofNat (p.bits + (if needsReset then 64 else 0) + (if failed then 128 else 0) +
+    (if releasing then 32 else 0) + 256 * interrupt)
 
 private theorem each_interrupt {P : Nat → Prop} (h0 : P 0) (h1 : P 1) (h2 : P 2) (h3 : P 3) :
     ∀ i < 4, P i
@@ -428,22 +450,23 @@ private theorem each_interrupt {P : Nat → Prop} (h0 : P 0) (h1 : P 1) (h2 : P 
   | 2, _ => h2
   | 3, _ => h3
 
-private theorem signal_eq (p : Phase) (n f : Bool) : ∀ i < 4,
-    Core.VirtioTransport.signal (statusWord p n f i) 0 = statusWord p n f (i ||| 1) ∧
-    Core.VirtioTransport.signal (statusWord p n f i) 1 = statusWord p n f (i ||| 2) ∧
-    Core.VirtioTransport.signal (statusWord p n f i) 2 =
-      statusWord p true f (if p = .live then i ||| 2 else i) ∧
-    (Core.VirtioTransport.line (statusWord p n f i) == 1) = (i != 0) := by
-  apply each_interrupt <;> cases p <;> cases n <;> cases f <;> decide
+private theorem signal_eq (p : Phase) (n f r : Bool) : ∀ i < 4,
+    Core.VirtioTransport.signal (statusWord p n f r i) 0 = statusWord p n f r (i ||| 1) ∧
+    Core.VirtioTransport.signal (statusWord p n f r i) 1 = statusWord p n f r (i ||| 2) ∧
+    Core.VirtioTransport.signal (statusWord p n f r i) 2 =
+      statusWord p true f r (if p = .live then i ||| 2 else i) ∧
+    Core.VirtioTransport.signal (statusWord p n f r i) 3 = statusWord p n f false i ∧
+    (Core.VirtioTransport.line (statusWord p n f r i) == 1) = (i != 0) := by
+  apply each_interrupt <;> cases p <;> cases n <;> cases f <;> cases r <;> decide
 
 private theorem and_three (value : UInt64) : value &&& 3 = .ofNat (value.toNat % 4) := by
   apply ofNat_toNat
   rw [UInt64.toNat_and]
   exact Nat.and_two_pow_sub_one_eq_mod value.toNat 2
 
-private theorem acknowledge_eq (p : Phase) (n f : Bool) (value : UInt64) : ∀ i < 4,
-    let old := statusWord p n f i
-    old ^^^ (old &&& (value &&& 3) <<< 8) = statusWord p n f (i ^^^ (i &&& value.toNat)) := by
+private theorem acknowledge_eq (p : Phase) (n f r : Bool) (value : UInt64) : ∀ i < 4,
+    let old := statusWord p n f r i
+    old ^^^ (old &&& (value &&& 3) <<< 8) = statusWord p n f r (i ^^^ (i &&& value.toNat)) := by
   intro i hi
   have hv : i &&& value.toNat = i &&& (value.toNat % 4) := by
     apply Nat.eq_of_testBit_eq
@@ -460,7 +483,7 @@ private theorem acknowledge_eq (p : Phase) (n f : Bool) (value : UInt64) : ∀ i
   generalize value.toNat % 4 = v
   revert v
   revert i
-  apply each_interrupt <;> apply each_interrupt <;> cases p <;> cases n <;> cases f <;> decide
+  apply each_interrupt <;> apply each_interrupt <;> cases p <;> cases n <;> cases f <;> cases r <;> decide
 
 private theorem driverBits_eq (value : UInt64) :
     value &&& 0xbf = .ofNat (driverBits value.toNat) := by
@@ -508,28 +531,45 @@ private theorem accepts_eq (f : Fixed) (taken : UInt64) :
   rfl
 
 /-- The word that the core's `status` gives for a state and what the device is told. -/
-def statusAnswer (p : Phase) (n f : Bool) (i : Nat) : Effect → UInt64
-  | .reset => 0x10000
-  | .start => statusWord p n f i + 0x20000
-  | _ => statusWord p n f i
+def statusAnswer (p : Phase) (n f r : Bool) (i : Nat) : Effect → UInt64
+  | .start => statusWord p n f r i + 0x20000
+  | _ => statusWord p n f r i
 
-private theorem statusWord_parts (p : Phase) (n f : Bool) : ∀ i < 4,
-    statusWord p n f i &&& 15 = .ofNat p.bits ∧ (statusWord p n f i &&& 0xc0 != 0) = (f || n) ∧
-      statusWord p n f i ||| 128 = statusWord p n true i ∧
-      (p = .reset ∨ p = .acknowledged → statusWord p n f i + .ofNat p.bits + 1 =
-        statusWord (p.next.getD p) n f i) ∧
-      (p = .driver → statusWord p n f i + 8 = statusWord .agreed n f i) ∧
-      (p = .agreed → statusWord p n f i + 0x20004 = statusWord .live n f i + 0x20000) := by
-  apply each_interrupt <;> cases p <;> cases n <;> cases f <;> decide
+private theorem statusWord_parts (p : Phase) (n f r : Bool) : ∀ i < 4,
+    statusWord p n f r i &&& 15 = .ofNat p.bits ∧ (statusWord p n f r i &&& 0xe0 != 0) =
+        (f || n || r) ∧
+      statusWord p n f r i ||| 128 = statusWord p n true r i ∧
+      (p = .reset ∨ p = .acknowledged → statusWord p n f r i + .ofNat p.bits + 1 =
+        statusWord (p.next.getD p) n f r i) ∧
+      (p = .driver → statusWord p n f r i + 8 = statusWord .agreed n f r i) ∧
+      (p = .agreed → statusWord p n f r i + 0x20004 = statusWord .live n f r i + 0x20000) := by
+  apply each_interrupt <;> cases p <;> cases n <;> cases f <;> cases r <;> decide
+
+/-- The word that it gives for a reset. -/
+def resetAnswer (s : State) : UInt64 :=
+  if s.releasing then 0x40020 else if s.phase = .live then 0x30020 else 0x10000
+
+private theorem resetAnswer_eq (f : Fixed) (s : State) (taken value : UInt64)
+    (hi : s.interrupt < 4) (hz : value.toNat % 256 = 0) :
+    Core.VirtioTransport.status (statusWord s.phase s.needsReset s.failed s.releasing s.interrupt)
+      value f.offered f.required taken = resetAnswer s := by
+  have h : ∀ p n f r, ∀ i < 4, (statusWord p n f r i &&& 0x20 != 0) = r ∧
+      (statusWord p n f r i &&& 15 == 15) = decide (p = .live) := by
+    intro p n f r
+    apply each_interrupt <;> cases p <;> cases n <;> cases f <;> cases r <;> decide
+  obtain ⟨h1, h2⟩ := h s.phase s.needsReset s.failed s.releasing s.interrupt hi
+  simp only [Core.VirtioTransport.status, lowByte_eq, hz, h1, h2, resetAnswer, decide_true,
+    ite_true, decide_eq_true_eq]
 
 private theorem writeStatus_eq (d : Device) (f : Fixed) (hd : d = f.device) (s : State)
-    (taken value : UInt64) (ht : s.taken = taken.toNat) (hi : s.interrupt < 4) :
+    (taken value : UInt64) (ht : s.taken = taken.toNat) (hi : s.interrupt < 4)
+    (hz : value.toNat % 256 ≠ 0) :
     let r := writeStatus d s value.toNat
-    Core.VirtioTransport.status (statusWord s.phase s.needsReset s.failed s.interrupt) value
+    Core.VirtioTransport.status (statusWord s.phase s.needsReset s.failed s.releasing s.interrupt) value
         f.offered f.required taken =
-      statusAnswer r.1.phase r.1.needsReset r.1.failed r.1.interrupt r.2 := by
+      statusAnswer r.1.phase r.1.needsReset r.1.failed r.1.releasing r.1.interrupt r.2 := by
   subst hd
-  obtain ⟨p, fl, n, os, ts, tk, qs, q, i, g⟩ := s
+  obtain ⟨p, fl, n, r, os, ts, tk, qs, q, i, g⟩ := s
   simp only at ht hi
   subst ht
   have hlt : driverBits value.toNat < 256 := by simp only [driverBits]; omega
@@ -537,22 +577,20 @@ private theorem writeStatus_eq (d : Device) (f : Fixed) (hd : d = f.device) (s :
     intro k hk
     rw [driverBits_eq, Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq]
     exact ofNat_eq_iff (by omega) (by omega)
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := statusWord_parts p n fl i hi
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := statusWord_parts p n fl r i hi
   have k1 := hk 1 (by decide)
   have k3 := hk 3 (by decide)
   have k11 := hk 11 (by decide)
   have k15 := hk 15 (by decide)
   have kf := hk (p.bits + 128) (by cases p <;> decide)
   simp only [Core.VirtioTransport.status, lowByte_eq, writeStatus, accepts_eq, h1, h2, h3]
-  by_cases hz : value.toNat % 256 = 0
-  · simp [hz, statusAnswer]
   rw [ite_eq_right (by simpa using hz), ite_eq_right hz,
     show (UInt64.ofNat p.bits + 128) = .ofNat (p.bits + 128) by rw [UInt64.ofNat_add]; rfl]
   simp only [kf]
   by_cases hf : driverBits value.toNat = p.bits + 128
   · simp [hf, statusAnswer]
   rw [ite_eq_right (by simpa using hf), ite_eq_right hf]
-  cases hs : (fl || n)
+  cases hs : (fl || n || r)
   · simp only [Bool.false_eq_true, ite_false]
     cases p
     · have := h4 (.inl rfl)
@@ -581,7 +619,7 @@ private theorem writeStatus_eq (d : Device) (f : Fixed) (hd : d = f.device) (s :
 
 private theorem status_low {s : State} {f : Fixed} (h : Fits f s) :
     (wordsOf s).status &&& 15 = .ofNat s.phase.bits :=
-  (statusWord_parts s.phase s.needsReset s.failed s.interrupt h.interrupt).1
+  (statusWord_parts s.phase s.needsReset s.failed s.releasing s.interrupt h.interrupt).1
 
 private theorem bits_eq (p q : Phase) :
     (UInt64.ofNat p.bits == .ofNat q.bits) = decide (p = q) := by
@@ -649,7 +687,7 @@ private theorem change_eq {s : State} {f : Fixed} (h : Fits f s) {g : Slot → S
       · exact h.queues q' hm
       · exact hf
 
-private theorem set_same {l : List Queue} {i : Nat} {q : Queue} (h : l[i]? = some q) :
+private theorem set_same {α : Type} {l : List α} {i : Nat} {q : α} (h : l[i]? = some q) :
     l.set i q = l := by
   apply List.ext_getElem?
   intro j
@@ -709,6 +747,7 @@ private theorem enable_eq {table : List Line} (o : Ordered (mapOf table))
                 q.valid (mapOf table) (f.device.limits[s.queueSelect]?.getD 0) then
               { q with ready := true }
             else q
+          else if s.phase = .live then q
           else { q with ready := false }
         { s with queues := s.queues.set s.queueSelect q } := by
     unfold setReady
@@ -724,7 +763,9 @@ private theorem enable_eq {table : List Line} (o : Ordered (mapOf table))
       · split
         · rfl
         · rw [set_same hq]
-      · rfl
+      · split
+        · rw [set_same hq]
+        · rfl
   simp only [hready]
   refine change_eq h fun q hq hf => ?_
   have hr : q.ready.toNat < 2 ^ 32 := by cases q.ready <;> decide
@@ -735,6 +776,8 @@ private theorem enable_eq {table : List Line} (o : Ordered (mapOf table))
     simp
   have ha : ((wordsOf s).status &&& 15 == 11) = decide (s.phase = .agreed) := by
     rw [status_low h, show (11 : UInt64) = .ofNat Phase.agreed.bits from rfl, bits_eq]
+  have hl : ((wordsOf s).status &&& 15 == 15) = decide (s.phase = .live) := by
+    rw [status_low h, show (15 : UInt64) = .ofNat Phase.live.bits from rfl, bits_eq]
   have hu : (slotOf q).usable table ((wordsOf s).selected f).2 =
       q.valid (mapOf table) (f.device.limits[s.queueSelect]?.getD 0) := by
     rw [limit_at h]; exact usable_eq o hcap hf (limit_lt f _)
@@ -742,7 +785,7 @@ private theorem enable_eq {table : List Line} (o : Ordered (mapOf table))
   have hon : (slotOf q).shape % 0x100000000 + 0x100000000 = .ofNat (q.size + 2 ^ 32 * 1) := by
     rw [hoff, UInt64.ofNat_add]; rfl
   simp only [(slot_at h).1, (slot_at h).2, hq, Option.map_some, hu, Core.VirtioTransport.enable, hv,
-    ha, hoff]
+    ha, hl, hoff]
   rw [hoff] at hon
   by_cases h1 : value.toNat % 2 = 1
   · by_cases h2 : s.phase = .agreed <;>
@@ -751,8 +794,32 @@ private theorem enable_eq {table : List Line} (o : Ordered (mapOf table))
       first
         | exact ⟨rfl, hf⟩
         | exact ⟨rfl, hf.size, hf.descriptors, hf.available, hf.used⟩
-  · simp only [h1]
-    exact ⟨rfl, hf.size, hf.descriptors, hf.available, hf.used⟩
+  · by_cases h2 : s.phase = .live <;> simp only [h1, h2]
+    · exact ⟨rfl, hf⟩
+    · exact ⟨rfl, hf.size, hf.descriptors, hf.available, hf.used⟩
+
+/-- Whether the device is asked to let go of the selected queue. -/
+private theorem stops_eq {s : State} {f : Fixed} (h : Fits f s) (value : UInt64) :
+    (if Core.VirtioTransport.stops (wordsOf s).status value ((wordsOf s).selected f).1 = 1 then
+      Effect.stop (position (wordsOf s).turn) else .none) =
+      readyEffect s (value.toNat % 2 == 1) := by
+  have hv : (value &&& 1 == 0) = !(value.toNat % 2 == 1) := by
+    have : (value &&& 1).toNat = value.toNat % 2 := by
+      rw [UInt64.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod value.toNat 1
+    rw [Bool.eq_iff_iff, beq_iff_eq, ← UInt64.toNat_inj, this]
+    simp
+  have hl : ((wordsOf s).status &&& 15 == 15) = decide (s.phase = .live) := by
+    rw [status_low h, show (15 : UInt64) = .ofNat Phase.live.bits from rfl, bits_eq]
+  simp only [Core.VirtioTransport.stops, hv, hl, Words.selected, (slot_at h).1, (slot_at h).2,
+    readyEffect]
+  cases hq : s.queues[s.queueSelect]? with
+  | none => simp
+  | some q =>
+    have hr : decide (0x100000000 ≤ (slotOf q).shape) = q.ready := by
+      rw [Bool.eq_iff_iff, decide_eq_true_eq]
+      exact ready_iff (h.queues q (List.mem_of_getElem? hq))
+    simp only [Option.map_some, Option.getD_some, hr]
+    cases value.toNat % 2 == 1 <;> cases q.ready <;> by_cases hp : s.phase = .live <;> simp [hp]
 
 private theorem place_word (offset : UInt64) (width : Width) (h : width ≠ .word) :
     Core.VirtioTransport.place offset (.ofNat width.bytes) = 11 := by
@@ -806,25 +873,23 @@ private theorem taken_eq {s : State} {f : Fixed} (h : Fits f s) (value : UInt64)
 private theorem hears_eq {s : State} {f : Fixed} (h : Fits f s) {q : Queue} (hq : Queue.Fits q) :
     Core.VirtioTransport.hears (wordsOf s).status (slotOf q).shape = 1 ↔
       s.phase = .live ∧ s.needsReset = false ∧ q.ready = true := by
-  have hs : ∀ i < 4, (statusWord s.phase s.needsReset s.failed i &&& 0x4f == 15) =
+  have hs : ∀ i < 4, (statusWord s.phase s.needsReset s.failed s.releasing i &&& 0x4f == 15) =
       (decide (s.phase = .live) && !s.needsReset) := by
-    cases s.phase <;> cases s.needsReset <;> cases s.failed <;> decide
+    cases s.phase <;> cases s.needsReset <;> cases s.failed <;> cases s.releasing <;> decide
   have hr : decide (0x100000000 ≤ (slotOf q).shape) = q.ready := by
     rw [Bool.eq_iff_iff, decide_eq_true_eq]; exact ready_iff hq
   rw [Core.VirtioTransport.hears, hr,
     show ((wordsOf s).status &&& 0x4f == 15) = _ from hs s.interrupt h.interrupt]
   cases s.needsReset <;> cases q.ready <;> by_cases hp : s.phase = .live <;> simp [hp]
 
-/-- A write to the status register resets, or changes no more than the status. -/
-private theorem writeStatus_shape (d : Device) (s : State) (value : Nat) :
-    writeStatus d s value = (State.reset d s.generation, .reset) ∨
+/-- A write to the status register that is no reset changes no more than the status. -/
+private theorem writeStatus_shape (d : Device) (s : State) (value : Nat) (hz : value % 256 ≠ 0) :
       ∃ p b, (writeStatus d s value).1 = { s with phase := p, failed := b } ∧
         ((writeStatus d s value).2 = .none ∨ (writeStatus d s value).2 = .start) := by
   unfold writeStatus
   split
-  · exact .inl rfl
-  · refine .inr ?_
-    split
+  · contradiction
+  · split
     · exact ⟨_, _, rfl, .inl rfl⟩
     · split
       · exact ⟨_, _, rfl, .inl rfl⟩
@@ -838,29 +903,32 @@ private theorem writeStatus_shape (d : Device) (s : State) (value : Nat) :
           · exact ⟨_, _, rfl, .inl rfl⟩
         · exact ⟨_, _, rfl, .inl rfl⟩
 
-private theorem answer_parts (p : Phase) (n f : Bool) : ∀ i < 4,
-    statusWord p n f i / 0x10000 = 0 ∧ statusWord p n f i % 0x10000 = statusWord p n f i ∧
-      (statusWord p n f i + 0x20000) / 0x10000 = 2 ∧
-      (statusWord p n f i + 0x20000) % 0x10000 = statusWord p n f i := by
-  apply each_interrupt <;> cases p <;> cases n <;> cases f <;> decide
+private theorem answer_parts (p : Phase) (n f r : Bool) : ∀ i < 4,
+    statusWord p n f r i / 0x10000 = 0 ∧ statusWord p n f r i % 0x10000 = statusWord p n f r i ∧
+      (statusWord p n f r i + 0x20000) / 0x10000 = 2 ∧
+      (statusWord p n f r i + 0x20000) % 0x10000 = statusWord p n f r i := by
+  apply each_interrupt <;> cases p <;> cases n <;> cases f <;> cases r <;> decide
 
 /-- What the reset, the start and any other write to the status register come to. -/
 private theorem status_eq {s : State} {f : Fixed} (h : Fits f s) (value : UInt64) :
     let next := Core.VirtioTransport.status (wordsOf s).status value f.offered f.required
       (wordsOf s).taken
     let r := writeStatus f.device s value.toNat
-    (if next / 0x10000 = 1 then
-      (⟨next % 0x10000, 0, Core.VirtioTransport.reset (wordsOf s).turn, 0,
-        (wordsOf s).queues.map fun _ => ⟨0, 0, 0, 0⟩⟩, .reset)
-    else ({ wordsOf s with status := next % 0x10000 },
-      if next / 0x10000 = 2 then .start else .none)) =
+    let told := next / 0x10000
+    (if told = 0 then ({ wordsOf s with status := next % 0x10000 }, .none)
+    else if told = 2 then ({ wordsOf s with status := next % 0x10000 }, .start)
+    else (⟨next % 0x10000, 0, Core.VirtioTransport.reset (wordsOf s).turn, 0,
+      (wordsOf s).queues.map fun _ => ⟨0, 0, 0, 0⟩⟩,
+      if told = 1 then .reset else if told = 3 then .release else .wait)) =
       (wordsOf r.1, r.2) ∧ Fits f r.1 := by
-  have hn := writeStatus_eq _ f rfl s (.ofNat s.taken) value (toNat_ofNat h.taken).symm h.interrupt
-  change Core.VirtioTransport.status (wordsOf s).status value f.offered f.required
-    (wordsOf s).taken = _ at hn
-  simp only [hn]
-  rcases writeStatus_shape f.device s value.toNat with hr | ⟨p, b, h1, h2⟩
-  · rw [hr]
+  by_cases hz : value.toNat % 256 = 0
+  · have hn := resetAnswer_eq f s (.ofNat s.taken) value h.interrupt hz
+    change Core.VirtioTransport.status (wordsOf s).status value f.offered f.required
+      (wordsOf s).taken = _ at hn
+    have hr : writeStatus f.device s value.toNat =
+        (State.reset f.device s.generation (s.releasing || s.phase == .live), s.resetEffect) := by
+      unfold writeStatus; rw [ite_eq_left hz]
+    simp only [hn, hr]
     have ht : Core.VirtioTransport.reset (wordsOf s).turn = .ofNat (0 + 2 ^ 32 * s.generation) := by
       apply ofNat_toNat
       have := h.queueSelect
@@ -874,15 +942,22 @@ private theorem status_eq {s : State} {f : Fixed} (h : Fits f s) (value : UInt64
       apply List.ext_getElem
       · simp [Fixed.device, h.count]
       · intro i _ _; simp only [List.getElem_map]; rfl
-    simp only [statusAnswer, ht, hq]
-    rw [ite_eq_left (by decide)]
-    refine ⟨Prod.ext ?_ rfl, Nat.zero_lt_succ _, half_lt 0, half_lt 0, half_lt 0, h.generation,
+    simp only [ht, hq]
+    refine ⟨?_, Nat.zero_lt_succ _, half_lt 0, half_lt 0, half_lt 0, h.generation,
       Nat.mod_lt 0 (by decide), ?_, fun q hm => ?_⟩
-    · simp [wordsOf, State.reset, State.status, Phase.bits]
+    · unfold resetAnswer State.resetEffect
+      cases hw : s.releasing <;> by_cases hp : s.phase = .live <;>
+        simp (decide := true) [hp, wordsOf, State.reset, stored, Phase.bits]
     · simp [State.reset, Fixed.device]
     · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hm
       exact ⟨by decide, by decide, by decide, by decide⟩
-  · obtain ⟨a1, a2, a3, a4⟩ := answer_parts p s.needsReset b s.interrupt h.interrupt
+  · have hn := writeStatus_eq _ f rfl s (.ofNat s.taken) value (toNat_ofNat h.taken).symm
+      h.interrupt hz
+    change Core.VirtioTransport.status (wordsOf s).status value f.offered f.required
+      (wordsOf s).taken = _ at hn
+    simp only [hn]
+    obtain ⟨p, b, h1, h2⟩ := writeStatus_shape f.device s value.toNat hz
+    obtain ⟨a1, a2, a3, a4⟩ := answer_parts p s.needsReset b s.releasing s.interrupt h.interrupt
     rw [h1]
     refine ⟨?_, { h with }⟩
     rcases h2 with h2 | h2 <;> rw [h2] <;> simp only [statusAnswer]
@@ -952,7 +1027,7 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
     exact ⟨Prod.ext hw rfl, hf⟩
   · obtain rfl := at_ _ (by decide) rfl
     obtain ⟨hw, hf⟩ := enable_eq o hcap h value
-    exact ⟨Prod.ext hw rfl, hf⟩
+    exact ⟨Prod.ext hw (stops_eq h value), hf⟩
   · obtain rfl := at_ _ (by decide) rfl
     have hp : position value = value.toNat % 2 ^ 32 := by
       rw [position, UInt64.toNat_mod]; rfl
@@ -972,7 +1047,7 @@ theorem write_eq {table : List Line} (o : Ordered (mapOf table))
       · exact ⟨rfl, h⟩
   · obtain rfl := at_ _ (by decide) rfl
     refine ⟨?_, { h with interrupt := interrupt_lt h.interrupt _ }⟩
-    have e := acknowledge_eq s.phase s.needsReset s.failed value s.interrupt h.interrupt
+    have e := acknowledge_eq s.phase s.needsReset s.failed s.releasing value s.interrupt h.interrupt
     exact Prod.ext (congrArg (fun w => { wordsOf s with status := w }) e) rfl
   · obtain rfl := at_ _ (by decide) rfl
     exact status_eq h value
@@ -1070,7 +1145,8 @@ private theorem read_at (status halves turn identity offered limit shape : UInt6
     at_ 0x34 = limit ∧
     at_ 0x44 = shape / 0x100000000 ∧
     at_ 0x60 = status / 0x100 ∧
-    at_ 0x70 = status % 0x100 ∧
+    at_ 0x70 = (if status &&& 0x20 == 0 then status % 0x100
+        else (status ||| 0x40) &&& 0xdf) ∧
     at_ 0xb0 = 0xffffffff ∧
     at_ 0xb4 = 0xffffffff ∧
     at_ 0xb8 = 0xffffffff ∧
@@ -1078,10 +1154,16 @@ private theorem read_at (status halves turn identity offered limit shape : UInt6
     at_ 0xfc = turn / 0x100000000 := by
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem status_lt (s : State) : s.status < 256 := by
-  unfold State.status
+private theorem stored_lt (s : State) : stored s < 256 := by
+  unfold stored
   have : s.phase.bits ≤ 15 := by cases s.phase <;> decide
-  split <;> split <;> omega
+  split <;> split <;> split <;> omega
+
+private theorem status_at (p : Phase) (n f r : Bool) : ∀ i < 4,
+    (if statusWord p n f r i &&& 0x20 == 0 then statusWord p n f r i % 0x100
+      else (statusWord p n f r i ||| 0x40) &&& 0xdf) =
+      .ofNat (p.bits + (if n || r then 64 else 0) + (if f then 128 else 0)) := by
+  apply each_interrupt <;> cases p <;> cases n <;> cases f <;> cases r <;> decide
 
 /-- A read of any register answers as the specification's. -/
 theorem read_eq {s : State} {f : Fixed} (h : Fits f s) (offset : UInt64) (width : Width) :
@@ -1099,11 +1181,11 @@ theorem read_eq {s : State} {f : Fixed} (h : Fits f s) (offset : UInt64) (width 
   have hr : (wordsOf s).read f offset .word = Core.VirtioTransport.read offset 4 (wordsOf s).status
       (wordsOf s).halves (wordsOf s).turn f.identity f.offered ((wordsOf s).selected f).2
       ((wordsOf s).selected f).1 := rfl
-  have hst : (wordsOf s).status.toNat = s.status + 256 * s.interrupt := toNat_ofNat (by
-    have := status_lt s
+  have hst : (wordsOf s).status.toNat = stored s + 256 * s.interrupt := toNat_ofNat (by
+    have := stored_lt s
     have := h.interrupt
     omega)
-  have hlt := status_lt s
+  have hlt := stored_lt s
   rw [hr]
   obtain ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14⟩ :=
     read_at (wordsOf s).status (wordsOf s).halves (wordsOf s).turn f.identity f.offered
@@ -1156,9 +1238,10 @@ theorem read_eq {s : State} {f : Fixed} (h : Fits f s) (offset : UInt64) (width 
     rw [UInt64.toNat_div, hst]
     simp only [UInt64.reduceToNat]; omega
   · obtain rfl := at_ _ (by decide) rfl
-    refine (congrArg UInt64.toNat r9).trans ?_
-    rw [UInt64.toNat_mod, hst]
-    simp only [UInt64.reduceToNat]; omega
+    refine (congrArg UInt64.toNat (r9.trans
+      (status_at s.phase s.needsReset s.failed s.releasing s.interrupt h.interrupt))).trans ?_
+    refine toNat_ofNat ?_
+    cases s.phase <;> cases s.needsReset <;> cases s.failed <;> cases s.releasing <;> decide
   · obtain rfl := at_ _ (by decide) rfl
     exact congrArg UInt64.toNat r10
   · obtain rfl := at_ _ (by decide) rfl
@@ -1189,7 +1272,7 @@ theorem step_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.le
     {s : State} {f : Fixed} (h : Fits f s) (e : Event) :
     (wordsOf s).step table f e = (wordsOf (specStep table f s e).1, (specStep table f s e).2) ∧
       Fits f (specStep table f s e).1 := by
-  obtain ⟨h0, h1, h2, _⟩ := signal_eq s.phase s.needsReset s.failed s.interrupt h.interrupt
+  obtain ⟨h0, h1, h2, h3, _⟩ := signal_eq s.phase s.needsReset s.failed s.releasing s.interrupt h.interrupt
   have hor : ∀ v < 4, s.interrupt ||| v < 4 := fun v hv => Nat.or_lt_two_pow (n := 2) h.interrupt hv
   cases e with
   | write offset width value => exact write_eq o hcap h offset width value
@@ -1217,6 +1300,34 @@ theorem step_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.le
     split
     · exact hor 2 (by decide)
     · exact h.interrupt
+  | released =>
+    exact ⟨Prod.ext (congrArg (fun w => { wordsOf s with status := w }) h3) rfl, { h with }⟩
+  | stopped queue =>
+    have hl : ((wordsOf s).status &&& 15 == 15) = decide (s.phase = .live) := by
+      rw [status_low h, show (15 : UInt64) = .ofNat Phase.live.bits from rfl, bits_eq]
+    have hq : (wordsOf s).queues[queue]? = s.queues[queue]?.map slotOf := List.getElem?_map ..
+    simp only [Words.step, specStep, State.stopped, hq]
+    cases hq : s.queues[queue]? with
+    | none => exact ⟨rfl, h⟩
+    | some q =>
+      have hf := h.queues q (List.mem_of_getElem? hq)
+      have hr : q.ready.toNat < 2 ^ 32 := by cases q.ready <;> decide
+      simp only [Option.map_some, Core.VirtioTransport.stopped, hl, decide_eq_true_eq]
+      by_cases hp : s.phase = .live
+      · rw [ite_eq_left hp, ite_eq_left hp]
+        refine ⟨Prod.ext ?_ rfl, { h with count := ?_, queues := fun q' hm => ?_ }⟩
+        · have : (slotOf q).shape % 0x100000000 = .ofNat q.size := pair_low hf.size hr
+          simp only [this, wordsOf, List.map_set]
+          rfl
+        · rw [List.length_set]; exact h.count
+        · rcases List.mem_or_eq_of_mem_set hm with hm | rfl
+          · exact h.queues q' hm
+          · exact ⟨hf.size, hf.descriptors, hf.available, hf.used⟩
+      · rw [ite_eq_right hp, ite_eq_right hp]
+        refine ⟨Prod.ext ?_ rfl, h⟩
+        have : (wordsOf s).queues[queue]? = some (slotOf q) := by
+          simp only [wordsOf, List.getElem?_map, hq, Option.map_some]
+        exact congrArg (fun qs => { wordsOf s with queues := qs }) (set_same this)
 
 /-- The words after a run of events, and every effect. -/
 def Words.run (table : List Line) (f : Fixed) : Words → List Event → Words × List Effect
@@ -1273,7 +1384,7 @@ theorem transport_eq_spec {table : List Line} (o : Ordered (mapOf table))
   obtain ⟨hn, h⟩ := new_eq f
   obtain ⟨hr, h⟩ := run_eq o hcap events h
   simp only [hn, hr]
-  exact ⟨trivial, read_eq h, (signal_eq _ _ _ _ h.interrupt).2.2.2, trivial⟩
+  exact ⟨trivial, read_eq h, (signal_eq _ _ _ _ _ h.interrupt).2.2.2.2, trivial⟩
 
 /-- Every state that a run reaches is well formed. -/
 theorem run_wellFormed (table : List Line) (f : Fixed) (events : List Event) : ∀ {s : State},
@@ -1286,7 +1397,10 @@ theorem run_wellFormed (table : List Line) (f : Fixed) (events : List Event) : �
     refine ih ?_
     cases e with
     | write offset width value => exact write_wellFormed wf offset.toNat width value.toNat
-    | usedBuffer | configurationChanged | broken => exact ⟨wf.features, wf.early, wf.queues⟩
+    | usedBuffer | configurationChanged | broken =>
+      exact ⟨wf.features, wf.early, wf.queues, wf.waits⟩
+    | released => exact released_wellFormed wf
+    | stopped queue => exact stopped_wellFormed wf queue
 
 /-- **A device is only told of queues it can use.**  After any run, the words of a queue
 that the linked core calls enabled are those of a queue that the specification calls
@@ -1307,5 +1421,83 @@ theorem enabled_is_valid {table : List Line} (o : Ordered (mapOf table))
   rw [Fixed.device, List.getElem?_map] at hl
   obtain ⟨limit, hi, rfl⟩ := Option.map_eq_some_iff.mp hl
   exact ⟨q, limit, rfl, hi, hv⟩
+
+/-! ## A confined device -/
+
+/-- The face's words for a device confined to a pool: it sets the feature's bit in what
+is offered and in what is required. -/
+def Fixed.confined (f : Fixed) : Fixed :=
+  { f with offered := f.offered ||| 0x200000000, required := f.required ||| 0x200000000 }
+
+/-- They describe the specification's confined device. -/
+theorem confined_device (f : Fixed) : f.confined.device = f.device.confined := by
+  simp only [Fixed.confined, Fixed.device, Device.confined, accessPlatform, UInt64.toNat_or]
+  rfl
+
+/-- The table that the face checks a confined device's queues against: its pool. -/
+def poolTable (base size : UInt64) : List Line := [⟨base, size, 0⟩]
+
+/-- **A confined device keeps to its pool.**  After any run, each area of a queue that the
+linked core calls enabled is aligned and lies in the pool, whatever else the guest's
+memory holds. -/
+theorem confined_in_pool {pool : Spec.GuestMem.Region} (hp : pool.endAddr < 2 ^ 64)
+    (hs : pool.size.toNat % pageSize = 0) (f : Fixed) (events : List Event)
+    {i : Nat} {w : Slot}
+    (hw : ((Words.new f.confined).run (poolTable pool.base.val pool.size) f.confined
+      events).1.queues[i]? = some w)
+    (hr : 0x100000000 ≤ w.shape) :
+    ∃ q, w = slotOf q ∧ ∀ a ∈ q.areas, a.1 % a.2.1 = 0 ∧ pool.base.toNat ≤ a.1 ∧
+      a.1 + a.2.2 ≤ pool.endAddr := by
+  have hm : mapOf (poolTable pool.base.val pool.size) = reach [] (some pool) := rfl
+  have o : Ordered (mapOf (poolTable pool.base.val pool.size)) := by
+    rw [hm]
+    exact ⟨by simpa [reach] using ⟨hp, hs⟩, List.pairwise_singleton _ _⟩
+  obtain ⟨q, limit, he, _, hv⟩ := enabled_is_valid o (by simp [poolTable]) f.confined events hw hr
+  rw [hm] at hv
+  exact ⟨q, he, valid_in_pool hp hv⟩
+
+/-! ## Letting go -/
+
+/-- What the device holds after an event, in the state that follows.  It says that it has
+let go only once it has. -/
+def heldStep (held : Held) (e : Event) (s : State) (effect : Effect) : Held :=
+  match e with
+  | .released => fun _ => false
+  | .stopped queue => held.without queue
+  | _ => held.told s effect
+
+/-- What it holds after a run that starts in `s`. -/
+def heldRun (table : List Line) (f : Fixed) : State → Held → List Event → Held
+  | _, held, [] => held
+  | s, held, e :: events =>
+    let (s, effect) := specStep table f s e
+    heldRun table f s (heldStep held e s effect) events
+
+/-- After any run the registers own up to every queue that the device holds. -/
+theorem run_shows (table : List Line) (f : Fixed) (events : List Event) : ∀ {s : State}
+    {held : Held}, Shows s held →
+      Shows (specRun table f s events).1 (heldRun table f s held events) := by
+  induction events with
+  | nil => exact id
+  | cons e events ih =>
+    intro s held h
+    refine ih ?_
+    cases e with
+    | write offset width value => exact write_shows h offset.toNat width value.toNat
+    | usedBuffer | configurationChanged | broken => exact h
+    | released => exact released_shows s
+    | stopped queue => exact stopped_shows h queue
+
+/-- **A reset is finished when the device has let go.**  After any run from a new device, if
+the linked core reads the status register as 0 then the device holds none of the queues it
+was ever told of, and the guest may use their memory again. -/
+theorem zero_after_run {table : List Line} (o : Ordered (mapOf table))
+    (hcap : table.length < 65536) (f : Fixed) (events : List Event)
+    (hz : ((Words.new f).run table f events).1.read f 0x70 .word = 0) (i : Nat) :
+    heldRun table f (State.reset f.device 0) (fun _ => false) events i = false := by
+  have h := (transport_eq_spec o hcap f events).2.1 0x70 .word
+  rw [hz] at h
+  have start : Shows (State.reset f.device 0) fun _ => false := by intro _ h; cases h
+  exact zero_is_let_go (run_shows table f events start) h.symm i
 
 end Odo.Refinement.VirtioTransport

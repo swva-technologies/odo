@@ -46,8 +46,8 @@ def main : IO Unit := do
   -- A zero anywhere in the command line.
   for i in List.range g.commandLine.length do
     say { g with commandLine := g.commandLine.set i 0 }
-  for ram in [0, 0xfff, 0x1000, 0x10000001, 0x2123000, 0x2124000, 0xffbffff000, 0xffc0000000,
-      0xffc0001000, 0xfffffffffffff000] do
+  for ram in [0, 0xfff, 0x1000, 0x10000001, 0x2123000, 0x2124000, 0x7fbffff000, 0x7fc0000000,
+      0x7fc0001000, 0xfffffffffffff000] do
     say { g with ramSize := ram }
   for (start, stop) in [(0x40000000, 0x40000000), (0x3fffffff, 0x40000000), (0, 0),
       (0x40000000, 0x50000000), (0x50000000, 0x50000000), (0x4fffffff, 0x50000001),

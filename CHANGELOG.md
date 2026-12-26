@@ -3,6 +3,17 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.2 — Virtio devices that keep to their pool and finish a reset, and 39-bit guests (WS-VM)
+
+- A confined virtio device offers and requires `VIRTIO_F_ACCESS_PLATFORM`, and its queues are checked against its
+  own pool and not all of the guest's RAM (`confined_in_pool`, `confined_agrees`).  The Rust face keeps the pool:
+  `Transport::new` is replaced by `Transport::confined` and `Transport::exposed`.
+- A reset of a running device shows as finished only once the device has let go of its queues.  Until then the status
+  register reads as `DEVICE_NEEDS_RESET`.  `zero_after_run` proves that where it reads 0, the device holds none.  Turning off one
+  queue works the same way.  New effects `Release`, `Wait` and `Stop`, and new calls `released` and `stopped`.
+- A guest's RAM ends below 2^39 and no longer 2^40, as decision D6 has it.  That debt row is closed.
+- The vectors of the transport cover both, and two planted faults check that the replay notices.
+
 ## v0.2.1 — A desktop in the first release, planned (WS-VM, D28 to D30, documents only)
 
 - Decision D28: several VMs share one screen, keyboard and mouse.  The new

@@ -570,18 +570,15 @@ fn timers() -> Result<usize, Failure> {
 /// Follows each driver's use of a device's registers.
 fn transports() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholevirtiotransport.vectors"));
-    let new = |id, vendor, offered, required, limits| {
-        Transport::<3>::new(Device {
-            id,
-            vendor,
-            offered,
-            required,
-            limits,
-        })
-    };
     let mut map = MemoryMap::<1>::new();
-    let mut device = new(0, 0, 0, 0, [0; 3]);
-    each(VECTORS, 39492, |line| {
+    let mut device = Transport::<3>::exposed(Device {
+        id: 0,
+        vendor: 0,
+        offered: 0,
+        required: 0,
+        limits: [0; 3],
+    });
+    each(VECTORS, 52656, |line| {
         match line.next()? {
             0 => {
                 let [base, size] = line.take()?;
@@ -594,7 +591,19 @@ fn transports() -> Result<usize, Failure> {
                 for limit in &mut limits {
                     *limit = u32::try_from(line.next()?).ok()?;
                 }
-                device = new(id, vendor, offered, required, limits);
+                let described = Device {
+                    id,
+                    vendor,
+                    offered,
+                    required,
+                    limits,
+                };
+                device = if line.next()? == 1 {
+                    let [base, size] = line.take()?;
+                    Transport::confined(described, Ipa::new(base), size).ok()?
+                } else {
+                    Transport::exposed(described)
+                };
             }
             1 => {
                 let offset = Untrusted::new(line.next()?);
@@ -606,6 +615,9 @@ fn transports() -> Result<usize, Failure> {
                     1 => Effect::Reset,
                     2 => Effect::Start,
                     3 => Effect::Notify(line.size()?),
+                    4 => Effect::Release,
+                    5 => Effect::Stop(line.size()?),
+                    6 => Effect::Wait,
                     _ => return None,
                 };
                 return Some(effect == expected);
@@ -619,6 +631,8 @@ fn transports() -> Result<usize, Failure> {
                 0 => device.used_buffer(),
                 1 => device.configuration_changed(),
                 2 => device.broken(),
+                3 => device.released(),
+                4 => device.stopped(line.size()?),
                 _ => return None,
             },
             4 => {
