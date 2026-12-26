@@ -14,7 +14,7 @@
 //! struct Requests; // the kind of this pool's slots
 //!
 //! let mut life = Life::new(1).unwrap(); // the component's first start
-//! let mut memory = [0; words(64)];
+//! let mut memory = [0; words(64).unwrap()];
 //! let mut pool = Pool::<Requests>::start(&mut life, &mut memory, 64).unwrap();
 //!
 //! let slot = pool.take().unwrap();
@@ -33,7 +33,7 @@
 //! ```compile_fail,E0382
 //! # use odo_pool::{words, Life, Pool};
 //! # let mut life = Life::new(1).unwrap();
-//! # let mut memory = [0; words(4)];
+//! # let mut memory = [0; words(4).unwrap()];
 //! # let mut pool = Pool::<()>::start(&mut life, &mut memory, 4).unwrap();
 //! let slot = pool.take().unwrap();
 //! let _ = pool.release(slot);
@@ -45,7 +45,7 @@
 //! ```compile_fail,E0599
 //! # use odo_pool::{words, Life, Pool};
 //! # let mut life = Life::new(1).unwrap();
-//! # let mut memory = [0; words(4)];
+//! # let mut memory = [0; words(4).unwrap()];
 //! # let mut pool = Pool::<()>::start(&mut life, &mut memory, 4).unwrap();
 //! let slot = pool.take().unwrap();
 //! let copy = slot.clone();
@@ -54,9 +54,12 @@
 //! Outside the component a slot is a [`Ticket`], two words that anyone can copy
 //! or make up.  The first names the pool, and no two pools share it, in this
 //! [`Life`] of the component or in another.  The second is the core's handle,
-//! which ends when the slot is given back.  So a ticket is refused when its slot
-//! was given back, when it is another pool's, and when the component has
-//! started again since.
+//! which ends when the slot is given back.  The core compares both.  So a ticket
+//! is refused when its slot was given back, when it is another pool's, and when
+//! the component has started again since.
+//!
+//! A name is no secret, and a ticket can be guessed.  So a client that is not
+//! trusted has a pool of its own.
 //!
 //! # Runs
 //!
@@ -76,7 +79,7 @@
 use core::fmt;
 use core::ops::RangeInclusive;
 
-use cada_pool::Handle;
+use cada_pool::Generations;
 use odo_types::{OdoError, Untrusted};
 use odo_untrusted::open;
 
@@ -86,19 +89,25 @@ pub const MOST_SLOTS: u32 = 1 << 16;
 /// The longest run a pool can hand out.
 pub const LONGEST_RUN: u32 = 64;
 
-/// How many words of memory a pool of `slots` slots needs.
+/// How many words of memory a pool of `slots` slots needs.  See
+/// [`words_with_runs`].
 #[must_use]
-pub const fn words(slots: usize) -> usize {
+pub const fn words(slots: u32) -> Option<usize> {
     words_with_runs(slots, 1)
 }
 
 /// How many words of memory a pool of `slots` slots needs if it hands out runs of
-/// up to `longest`.
+/// up to `longest`.  `None` if there can be no such pool.  This is Cada's answer.
+///
+/// It is a constant, for the length of an array.  There the size of a pool that
+/// cannot be does not compile:
+///
+/// ```compile_fail,E0080
+/// let memory = [0_u64; odo_pool::words(0).unwrap()];
+/// ```
 #[must_use]
-pub const fn words_with_runs(slots: usize, longest: usize) -> usize {
-    // The core's fixed words, one for each slot, a bit for each, and one for each
-    // slot that a call hands out.
-    21 + slots + slots.div_ceil(64) + longest
+pub const fn words_with_runs(slots: u32, longest: u32) -> Option<usize> {
+    cada_pool::Pool::<()>::words(slots, longest)
 }
 
 /// One run of the component, from its start to its stop.  It names the pools.
@@ -128,17 +137,14 @@ impl Life {
 
 /// The name of a slot as it leaves the component.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ticket {
-    pool: u64,
-    slot: u64,
-}
+pub struct Ticket(cada_pool::Ticket);
 
 impl Ticket {
     /// The words to send.
     #[inline]
     #[must_use]
     pub const fn to_words(self) -> [u64; 2] {
-        [self.pool, self.slot]
+        self.0.to_words()
     }
 }
 
@@ -161,10 +167,10 @@ impl<T> Slot<T> {
     #[inline]
     #[must_use]
     pub const fn ticket(&self) -> Ticket {
-        Ticket {
-            pool: self.pool,
-            slot: self.slot.handle().to_raw(),
-        }
+        Ticket(cada_pool::Ticket::from_words([
+            self.pool,
+            self.slot.handle().to_raw(),
+        ]))
     }
 }
 
@@ -177,7 +183,6 @@ impl<T> fmt::Debug for Slot<T> {
 /// A pool of slots, each for a `T`.
 pub struct Pool<'a, T> {
     slots: cada_pool::Pool<'a, T>,
-    name: u64,
 }
 
 impl<'a, T> Pool<'a, T> {
@@ -209,12 +214,19 @@ impl<'a, T> Pool<'a, T> {
         if longest > LONGEST_RUN {
             return Err(OdoError::InvalidRange);
         }
-        let slots = cada_pool::Pool::start(memory, capacity, longest).map_err(|e| match e {
-            cada_pool::StartError::Shape => OdoError::InvalidRange,
-            cada_pool::StartError::Memory(_) => OdoError::CapacityExhausted,
-        })?;
+        // The core checks both again.  Here they keep a start that fails from using
+        // up a name.
+        let words = words_with_runs(capacity, longest).ok_or(OdoError::InvalidRange)?;
+        if memory.len() < words {
+            return Err(OdoError::CapacityExhausted);
+        }
         let name = life.name()?;
-        Ok(Self { slots, name })
+        cada_pool::Pool::start_named(memory, capacity, longest, Generations::ALL, name)
+            .map(|slots| Self { slots })
+            .map_err(|e| match e {
+                cada_pool::StartError::Shape => OdoError::InvalidRange,
+                cada_pool::StartError::Memory(_) => OdoError::CapacityExhausted,
+            })
     }
 
     /// Takes the free slot with the lowest index.
@@ -227,7 +239,7 @@ impl<'a, T> Pool<'a, T> {
         match self.slots.take() {
             Ok(slot) => Ok(Slot {
                 slot,
-                pool: self.name,
+                pool: self.slots.name(),
             }),
             Err(cada_pool::Exhausted) => Err(OdoError::CapacityExhausted),
         }
@@ -248,7 +260,7 @@ impl<'a, T> Pool<'a, T> {
     ///   started for.
     /// - [`OdoError::CapacityExhausted`] if no group has such a run free.
     pub fn take_run(&mut self, length: u32, mut give: impl FnMut(Slot<T>)) -> Result<(), OdoError> {
-        let pool = self.name;
+        let pool = self.slots.name();
         self.slots
             .take_run(length, |slot| give(Slot { slot, pool }))
             .map_err(|e| match e {
@@ -264,11 +276,8 @@ impl<'a, T> Pool<'a, T> {
     /// The slot itself, if it is another pool's.
     #[inline]
     pub fn release(&mut self, slot: Slot<T>) -> Result<(), Slot<T>> {
-        if slot.pool != self.name {
-            return Err(slot);
-        }
         self.slots
-            .release_handle(slot.slot.handle())
+            .release_ticket(slot.ticket().0)
             .map_err(|cada_pool::Stale| slot)
     }
 
@@ -281,12 +290,9 @@ impl<'a, T> Pool<'a, T> {
     /// [`OdoError::NotFound`] for every other pair of words.
     #[inline]
     pub fn resolve(&mut self, ticket: Untrusted<[u64; 2]>) -> Result<u16, OdoError> {
-        let [pool, slot] = open(ticket);
-        if pool != self.name {
-            return Err(OdoError::NotFound);
-        }
+        let ticket = cada_pool::Ticket::from_words(open(ticket));
         self.slots
-            .resolve(Handle::from_raw(slot))
+            .resolve_ticket(ticket)
             .map_err(|cada_pool::Stale| OdoError::NotFound)
     }
 }
@@ -294,7 +300,7 @@ impl<'a, T> Pool<'a, T> {
 impl<T> fmt::Debug for Pool<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Pool")
-            .field("name", &self.name)
+            .field("name", &self.slots.name())
             .field("slots", &self.slots)
             .finish()
     }
@@ -304,7 +310,7 @@ impl<T> fmt::Debug for Pool<'_, T> {
 mod tests {
     use super::*;
 
-    const SLOTS: usize = 70;
+    const SLOTS: u32 = 70;
 
     fn pool<'a>(life: &mut Life, memory: &'a mut [u64], capacity: u32) -> Pool<'a, ()> {
         Pool::start(life, memory, capacity).unwrap()
@@ -312,19 +318,6 @@ mod tests {
 
     fn ask(pool: &mut Pool<'_, ()>, ticket: Ticket) -> Result<u16, OdoError> {
         pool.resolve(Untrusted::new(ticket.to_words()))
-    }
-
-    #[test]
-    fn the_memory_a_pool_needs_is_what_the_core_says() {
-        for slots in 1..=MOST_SLOTS {
-            let core = cada_pool::Pool::<()>::words(slots, 1);
-            assert_eq!(core, Some(words(usize::try_from(slots).unwrap())));
-        }
-        for longest in 1..=LONGEST_RUN {
-            let core = cada_pool::Pool::<()>::words(64, longest);
-            let longest = usize::try_from(longest).unwrap();
-            assert_eq!(core, Some(words_with_runs(64, longest)));
-        }
     }
 
     /// The indices of a run, lowest first, and the slots.
@@ -340,7 +333,7 @@ mod tests {
 
     #[test]
     fn a_run_is_side_by_side_or_nothing() {
-        let mut memory = [u64::MAX; words_with_runs(SLOTS, 4)];
+        let mut memory = [u64::MAX; words_with_runs(SLOTS, 4).unwrap()];
         let life = &mut Life::new(0).unwrap();
         let mut pool = Pool::<()>::start_with_runs(life, &mut memory, 70, 4).unwrap();
         for bad in [0, 5, 64, u32::MAX] {
@@ -364,7 +357,7 @@ mod tests {
 
     #[test]
     fn a_run_does_not_cross_a_group_of_64() {
-        let mut memory = [0; words_with_runs(SLOTS, 4)];
+        let mut memory = [0; words_with_runs(SLOTS, 4).unwrap()];
         let life = &mut Life::new(0).unwrap();
         let mut pool = Pool::<()>::start_with_runs(life, &mut memory, 70, 4).unwrap();
         for _ in 0..62 {
@@ -383,7 +376,7 @@ mod tests {
 
     #[test]
     fn a_pool_kept_for_runs_of_one_length_has_one_while_it_has_slots() {
-        let mut memory = [0; words_with_runs(64, 4)];
+        let mut memory = [0; words_with_runs(64, 4).unwrap()];
         let life = &mut Life::new(0).unwrap();
         let mut pool = Pool::<()>::start_with_runs(life, &mut memory, 64, 4).unwrap();
         for round in 0..16 {
@@ -404,13 +397,13 @@ mod tests {
     #[test]
     fn a_pool_that_cannot_be_is_refused() {
         let mut life = Life::new(0).unwrap();
-        let mut memory = [0; words(4)];
+        let mut memory = [0; words(4).unwrap()];
         let mut start = |capacity| Pool::<()>::start(&mut life, &mut memory, capacity).map(drop);
         assert_eq!(start(0), Err(OdoError::InvalidRange));
         assert_eq!(start(MOST_SLOTS + 1), Err(OdoError::InvalidRange));
         assert_eq!(start(5), Err(OdoError::CapacityExhausted));
         assert_eq!(start(4), Ok(()));
-        let mut memory = [0; words_with_runs(100, 65)];
+        let mut memory = [0; words_with_runs(100, 65).unwrap()];
         let mut start = |capacity, longest| {
             Pool::<()>::start_with_runs(&mut life, &mut memory, capacity, longest).map(drop)
         };
@@ -419,14 +412,28 @@ mod tests {
         }
         assert_eq!(start(100, LONGEST_RUN), Ok(()));
         // The memory of a pool without runs is too small for one with them.
-        let mut memory = [0; words(4)];
+        let mut memory = [0; words(4).unwrap()];
         let start = Pool::<()>::start_with_runs(&mut life, &mut memory, 4, 2).map(drop);
         assert_eq!(start, Err(OdoError::CapacityExhausted));
     }
 
     #[test]
+    fn a_start_that_fails_uses_up_no_name() {
+        let mut life = Life::new(5).unwrap();
+        let mut memory = [0; words(4).unwrap()];
+        for (capacity, longest) in [(0, 1), (5, 1), (4, 0), (4, 5), (4, 2)] {
+            assert!(
+                Pool::<()>::start_with_runs(&mut life, &mut memory, capacity, longest).is_err()
+            );
+        }
+        let mut pool = pool(&mut life, &mut memory, 4);
+        let [name, _] = pool.take().unwrap().ticket().to_words();
+        assert_eq!(name, 5 << 16);
+    }
+
+    #[test]
     fn every_slot_is_handed_out_once_and_then_the_pool_is_exhausted() {
-        let mut memory = [u64::MAX; words(SLOTS)];
+        let mut memory = [u64::MAX; words(SLOTS).unwrap()];
         let mut pool = pool(&mut Life::new(0).unwrap(), &mut memory, 70);
         for index in 0..70 {
             assert_eq!(pool.take().unwrap().index(), index);
@@ -436,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_ticket_ends_when_its_slot_is_given_back() {
-        let mut memory = [0; words(4)];
+        let mut memory = [0; words(4).unwrap()];
         let mut pool = pool(&mut Life::new(0).unwrap(), &mut memory, 4);
         let old = pool.take().unwrap();
         let ticket = old.ticket();
@@ -452,7 +459,7 @@ mod tests {
 
     #[test]
     fn a_component_that_restarts_refuses_every_ticket_from_before() {
-        let mut memory = [0; words(4)];
+        let mut memory = [0; words(4).unwrap()];
         let mut tickets = [None; 8];
         let mut before = pool(&mut Life::new(1).unwrap(), &mut memory, 4);
         for held in tickets.chunks_mut(4) {
@@ -476,7 +483,7 @@ mod tests {
     #[test]
     fn a_slot_or_a_ticket_of_another_pool_is_refused() {
         let mut life = Life::new(0).unwrap();
-        let (mut m, mut n) = ([0; words(4)], [0; words(4)]);
+        let (mut m, mut n) = ([0; words(4).unwrap()], [0; words(4).unwrap()]);
         let mut one = pool(&mut life, &mut m, 4);
         let mut other = pool(&mut life, &mut n, 4);
         let held = one.take().unwrap();
@@ -490,7 +497,7 @@ mod tests {
 
     #[test]
     fn words_that_were_never_a_ticket_are_refused() {
-        let mut memory = [0; words(2)];
+        let mut memory = [0; words(2).unwrap()];
         let mut pool = pool(&mut Life::new(3).unwrap(), &mut memory, 2);
         let [name, slot] = pool.take().unwrap().ticket().to_words();
         for bit in 0..64 {
@@ -511,7 +518,7 @@ mod tests {
             last.name().unwrap();
         }
         assert_eq!(last.name(), Err(OdoError::CapacityExhausted));
-        let mut memory = [0; words(1)];
+        let mut memory = [0; words(1).unwrap()];
         assert!(Pool::<()>::start(&mut last, &mut memory, 1).is_err());
         let end = Life::new(6).unwrap().0.last().unwrap();
         assert_eq!(Life::new(7).unwrap().name(), Ok(end + 1));

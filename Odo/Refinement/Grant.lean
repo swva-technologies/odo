@@ -96,45 +96,6 @@ theorem exec_tree (r : Reserve) (req : Request) : (r.exec req).1.tree = r.tree �
         · cases h
         · rename_i ht; cases h; exact ⟨_, ht⟩
 
-/-- Every accepted commit is a call of the compiled tree: its block's offset and
-order fit in words. -/
-theorem commit_is_call {s t : Cada.BlockTree.State} (hs : s.Invariant)
-    {step : Cada.BlockTree.Step} (h : Cada.BlockTree.commit s step = .ok t) :
-    ∃ c : Call, (Cada.BlockTree.exec s c.request).1 = t := by
-  have fits : ∀ {b : Block}, (∃ r ∈ s.config.roots, b.Inside r) → b.offset + 2 ^ b.order ≤ 2 ^ 64 :=
-    fun ⟨r, hr, hb⟩ => Nat.le_trans hb.2 (hs.1.1 r hr).2.2
-  have word : ∀ {b : Block} {kind : UInt64}, b.offset + 2 ^ b.order ≤ 2 ^ 64 →
-      Cada.Core.BlockTree.stepOf kind b = step → ∃ c : Call,
-        (Cada.BlockTree.exec s c.request).1 = t := by
-    intro b kind hb hk
-    have h1 : b.offset < 2 ^ 64 := by have := Nat.two_pow_pos b.order; omega
-    have h2 : b.order < 2 ^ 64 := by
-      have := Nat.lt_two_pow_self (n := b.order); omega
-    refine ⟨.commit kind (.ofNat b.offset) (.ofNat b.order), ?_⟩
-    simp only [Call.request, UInt64.toNat_ofNat_of_lt' h1, UInt64.toNat_ofNat_of_lt' h2, hk,
-      Cada.BlockTree.exec, h]
-  have hc := (Cada.BlockTree.commit_spec hs h).2.2
-  cases step with
-  | take b =>
-    exact word (kind := 0) (fits (Cada.BlockTree.free_geometry hs
-      (hc.2.symm.subset (List.mem_cons_self ..))).2.1) (by simp [Cada.Core.BlockTree.stepOf])
-  | split b =>
-    obtain ⟨-, -, rest, hp, -⟩ := hc
-    exact word (kind := 1) (fits (Cada.BlockTree.free_geometry hs
-      (hp.symm.subset (List.mem_cons_self ..))).2.1) (by simp [Cada.Core.BlockTree.stepOf])
-  | merge b =>
-    obtain ⟨hlt, -, rest, hp, -⟩ := hc
-    have hu := fits (Cada.BlockTree.free_geometry hs (b := b.upper)
-      (hp.symm.subset (List.mem_cons_of_mem _ (List.mem_cons_self ..)))).2.1
-    refine word (b := b) (kind := 2) ?_ (by simp [Cada.Core.BlockTree.stepOf])
-    have : 2 ^ b.order = 2 ^ (b.order - 1) + 2 ^ (b.order - 1) := by
-      rw [← Nat.two_mul, ← Nat.pow_succ']; congr 1; omega
-    simp only [Block.upper] at hu
-    omega
-  | release b =>
-    exact word (kind := 3) (fits (Cada.BlockTree.live_geometry hs
-      (hc.1.symm.subset (List.mem_cons_self ..))).2.1) (by simp [Cada.Core.BlockTree.stepOf])
-
 /-- **The tree that runs can hold every domain's memory.**  Start Cada's compiled
 block tree on what domain `d` was allotted.  After any calls by any domains, some
 calls of the compiled tree bring it to the state of `d`'s reserve. -/
@@ -161,7 +122,8 @@ theorem tree_runs {domains : List Allotment} {s : State} (h : start domains = .o
         obtain ⟨calls, hc⟩ := ih hi' (q := (q.exec req).1) (by rw [exec_getElem?_self, hq]; rfl) hr
         rcases exec_tree q req with ht | ⟨step, ht⟩
         · exact ⟨calls, ht ▸ hc⟩
-        · obtain ⟨c, hcall⟩ := commit_is_call (hi.each q (List.mem_of_getElem? hq)).tree ht
+        · obtain ⟨c, hcall⟩ :=
+            Cada.Core.BlockTree.commit_is_call (hi.each q (List.mem_of_getElem? hq)).tree ht
           exact ⟨c :: calls, by simp only [follow, List.foldl_cons, hcall]; exact hc⟩
       · exact ih hi' (by rw [exec_getElem?_other s he]; exact hq) hr
   obtain ⟨h1, h2, -⟩ := start_spec h

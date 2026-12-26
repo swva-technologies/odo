@@ -5,7 +5,7 @@
 # under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.1.44"
+version = "0.1.46"
 defaultTargets = ["Odo"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
@@ -33,7 +33,7 @@ rev = "9f2b7b95982ab6bd43f77ab14b6496c4d24f9e9f"
 [[require]]
 name = "Cada"
 git = "https://github.com/swva-technologies/cada"
-rev = "810a601657039eba7629b5915c518c0ecc65dd8a"
+rev = "baa72403d89b854d27ff601a677ad93ad8c8cd98"
 
 # The proved gzip decoder (decision D23), pinned to the one commit the same script
 # allows.  Its library `LeanGz` rests on nothing but Lean's `Init` and `Std`.
