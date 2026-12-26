@@ -8,7 +8,7 @@
 -/
 
 import LeanGz
-import Odo.Refinement.KernelImage
+import Odo.KernelImage.Theorems
 import Odo.Refinement.KernelPeek
 import Odo.Refinement.Sha256
 
@@ -66,7 +66,7 @@ def imageRefusal (w : UInt64) : Spec.KernelImage.Refusal :=
   else .doesNotFit
 
 /-- Asks the placement core about a kernel of `length` bytes that starts with `first`. -/
-def placeWith (ram : Region) (first : List UInt8) (length initramfs tree : UInt64) :
+noncomputable def placeWith (ram : Region) (first : List UInt8) (length initramfs tree : UInt64) :
     Except Refusal Layout :=
   match KernelImage.layout ram (wordAt first 1) (wordAt first 2) (wordAt first 7) length
       initramfs tree with
@@ -113,15 +113,15 @@ def fill (file : List UInt8) (start room : Nat) (m : Memory) : Except Refusal Na
     (.ok file.length, { m with ram := write m.ram start copied }, 0)
 
 /-- Places the images for the kernel that is in RAM. -/
-def finish (ram : Region) (m : Memory) (start length : Nat) (initramfs tree : UInt64) :
-    Except Refusal (Layout × Nat) :=
+noncomputable def finish (ram : Region) (m : Memory) (start length : Nat)
+    (initramfs tree : UInt64) : Except Refusal (Layout × Nat) :=
   if length < headerBytes then .error .tooShort
   else match placeWith ram (read m.ram start headerBytes) (.ofNat length) initramfs tree with
     | .error e => .error e
     | .ok l => if l.kernel = start then .ok (l, length) else .error .moved
 
 /-- The loader's steps. -/
-def run (ram : Region) (hash : List UInt64) (load : Nat → UInt64) (file : List UInt8)
+noncomputable def run (ram : Region) (hash : List UInt64) (load : Nat → UInt64) (file : List UInt8)
     (initramfs tree : UInt64) (m : Memory) : Outcome :=
   if ¬ (file.length < 2 ^ 61 ∧ Sha256.hash load (.ofNat file.length) = hash) then
     ⟨.error .wrongHash, m, 0, 0⟩

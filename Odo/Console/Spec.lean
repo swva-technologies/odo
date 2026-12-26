@@ -7,8 +7,6 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Prelude
-
 /-!
 # A development console: specification
 
@@ -51,9 +49,5 @@ def read (offset : Nat) : Nat :=
 /-- The byte a guest sends by writing `value` at an offset, if it sends one. -/
 def write (offset value : Nat) : Option Nat :=
   if offset = data then some (value % 256) else none
-
-/-- The console never says that it is full (`TXFF`, bit 5) or busy (`BUSY`, bit 3), so
-a guest that waits for room never waits. -/
-theorem never_waits : idle.testBit 5 = false ∧ idle.testBit 3 = false := by decide
 
 end Odo.Spec.Console

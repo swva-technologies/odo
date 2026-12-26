@@ -7,9 +7,9 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Console
-import Odo.Refinement.Decode
-import Odo.Spec.Console
+import Odo.Console.Impl
+import Odo.Console.Spec
+import Odo.Decode.Refinement
 
 /-!
 # A development console: the core meets its specification
@@ -20,7 +20,7 @@ namespace Odo.Refinement.Console
 open Odo.Refinement.Decode (word_eq_iff)
 
 /-- Reads the word the core answers a write with. -/
-def sent (w : UInt64) : Option Nat := if w = 0 then none else some (w.toNat - 256)
+noncomputable def sent (w : UInt64) : Option Nat := if w = 0 then none else some (w.toNat - 256)
 
 /-- The core's table of identification bytes is the specification's. -/
 theorem identity_table : ∀ i : Fin 32,

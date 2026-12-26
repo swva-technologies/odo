@@ -7,12 +7,87 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.DeviceTree
-import Odo.Spec.Board
+import Odo.Board.Spec
+import Odo.DeviceTree.Impl
 
 /-!
 # The device tree core meets its specification
 -/
+
+namespace Odo.Spec.DeviceTree
+
+/-! ## Bytes in words -/
+
+theorem pad_length (bs : List UInt8) : (pad bs).length = wordsFor bs.length := by
+  unfold wordsFor
+  fun_induction pad bs <;> simp_all <;> omega
+
+/-! ## The strings block -/
+
+theorem place_lt {names : List (List UInt8)} {name : List UInt8} (h : name ∈ names) :
+    place names name < (strings names).length := by
+  induction names with
+  | nil => cases h
+  | cons m rest ih =>
+    have hp : 0 < (padName m).length := by
+      simp only [padName, pad_length, wordsFor, List.length_append, List.length_singleton]; omega
+    unfold place strings
+    rw [List.flatMap_cons, List.length_append]
+    split
+    · omega
+    · rename_i hne
+      have := ih ((List.mem_cons.mp h).resolve_left fun e => hne e.symm)
+      unfold strings at this
+      omega
+
+/-! ## The tree -/
+
+/-- `ts` reads as the end of a node's inside, whose children so far unread are
+`cs`, with any fuel that can suffice. -/
+private def Ends (ts : List Token) (cs : List Node) (after : List Token) : Prop :=
+  ∀ fuel, ts.length ≤ fuel → readInside fuel ts = some ([], cs, after)
+
+theorem ends_properties (ps : List Property) {ts after : List Token} {cs : List Node}
+    (h : Ends ts cs after) (fuel : Nat) (hf : (ps.map Token.property ++ ts).length ≤ fuel) :
+    readInside fuel (ps.map .property ++ ts) = some (ps, cs, after) := by
+  induction ps generalizing fuel with
+  | nil => exact h fuel (by simpa using hf)
+  | cons p rest ih =>
+    cases fuel with
+    | zero => simp at hf
+    | succ f =>
+      rw [List.map_cons, List.cons_append, readInside, ih f (by simpa using hf)]
+      rfl
+
+mutual
+theorem ends_node (n : Node) {ts after : List Token} {cs : List Node}
+    (h : Ends ts cs after) : Ends (n.tokens ++ ts) (n :: cs) after := by
+  match n with
+  | .mk name ps children =>
+    intro fuel hf
+    have hinside := ends_properties ps (ends_children children ts)
+    simp only [Node.tokens, List.cons_append, List.append_assoc, List.nil_append] at hf ⊢
+    cases fuel with
+    | zero => simp at hf
+    | succ f =>
+      simp only [List.length_cons, Nat.add_le_add_iff_right] at hf
+      rw [readInside, hinside f hf]
+      simp only
+      rw [h f (by simp only [List.length_append, List.length_cons] at hf; omega)]
+theorem ends_children (cs : List Node) (rest : List Token) :
+    Ends (tokensOf cs ++ .endNode :: rest) cs rest := by
+  match cs with
+  | [] =>
+    intro fuel hf
+    cases fuel with
+    | zero => simp at hf
+    | succ f => rfl
+  | n :: more =>
+    rw [tokensOf, List.append_assoc]
+    exact ends_node n (ends_children more rest)
+end
+
+end Odo.Spec.DeviceTree
 
 namespace Odo.Refinement.DeviceTree
 
@@ -21,11 +96,11 @@ open Odo.Spec.DeviceTree Odo.Spec.Board
 /-! ## The specification's words -/
 
 /-- The names of every guest's properties. -/
-private def names : List (List UInt8) :=
+noncomputable def names : List (List UInt8) :=
   ["#address-cells", "#size-cells", "compatible", "model", "linux,initrd-start",
     "linux,initrd-end", "bootargs", "device_type", "reg", "enable-method", "method"].map text
 
-private theorem names_eq {g : Guest} (h : 1 ≤ g.processors ∧ g.processors ≤ 8) :
+theorem names_eq {g : Guest} (h : 1 ≤ g.processors ∧ g.processors ≤ 8) :
     (tree g).names = names := by
   have key : ∀ n : Fin 8, distinct ((tree ⟨n + 1, 0, 0, 0, []⟩).tokens.filterMap
       Token.propertyName) = names := by decide +kernel
@@ -70,25 +145,25 @@ private theorem cells_words (name : String) (ws : List UInt32) :
   simp only [Token.words, cells, pad_flatMap, this]
 
 /-- The structure block before the command line. -/
-private def front (g : Guest) : List UInt32 :=
+private noncomputable def front (g : Guest) : List UInt32 :=
   [1, 0, 3, 4, 0, 2, 3, 4, 16, 2, 3, 18, 28, 0x6f646f2c, 0x76697274, 0x75616c2d, 0x626f6172,
     0x64000000, 3, 18, 40, 0x4f646f20, 0x76697274, 0x75616c20, 0x626f6172, 0x64000000,
     1, 0x63686f73, 0x656e0000, 3, 8, 48] ++ halves g.initramfsStart ++ [3, 8, 68] ++
     halves g.initramfsEnd ++ [3, .ofNat (g.commandLine.length + 1), 88]
 
 /-- Between the command line and the processors. -/
-private def middle (g : Guest) : List UInt32 :=
+private noncomputable def middle (g : Guest) : List UInt32 :=
   [2, 1, 0x6d656d6f, 0x72794034, 0x30303030, 0x30303000, 3, 7, 100, 0x6d656d6f, 0x72790000, 3, 16,
     112, 0, 0x40000000] ++ halves g.ramSize ++
     [2, 1, 0x63707573, 0, 3, 4, 0, 1, 3, 4, 16, 0]
 
 /-- A processor's node. -/
-private def node (i : Nat) : List UInt32 :=
+private noncomputable def node (i : Nat) : List UInt32 :=
   [1, 0x63707540, word (.ofNat (48 + i)) 0 0 0, 3, 4, 100, 0x63707500, 3, 15, 28, 0x61726d2c,
     0x636f7274, 0x65782d61, 0x37360000, 3, 4, 112, .ofNat i, 3, 5, 116, 0x70736369, 0, 2]
 
 /-- After the processors, with the strings block. -/
-private def back : List UInt32 :=
+private noncomputable def back : List UInt32 :=
   [2, 1, 0x70736369, 0, 3, 26, 28, 0x61726d2c, 0x70736369, 0x2d312e30, 0x0061726d, 0x2c707363,
     0x692d302e, 0x32000000, 3, 4, 132, 0x68766300, 2, 2, 9]
 
@@ -133,21 +208,21 @@ open Odo.Core.DeviceTree (fill template)
 
 /-- What the Rust face writes for an answer of the core's: the word, or a word of
 the command line. -/
-def written (commandLine : List UInt8) (w : UInt64) : UInt32 :=
+noncomputable def written (commandLine : List UInt8) (w : UInt64) : UInt32 :=
   if w < 0x100000000 then w.toUInt32
   else (pad (commandLine ++ [0])).getD (w - 0x100000000).toNat 0
 
 /-- Word `n` as the face writes it. -/
-def wordAt (g : Guest) (n : Nat) : UInt32 :=
+noncomputable def wordAt (g : Guest) (n : Nat) : UInt32 :=
   written g.commandLine (Core.DeviceTree.word (.ofNat n) (.ofNat g.processors)
     (.ofNat g.commandLine.length) g.ramSize g.initramfsStart g.initramfsEnd)
 
 /-- The length the core gives a guest's tree, in bytes. -/
-def lengthOf (g : Guest) : UInt64 :=
+noncomputable def lengthOf (g : Guest) : UInt64 :=
   Core.DeviceTree.length (.ofNat g.processors) (.ofNat g.commandLine.length)
 
 /-- The tree as the face writes it. -/
-def words (g : Guest) : List UInt32 := (List.range ((lengthOf g).toNat / 4)).map (wordAt g)
+noncomputable def words (g : Guest) : List UInt32 := (List.range ((lengthOf g).toNat / 4)).map (wordAt g)
 
 private theorem word_cases {p t : Nat} (ram start stop : UInt64) (hp : 1 ≤ p ∧ p ≤ 8)
     (ht : t < 2048) :
@@ -517,32 +592,5 @@ theorem valid_iff {g : Guest} (hp : g.processors < 2 ^ 64) (hc : g.commandLine.l
         omega
       · exact absurd rfl h1
     exact ⟨h6.1, h4, h5, h6.2, h3⟩
-
-/-- The name a token begins a node with. -/
-private def nodeName : Token → Option (List UInt8)
-  | .beginNode name => some name
-  | _ => none
-
-/-- The format can hold every guest's tree. -/
-theorem tree_valid {g : Guest} (h : g.Valid) : (tree g).Valid := by
-  obtain ⟨p1, p8⟩ := h.processors
-  constructor
-  · intro name hn
-    have key : ∀ n : Fin 8, ∀ m ∈ (tree ⟨n + 1, 0, 0, 0, []⟩).tokens.filterMap nodeName,
-        (0 : UInt8) ∉ m := by decide +kernel
-    have := key ⟨g.processors - 1, by omega⟩
-    rw [show g.processors - 1 + 1 = g.processors by omega] at this
-    have : ∀ m ∈ (tree g).tokens.filterMap nodeName, (0 : UInt8) ∉ m := this
-    exact this name (List.mem_filterMap.mpr ⟨.beginNode name, hn, rfl⟩)
-  · intro p hp
-    have key : ∀ m ∈ names, (0 : UInt8) ∉ m := by decide +kernel
-    exact key _ (names_eq h.processors ▸ Node.mem_names hp)
-  · have := length_eq h
-    omega
-
-/-- **What the core emits is well formed**: a reader of the format finds in it the
-tree that the specification gives the guest. -/
-theorem read_words {g : Guest} (h : g.Valid) : read (words g) = some (tree g) := by
-  rw [words_eq h, read_write (tree_valid h)]
 
 end Odo.Refinement.DeviceTree

@@ -7,13 +7,29 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Exception
-import Odo.Refinement.Decode
-import Odo.Spec.Exception
+import Odo.Decode.Refinement
+import Odo.Exception.Impl
+import Odo.Exception.Spec
+import Odo.Lanes.Refinement
 
 /-!
 # Exceptions the monitor hands to a guest: the core meets its specification
 -/
+
+namespace Odo.Spec.Exception
+
+open Odo.Spec.Decode (field flag)
+
+/-- The handler runs at EL1 on its own stack pointer with every interrupt and
+debug exception masked, whatever the guest was doing: bits 9:0 are `0x3c5`. -/
+theorem status_masked (old control : UInt64) {i : Nat} (hi : i < 10) :
+    Lanes.lane 1 (status old control) i = Lanes.lane 1 0x3c5 i := by
+  rw [status, Lanes.lane_pack 1 32 i _ (by omega)]
+  have table : ∀ (i : Fin 10) (a b c : Bool),
+      (statusBit i a b c).toNat % 2 ^ 1 = Lanes.lane 1 0x3c5 i := by decide
+  exact table ⟨i, hi⟩ _ _ _
+
+end Odo.Spec.Exception
 
 namespace Odo.Refinement.Exception
 
@@ -94,7 +110,7 @@ theorem vector_eq_spec (st table : UInt64) :
       UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega)
 
 /-- The word a reason is passed as. -/
-def reasonWord : Reason → UInt64
+noncomputable def reasonWord : Reason → UInt64
   | .undefined => 0
   | .abort => 1
   | .debug => 2

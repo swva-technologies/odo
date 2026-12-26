@@ -7,13 +7,60 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.SystemRegister
-import Odo.Refinement.Decode
-import Odo.Spec.SystemRegister
+import Odo.Decode.Refinement
+import Odo.Lanes.Refinement
+import Odo.SystemRegister.Impl
+import Odo.SystemRegister.Spec
 
 /-!
 # Trapped system registers: the core meets its specification
 -/
+
+namespace Odo.Spec.SystemRegister
+
+open Odo.Spec.Decode (field flag)
+open Odo.Spec.Lanes
+
+/-- No two rules overlap. -/
+theorem rules_apart : rules.Pairwise fun r s => r.apart s = true := by decide
+
+/-- An encoding is covered by at most one rule, so its class does not depend on
+the order they are written in. -/
+theorem rule_unique {e : Encoding} {i j : Nat} (hi : i < rules.length) (hj : j < rules.length)
+    (ci : rules[i].covers e = true) (cj : rules[j].covers e = true) : i = j := by
+  have clash : ∀ r s : Rule, r.apart s = true → r.covers e = true → s.covers e = true → False := by
+    intro r s ha hr hs
+    simp only [Rule.apart, Rule.covers, decide_eq_true_eq] at ha hr hs
+    omega
+  have hp := List.pairwise_iff_getElem.mp rules_apart
+  rcases Nat.lt_trichotomy i j with h | h | h
+  · exact (clash _ _ (hp i j hi hj h) ci cj).elim
+  · exact h
+  · exact (clash _ _ (hp j i hj hi h) cj ci).elim
+
+/-- A field reads what `shown` says, for every hardware value. -/
+theorem view_field (r : IdRegister) (hardware : Nat) {i : Nat} (h : i < 16) :
+    lane 4 (view r hardware) i =
+      match shown r i with
+      | .hardware => lane 4 hardware i
+      | .fixed v => v % 16 := by
+  rw [view, lane_pack 4 16 i _ h]
+  cases shown r i with
+  | hardware => exact Nat.mod_eq_of_lt (lane_lt 4 hardware i)
+  | fixed v => rfl
+
+/-- So does an identification register with no listed field. -/
+theorem view_unlisted {r : IdRegister} (h : ∀ f ∈ fields, f.1 ≠ r) (hardware : Nat) :
+    view r hardware = 0 := by
+  have hs : ∀ i, shown r i = .fixed 0 := by
+    intro i
+    have : fields.find? (fun f => f.1 == r && f.2.1 == i) = none :=
+      List.find?_eq_none.mpr fun f hf => by simp [h f hf]
+    simp only [shown, this]
+  simp only [view, hs]
+  decide
+
+end Odo.Spec.SystemRegister
 
 namespace Odo.Refinement.SystemRegister
 
@@ -23,7 +70,7 @@ open Odo.Spec.SystemRegister
 open Odo.Refinement.Decode (flag_eq_testBit word_eq_iff)
 
 /-- The class a number stands for (bits 10:8 of the answer). -/
-def classOf : Nat → Class
+noncomputable def classOf : Nat → Class
   | 1 => .zero
   | 2 => .identification
   | 4 => .timer .count
@@ -50,7 +97,7 @@ theorem classify_of_covers {e : Encoding} {r : Rule} (hr : r ∈ rules) (hc : r.
     rfl
 
 /-- The encoding two of the core's numbers stand for. -/
-def encodingOf (rest crm : Nat) : Encoding :=
+noncomputable def encodingOf (rest crm : Nat) : Encoding :=
   ⟨rest / 1024, rest / 16 % 8, rest % 16, crm, rest / 128 % 8⟩
 
 /-- The core's answer for one encoding outside the two ranges. -/

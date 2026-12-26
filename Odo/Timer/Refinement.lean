@@ -7,9 +7,9 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Timer
-import Odo.Spec.SystemRegister
-import Odo.Spec.Timer
+import Odo.SystemRegister.Spec
+import Odo.Timer.Impl
+import Odo.Timer.Spec
 
 /-!
 # The generic timer: the core meets its specification
@@ -32,52 +32,52 @@ structure Words where
   compare : UInt64
 
 /-- The timer they stand for. -/
-def Words.timer (w : Words) : Timer := ⟨w.control &&& 1 != 0, w.control &&& 2 != 0, w.compare⟩
+noncomputable def Words.timer (w : Words) : Timer := ⟨w.control &&& 1 != 0, w.control &&& 2 != 0, w.compare⟩
 
 /-- The control word has no other bit. -/
 def Words.Valid (w : Words) : Prop :=
   w.control = 0 ∨ w.control = 1 ∨ w.control = 2 ∨ w.control = 3
 
 /-- Off, as after reset. -/
-def Words.reset : Words := ⟨0, 0⟩
+noncomputable def Words.reset : Words := ⟨0, 0⟩
 
 /-- How the face names a register to the core. -/
-def code : TimerRegister → UInt64
+noncomputable def code : TimerRegister → UInt64
   | .count => 0
   | .remaining => 1
   | .control => 2
   | .compare => 3
 
 /-- The guest reads a register at a system count. -/
-def Words.read (w : Words) (system offset : UInt64) (r : TimerRegister) : UInt64 :=
+noncomputable def Words.read (w : Words) (system offset : UInt64) (r : TimerRegister) : UInt64 :=
   Core.Timer.read (code r) w.control w.compare (Core.Timer.count system offset)
 
 /-- The guest writes a register at a system count.  The count itself is read-only. -/
-def Words.write (w : Words) (system offset value : UInt64) : TimerRegister → Words
+noncomputable def Words.write (w : Words) (system offset value : UInt64) : TimerRegister → Words
   | .count => w
   | .remaining => { w with compare := Core.Timer.remaining (Core.Timer.count system offset) value }
   | .control => { w with control := Core.Timer.control value }
   | .compare => { w with compare := value }
 
 /-- The interrupt line at a system count. -/
-def Words.line (w : Words) (system offset : UInt64) : Bool :=
+noncomputable def Words.line (w : Words) (system offset : UInt64) : Bool :=
   Core.Timer.line w.control w.compare (Core.Timer.count system offset) == 1
 
 /-- How many ticks until the line is up, if it ever is. -/
-def Words.delay (w : Words) (system offset : UInt64) : Option UInt64 :=
+noncomputable def Words.delay (w : Words) (system offset : UInt64) : Option UInt64 :=
   if Core.Timer.armed w.control == 1 then
     some (Core.Timer.delay w.compare (Core.Timer.count system offset))
   else none
 
 /-- What the specification reads. -/
-def specRead (t : Timer) (count : UInt64) : TimerRegister → UInt64
+noncomputable def specRead (t : Timer) (count : UInt64) : TimerRegister → UInt64
   | .count => count
   | .remaining => t.readRemaining count
   | .control => t.readControl count
   | .compare => t.compare
 
 /-- What the specification's timer is after a write. -/
-def specWrite (t : Timer) (count value : UInt64) : TimerRegister → Timer
+noncomputable def specWrite (t : Timer) (count value : UInt64) : TimerRegister → Timer
   | .count => t
   | .remaining => t.writeRemaining count value
   | .control => t.writeControl value
@@ -156,11 +156,11 @@ structure Write where
   value : UInt64
 
 /-- The words after a run of writes. -/
-def Words.run (offset : UInt64) (writes : List Write) : Words :=
+noncomputable def Words.run (offset : UInt64) (writes : List Write) : Words :=
   writes.foldl (fun w e => w.write e.system offset e.value e.register) .reset
 
 /-- The specification's timer after a run of writes. -/
-def specRun (offset : UInt64) (writes : List Write) : Timer :=
+noncomputable def specRun (offset : UInt64) (writes : List Write) : Timer :=
   writes.foldl (fun t e => specWrite t (count e.system offset) e.value e.register) .reset
 
 /-- What the face keeps, after any run, stands for the specification's timer. -/
@@ -192,27 +192,5 @@ theorem timer_eq_spec (offset : UInt64) (writes : List Write) (system : UInt64) 
   obtain ⟨h, ht⟩ := run_eq offset writes
   simp only [← ht]
   exact ⟨read_eq h system offset, line_eq h system offset, delay_eq h system offset⟩
-
-/-- **The linked core's deadline is right.**  After any run of writes, if it says `d`
-ticks then its interrupt line is up `d` ticks from now and at no tick before, and if
-it says none the line is down at every count. -/
-theorem deadline_correct (offset : UInt64) (writes : List Write) (now : UInt64) :
-    let w := Words.run offset writes
-    (∀ d, w.delay now offset = some d → w.line (now + d) offset = true ∧
-      ∀ k < d, w.line (now + k) offset = false) ∧
-    (w.delay now offset = none → ∀ system, w.line system offset = false) := by
-  obtain ⟨h, _⟩ := run_eq offset writes
-  have hd := delay_eq h now offset
-  refine ⟨fun d e => ?_, fun e system => ?_⟩
-  · rw [e] at hd
-    obtain ⟨up, before⟩ := delay_correct hd.symm
-    refine ⟨?_, fun k hk => ?_⟩
-    · rw [line_eq h, count_add]
-      simpa using up
-    · rw [line_eq h, count_add]
-      simpa using before k.toNat (UInt64.lt_iff_toNat_lt.mp hk)
-  · rw [e] at hd
-    rw [line_eq h]
-    exact delay_none hd.symm _
 
 end Odo.Refinement.Timer

@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Lanes
+import Odo.Lanes.Spec
 import Odo.Spec.Power
 import tests.WordVectors
 

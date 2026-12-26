@@ -7,8 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.DeviceTree
-import Odo.Spec.KernelImage
+import Odo.DeviceTree.Spec
 
 /-!
 # The guest's board: specification

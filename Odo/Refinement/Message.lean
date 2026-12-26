@@ -8,7 +8,7 @@
 -/
 
 import Odo.Core.Message
-import Odo.Refinement.Decode
+import Odo.Decode.Refinement
 import Odo.Spec.Message
 
 /-!

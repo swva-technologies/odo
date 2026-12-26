@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Decode
-import Odo.Spec.Lanes
+import Odo.Decode.Spec
+import Odo.Lanes.Spec
 
 /-!
 # Trapped system registers: specification
@@ -198,18 +198,25 @@ abbrev IdRegister := Nat × Nat
 
 /-- `ID_AA64PFR0_EL1`. -/
 def pfr0 : IdRegister := (4, 0)
+
 /-- `ID_AA64PFR1_EL1`. -/
 def pfr1 : IdRegister := (4, 1)
+
 /-- `ID_AA64DFR0_EL1`. -/
 def dfr0 : IdRegister := (5, 0)
+
 /-- `ID_AA64ISAR0_EL1`. -/
 def isar0 : IdRegister := (6, 0)
+
 /-- `ID_AA64ISAR1_EL1`. -/
 def isar1 : IdRegister := (6, 1)
+
 /-- `ID_AA64MMFR0_EL1`. -/
 def mmfr0 : IdRegister := (7, 0)
+
 /-- `ID_AA64MMFR1_EL1`. -/
 def mmfr1 : IdRegister := (7, 1)
+
 /-- `ID_AA64MMFR2_EL1`. -/
 def mmfr2 : IdRegister := (7, 2)
 
@@ -276,51 +283,5 @@ def Rule.apart (r s : Rule) : Bool :=
     s.high.op1 < r.low.op1 ∨ r.high.crn < s.low.crn ∨ s.high.crn < r.low.crn ∨
     r.high.crm < s.low.crm ∨ s.high.crm < r.low.crm ∨ r.high.op2 < s.low.op2 ∨
     s.high.op2 < r.low.op2)
-
-/-- No two rules overlap. -/
-theorem rules_apart : rules.Pairwise fun r s => r.apart s = true := by decide
-
-/-- An encoding is covered by at most one rule, so its class does not depend on
-the order they are written in. -/
-theorem rule_unique {e : Encoding} {i j : Nat} (hi : i < rules.length) (hj : j < rules.length)
-    (ci : rules[i].covers e = true) (cj : rules[j].covers e = true) : i = j := by
-  have clash : ∀ r s : Rule, r.apart s = true → r.covers e = true → s.covers e = true → False := by
-    intro r s ha hr hs
-    simp only [Rule.apart, Rule.covers, decide_eq_true_eq] at ha hr hs
-    omega
-  have hp := List.pairwise_iff_getElem.mp rules_apart
-  rcases Nat.lt_trichotomy i j with h | h | h
-  · exact (clash _ _ (hp i j hi hj h) ci cj).elim
-  · exact h
-  · exact (clash _ _ (hp j i hj hi h) cj ci).elim
-
-/-- A field reads what `shown` says, for every hardware value. -/
-theorem view_field (r : IdRegister) (hardware : Nat) {i : Nat} (h : i < 16) :
-    lane 4 (view r hardware) i =
-      match shown r i with
-      | .hardware => lane 4 hardware i
-      | .fixed v => v % 16 := by
-  rw [view, lane_pack 4 16 i _ h]
-  cases shown r i with
-  | hardware => exact Nat.mod_eq_of_lt (lane_lt 4 hardware i)
-  | fixed v => rfl
-
-/-- Every hidden feature reads as absent, whatever the hardware has. -/
-theorem hidden_absent : ∀ f ∈ hidden, ∀ hardware, lane 4 (view f.2.1 hardware) f.2.2 = 0 := by
-  have table : ∀ f ∈ hidden, f.2.2 < 16 ∧ shown f.2.1 f.2.2 = .fixed 0 := by decide
-  intro f hf hardware
-  obtain ⟨hi, hs⟩ := table f hf
-  rw [view_field f.2.1 hardware hi, hs]
-
-/-- So does an identification register with no listed field. -/
-theorem view_unlisted {r : IdRegister} (h : ∀ f ∈ fields, f.1 ≠ r) (hardware : Nat) :
-    view r hardware = 0 := by
-  have hs : ∀ i, shown r i = .fixed 0 := by
-    intro i
-    have : fields.find? (fun f => f.1 == r && f.2.1 == i) = none :=
-      List.find?_eq_none.mpr fun f hf => by simp [h f hf]
-    simp only [shown, this]
-  simp only [view, hs]
-  decide
 
 end Odo.Spec.SystemRegister

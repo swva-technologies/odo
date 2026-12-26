@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/Exception",
+        "Odo/Exception/Impl",
         &[
             Function {
                 symbol: "odo_core_exception_vector",

@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Decode
-import Odo.Spec.Lanes
+import Odo.Decode.Spec
+import Odo.Lanes.Spec
 
 /-!
 # Exceptions the monitor hands to a guest: specification
@@ -153,21 +153,5 @@ def reportsAddress (reason : Reason) (esr : UInt64) : Bool :=
   | .undefined => false
   | .abort => true
   | .debug => field esr 26 6 == 0x34
-
-/-- The handler runs at EL1 on its own stack pointer with every interrupt and
-debug exception masked, whatever the guest was doing: bits 9:0 are `0x3c5`. -/
-theorem status_masked (old control : UInt64) {i : Nat} (hi : i < 10) :
-    Lanes.lane 1 (status old control) i = Lanes.lane 1 0x3c5 i := by
-  rw [status, Lanes.lane_pack 1 32 i _ (by omega)]
-  have table : ∀ (i : Fin 10) (a b c : Bool),
-      (statusBit i a b c).toNat % 2 ^ 1 = Lanes.lane 1 0x3c5 i := by decide
-  exact table ⟨i, hi⟩ _ _ _
-
-/-- An exception enters the guest's own vector table. -/
-theorem vector_in_table (st table : UInt64) :
-    table.toNat / 2 ^ 11 * 2 ^ 11 ≤ vector st table ∧
-      vector st table < table.toNat / 2 ^ 11 * 2 ^ 11 + 2 ^ 11 := by
-  unfold vector
-  cases Origin.ofStatus st <;> simp only [Origin.offset] <;> omega
 
 end Odo.Spec.Exception

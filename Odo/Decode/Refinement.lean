@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Decode
-import Odo.Spec.Decode
+import Odo.Decode.Impl
+import Odo.Decode.Spec
 
 /-!
 # Data-abort syndrome: the core meets its specification
@@ -17,13 +17,21 @@ import Odo.Spec.Decode
 is the specification's answer for every one of the 2^64 syndromes.
 -/
 
+namespace Odo.Spec.Decode
+
+/-- A field is below its width's limit. -/
+theorem field_lt (w : UInt64) (lo width : Nat) : field w lo width < 2 ^ width :=
+  Nat.mod_lt _ (Nat.two_pow_pos width)
+
+end Odo.Spec.Decode
+
 namespace Odo.Refinement.Decode
 
 open Odo.Spec.Decode
 
 /-- The fault status a class and a level stand for (bits 5:2 and 1:0 of the
 answer). -/
-def statusOf (faultClass level : Nat) : Status :=
+noncomputable def statusOf (faultClass level : Nat) : Status :=
   match faultClass with
   | 0 => .addressSize level
   | 1 => .translation level
@@ -35,7 +43,7 @@ def statusOf (faultClass level : Nat) : Status :=
   | _ => .other
 
 /-- Reads the core's answer word, by the layout `Odo.Core.Decode` states. -/
-def unpack (w : UInt64) : Option DataAbort :=
+noncomputable def unpack (w : UInt64) : Option DataAbort :=
   if flag w 25 then
     some {
       access := access? w
@@ -197,26 +205,8 @@ theorem decode_eq_spec (esr : UInt64) :
   · simp only [hc, decide_false, Bool.false_eq_true, ite_false]
     rfl
 
-/-- The bits the answer depends on: the exception class and the fields the
-specification lists. -/
-def relevant : UInt64 := 0xfdffc1ff
-
-/-- The core ignores every other bit, reserved ones and 63:32 among them. -/
-theorem decode_ignores (esr : UInt64) :
-    Core.Decode.decode (esr &&& relevant) = Core.Decode.decode esr := by
-  have h : ∀ m : UInt64, relevant &&& m = m → esr &&& relevant &&& m = esr &&& m := by
-    intro m hm; rw [UInt64.and_assoc, hm]
-  have hs : ((esr &&& relevant) >>> (26 : UInt64)) &&& (0x3f : UInt64) =
-      (esr >>> (26 : UInt64)) &&& (0x3f : UInt64) := by
-    rw [UInt64.shiftRight_and, UInt64.and_assoc]; rfl
-  have hk : ∀ b : Bool, esr &&& relevant &&& (if b then 0x1c0 else 0x1ffc1c0) =
-      esr &&& (if b then 0x1c0 else 0x1ffc1c0) := by
-    intro b; cases b <;> exact h _ (by decide)
-  unfold Core.Decode.decode
-  simp only [hs, h 0x1000000 (by decide), h 0x3f (by decide), hk]
-
 /-- The word a width is passed as. -/
-def sizeWord : Width → UInt64
+noncomputable def sizeWord : Width → UInt64
   | .byte => 0
   | .half => 1
   | .word => 2

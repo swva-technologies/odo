@@ -167,20 +167,14 @@ def Access.loaded (a : Access) (value : UInt64) : UInt64 :=
     if a.signExtend then moved.signExtend used else moved.setWidth used
   ⟨filled.setWidth 64⟩
 
-/-- A field is below its width's limit. -/
-theorem field_lt (w : UInt64) (lo width : Nat) : field w lo width < 2 ^ width :=
-  Nat.mod_lt _ (Nat.two_pow_pos width)
-
-/-- A decoded register number names one of the 32 registers. -/
-theorem decode_register_lt {esr : UInt64} {d : DataAbort} {a : Access}
-    (h : decode esr = some d) (ha : d.access = some a) : a.register < 32 := by
-  unfold decode at h
-  split at h
-  · cases h
-    simp only [access?] at ha
-    split at ha
-    · cases ha; exact field_lt esr 16 5
-    · cases ha
-  · cases h
-
 end Odo.Spec.Decode
+
+namespace Odo.Refinement.Decode
+
+open Odo.Spec.Decode
+
+/-- The bits the answer depends on: the exception class and the fields the
+specification lists. -/
+def relevant : UInt64 := 0xfdffc1ff
+
+end Odo.Refinement.Decode

@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Board
+import Odo.Board.Spec
 
 /-!
 # Whole device tree vectors

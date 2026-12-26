@@ -7,13 +7,28 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.KernelImage
-import Odo.Refinement.Decode
-import Odo.Spec.KernelImage
+import Odo.Decode.Refinement
+import Odo.KernelImage.Impl
+import Odo.KernelImage.Spec
 
 /-!
 # Where a guest kernel is loaded: the core meets its specification
 -/
+
+namespace Odo.Spec.KernelImage
+
+open Odo.Spec.GuestMem (Region)
+
+/-- Rounding up reaches the next multiple and no further. -/
+theorem roundUp_spec {unit : Nat} (hu : 0 < unit) (n : Nat) :
+    n ≤ roundUp unit n ∧ roundUp unit n < n + unit ∧ roundUp unit n % unit = 0 := by
+  unfold roundUp
+  have h := Nat.div_add_mod (n + (unit - 1)) unit
+  have hm := Nat.mod_lt (n + (unit - 1)) hu
+  rw [Nat.mul_comm] at h
+  refine ⟨by omega, by omega, Nat.mul_mod_left ..⟩
+
+end Odo.Spec.KernelImage
 
 namespace Odo.Refinement.KernelImage
 
@@ -22,7 +37,7 @@ open Odo.Spec.KernelImage
 open Odo.Refinement.Decode (word_eq_iff)
 
 /-- The word a refusal is answered with. -/
-def refusalWord : Refusal → Nat
+noncomputable def refusalWord : Refusal → Nat
   | .notAnImage => 1
   | .noSize => 3
   | .misaligned => 5
@@ -30,7 +45,7 @@ def refusalWord : Refusal → Nat
   | .doesNotFit => 9
 
 /-- The word an offset or a refusal is answered with. -/
-def answerWord : Except Refusal Nat → Nat
+noncomputable def answerWord : Except Refusal Nat → Nat
   | .ok offset => offset
   | .error e => refusalWord e
 
@@ -166,7 +181,7 @@ theorem after_eq_spec {ram : Region} (hsize : ram.size.toNat % 4096 = 0)
 
 /-- The three functions in turn, as the Rust face calls them: an odd word is a
 refusal, and ends it. -/
-def layout (ram : Region) (word1 word2 word7 file initramfs tree : UInt64) :
+noncomputable def layout (ram : Region) (word1 word2 word7 file initramfs tree : UInt64) :
     Except UInt64 (UInt64 × UInt64 × UInt64) :=
   let base := ram.base.val
   let kernel := Core.KernelImage.kernel base ram.size word1 word2 word7 file
@@ -177,7 +192,7 @@ def layout (ram : Region) (word1 word2 word7 file initramfs tree : UInt64) :
   if last % 2 = 1 then .error last else .ok (kernel, first, last)
 
 /-- The numbers of a layout. -/
-def numbers (l : UInt64 × UInt64 × UInt64) : Layout := ⟨l.1.toNat, l.2.1.toNat, l.2.2.toNat⟩
+noncomputable def numbers (l : UInt64 × UInt64 × UInt64) : Layout := ⟨l.1.toNat, l.2.1.toNat, l.2.2.toNat⟩
 
 theorem odd_iff (w : UInt64) : w % 2 = 1 ↔ w.toNat % 2 = 1 := by
   rw [← UInt64.toNat_inj, UInt64.toNat_mod]; rfl

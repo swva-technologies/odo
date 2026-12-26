@@ -7,7 +7,7 @@
 //! specifications `Odo.Spec.Exit` and `Odo.Spec.Decode`, whose types this
 //! crate mirrors.  Nothing here decides anything: [`exit`] and [`decode`] call
 //! the core and read the fields of the word it answers with, at the positions
-//! `Odo/Core/Decode.lean` states.  [`Access::loaded`] is `loaded_eq_spec`'s.
+//! `Odo/Decode/Impl.lean` states.  [`Access::loaded`] is `loaded_eq_spec`'s.
 //! `odo-core-image` replays the specification's vectors through this face.
 
 #![no_std]

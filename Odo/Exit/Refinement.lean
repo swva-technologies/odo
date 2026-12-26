@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Refinement.Decode
-import Odo.Spec.Exit
+import Odo.Decode.Refinement
+import Odo.Exit.Spec
 
 /-!
 # Guest exits: the core meets its specification
@@ -23,7 +23,7 @@ open Odo.Spec.Decode (field flag field_lt)
 open Odo.Spec.Exit
 
 /-- The kind a number stands for (bits 3:0 of the answer). -/
-def kindOfCode : Nat → Kind
+noncomputable def kindOfCode : Nat → Kind
   | 0 => .wait
   | 1 => .fpAccess
   | 2 => .systemError
@@ -37,7 +37,7 @@ def kindOfCode : Nat → Kind
   | _ => .unknown
 
 /-- Reads the core's answer word, by the layout `Odo.Core.Decode` states. -/
-def unpack (w : UInt64) : Kind × Handler × Nat :=
+noncomputable def unpack (w : UInt64) : Kind × Handler × Nat :=
   (kindOfCode (field w 0 4), if flag w 4 then .monitor else .kernel, field w 8 3)
 
 /-- The answer, over every class, both kinds of VM and both lengths. -/

@@ -9,6 +9,8 @@ fails if one is renamed, removed or weakened.
 |---|---|
 | No Lean proof uses `sorry`, a declared axiom or `native_decide` | `tests/AxiomAudit.lean` (Lean `collectAxioms`; runs in Tier 1); `warningAsError` in `lakefile.toml` |
 | Specifications and their proofs do not depend on the kernel; only `Odo.System` does | `tests/ModuleAudit.lean`, over the import graph in the compiled modules (Tier 1, pre-commit) |
+| What Odo links of its Lean is only what stands in a file for cores: no exported function reaches a compiled definition of a specification or a proof | `tests/CompiledCode.lean`, over the form Lean's compiler turns into C (Tier 1); four planted faults |
+| No theorem file is imported by a specification, a core or a refinement, in the components that have moved into a directory of their own | `tests/ModuleAudit.lean` and the list in `tests/Layout.lean` (Tier 1, pre-commit) |
 | No `Odo` module escapes the audits | same audit: every file under `Odo/` must be one it loaded |
 | Each gate fails when what it checks is broken | `scripts/test_gates.py` (Tier 2): one or more planted violations per gate, each with its expected diagnostic |
 | No third-party code in Rust or Lean | `scripts/check_dependency_policy.py` over `cargo metadata --locked` and `lake-manifest.json` (Tier 0, pre-commit) |

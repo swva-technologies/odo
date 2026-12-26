@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/SystemRegister",
+        "Odo/SystemRegister/Impl",
         &[
             Function {
                 symbol: "odo_core_sysreg_classify",

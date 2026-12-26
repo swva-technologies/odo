@@ -8,7 +8,7 @@
 -/
 
 import LeanGz.Spec.Gzip
-import Odo.Spec.KernelImage
+import Odo.KernelImage.Theorems
 import Odo.Spec.Sha256
 
 /-!
