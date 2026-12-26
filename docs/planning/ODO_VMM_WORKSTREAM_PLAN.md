@@ -15,11 +15,12 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D29 (§4), **all decided by the owner**: D1–D17 on
+> **Decisions**: D1–D30 (§4), **all decided by the owner**: D1–D17 on
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
 > D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot),
 > D25 (a manager's restart), D26 (the MIT license), D27 (a window for devices), D28 (a
-> desktop) and D29 (native USB and Ethernet drivers on a desktop machine) on 2026-12-26.
+> desktop), D29 (native USB and Ethernet drivers on a desktop machine) and D30 (the drivers'
+> own repository) on 2026-12-26.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -419,6 +420,15 @@ Reopening one changes the rows that cite it.
   external connector. *Alternatives:* one Linux driver VM for both, which could read and fake the typing;
   a native USB driver with the network on a card. *Changes:* VM17.1, VM17.6 to VM17.10; the desktop plan's §4.
 
+- **D30. The drivers have a repository of their own.** *Decided by the owner (2026-12-26):* the USB,
+  Ethernet and SD card drivers are a first-party project, as Cada and Lean-gz are: proved cores in Lean and a thin Rust
+  part, as libraries that know neither Odo nor seLe4n. Odo pins one reviewed commit and names each crate
+  it uses, which extends D17's first rule by name as D19 and D23 do. They owe Odo one theorem above
+  all: every address and length given to a device lies in the memory set aside for it. Odo keeps the programs
+  around them, the policy (who hears a key, who reaches a sector or a port) and the virtual devices.
+  *Alternatives:* a repository for USB alone; all three in Odo. *Changes:* the dependency gate and `CLAUDE.md`,
+  once there is a commit to pin; VM16.5, VM17.4, VM17.7 to VM17.9; X20.
+
 ## 5. Architecture
 
 ### 5.1 Subjects and what each is trusted for
@@ -639,6 +649,7 @@ The milestones:
 | X17 | A call by which the holder of an untyped learns where its memory starts, how large it is and whether anything was carved from it, and which tells an empty slot from a full one. It changes nothing and tells the holder only of what it holds. seL4 says the first two only once, in its boot information | MM6.5 | absent; seLe4n plans `GetAddress` for pages alone (SX77.1) |
 | X18 | A way for a native driver to share RAM with a device that does not snoop the caches: uncached RAM under a right of its own, or X16's cleaning with an invalidate beside it. No device tree file for the Raspberry Pi 5, in Linux or in Raspberry Pi's kernel, says `dma-coherent` | VM16.5, VM17.4, VM17.7, VM17.8 | seLe4n registers uncached RAM as a workstream of its own, after WS-CB and after its v1.0.0 |
 | X19 | rpi5_machine's model of the framebuffer that the firmware allocates (its WS8.1) | VM16.22, VM16.25 | planned there as a stretch row |
+| X20 | The proved USB, Ethernet and SD card drivers (D30) | VM16.5, VM17.4, VM17.7, VM17.8, VM17.9 | the repository does not exist yet |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -906,7 +917,7 @@ a gate with Linux as the guest.
 | VM16.2 | Console: the multiplexer, one stream per VM and one for diagnostics, with input routed only to the selected VM | VM16.1 | no VM receives another's input, by the multiplexer core's theorem | M |
 | VM16.3 | Console: virtio-console, named by `/chosen/stdout-path` | VM16.2 | Linux logs in on it | M |
 | VM16.4 | Entropy: the SoC generator's driver and virtio-rng, rate-limited per VM | VM15 | a guest's entropy pool is seeded at boot; one VM cannot starve another | M |
-| VM16.5 | Block: the SD host driver, with the addresses it hands the controller computed by a core | VM15 | `transferAddresses_in_driverRegion`: every address written to the controller lies in the driver's own region | L |
+| VM16.5 | Block: the SD host driver (X20) as a component, with the addresses it hands the controller computed by a core | VM15, X18, X20 | `transferAddresses_in_driverRegion`: every address written to the controller lies in the driver's own region | L |
 | VM16.6 | Block: the disk service. Each client VM is given extents by the manifest | VM16.5 | `clientSector_in_extent`: no request reaches outside its client's extents | M |
 | VM16.7 | Block: virtio-blk (read, write, flush, capacity, block size and request limits; at least 64 entries a queue; discard as *stretch*) | VM16.6 | Linux mounts its root file system | M |
 | VM16.8 | Network: the virtual switch core. A bounded address table, ports and the flows the manifest permits between them | VM15 | `forward_respects_flows`; table growth is bounded | L |
@@ -938,8 +949,8 @@ a gate with Linux as the guest.
 | VM17.4 | Native drivers of mastering devices: each computes the addresses it hands its device in a core, as VM16.5 does | VM17.3 | the same theorem shape for each such driver | M |
 | VM17.5 | The root complex guard *(only if VM4.9 confirmed confinement)*: a guest's writes to the root complex's window registers are trapped and filtered by a core that accepts only the manifest's window | VM17.3, X4 | `inboundWindow_fixed`: no guest write changes the window | L |
 | VM17.6 | The driver domain *(same condition, and only on a machine without a desktop, D29)*: a Linux guest whose RAM is exactly the window owns PCIe2 and RP1, with the message-signalled interrupts routed to it | VM17.5 | the driver domain brings up RP1's Ethernet; a deliberate out-of-window transfer does not land | L |
-| VM17.7 | The network uplink: the switch's uplink port served by the driver domain over a declared channel, or, in the other branch of D12 and on a machine with a desktop (D29), by a native RP1 Ethernet driver under VM17.4 | VM17.4 or VM17.6 | a guest reaches the wire | L |
-| VM17.8 | USB: a native driver for RP1's USB controllers under VM17.4, for the devices a desktop needs. The addresses it writes for a controller come from a core | VM17.4, X4, X18 | the theorem of VM17.4; a device that is unplugged, or lies about its descriptors, costs only itself | L |
+| VM17.7 | The network uplink: the switch's uplink port served by the driver domain over a declared channel, or, in the other branch of D12 and on a machine with a desktop (D29), by a native RP1 Ethernet driver under VM17.4 | VM17.4 with X20, or VM17.6 | a guest reaches the wire | L |
+| VM17.8 | USB: the native driver for RP1's USB controllers (X20) as a component under VM17.4, for the devices a desktop needs. The addresses it writes for a controller come from a core | VM17.4, X4, X18, X20 | the theorem of VM17.4; a device that is unplugged, or lies about its descriptors, costs only itself | L |
 | VM17.9 | USB: hubs, and keyboards and mice in the fixed report format of the USB standard's boot protocol, read by a core | VM17.8 | parsing is total; a report gives at most a fixed number of events | M |
 | VM17.10 | Gate: VM16.25's two VMs with a USB keyboard and mouse, and a hostile USB device from an in-tree generator | VM16.25, VM17.9 | **MD** | M |
 | VM17.11 | Other USB devices and the 40-pin header through D12's branch *(stretch)* | VM17.10 | registered as debt if deferred | L |

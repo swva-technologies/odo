@@ -11,7 +11,7 @@ D1 to D17 were decided by the owner on 2026-11-30, before this repository was
 started afresh; the restart changed none of them.  D18 to D20 were decided on
 2026-12-23, on the recommendation the
 [memory plan](planning/ODO_MEMORY_PLAN.md) sets out, and D21 and D22 on 2026-12-24.
-D23 was decided on 2026-12-25 and D24 to D29 on 2026-12-26.
+D23 was decided on 2026-12-25 and D24 to D30 on 2026-12-26.
 "Held by" names a gate or theorem that exists, or the phase that will add one.
 
 | ID | Question | Decided | Plan's default? | Held by |
@@ -45,3 +45,4 @@ D23 was decided on 2026-12-25 and D24 to D29 on 2026-12-26.
 | D27 | Devices of a guest whose kernel lacks restricted pools (Debian 13, Fedora 45) | A window of 36 MiB (first 68 to 70) at the bottom of its RAM, set in its device tree; the stock kernel copies through its own bounce buffer there, and a backend maps nothing else | yes | VM15.4, VM16.15 |
 | D28 | A desktop | In the first release: several VMs in windows on one screen, with one keyboard and mouse.  The display driver, the screen service and the input service are separate components; no guest is given the graphics processor. | no | VM16.17 to VM16.25, VM17.8 to VM17.10; the [desktop plan](planning/ODO_DESKTOP_PLAN.md) |
 | D29 | USB and Ethernet on a machine with a desktop | Native drivers of Odo's own.  The two share one window onto memory, so no guest holds either there; elsewhere D12 stands | yes | VM17.1, VM17.7 to VM17.10 |
+| D30 | Where the USB, Ethernet and SD card drivers live | In one first-party repository of their own, as libraries that know neither Odo nor seLe4n; Odo pins one commit and keeps the policy | yes | X20; `scripts/check_dependency_policy.py`, once there is a commit to pin |

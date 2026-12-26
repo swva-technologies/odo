@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.2.1 — A desktop in the first release, planned (WS-VM, D28 and D29, documents only)
+## v0.2.1 — A desktop in the first release, planned (WS-VM, D28 to D30, documents only)
 
 - Decision D28: several VMs share one screen, keyboard and mouse.  The new
   [desktop plan](docs/planning/ODO_DESKTOP_PLAN.md) has the parts, what is proved about them, and what is trusted.
@@ -12,6 +12,7 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   VM17.11.  The plan's count of rows was one short and is corrected.
 - Decision D29: on a machine with a desktop, native drivers run the board's own USB and Ethernet.  The two share one
   window onto memory, so a guest that held either could read the user's typing.
+- Decision D30: the USB, Ethernet and SD card drivers get a first-party repository of their own (need X20).
 - New needs: X18, memory that a driver can share with a device that does not snoop the caches, which the SD card
   driver needs too; X19, a framebuffer in rpi5_machine.
 
