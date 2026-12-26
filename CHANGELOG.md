@@ -18,6 +18,7 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - Decision D25: a manager that restarts rebuilds its block trees from what the kernel says of
   its untypeds, and the VMs keep running (memory plan §4.8, MM6.5).  It needs Cada's checked
   `from_blocks` (Y9) and a seLe4n call that reads an untyped (X17), which nobody has planned.
+  A small supervisor, separate from the initialiser, starts the manager again.
   Two more needs from Cada: the pool's name in the core (Y10) and sizes as `const` functions (Y11).
 
 ## v0.1.40 — The guest firmware lean-boot is pinned, and planned for (WS-VM)

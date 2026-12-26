@@ -263,6 +263,17 @@ Decided by the owner on 2026-12-26: a manager that restarts rebuilds its block t
 goes on, and the VMs keep running. Its memory is lost, and it may have crashed from a fault of
 its own, so it trusts no record that it wrote.
 
+**A supervisor starts it again.** This is a small program of its own, decided by the owner on the
+same day. The initialiser sets it up and exits. It waits for the manager's fault and does
+nothing else. On a fault it puts the manager's writable memory back as it was at the start,
+from a copy it holds, and starts the same thread at its entry point (X13) with a new start
+number (`odo_pool::Life`). It leaves the manager's capability slots as they are. After more
+restarts in an interval than the manifest allows, it leaves the manager stopped, and the VMs run on.
+
+Whatever can restart the manager can control it, so the supervisor is trusted as the manager
+is. That is why it is not the initialiser, whose loader, validator and plan would then stay
+loaded for as long as the board runs. Nothing restarts the supervisor.
+
 **The kernel's answer is the record.** The capabilities in the manager's own slots
 survive it. For each untyped among them the kernel says where the memory starts, how large it is
 and whether anything was carved from it (X17). No call says so today.
@@ -352,7 +363,7 @@ Columns and sizes are the WS-VM plan's.
 | MM6.2 | Refinement of the return against seLe4n's revoke and reset | MM6.1 | `returnedGrant_unreachable`, used by `destroyedVm_unreachable` | L |
 | MM6.3 | Templates draw from their own reserve. Cada's `fits` and `splits` answer `ask` in the code that runs, before the first kernel call and with other VMs' blocks already granted | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants; the code admits exactly what `ask` admits (`takeAll_iff_fits`, `fits_eq`, `splitsFor_runs`, which rests on Y8) | M |
 | MM6.4 | Soak: create, run and destroy at mixed sizes. Between VMs the manager makes the merges that Cada's `plan_merge` names, one kernel call each | MM6.3, VM18.10 | bytes, ids, slots and the largest free order all return to their boot values | M |
-| MM6.5 | The manager restarts (§4.8): it reads its untypeds from the kernel, rebuilds each reserve with Cada's `from_blocks`, and goes on. A reserve that is refused is revoked and starts fresh | MM6.4, Y9, X17 | `rebuild_restores`: from the untypeds of a reserve that Odo's calls can reach, the rebuild gives that reserve's tree and grants; `rebuild_reads`: it changes no kernel object unless the check fails; MM6.4's soak with the manager killed at every step, in which no running VM stops; a planted lost, doubled and misplaced capability is refused; an audit over `vmIsolation` finds no use of the rebuild | L |
+| MM6.5 | The manager restarts (§4.8): the supervisor starts it again, at most as often as the manifest allows. The manager reads its untypeds from the kernel, rebuilds each reserve with Cada's `from_blocks`, and goes on. A reserve that is refused is revoked and starts fresh | MM6.4, Y9, X13, X17 | `rebuild_restores`: from the untypeds of a reserve that Odo's calls can reach, the rebuild gives that reserve's tree and grants; `rebuild_reads`: it changes no kernel object unless the check fails; MM6.4's soak with the manager killed at every step, in which no running VM stops; the supervisor is a program of its own that links no loader, validator or plan; it stops at its limit; a planted lost, doubled and misplaced capability is refused; an audit over `vmIsolation` finds no use of the rebuild | L |
 
 ### MM7 — Budgets
 

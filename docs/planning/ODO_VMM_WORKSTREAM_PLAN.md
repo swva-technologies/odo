@@ -376,8 +376,10 @@ Reopening one changes the rows that cite it.
   holds from the kernel, and trusts no record of its own, because it may have crashed
   from a fault of its own. Cada checks the blocks before it builds the tree
   (`from_blocks`). If the check fails, that reserve is revoked and starts fresh. No
-  isolation theorem rests on the rebuild. *Alternatives:* always revoke and start
-  fresh, which proves nothing new but stops every VM. *Changes:* MM6.1, MM6.5, VM18.7, X17; the
+  isolation theorem rests on the rebuild. A small supervisor of its own starts the
+  manager again, because whatever can restart the manager can control it. *Alternatives:*
+  always revoke and start fresh, which proves nothing new but stops every VM; the
+  initialiser as supervisor, which would keep all the boot code loaded. *Changes:* MM6.1, MM6.5, VM18.7, X17; the
   [memory plan](ODO_MEMORY_PLAN.md) §4.8 has the steps.
 
 ## 5. Architecture
@@ -395,7 +397,7 @@ Reopening one changes the rows that cite it.
  /EL0 │ (stage 2)  │ │ (stage 2)  │   │           │ │ driver    │ │ driver   │
       └────────────┘ └────────────┘   └───────────┘ └───────────┘ └──────────┘
       ┌──────────────────────────────────────────────────────────────────────┐
- EL0  │ initialiser (runs once, from the manifest) · VM manager (lifecycle)  │
+ EL0  │ initialiser (runs once) · VM manager (lifecycle) · its supervisor    │
       └──────────────────────────────────────────────────────────────────────┘
  EL2  ┌──────────────────────────────────────────────────────────────────────┐
       │ seLe4n: capabilities, IPC, scheduling contexts, native address       │
@@ -408,6 +410,7 @@ Reopening one changes the rows that cite it.
 | seLe4n | everything | all | everything; its proofs are the base of every claim |
 | Initialiser | all initial capabilities, until it exits | all | distributing them as the validated manifest says, then dropping its own |
 | VM manager | lifecycle authority over the VMs the manifest lets it manage | those VMs | availability only: it can stop and restart a VM, and cannot read its memory |
+| Supervisor | control of the manager's thread and writable memory, and a copy of that memory as it was at the start | the VMs the manager serves | what the manager is trusted for: whatever can restart the manager can control it |
 | Monitor of VM *v* | *v*'s VCPUs, guest space, fault endpoints, device channels | guest *v* only | *v*'s correct execution. A compromised monitor is a compromised *v* |
 | Backend | its device driver's channel and one channel per client VM | its clients | the data they send it (D10), and availability of the device |
 | Driver | one device's registers and interrupts | its backend | the device's data. A driver of a bus-mastering device: see D12 |
@@ -500,7 +503,8 @@ Odo/
 │   ├── odo-vmm             the monitor: shells and the run loop
 │   ├── odo-virtio-*        device backends
 │   ├── odo-driver-*        native drivers
-│   └── odo-manager         VM lifecycle
+│   ├── odo-manager         VM lifecycle
+│   └── odo-supervisor      restarts the manager
 ├── docs/                   spec, planning, debt register, claim index
 ├── scripts/                tiered gates, mirroring seLe4n's
 └── tests/                  suites, fixtures, guest images
@@ -896,7 +900,7 @@ a gate with Linux as the guest.
 | VM18.4 | Measured start (T8): the kernel's file is hashed where it lies in the bundle, before it is unpacked or copied (`odo_kernel_loader::load`); the other images are hashed in place in guest memory after loading; each hash is compared with the manifest's, and only then is the VCPU made runnable. The proof discharges T8's two obligations: nothing else can write the kernel's file between hashing and unpacking, nor the kernel in guest memory between unpacking and the first instruction. After any refusal the VM does not start and its memory is scrubbed | VM11.9, VM18.3 | `firstStep_after_measurement`; an image altered in the bundle does not run | M |
 | VM18.5 | Reset: stop, scrub, reload, measure, start. The kernel is hashed and unpacked again from the bundle, never kept from the start before | VM18.4 | a guest's `SYSTEM_RESET` returns it to its boot state with no memory surviving | M |
 | VM18.6 | Destroy: revoke the VM's untyped subtree | VM18.1 | `destroyedVm_unreachable`, from seLe4n's revocation theorems: no capability to the VM's memory remains, and it is zeroed before reuse | M |
-| VM18.7 | Crash containment: a monitor's own fault, or a guest's watchdog, reaches the manager, which applies the manifest's restart policy with a bounded rate and gives each start of a component a number it had in no earlier one (`odo_pool::Life`). The manager's own restart is the memory plan's MM6.5 | VM18.5 | killing a monitor affects its VM alone; the restart count is bounded per interval | M |
+| VM18.7 | Crash containment: a monitor's own fault, or a guest's watchdog, reaches the manager, which applies the manifest's restart policy with a bounded rate and gives each start of a component a number it had in no earlier one (`odo_pool::Life`). The manager's own restart, by the supervisor, is the memory plan's MM6.5 | VM18.5 | killing a monitor affects its VM alone; the restart count is bounded per interval | M |
 | VM18.8 | Templates: VMs created at run time from templates and resource pools the manifest declares, with T5 extended by induction over the manager's operations | VM18.6 | `managerPreservesConfinement` | L |
 | VM18.9 | Free-page reporting *(stretch)*: pages a guest returns are unmapped and scrubbed | VM18.6 | registered as debt if deferred | L |
 | VM18.10 | Gate: a soak of create, run and destroy cycles under QEMU with the kernel's object counts equal before and after; the kill-a-monitor test | VM18.7 | no slot, object or page leaks over the soak | M |
