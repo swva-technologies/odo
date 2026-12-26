@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: MIT
+//! The bench itself: what the kernel does for a guest and its monitor, in the least code
+//! that will do it.
+//!
+//! The RAM of QEMU's machine, 512 MiB from `0x40000000`, holds:
+//!
+//! | From | What |
+//! |---|---|
+//! | `0x40100000` | this program |
+//! | `0x47fff000` | the length of the kernel's file and of the initial file system |
+//! | `0x48000000` | the kernel's file |
+//! | `0x4c000000` | the initial file system |
+//! | `0x50000000` | the guest's RAM |
+
+#![allow(unsafe_code)]
+
+use core::fmt::Write;
+use core::panic::PanicInfo;
+
+use odo_core_exception::Interrupted;
+use odo_core_power::Call;
+use odo_core_sha256::{digest, Digest};
+use odo_core_system_register::IdRegister;
+use odo_kernel_loader::Work;
+use odo_monitor::start::{prepare, Images};
+use odo_monitor::{Console, End, Exited, Machine, Reply, Unclaimed};
+use odo_types::{Ipa, Untrusted};
+use odo_untrusted::open;
+
+use crate::hardware::{
+    clean, count, finish, hold, identification, memory, put, read, run, stop, write, Exit, Host,
+    Registers,
+};
+
+/// Where the lengths of the two files are.
+const LENGTHS: u64 = 0x47ff_f000;
+/// Where the kernel's file is.
+const KERNEL: u64 = 0x4800_0000;
+/// Where the initial file system is.
+const INITRAMFS: u64 = 0x4c00_0000;
+/// The most either file can be.
+const LONGEST_FILE: u64 = 0x400_0000;
+/// Where the guest's RAM is, and where the guest finds it.
+const RAM: u64 = 0x5000_0000;
+const GUEST_RAM: u64 = 0x4000_0000;
+/// How much RAM the guest has.
+const RAM_SIZE: u64 = 0x400_0000;
+
+/// What the guest is told, what an access to nothing does, and how the guest must end.
+const RUNS: [(&[u8], Unclaimed, End); 3] = [
+    (b"run=first", Unclaimed::Abort, End::Reset),
+    (b"run=second", Unclaimed::Abort, End::Shutdown),
+    (b"run=stopped", Unclaimed::Stop, End::Unclaimed),
+];
+
+/// Runs the guest once for each of [`RUNS`].
+pub(crate) extern "C" fn bench_main() -> ! {
+    // SAFETY: QEMU wrote the lengths, and nothing else is there.
+    let lengths = unsafe { memory(LENGTHS, 16) };
+    let (words, _) = lengths.as_chunks::<8>();
+    let [kernel, initramfs] = words else {
+        stop(format_args!("bench: no lengths"));
+    };
+    let [kernel, initramfs] = [(KERNEL, kernel), (INITRAMFS, initramfs)].map(|(at, length)| {
+        let length = u64::from_le_bytes(*length);
+        if length > LONGEST_FILE {
+            stop(format_args!("bench: a file of {length} bytes"));
+        }
+        // SAFETY: QEMU wrote the file, and nothing else is there.
+        let file = unsafe { memory(at, length) };
+        &*file
+    });
+    // The manifest would have these.
+    let [kernel_hash, initramfs_hash] = [kernel, initramfs].map(hash_of);
+    let mut work = Work::new();
+    for (command_line, unclaimed, end) in RUNS {
+        let images = Images {
+            kernel,
+            kernel_hash: &kernel_hash,
+            initramfs,
+            initramfs_hash: &initramfs_hash,
+            command_line,
+        };
+        let (ended, exits) = guest(&images, unclaimed, &mut work);
+        let _ = writeln!(Host, "bench: {ended:?} after {exits} exits");
+        if ended != end {
+            stop(format_args!("bench: expected {end:?}"));
+        }
+    }
+    let _ = writeln!(Host, "bench: every run ended as it should");
+    finish(0)
+}
+
+/// A file's hash.
+fn hash_of(file: &[u8]) -> Digest {
+    digest(file).unwrap_or_else(|| stop(format_args!("bench: a file too long to hash")))
+}
+
+/// Starts the guest, and gives why and after how many exits it ended.
+fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u64) {
+    let begin = {
+        // SAFETY: nothing else is there, and the guest does not run now.
+        let ram = unsafe { memory(RAM, RAM_SIZE) };
+        ram.fill(0);
+        let begin = prepare(images, ram, work)
+            .unwrap_or_else(|why| stop(format_args!("bench: not started: {why:?}")));
+        clean(ram);
+        begin
+    };
+    hold(GUEST_RAM, RAM, RAM_SIZE);
+    let mut machine = Machine::new(RAM_SIZE, true, unclaimed, read!("cntvoff_el2"))
+        .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
+    let mut processor = Processor([0; 31]);
+    processor.0[0] = begin.tree.raw();
+    write!("elr_el2", begin.entry.raw());
+    // EL1 with its own stack pointer, and every interrupt masked.
+    write!("spsr_el2", 0x3c5);
+    let mut exits = 0;
+    loop {
+        if let Exit::Other(vector) = run(&mut processor.0) {
+            stop(format_args!("bench: the guest left by vector {vector}"));
+        }
+        exits += 1;
+        // `WFI` is the kernel's.  Nothing can interrupt this guest, and a wait may end at
+        // any time.
+        if read!("esr_el2") >> 26 == 0x01 {
+            advance(4);
+            continue;
+        }
+        match machine.answer(&processor, &mut Printer) {
+            Reply::Resume { value, advance: by } => {
+                if let (Some(value), Some(register)) = (value, processor.named()) {
+                    *register = value;
+                }
+                advance(by);
+            }
+            Reply::Return(value) => processor.0[0] = value,
+            Reply::Hold => {
+                processor.0[0] = 0;
+                machine.woken();
+            }
+            Reply::Enter(entry) => {
+                write!("elr_el2", open(entry.pc));
+                write!("spsr_el2", open(entry.status));
+                write!("elr_el1", open(entry.elr));
+                write!("spsr_el1", open(entry.spsr));
+                write!("esr_el1", open(entry.esr));
+                if let Some(far) = entry.far {
+                    write!("far_el1", open(far));
+                }
+            }
+            Reply::End(end) => return (end, exits),
+        }
+    }
+}
+
+/// Moves the guest past an instruction that was done for it.
+fn advance(bytes: u8) {
+    write!("elr_el2", read!("elr_el2") + u64::from(bytes));
+}
+
+/// The guest's processor.
+struct Processor(Registers);
+
+impl Processor {
+    /// The number of the general-purpose register that the exit's syndrome names.  31 is the
+    /// zero register.
+    fn number() -> usize {
+        let syndrome = read!("esr_el2");
+        let register = match syndrome >> 26 {
+            0x24 => (syndrome >> 16) & 0x1f,
+            0x18 => (syndrome >> 5) & 0x1f,
+            _ => 31,
+        };
+        usize::try_from(register).unwrap_or(31)
+    }
+
+    /// That register, unless it is the zero register.
+    fn named(&mut self) -> Option<&mut u64> {
+        self.0.get_mut(Self::number())
+    }
+}
+
+impl Exited for Processor {
+    fn syndrome(&self) -> Untrusted<u64> {
+        Untrusted::new(read!("esr_el2"))
+    }
+
+    fn accessed(&self) -> Untrusted<Ipa> {
+        let page = (read!("hpfar_el2") & 0xfff_ffff_fff0) << 8;
+        Untrusted::new(Ipa::new(page | (read!("far_el2") & 0xfff)))
+    }
+
+    fn operand(&self) -> Untrusted<u64> {
+        Untrusted::new(self.0.get(Self::number()).copied().unwrap_or(0))
+    }
+
+    fn call(&self) -> Call {
+        let [x0, x1, x2, x3, ..] = self.0.map(Untrusted::new);
+        Call { x0, x1, x2, x3 }
+    }
+
+    fn interrupted(&self) -> Interrupted {
+        Interrupted {
+            pc: Untrusted::new(read!("elr_el2")),
+            status: Untrusted::new(read!("spsr_el2")),
+            syndrome: self.syndrome(),
+            address: Untrusted::new(read!("far_el2")),
+            vector_table: Untrusted::new(read!("vbar_el1")),
+            control: Untrusted::new(read!("sctlr_el1")),
+        }
+    }
+
+    fn identification(&self, register: IdRegister) -> u64 {
+        identification(register.crm(), register.op2())
+    }
+
+    fn count(&self) -> u64 {
+        count()
+    }
+}
+
+/// Prints what the guest prints.
+struct Printer;
+
+impl Console for Printer {
+    fn print(&mut self, byte: u8) {
+        put(byte);
+    }
+}
+
+#[panic_handler]
+fn panic(info: &PanicInfo<'_>) -> ! {
+    stop(format_args!("bench: {info}"))
+}

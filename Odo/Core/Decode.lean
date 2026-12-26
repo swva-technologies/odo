@@ -42,6 +42,8 @@ Otherwise bit 25 is set and the rest is:
 
 `rust/odo-core-decode` reads the word; the replay of the specification's
 vectors checks that it reads these positions.
+
+`loaded` gives what a load that a device answered leaves in the guest's register.
 -/
 
 namespace Odo.Core.Decode
@@ -83,5 +85,21 @@ the VM is debugged from outside. -/
 @[export odo_core_exit]
 def exit (esr debugged : UInt64) : UInt64 :=
   answer ((esr >>> 26) &&& 0x3f) (debugged != 0) (esr &&& 0x2000000 != 0)
+
+/-- The low `8 <<< size` bits. -/
+@[inline] def moved (size : UInt64) : UInt64 :=
+  if size == 0 then 0xff else if size == 1 then 0xffff
+  else if size == 2 then 0xffffffff else 0xffffffffffffffff
+
+/-- What a load leaves in its register when the device answers `value`.  The access
+moves `8 <<< size` bits, is sign-extended if `signed` is not 0, and uses the register
+at 64 bits if `wide` is not 0. -/
+@[export odo_core_loaded]
+def loaded (size signed wide value : UInt64) : UInt64 :=
+  let moved := moved size
+  let sign := moved ^^^ (moved >>> 1)
+  let filled :=
+    if signed != 0 && value &&& sign != 0 then (value &&& moved) ||| ~~~moved else value &&& moved
+  if wide != 0 then filled else filled &&& 0xffffffff
 
 end Odo.Core.Decode

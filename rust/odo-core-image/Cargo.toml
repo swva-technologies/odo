@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 lean-gz = { workspace = true }
 odo-core-bundle = { workspace = true }
+odo-core-console = { workspace = true }
 odo-core-decode = { workspace = true }
 odo-core-device-tree = { workspace = true }
 odo-core-distributor = { workspace = true }

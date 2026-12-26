@@ -2,6 +2,9 @@
 //! Replays the vectors of the cores whose functions take and return words
 //! (`tests/WordVectors.lean`).
 
+use odo_core_decode::{Access, Width};
+use odo_types::Untrusted;
+
 use crate::replay::Failure;
 
 // A crate that nothing else here names, whose linked functions are wanted.
@@ -50,8 +53,50 @@ pub(crate) struct Core {
     pub(crate) accepted: Inputs,
 }
 
+/// The load that the words of a vector describe.
+fn load(size: u64, signed: u64, wide: u64) -> Access {
+    Access {
+        width: match size {
+            0 => Width::Byte,
+            1 => Width::Half,
+            2 => Width::Word,
+            _ => Width::Double,
+        },
+        sign_extend: signed != 0,
+        register: 0,
+        wide: wide != 0,
+        ordered: false,
+    }
+}
+
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 15] = [
+pub(crate) const CORES: [Core; 17] = [
+    Core {
+        name: "console",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
+        fewest: 5278,
+        call: |function, [a, b, ..]| match function {
+            0 => Some(
+                odo_core_console::write(a, Untrusted::new(b))
+                    .map_or(0, |byte| 0x100 | u64::from(byte)),
+            ),
+            1 => Some(odo_core_console::read(a)),
+            _ => None,
+        },
+        // Reads an identification register.
+        accepted: [0xfe4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "load",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/load.vectors")),
+        fewest: 3408,
+        call: |function, [a, b, c, d, ..]| match function {
+            1 => Some(load(a, b, c).loaded(d)),
+            _ => None,
+        },
+        // A signed byte in a 32-bit register.
+        accepted: [0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0, 0],
+    },
     Core {
         name: "elf",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/elf.vectors")),

@@ -57,6 +57,21 @@ example {esr : UInt64} {d : Spec.Decode.DataAbort} {a : Spec.Decode.Access}
     (h : Spec.Decode.decode esr = some d) (ha : d.access = some a) : a.register < 32 :=
   Spec.Decode.decode_register_lt h ha
 
+-- What a load leaves in its register is the specification's, for every value.
+example (a : Spec.Decode.Access) (value : UInt64) :
+    Core.Decode.loaded (Refinement.Decode.sizeWord a.width) (if a.signExtend then 1 else 0)
+      (if a.wide then 1 else 0) value = a.loaded value :=
+  Refinement.Decode.loaded_eq_spec a value
+
+-- The development console answers as its specification does, at every offset, and a guest
+-- that waits for room on it never waits.
+example (offset : UInt64) : (Core.Console.read offset).toNat =
+    Spec.Console.read offset.toNat := Refinement.Console.read_eq_spec offset
+example (offset value : UInt64) : Refinement.Console.sent (Core.Console.write offset value) =
+    Spec.Console.write offset.toNat value.toNat := Refinement.Console.write_eq_spec offset value
+example : Spec.Console.idle.testBit 5 = false ∧ Spec.Console.idle.testBit 3 = false :=
+  Spec.Console.never_waits
+
 -- Every exception class has the kind that lists it, and `unknown` otherwise.
 example (c : Fin 64) (k : Spec.Exit.Kind) (h : k ≠ .unknown) :
     Spec.Exit.Kind.ofClass c = k ↔ c.val ∈ k.classes := Spec.Exit.Kind.ofClass_eq_iff c k h

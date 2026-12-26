@@ -43,11 +43,14 @@ CENSUS = ["python3", "scripts/check_unsafe_census.py"]
 EXAMPLES = ("(cd rust && cargo build --locked --release --target "
             "aarch64-unknown-none-softfloat -p odo-rt --examples)")
 STOPS = ["bash", "-c", f"{EXAMPLES} && python3 scripts/check_component_stops.py"]
+BENCH = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
+         "aarch64-unknown-none-softfloat -p odo-bench) && ./scripts/run_test_bench.sh"]
 FORMATTING = ["bash", "-c", f"{EXAMPLES} && python3 scripts/check_component_formatting.py"]
 PRELUDE = "Odo/Prelude.lean"
 TYPES = "rust/odo-types/src/lib.rs"
 CORE = "Odo/Core/Decode.lean"
 START = "rust/odo-rt/src/start.rs"
+MACHINE = "rust/odo-monitor/src/machine.rs"
 LOAD = "rust/odo-kernel-loader/src/lib.rs"
 CADA_HEAP = ".lake/packages/Cada/lean/Cada/Refinement/Heap.lean"
 LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Theorems/RoundTrip.lean"
@@ -641,6 +644,26 @@ CASES = [
      edit("rust/odo-core-virtqueue/src/lib.rs", "rings.listen(low(self.taken));",
           "rings.listen(low(self.given));"),
      "whole virtqueue runs: Err(DiffersAt("),
+    ("rust", "a load that ignores its sign", REPLAY,
+     edit(CORE, "moved ^^^ (moved >>> 1)", "moved ^^^ (moved >>> 2)"),
+     "load: Err(DiffersAt("),
+    ("rust", "a console that sends what is written to any register", REPLAY,
+     edit("Odo/Core/Console.lean", "if offset == 0 then 0x100", "if offset <= 0x18 then 0x100"),
+     "console: Err(DiffersAt("),
+    ("rust", "an access to nothing that seems to work", BENCH,
+     edit(MACHINE, "Ok(_) | Err(_) => self.refuse(from)",
+          "Ok(_) | Err(_) => Reply::Resume { value: Some(0), advance }"),
+     "guest: NOT a load from nothing aborts"),
+    ("rust", "a loaded value not fitted to its register", BENCH,
+     edit(MACHINE, "Some(access.loaded(odo_core_console::read(place.offset())))",
+          "Some(odo_core_console::read(place.offset()))"),
+     "guest: NOT a signed load fills its register"),
+    ("rust", "a guest whose performance monitor does not trap", BENCH,
+     edit("rust/odo-bench/src/hardware.rs", "0xe60 |", "0xe00 |"),
+     "guest: NOT a performance monitor is undefined"),
+    ("rust", "a guest that the bench expects to end otherwise", BENCH,
+     edit("rust/odo-bench/src/bare_metal.rs", "Unclaimed::Abort, End::Reset", "Unclaimed::Abort, End::Shutdown"),
+     "bench: expected Shutdown"),
     ("rust", "a core's raw function called around its Rust face", SERVING,
      append(START, "\n/// Planted.\npub fn planted() -> u64 {\n"
             "    odo_core_message::linked::odo_core_message_detail(0)\n}\n"),

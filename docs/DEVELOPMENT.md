@@ -24,7 +24,7 @@ into `.lake/packages/`.
 | `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, guest firmware pin, file names, shellcheck, rustfmt |
 | `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
 | `test_tier2_tests.sh` | 2 | `cargo test`, the runtime's memory code in Miri, `test_gates.py` |
-| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, a guest under the monitor on the test bench, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded |
 | `test_fast.sh` | 0–1 | |
 | `test_smoke.sh` | 0–2 | minimum before a PR |
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
@@ -58,7 +58,7 @@ the tree and requires the gate to report it.  A new gate gets a case in its
 
 Building the Rust workspace needs the Lean toolchain, because the faces' build
 scripts run Lake.  Tier 3 needs `qemu-system-aarch64` (Debian and Ubuntu:
-`qemu-system-arm`) and `qemu-aarch64` (`qemu-user`).  Tier 2 needs the second
+`qemu-system-arm`) and `qemu-aarch64` (`qemu-user`).  Tier 2 needs both
 too, for the gates' own tests.  Tier 2 also installs, with `rustup`, the nightly
 toolchain that `scripts/check_undefined_behavior.sh` pins, which has Miri.  Tier 3
 downloads, the first time, the device tree validator and Linux's bindings, at the
@@ -66,6 +66,17 @@ versions `scripts/check_device_tree.py` pins; it needs Python 3.12 or later with
 `venv`, a C compiler and Git.  Its last step builds the pinned guest firmware, which
 takes some ten minutes the first time; the image is kept in `rust/target/guest-firmware`
 and used again while it has the pinned hash.
+
+### Running a guest
+
+```bash
+(cd rust && cargo build --release --target aarch64-unknown-none-softfloat -p odo-bench)
+./scripts/run_test_bench.sh
+```
+
+`odo-bench` stands in for the kernel at EL2 (decision D31), `odo-monitor` answers the guest's exits, and
+`odo-bench-guest` checks what it finds.  A change to how the monitor answers an exit comes with a check in the
+guest, and the check is shown to fail in `scripts/test_gates.py`.
 
 ## 4. Writing a component
 
