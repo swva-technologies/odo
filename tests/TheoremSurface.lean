@@ -835,6 +835,11 @@ example (c : Wanted) {ds : List BlockTree.Demand} (h : Tallies c ds) :
       else .error (refusalOf ((splitsAll p c).toNat - 2 ^ 63)) := splits_eq p c h
 example : (dividedAll p).toNat = p.state.nodes := divided_eq p
 
+-- The most blocks that this tree can ever have divided is the specification's.
+example : (mostDividedAll p).toNat = p.state.config.maxNodes := mostDivided_eq p
+example (c : BlockTree.Config) :
+    c.maxNodes = (c.roots.map fun r => 2 ^ (r.order - c.minOrder) - 1).sum := rfl
+
 end GrantTreeThatRuns
 
 section SlotPool
@@ -847,8 +852,14 @@ example {h : Handle} (e : take s = .ok (h, s')) : (¬ ∃ g, s.slots[h.index]? =
     s'.slots[h.index]? = some (.live h.generation) ∧
     ∀ j, j ≠ h.index → s'.slots[j]? = s.slots[j]? := take_exclusive e
 
--- Free, live and retired slots add up to the capacity.
-example : s.freeCount + s.liveCount + s.retiredCount = s.slots.length := counts_conserved s
+-- Free, live, closed and retired slots add up to the capacity.  In a pool on which `close`
+-- was never called no slot is closed, so the other three do.
+example : s.freeCount + s.liveCount + s.closedCount + s.retiredCount = s.slots.length :=
+  counts_conserved s
+example {kind : Kind} {n f : Nat} (h : start kind n f = .ok s) (reqs : List Request)
+    (hn : ∀ x, .close x ∉ reqs) :
+    (run s reqs).freeCount + (run s reqs).liveCount + (run s reqs).retiredCount = n :=
+  counts_without_close h reqs hn
 
 -- A handle given back is refused for ever, and never issued again.
 example {h : Handle} {l : Nat} (hk : s.kind = .tagged l) (hh : s.Holds h) (e : release s h.index = .ok s')
@@ -879,13 +890,38 @@ example (n : Nat) (r : Refusal) : takeRun s n = .error r ↔
 -- Emptying a pool leaves no slot held, and every handle from before is refused for ever.
 example : (releaseAll s).kind = s.kind ∧ (releaseAll s).capacity = s.capacity ∧
     (releaseAll s).liveCount = 0 ∧
-    (releaseAll s).freeCount + (releaseAll s).retiredCount = s.capacity ∧
+    (releaseAll s).freeCount + (releaseAll s).closedCount + (releaseAll s).retiredCount =
+      s.capacity ∧
     ∀ i, ¬ s.Live i → (releaseAll s).slots[i]? = s.slots[i]? := releaseAll_spec s
 example {s₁ : State} {h : Handle} {l : Nat} (hk : s.kind = .tagged l) (e : take s = .ok (h, s₁))
     (before after : List Request) :
     resolve (run (releaseAll (run s₁ before)) after) h = .error .stale ∧
       releaseHandle (run (releaseAll (run s₁ before)) after) h = .error .stale :=
   releaseAll_refuses hk e before after
+
+-- A held slot can be closed instead.  Its handle is then refused for ever, and the slot is
+-- not handed out, whatever other calls are made, until `reuse` is given that handle.
+example (h : Handle) : (∃ s', close s h = .ok s') ↔ (∃ l, s.kind = .tagged l) ∧ s.Holds h :=
+  close_accepts_iff s h
+example (h : Handle) : (∃ s', reuse s h = .ok s') ↔ (∃ l, s.kind = .tagged l) ∧ s.Closed h :=
+  reuse_accepts_iff s h
+example {h : Handle} (e : close s h = .ok s') :
+    s.Holds h ∧ s'.Closed h ∧ ∀ j, j ≠ h.index → s'.slots[j]? = s.slots[j]? := close_exact e
+example {h : Handle} (reqs : List Request) (hc : s.Closed h) (hn : .reuse h ∉ reqs) :
+    (run s reqs).Closed h := closed_stays reqs s hc hn
+example {h h' : Handle} (hc : s.Closed h) (reqs : List Request) (hn : .reuse h ∉ reqs)
+    (e : take (run s reqs) = .ok (h', s')) : h'.index ≠ h.index := closed_not_taken hc reqs hn e
+example {h : Handle} {l : Nat} (hk : s.kind = .tagged l) (hc : s.Closed h) (reqs : List Request) :
+    resolve (run s reqs) h = .error .stale ∧ releaseHandle (run s reqs) h = .error .stale ∧
+      close (run s reqs) h = .error .stale := closed_refuses hk hc reqs
+
+-- `nextUsed` finds the first slot from `i` on that is held or closed, with its handle.
+example (i : Nat) :
+    match nextUsed s i with
+    | .held h => i ≤ h.index ∧ s.Holds h ∧ ∀ j, i ≤ j → j < h.index → ¬ s.Used j
+    | .closed h => i ≤ h.index ∧ s.Closed h ∧ ∀ j, i ≤ j → j < h.index → ¬ s.Used j
+    | .none => ∀ j, i ≤ j → ¬ s.Used j
+    | _ => False := nextUsed_spec s i
 
 end SlotPool
 
@@ -916,6 +952,20 @@ example {h : UInt64} {s : Pool.State} (e : Pool.take p.state = .ok (.decode h.to
     let q := before.foldl Call.run (take p)
     (resolve (after.foldl Call.run (releaseAll q)) h).resolveReply = .refused .stale :=
   releaseAll_handle_stale p e before after
+example (h : UInt64) : Pool.exec p.state (.close (.decode h.toNat)) =
+    ((close p h).state, (close p h).closeReply) := close_eq p h
+example (h : UInt64) : Pool.exec p.state (.reuse (.decode h.toNat)) =
+    ((reuse p h).state, (reuse p h).reuseReply) := reuse_eq p h
+example (i : UInt64) : Pool.exec p.state (.nextUsed i.toNat) =
+    ((nextUsed p i).state, (nextUsed p i).nextUsedReply) := nextUsed_eq p i
+example (i : UInt64) : (nextUsed p i).state = p.state ∧
+    match (nextUsed p i).nextUsedReply with
+    | .held h => i.toNat ≤ h.index ∧ p.state.Holds h ∧
+        ∀ j, i.toNat ≤ j → j < h.index → ¬ p.state.Used j
+    | .closed h => i.toNat ≤ h.index ∧ p.state.Closed h ∧
+        ∀ j, i.toNat ≤ j → j < h.index → ¬ p.state.Used j
+    | .none => ∀ j, i.toNat ≤ j → ¬ p.state.Used j
+    | _ => False := nextUsed_first p i
 
 end SlotPoolThatRuns
 
@@ -1250,7 +1300,8 @@ example (p : Cada.Core.BlockTree.BlockTree) (wanted : Cada.Core.BlockTree.Wanted
     splitsFor p.state ds =
       if (Cada.Core.BlockTree.splitsAll p wanted).toNat < 2 ^ 63 then
         (Cada.Core.BlockTree.splitsAll p wanted).toNat
-      else p.state.config.maxNodes - (Cada.Core.BlockTree.dividedAll p).toNat :=
+      else (Cada.Core.BlockTree.mostDividedAll p).toNat -
+        (Cada.Core.BlockTree.dividedAll p).toNat :=
   Refinement.Grant.splitsFor_runs p wanted h
 
 -- Cada's compiled block tree can hold the memory of every domain.

@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "cada-pool"
-version = "0.11.0"
-source = "git+https://github.com/swva-technologies/cada?rev=5e2963147738e1ddf80be6a32d60bcbaa8d787b7#5e2963147738e1ddf80be6a32d60bcbaa8d787b7"
+version = "0.14.1"
+source = "git+https://github.com/swva-technologies/cada?rev=810a601657039eba7629b5915c518c0ecc65dd8a#810a601657039eba7629b5915c518c0ecc65dd8a"
 
 [[package]]
 name = "lean-gz"

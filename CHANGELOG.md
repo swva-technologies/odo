@@ -13,6 +13,24 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   the instructions of the copy it saves, by seLe4n's own map and unmap calls in emulation.
 - The choice stays the owner's.  Nothing here has run under Odo or on hardware.
 
+## v0.1.41 — Cada v0.14.1, and who waits for a device (WS-MM)
+
+- Cada is pinned at `810a601` (v0.14.1), for Cargo and Lake.  A pool's slot can now be closed
+  as well, so two pool theorems that Odo restates count the closed slots too.
+  `counts_without_close` keeps the old sum for a pool on which `close` is never called.
+- Need Y8 is met: Cada's core computes `most_divided`, and `mostDivided_eq` proves it.
+  `splitsFor_runs` now names only what the compiled calls answer, also where `splits` refuses.
+- `tests/TheoremSurface.lean` restates what Cada promises of `close`, `reuse` and `next_used`.
+- The memory plan (§4.7) says who waits for a device that may still write to a client's buffers:
+  the backend that drives it.  It closes those slots, and calls `reuse` only when the device has
+  finished or has confirmed that it stopped.  MM4.3, MM4.5, MM6.1 and the firmware plan's
+  rule for a guest's reset follow it.  No code does this yet.
+- Decision D25: a manager that restarts rebuilds its block trees from what the kernel says of
+  its untypeds, and the VMs keep running (memory plan §4.8, MM6.5).  It needs Cada's checked
+  `from_blocks` (Y9) and a seLe4n call that reads an untyped (X17), which nobody has planned.
+  A small supervisor, separate from the initialiser, starts the manager again.
+  Two more needs from Cada: the pool's name in the core (Y10) and sizes as `const` functions (Y11).
+
 ## v0.1.40 — The guest firmware lean-boot is pinned, and planned for (WS-VM)
 
 - Decision D24: a guest boots a distribution's own disk image through lean-boot, UEFI
