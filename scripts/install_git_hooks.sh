@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Points git at the tracked hooks in scripts/git-hooks.
 #   install_git_hooks.sh          install
 #   install_git_hooks.sh --check  exit non-zero unless installed

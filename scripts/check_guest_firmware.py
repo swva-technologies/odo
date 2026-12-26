@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Hold the firmware that Odo gives a guest to the one commit and image that are pinned.
 
     scripts/check_guest_firmware.py          # the pinned commit states the pinned hash

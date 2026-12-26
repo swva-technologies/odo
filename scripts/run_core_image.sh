@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Runs `odo-core-image` on an emulated Cortex-A76: each linked core replays its
 # specification's vectors, and its instructions per call are held to a budget.
 # `-icount` makes the instruction count exact.  Needs a release build for the

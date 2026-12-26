@@ -3,6 +3,13 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.42 — Odo is under the MIT license
+
+- Decision D26: `LICENSE`, the Rust workspace's `license` field and every file's SPDX line now
+  say MIT.  Versions up to 0.1.41 stay under GPL-3.0-or-later.
+- seLe4n is still GPL-3.0-or-later.  `README.md` says what that means for a program that
+  links its crates.
+
 ## v0.1.41 — Cada v0.14.1, and who waits for a device (WS-MM)
 
 - Cada is pinned at `810a601` (v0.14.1), for Cargo and Lake.  A pool's slot can now be closed

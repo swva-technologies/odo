@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Run `odo-rt`'s example components and check how each one stops.
 
     scripts/check_component_stops.py

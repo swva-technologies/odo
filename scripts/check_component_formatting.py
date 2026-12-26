@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Fail if an example component has any of Rust's text formatting code in it.
 
     scripts/check_component_formatting.py

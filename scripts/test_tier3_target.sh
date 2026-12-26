@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Tier 3: the real target.  Build and lint every crate for
 # aarch64-unknown-none-softfloat; host builds strip every target-gated item,
 # so they cannot stand in for this.  Then read the symbols of what was built,

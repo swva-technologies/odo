@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Replays the specification's vectors (`tests/DecodeVectors.lean`).
 
 use odo_core_decode::{DataAbort, Status, Width};

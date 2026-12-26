@@ -20,8 +20,7 @@ machine it needs; G1 to G11 below are the numbers of that document's section 9.
    what any guest has: PSCI and the devices in the device tree.
 2. **No theorem rests on it.**  T6 speaks of whatever code a guest runs.  Nothing lean-boot proves
    or promises is a premise of an Odo theorem.
-3. **Its code is never linked.**  lean-boot is MIT and Odo is GPL-3.0-or-later.  Odo loads
-   a file.  The dependency gate refuses its crates and its Lean library.
+3. **Its code is never linked.**  Odo loads a file.  The dependency gate refuses its crates and its Lean library.
 4. **A fault in it is reported to lean-boot,** with what the debug console printed, and is not worked
    around in Odo.
 

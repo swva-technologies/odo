@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Refuse Rust's allocator in Odo's libraries and programs.
 
     scripts/check_no_allocation.py

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Tier 1: build.  Lean (default targets, the seLe4n-composed library and the
 # audits: axioms, theorem surface, import graph, names) and Rust (host build,
 # lints, unsafe census, names).

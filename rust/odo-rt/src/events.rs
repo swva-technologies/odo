@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! The event loop: waits for calls and signals, and answers the calls.
 //!
 //! A server waits on one endpoint, with a notification bound to its thread, so

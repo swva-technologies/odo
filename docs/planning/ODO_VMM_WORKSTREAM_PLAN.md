@@ -15,9 +15,10 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D25 (§4), **all decided by the owner**: D1–D17 on
+> **Decisions**: D1–D26 (§4), **all decided by the owner**: D1–D17 on
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
-> D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot) and D25 (a manager's restart) on 2026-12-26.
+> D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot),
+> D25 (a manager's restart) and D26 (the MIT license) on 2026-12-26.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -364,8 +365,7 @@ Reopening one changes the rows that cite it.
   distribution's own disk image through lean-boot, a first-party UEFI firmware
   that runs inside the guest. It is guest code: the monitor has no UEFI service and
   no private call for it, and no theorem of Odo's rests on it. Odo loads its image as
-  it loads a kernel, pinned by commit and SHA-256, and links none of its code
-  (lean-boot is MIT, Odo GPL-3.0-or-later). A fault in it is reported and not
+  it loads a kernel, pinned by commit and SHA-256, and links none of its code. A fault in it is reported and not
   worked around. *Alternatives:* UEFI services in the monitor, which would put every
   guest's boot in the trusted code; kernels loaded by Odo alone, which an unmodified
   disk image does not offer. *Changes:* VM12.8, VM15.4, VM15.5, VM16.3, VM16.7,
@@ -381,6 +381,11 @@ Reopening one changes the rows that cite it.
   always revoke and start fresh, which proves nothing new but stops every VM; the
   initialiser as supervisor, which would keep all the boot code loaded. *Changes:* MM6.1, MM6.5, VM18.7, X17; the
   [memory plan](ODO_MEMORY_PLAN.md) §4.8 has the steps.
+- **D26. Odo's license is MIT.** *Decided by the owner (2026-12-26):* it was
+  GPL-3.0-or-later up to version 0.1.41, and those versions stay so. Cada, Lean-gz and
+  lean-boot are MIT too. seLe4n stays GPL-3.0-or-later. `odo-rt` links three of its crates
+  and `Odo.System` imports its model, so what is built from either and given to others
+  must meet the GPL's terms as well.
 
 ## 5. Architecture
 

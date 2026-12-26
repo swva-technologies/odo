@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 /* Links the core by itself.  An undefined symbol fails this link: the core
    refers to nothing outside itself, Lean's allocator included.  So does
    writable data: Lean sets a compiled constant from its module's initialiser,

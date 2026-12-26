@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Empty capability slots, for the capabilities a component receives or makes
 //! while it runs.
 //!

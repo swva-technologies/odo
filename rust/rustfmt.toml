@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Stable-only options, so `cargo fmt --check` behaves the same on the pin.
 edition = "2021"
 max_width = 100

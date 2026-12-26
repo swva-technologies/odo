@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! The entry, the stack, and the instructions that stop a component.
 
 #![allow(unsafe_code)]

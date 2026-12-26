@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Rust face of the proved syndrome decoder, `Odo.Core.Decode`.
 //!
 //! The decoder is Lean code, compiled and linked by `rust/core-build`.

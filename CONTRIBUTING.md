@@ -8,4 +8,4 @@
 5. Bump the patch version (`scripts/version_sync.py bump <x.y.z>`) and add a
    `CHANGELOG.md` entry in the same PR.
 
-Contributions are licensed GPL-3.0-or-later.
+Contributions are licensed under the MIT license.

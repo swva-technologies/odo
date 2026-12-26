@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Odo pre-commit hook (installed by scripts/install_git_hooks.sh).
 #
 # - Builds every staged Lean module by name (`lake build Odo.X`): the

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Runs the tests of the runtime's memory code in Miri, the Rust project's
 # interpreter that stops at undefined behavior: an access outside its memory or
 # at a wrong alignment, a broken borrow, an invented pointer.

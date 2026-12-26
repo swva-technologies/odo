@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 /* The test program in the RAM of QEMU's `virt` machine, above the device tree
    QEMU places at its base. */
 ENTRY(_start)

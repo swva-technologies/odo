@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Hold every use of `unsafe`, and of volatile memory, to the files named here.
 
     scripts/check_unsafe_census.py

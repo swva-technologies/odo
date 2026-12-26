@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Shared helpers for Odo's tiered test scripts.  Source, don't execute.
 #
 #   run_step <lane> <label> <command...>   run one check, record PASS/FAIL

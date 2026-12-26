@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Tier 2: execution.  Rust unit tests; then every gate is shown to fail on a
 # change that breaks what it checks.
 # shellcheck source=scripts/lib.sh

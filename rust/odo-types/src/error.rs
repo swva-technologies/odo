@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! The error type every Odo operation returns (mirrors `Odo.OdoError`).
 
 /// Why an Odo operation was refused.  Every transition returns an explicit

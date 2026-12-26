@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! A component that overruns its stack, to show that it faults below its image
 //! and overwrites nothing.
 

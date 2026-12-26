@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! A component that traces its start and then serves an endpoint, answering
 //! each power call with the call's own first argument.
 //!

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Replays the specification's whole hashes (`tests/WholeSha256Vectors.lean`)
 //! against the linked core and the loops around it.
 

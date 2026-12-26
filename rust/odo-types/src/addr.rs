@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Guest addresses (mirror `Odo.Ipa`).
 
 /// The stage-2 translation granule Odo maps guest memory with.
