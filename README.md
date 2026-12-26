@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.1.43-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.1.44-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,7 +13,7 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.1.43` |
+| Version | `0.1.44` |
 | Kernel | seLe4n, pinned by commit |
 | Memory allocators | [Cada](https://github.com/swva-technologies/cada)'s proved cores, pinned by commit; its slot pool is linked |
 | Gzip decoder | [Lean-gz](https://github.com/swva-technologies/lean-gz)'s proved core, pinned by commit; it unpacks a guest's kernel |
@@ -73,6 +73,7 @@ See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for the workflow and
 
 MIT.  See [`LICENSE`](LICENSE).  Versions up to 0.1.41 were released under GPL-3.0-or-later.
 
-seLe4n is GPL-3.0-or-later.  `odo-rt` links its crates `sele4n-types`, `sele4n-abi` and
-`sele4n-sys`, and the Lean library `OdoSystem` imports its model, so what is built from either and given
-to others must meet the GPL's terms as well.
+The seLe4n crates that `odo-rt` links, `sele4n-types`, `sele4n-abi` and `sele4n-sys`, are MIT
+too, from the pinned commit on.  The seLe4n kernel, its proofs and its other crates are
+GPL-3.0-or-later.  The Lean library `OdoSystem` imports the kernel's model, so what is built
+from it and given to others must meet the GPL's terms as well.
