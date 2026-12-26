@@ -196,6 +196,7 @@ dependencies = [
  "odo-core-console",
  "odo-core-decode",
  "odo-core-device-tree",
+ "odo-core-distributor",
  "odo-core-exception",
  "odo-core-kernel-image",
  "odo-core-memory-map",

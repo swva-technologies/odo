@@ -23,7 +23,9 @@ use odo_core_sha256::{digest, Digest};
 use odo_core_system_register::IdRegister;
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Images};
-use odo_monitor::{Console, End, Exited, Machine, Reply, Unclaimed};
+use odo_monitor::{
+    Console, End, Exited, Interface, Machine, Offer, Progress, Reply, Unclaimed, INTERFACE_BASE,
+};
 use odo_types::{Ipa, Untrusted};
 use odo_untrusted::open;
 
@@ -31,6 +33,7 @@ use crate::hardware::{
     clean, count, finish, hold, identification, memory, put, read, run, stop, write, Exit, Host,
     Registers,
 };
+use crate::interrupts;
 
 /// Where the lengths of the two files are.
 const LENGTHS: u64 = 0x47ff_f000;
@@ -107,7 +110,14 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
         clean(ram);
         begin
     };
-    hold(GUEST_RAM, RAM, RAM_SIZE);
+    hold(
+        GUEST_RAM,
+        RAM,
+        RAM_SIZE,
+        INTERFACE_BASE.raw(),
+        interrupts::VIRTUAL_CPU,
+    );
+    interrupts::begin();
     let mut machine = Machine::new(RAM_SIZE, true, unclaimed, read!("cntvoff_el2"))
         .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
     let mut processor = Processor([0; 31]);
@@ -116,15 +126,36 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
     // EL1 with its own stack pointer, and every interrupt masked.
     write!("spsr_el2", 0x3c5);
     let mut exits = 0;
+    let mut waiting = Waiting::No;
     loop {
-        if let Exit::Other(vector) = run(&mut processor.0) {
-            stop(format_args!("bench: the guest left by vector {vector}"));
+        let now = count();
+        let delay = machine
+            .settle(now, &mut processor)
+            .unwrap_or_else(|why| stop(format_args!("bench: not settled: {why:?}")));
+        interrupts::turn_ends_at(delay.map(|ticks| now.saturating_add(ticks)));
+        if waiting != Waiting::No && !interrupts::offered() {
+            if !interrupts::wait_for_end_of_turn() {
+                stop(format_args!("bench: the guest waits for nothing"));
+            }
+            continue;
+        }
+        if waiting == Waiting::InCall {
+            processor.0[0] = 0;
+            machine.woken();
+        }
+        waiting = Waiting::No;
+        match run(&mut processor.0) {
+            Exit::Synchronous => {}
+            Exit::Interrupt => continue,
+            Exit::Other(vector) => {
+                stop(format_args!("bench: the guest left by vector {vector}"));
+            }
         }
         exits += 1;
-        // `WFI` is the kernel's.  Nothing can interrupt this guest, and a wait may end at
-        // any time.
+        // `WFI` is the kernel's.
         if read!("esr_el2") >> 26 == 0x01 {
             advance(4);
+            waiting = Waiting::AtInstruction;
             continue;
         }
         match machine.answer(&processor, &mut Printer) {
@@ -135,10 +166,7 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
                 advance(by);
             }
             Reply::Return(value) => processor.0[0] = value,
-            Reply::Hold => {
-                processor.0[0] = 0;
-                machine.woken();
-            }
+            Reply::Hold => waiting = Waiting::InCall,
             Reply::Enter(entry) => {
                 write!("elr_el2", open(entry.pc));
                 write!("spsr_el2", open(entry.status));
@@ -152,6 +180,17 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
             Reply::End(end) => return (end, exits),
         }
     }
+}
+
+/// Whether the guest waits for an interrupt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Waiting {
+    /// It runs.
+    No,
+    /// It executed `WFI`.
+    AtInstruction,
+    /// It made the power call.
+    InCall,
 }
 
 /// Moves the guest past an instruction that was done for it.
@@ -178,6 +217,26 @@ impl Processor {
     /// That register, unless it is the zero register.
     fn named(&mut self) -> Option<&mut u64> {
         self.0.get_mut(Self::number())
+    }
+}
+
+impl Interface for Processor {
+    fn progress(&self, interrupt: u32) -> Progress {
+        interrupts::progress(interrupt)
+    }
+
+    fn offer(&mut self, offer: Offer) {
+        if !interrupts::offer(offer) {
+            stop(format_args!("bench: no list register for {offer:?}"));
+        }
+    }
+
+    fn take_back(&mut self, interrupt: u32) {
+        interrupts::take_back(interrupt);
+    }
+
+    fn virtual_timer(&self) -> bool {
+        interrupts::virtual_timer()
     }
 }
 

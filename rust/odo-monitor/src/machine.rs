@@ -10,22 +10,39 @@ use odo_core_system_register::{classify, Answer, IdRegister};
 use odo_core_timer::Timer;
 use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
 
+use crate::interrupts::{Interface, Interrupts};
+
+/// Where the distributor of the guest's interrupt controller is.
+pub const DISTRIBUTOR_BASE: Ipa = Ipa::new(0x0800_0000);
+
+/// Where the guest finds its own half of the interrupt controller.  That half is hardware,
+/// so the kernel maps the registers of the processor's virtual interface here.
+pub const INTERFACE_BASE: Ipa = Ipa::new(0x0801_0000);
+
 /// Where the development console is, if the guest has one.
 pub const CONSOLE_BASE: Ipa = Ipa::new(0x0900_0000);
 
-/// The console's slot on the bus.
-const CONSOLE: u32 = 0;
+/// The size of the distributor.
+const DISTRIBUTOR_SIZE: u64 = 0x1000;
 
-/// The regions a guest's address space can have: its RAM and the console.
-const REGIONS: usize = 2;
+/// The slots of the console and the distributor on the bus.
+const CONSOLE: u32 = 0;
+const DISTRIBUTOR: u32 = 1;
+
+/// The regions a guest's address space can have: its RAM, the console and the distributor.
+const REGIONS: usize = 3;
+
+/// The interrupts of the virtual and the physical timer, which belong to the processor.
+const VIRTUAL_TIMER: u32 = 27;
+const PHYSICAL_TIMER: u32 = 30;
 
 /// The one processor.
-const FIRST: VcpuId = VcpuId::new(0);
+pub(crate) const FIRST: VcpuId = VcpuId::new(0);
 
 /// The processor that exited, as the kernel shows it.
 ///
 /// It does not run until the monitor has replied, so every value stays what it is.
-pub trait Exited {
+pub trait Exited: Interface {
     /// The exit's syndrome (`ESR_EL2`).
     fn syndrome(&self) -> Untrusted<u64>;
     /// For an abort, the guest physical address that was accessed.
@@ -99,6 +116,7 @@ pub struct Machine {
     map: MemoryMap<REGIONS>,
     processors: Processors,
     timer: Timer,
+    interrupts: Interrupts,
     unclaimed: Unclaimed,
 }
 
@@ -116,6 +134,7 @@ impl Machine {
         start: u64,
     ) -> Result<Self, OdoError> {
         let mut map = MemoryMap::new();
+        map.add(Use::Device(DISTRIBUTOR), DISTRIBUTOR_BASE, DISTRIBUTOR_SIZE)?;
         if console {
             map.add(Use::Device(CONSOLE), CONSOLE_BASE, odo_core_console::SIZE)?;
         }
@@ -124,12 +143,18 @@ impl Machine {
             map,
             processors: Processors::new(1)?,
             timer: Timer::new(start),
+            interrupts: Interrupts::new()?,
             unclaimed,
         })
     }
 
-    /// Answers an exit of the guest's processor.
+    /// Answers an exit of the guest's processor.  [`Machine::settle`] comes before the guest
+    /// goes on.
     pub fn answer(&mut self, from: &impl Exited, console: &mut impl Console) -> Reply {
+        // The guest may ask what became of its interrupts, or change what is to become of them.
+        if self.interrupts.observe(from).is_err() {
+            return Reply::End(End::Unexpected);
+        }
         // No VM is debugged from outside yet.
         let exit = exit(from.syndrome(), false);
         match exit.kind {
@@ -146,6 +171,38 @@ impl Machine {
         }
     }
 
+    /// Offers the processor the interrupts it is to have now.  The kernel calls this whenever
+    /// the guest is about to run or to wait.
+    ///
+    /// Gives in how many ticks the kernel is to call it again if nothing else happens
+    /// before, for the emulated timer; `None` if nothing will change by itself.
+    ///
+    /// # Errors
+    ///
+    /// None: the cores' theorems say that this processor and these interrupts exist.
+    pub fn settle(
+        &mut self,
+        count: u64,
+        interface: &mut impl Interface,
+    ) -> Result<Option<u64>, OdoError> {
+        self.interrupts.observe(interface)?;
+        let physical = self.timer.line(count);
+        for (interrupt, level) in [
+            (VIRTUAL_TIMER, interface.virtual_timer()),
+            (PHYSICAL_TIMER, physical),
+        ] {
+            self.interrupts
+                .distributor
+                .set_line(FIRST, interrupt, level)?;
+        }
+        self.interrupts.offer(interface)?;
+        Ok(if physical {
+            None
+        } else {
+            self.timer.delay(count)
+        })
+    }
+
     /// The processor has an interrupt to take after [`Reply::Hold`].
     pub fn woken(&mut self) {
         self.processors.woken(FIRST);
@@ -153,7 +210,7 @@ impl Machine {
 
     /// An access to an address that the guest's address space does not map.
     fn data_abort(
-        &self,
+        &mut self,
         abort: DataAbort,
         advance: u8,
         from: &impl Exited,
@@ -177,6 +234,23 @@ impl Machine {
                     Some(access.loaded(odo_core_console::read(place.offset())))
                 };
                 Reply::Resume { value, advance }
+            }
+            Ok(place) if place.used_for() == Use::Device(DISTRIBUTOR) => {
+                let offset = Untrusted::new(place.offset());
+                let distributor = &mut self.interrupts.distributor;
+                let value = if abort.write {
+                    distributor
+                        .write(FIRST, offset, access.width, from.operand())
+                        .map(|()| None)
+                } else {
+                    distributor
+                        .read(FIRST, offset, access.width)
+                        .map(|value| Some(access.loaded(value)))
+                };
+                match value {
+                    Ok(value) => Reply::Resume { value, advance },
+                    Err(_) => Reply::End(End::Unexpected),
+                }
             }
             Ok(_) | Err(_) => self.refuse(from),
         }
