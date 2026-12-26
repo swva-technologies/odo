@@ -369,7 +369,7 @@ Reopening one changes the rows that cite it.
   worked around. *Alternatives:* UEFI services in the monitor, which would put every
   guest's boot in the trusted code; kernels loaded by Odo alone, which an unmodified
   disk image does not offer. *Changes:* VM12.8, VM15.4, VM15.5, VM16.3, VM16.7,
-  VM16.11, VM16.14, VM16.15, VM21.1; the
+  VM16.11, VM16.14, VM16.15, VM16.16, VM21.1; the
   [guest firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) has the reasons.
 - **D25. A manager that restarts.** *Decided by the owner (2026-12-26):* it rebuilds its
   block trees and goes on, and the VMs keep running. It reads the untypeds it still
@@ -388,7 +388,7 @@ Reopening one changes the rows that cite it.
   must meet the GPL's terms as well.
 - **D27. A window for devices.** *Decided by the owner (2026-12-26):* a guest whose
   kernel has no support for restricted pools (Debian 13, Fedora 45) gets a window. Its
-  device tree says that virtio devices reach only 68 to 70 MiB at the bottom of RAM, the
+  device tree says that virtio devices reach only 36 MiB at the bottom of RAM (70 MiB until 0.1.43), the
   stock kernel copies through its own bounce buffer there, and the backend maps the
   window and nothing else. D10 stands: the pool stays the default, and all of RAM stays
   an opt-in. Linux may put a little ordinary memory into a window, which a pool
@@ -889,8 +889,9 @@ a gate with Linux as the guest.
 | VM16.11 | Clock: a time service over the firmware's real-time clock, and a real-time clock device for guests, a PL031 | VM15 | a guest's wall clock is correct at boot | M |
 | VM16.12 | Watchdog: an emulated generic watchdog per VM whose expiry is reported to the manager | VM15 | a guest that stops petting it is reported | M |
 | VM16.13 | Gate: a guest with four VCPUs, its root on virtio-blk, a console, entropy and a second VM on the switch | VM16.3, VM16.4, VM16.7, VM16.9 | **M4** | M |
-| VM16.14 | Guest firmware (D24): the pinned lean-boot image as a guest. First a device whose interrupt line stays up and one whose line drops early, because lean-boot never met level-triggered interrupts; then a small disk with one UEFI program | VM16.13 | the program prints on the virtio console and the guest powers itself off | M |
+| VM16.14 | Guest firmware (D24): the pinned lean-boot image as a guest. First a device whose interrupt line stays up and one whose line drops early, since QEMU's tests cover only a line that stays up; then a small disk with one UEFI program | VM16.13 | the program prints on the virtio console and the guest powers itself off | M |
 | VM16.15 | Gate: Debian 13, Ubuntu 24.04 and Fedora 45 from their unmodified disk images, Ubuntu with a pool and the others with a window (D27, [firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §4) | VM16.14 | each reaches a login prompt under Odo, and with memory short no page of ordinary memory is found in the window | M |
+| VM16.16 | A disk for the firmware's variables, for a guest whose manifest asks for it: at least 1 MiB with `FLUSH`, marked `reserved` in the device tree, with a restricted pool that no other device names, and its registers and pool each in 64 KiB frames of their own ([firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §3.7). It waits for lean-boot's final contract (its row 11.1) | VM16.15 | a variable set in Linux is there after a `SYSTEM_RESET` and after the VM was stopped and started; no other device's backend can reach the pool | M |
 
 ### VM17 — Passthrough and bus-mastering devices (`Odo`)
 

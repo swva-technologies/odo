@@ -5,7 +5,7 @@
 > the proofs.
 > **Decisions**: D24, and D27 for §4.
 > **Pin**: `firmware/lean-boot.json`, held by `scripts/check_guest_firmware.py`.
-> **Read at**: lean-boot `c4baabf` (0.9.0), Odo `1566c50` (0.1.39), seLe4n `7658450`, and Linux
+> **Read at**: lean-boot `7222794` (0.10.0), Odo `1566c50` (0.1.39), seLe4n `7658450`, and Linux
 > 6.12.117 as Debian packages it.
 
 [lean-boot](https://github.com/swva-technologies/lean-boot) is UEFI firmware for a guest.  It
@@ -49,7 +49,7 @@ machine it needs; G1 to G11 below are the numbers of that document's section 9.
 | G6. The clock's type | Open | A PL031: lean-boot drives it, and Debian, Ubuntu and Fedora all build its Linux driver | VM16.11 |
 | G7. Block and console features, queue limits, empty slots | Open.  `Odo.Spec.VirtioDevice` has the fields, and nothing says which bits are offered | Block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; every queue takes at least 64 entries; an empty slot has no node | VM16.3, VM16.7 |
 | G8. The pool's size | Open | A field of the manifest, 64 MiB unless it says otherwise; that is the size lean-boot tried with all three distributions.  The firmware alone needs 276 KiB with one disk | VM15.4 |
-| G9. A restart loses UEFI variables | Holds by design (VM18.5) | Accepted: each boot takes the disk's fallback path.  Keeping variables would be a device of its own, asked for later | none |
+| G9. A restart loses UEFI variables | Holds by design (VM18.5) | Accepted until lean-boot can keep them: each boot takes the disk's fallback path.  Then a disk of their own, §3.7 | VM16.16 |
 | G10. The state at entry | The placement is specified; the registers are not | §3.5 | VM12.8, VM18.3 |
 | G11. An access to an unclaimed address | Manifest policy (VM12.4) | None: the firmware makes no such access | none |
 
@@ -189,6 +189,21 @@ sets it is VM7's.
 The board's limit becomes 2^39: one constant in `Guest.Valid`, one in the core's check, and the
 vectors at the boundary.  Nothing reaches it on a Raspberry Pi 5, whose RAM is at most 16 GiB.
 
+### 3.7 A disk for the firmware's variables (G9)
+
+`BootOrder`, `BootNext` and the like are lost at a restart, because VM18.5 clears the guest's memory.  lean-boot plans to keep
+them on a small disk that only it uses (its step 11, not started).  Odo then provides, for a guest whose manifest asks for it:
+
+* a virtio block device of at least 1 MiB that offers `FLUSH`, whose node has `status = "reserved"`, so that the
+  operating system leaves it alone;
+* a restricted pool for it that no other device names.  A guest whose other devices have a window needs the pool too: the firmware's
+  runtime part drives this disk while the operating system runs, and by then the window is the operating system's;
+* the disk's registers and its pool each in 64 KiB frames that nothing else shares.
+
+It is an ordinary virtio disk to the monitor, with an extent of its own (VM16.6) and a second region for its backend.  Nothing in Odo reads
+what is on it.  It changes what a guest boots next, so a guest can change its own next boot with it, as it can through its own disk; T8 measures neither.
+lean-boot sends the final contract after its row 11.1 and before it builds row 11.3, and VM16.16 waits for it.
+
 ## 4. Two distributions cannot use the pool
 
 Linux uses a `restricted-dma-pool` only if it was built with `CONFIG_DMA_RESTRICTED_POOL`.  Read
@@ -220,22 +235,41 @@ virtio devices reach only a **window** at the bottom of RAM, and the kernel does
 The backend's region table holds the window and nothing else.  D10's rule stands as it is: a backend sees the
 part of a guest that the manifest gives it.  The data path stays out of the monitor (D11).
 
-**The device tree** needs five things.  Tests showed the need for the node's type, the reservation and the contiguous
-area; the need for the rest was read in Linux's source and in lean-boot's contract.
+**The device tree** needs four things.  Tests showed the need for the node's type, the reservation and the contiguous
+area; the need for the rest was read in Linux's source and in lean-boot's contract (its sections 3 and 5).
 
 | What | Why |
 |---|---|
-| A node of type `simple-bus` whose `dma-ranges` is the window.  Each virtio node names it by `interconnects`, with `interconnect-names = "dma-mem"` | A device takes its limit from its parent for DMA.  The virtio nodes have to stay children of the root, where lean-boot looks for them.  Without the type, Linux waits for a driver of the node that never comes |
+| A node of type `simple-bus`, a child of the root with a nonzero `phandle` and its own `#address-cells` and `#size-cells`, whose `dma-ranges` maps the window to the same addresses.  Each virtio node names it by the first entry of `interconnects`, with `interconnect-names = "dma-mem"` and no `memory-region` | A device takes its limit from its parent for DMA.  The virtio nodes have to stay children of the root, where lean-boot looks for them.  lean-boot stops if another name comes first, and prefers a pool if a node names both.  Without the type, Linux waits for a driver of the node that never comes |
 | `VIRTIO_F_ACCESS_PLATFORM`, offered and required (§3.1) | Without it Linux does not use its DMA interface at all |
-| The window in the tree's reservation block | lean-boot then gives none of it out, so the kernel, which its EFI stub places at random, cannot land there.  In a test without this it did.  The EFI stub drops the block before Linux starts, so Linux can use the window |
+| The window in the tree's reservation block, whole and in one entry | lean-boot then gives none of it out except to the devices themselves, so the kernel, which its EFI stub places at random, cannot land there.  In a test without this it did.  The EFI stub drops the block before Linux starts, so Linux can use the window.  lean-boot will not use a window for its devices that is split over several entries |
 | The default area for contiguous memory (`linux,cma-default`) outside the window | Linux would put 32 or 64 MiB of it into the window.  Debian then finds 4 MiB for its bounce buffer, fills it and stops |
-| A restricted pool at the window's start | lean-boot itself uses only this.  1 MiB is enough for it |
 
-**A kernel that supports pools gets the pool of §3.1, not this.**  Ubuntu hangs with a pool of 1 MiB, and with a pool
-of 64 MiB and a window it uses the pool and puts ordinary memory in the rest of the window.  So the manifest says for each
-guest which of the two it has (VM15.4).  If Debian or Fedora turns the option on in an update, that guest stops at its next boot until its
-manifest says pool.  A tree with both, 134 MiB in all, starts all three distributions, and is the answer for a guest whose
-kernel may change; for Ubuntu it exposes about 70 MiB of ordinary memory.
+**The firmware's own queues and buffers** lie in the window too, since lean-boot 0.10.0.  It needs 276 KiB there with
+one disk and 260 KiB more for each further disk, and gives a device up rather than use ordinary RAM.  Version 0.9.0 did not know
+windows and needed a restricted pool of 1 MiB at the window's start.  That pool is gone from this design, and with it a
+trap: a kernel that supports pools would have chosen it, and hung.
+
+**Ubuntu 24.04 gets the pool of §3.1, not this.**  Its kernel, 6.8, rounds the end of the window up to a power of two when it places
+its bounce buffer.  So the buffer lands outside, and the guest stops at its disk.  The kernels of Debian and Fedora do not round.
+So the manifest says for each guest which of the two it has (VM15.4).  A tree with both, a pool of 64 MiB in a window of 134 MiB,
+starts all three distributions; for Ubuntu it exposes about 70 MiB of ordinary memory.  If Debian or Fedora turns pools on in an update, nothing
+should change, since the tree of a guest with a window names no pool.
+
+**How large the window is.**  Linux asks for a bounce buffer of 64 MiB, and halves that until it fits.  The kernel's own
+queues and its pool for devices take another 2.3 MiB, and what is left over is ordinary memory.  So a good size lies just above a buffer's
+size, and a bad one just below: a window of 64 MiB gets a buffer of 32 MiB, and up to 25 MiB of programs' pages.
+
+| RAM | Window | Bounce buffer | Left over |
+|---|---|---|---|
+| 1 GiB | **36 MiB** | 32 MiB | 1.8 MiB |
+| 512 MiB | **35 MiB** | 32 MiB | 0.7 MiB |
+| 1 GiB | 69 MiB, for a guest with many busy devices | 64 MiB | 2.8 MiB |
+
+The buffer of 32 MiB is half as much for a backend to reach.  With one busy disk it was as fast as one of 64 MiB, and never
+more than 63 % full.  With three slow disks and 96 requests of 1 MiB at once it did fill.  Linux then holds requests back and
+tries them again: there was no error, and memory held up as before.  A network device was not tried with a full buffer; its driver may drop packets
+then.  The size is a field of the manifest.
 
 The loader puts lean-boot, and any kernel it loads itself, above the window.  A kernel that Odo loads without
 firmware gets no reservation, since it would honour it.
@@ -256,7 +290,7 @@ cover them.  `backendAccess_in_pool` is stated of the region that the manifest n
 
 | | What a backend reaches | Instructions added to a read of 4 KiB / 64 KiB / 1 MiB | Monitor on the data path | New proofs |
 |---|---|---|---|---|
-| **The window** | 68 to 70 MiB: buffers, queues, and a spare 1 to 3 MiB | 5,000 to 13,000 / 54,000 to 83,000 / 0.7 to 0.8 million, measured, in the guest | no | the tree's |
+| **The window** | 36 MiB: buffers, queues, and a spare 1.8 MiB | 5,000 to 13,000 / 54,000 to 83,000 / 0.7 to 0.8 million, measured, in the guest | no | the tree's |
 | All of RAM (D10's opt-in) | everything | 0 | no | none |
 | Pages mapped for each request | the pages of the buffers in flight, and what else is on them | 86,000 / 730,000 / 11 million, estimated from measured calls, in the kernel; waking the monitor comes on top | yes, twice a request | a core that reads and checks the queue, and a second queue of the monitor's own |
 | Copying in the monitor | the pool | about the window's copy, and waking the monitor; estimated | yes, twice a request | the same, and the copy |
@@ -273,24 +307,30 @@ RAM, against D20.
 ### 4.3 How this was measured
 
 On 2026-12-26, on an emulated Cortex-A76 with 1 GiB of RAM, two processors, two disks, a console and entropy,
-with lean-boot at the pinned commit and the unmodified disk images that its `scripts/distributions.py` names.  QEMU 8.2.2 was
+with lean-boot 0.10.0 and the unmodified disk images that its `scripts/distributions.py` names.  QEMU 8.2.2 was
 changed so that its virtio devices **fail** on any address outside the window, instead of reaching all of RAM.  Not one
 address was outside.  Nothing of this ran under Odo or on hardware.
 
 | Guest | Window or pool | Ordinary memory found in it, with memory short |
 |---|---|---|
-| Debian 13, 1 GiB | window, 70 MiB | none |
-| Debian 13, 512 MiB | window, 68 MiB | none |
-| Debian 13, 512 MiB | window, 70 MiB | 1.3 MiB |
-| Debian 13 and Fedora 45, 1 GiB | window, 80 MiB | 8.4 MiB each |
-| Fedora 45, 1 GiB | window, 70 MiB | none |
+| Debian 13 and Fedora 45, 1 GiB | window, 36 MiB | none |
+| Debian 13, 512 MiB | window, 35 MiB | none |
+| Debian 13, 512 MiB | window, 36 MiB | 132 KiB |
+| Debian 13 and Fedora 45, 1 GiB | window, 64 MiB | 25 MiB each |
+| Debian 13, 512 MiB | window, 67 MiB | none |
+| Debian 13 and Fedora 45, 1 GiB | window, 69 MiB | none |
+| Debian 13 and Fedora 45, 1 GiB | window, 70 MiB | 28 KiB each |
 | Ubuntu 24.04, 1 GiB | restricted pool, 64 MiB | none is possible |
-| Debian 13 and Fedora 45, 1 GiB | a pool of 64 MiB and a window, 134 MiB together | 0.2 to 0.3 MiB |
-| Ubuntu 24.04, 1 GiB | the same | about 60 MiB, and 12 MiB free |
+| Ubuntu 24.04, 1 GiB | window, 70 MiB | it stops at its disk |
 
-All of them started and did their work.  In the rows that say none, the window held the pool, the bounce buffer of 64 MiB, 2.3 MiB of the
-kernel's own, which is about what its queues and its pool for devices take, and free pages.
+All but the last started and did their work, with interrupts by level and no restricted pool beside the window.  Three rows more were measured with
+lean-boot 0.9.0 and a pool of 1 MiB in the window: at 80 MiB, 8.4 MiB of ordinary memory for Debian and Fedora; with a pool of 64 MiB in a window of 134 MiB,
+0.2 to 0.3 MiB for both, and about 60 MiB for Ubuntu.
 
+The heavy runs, at 36 and 69 MiB, had 64 or 96 programs' threads at once on one disk or three, 8 GiB read and written in each, half of it with memory
+short.  In two of them, at 35 and 36 MiB, each disk was held to 40 MB a second.
+With 512 MiB of RAM the first of those was stopped by Linux for want of memory, since the test itself took all of it; with 100 MiB
+left free it finished.
 
 Each run read about 400 MiB and wrote 128 MiB, half of it with nearly all free memory taken by a program.  Then
 `/proc/kpageflags` said what each page of the window was.  Debian also ran with a network
@@ -299,7 +339,7 @@ stops at its first device, which is the failure this section began with.  One ru
 while three machines and a build shared the host; the same run alone passed.
 
 * **Instructions in the guest** are the processor's own count, for Debian, with the window and without, over 2,000 reads of 4 KiB, 1,000 of
-  64 KiB and 128 of 1 MiB.  The two ends of a range are from an idle guest and one short of memory.  They include whatever else
+  64 KiB and 128 of 1 MiB.  They were taken with a window of 70 MiB and lean-boot 0.9.0.  The two ends of a range are from an idle guest and one short of memory.  They include whatever else
   the guest did meanwhile.
 * **Instructions in the kernel** are the time of one `vspace-map` and one `vspace-unmap` in seLe4n's own exerciser image at
   `d152718` on QEMU's `virt`, whose clock there counts instructions: 1,210 and 1,484 ticks of 16.  They are maps of a program's own
@@ -312,8 +352,8 @@ while three machines and a build shared the host; the same run alone passed.
 Nothing here can run yet: at the pinned commit seLe4n has no virtual processors (X1), and Odo has no
 monitor (VM12).  The order, once it can:
 
-1. **Interrupts by level** (VM16.14).  Odo's virtio lines are level-triggered, and QEMU's own are edges, so
-   lean-boot never ran with them.  Odo's distributor is what gives a guest its levels, so the emulated board
+1. **Interrupts by level** (VM16.14).  Odo's virtio lines are level-triggered.  Since 0.10.0 lean-boot's own
+   tests start all three distributions with such lines on QEMU, where a line stays up until it is acknowledged.  Odo's distributor is what gives a guest its levels, so the emulated board
    can test this: a line that stays up is delivered again, and one that drops before it is
    acknowledged is taken back (`lowered_is_withdrawn`).
 2. **A small disk** (VM16.14): firmware, console and one UEFI program.
