@@ -1,0 +1,98 @@
+# The desktop: one screen, one keyboard, several VMs
+
+The design behind decisions D28 and D29.  The rows are in the
+[workstream plan](ODO_VMM_WORKSTREAM_PLAN.md): VM16.17 to VM16.25 and VM17.8 to VM17.10.
+Nothing here is built.
+
+## 1. What the user gets
+
+Several VMs show their windows on one screen.  Odo draws each window's frame, in the color and with the
+name that the manifest gives its VM.  A bar that is always visible names the VM that hears the keyboard.
+Keys and mouse movements go to that VM and to no other.  One key chord belongs to Odo: no VM
+hears it, and it always leads back to Odo's own choice of window.
+
+A guest uses the drivers that Linux has: `virtio-gpu` without 3D, and `virtio-input`.
+
+## 2. The parts
+
+| Part | Holds | Trusted for |
+|---|---|---|
+| Display driver | the memory of one frame, after asking the firmware for it once | showing what the screen service gives it |
+| Screen service | each VM's pictures, copied; the window list | keeping VMs' pictures apart, and drawing frames and bar truthfully.  It sees every window |
+| Input service | the seat's events; the focus | giving each event to one VM.  It sees every key |
+| USB driver | the USB controllers' registers and its own buffers | see §4 |
+
+The screen service and the input service are separate programs.  The first sees no keys, and the second
+sees no pictures; the input service tells the screen service only where the pointer and the focus
+are.  Neither can read a VM's memory outside the pool or window of that one device (D10, D27).
+
+**What is proved** (the cores of VM16.19 to VM16.21):
+
+* each pixel of the screen has one owner, and no guest's picture reaches a frame, the bar or another window;
+* copying a guest's picture stays inside the pool and inside that VM's slots, in bounded work;
+* an event reaches the VM in focus alone, and the chord reaches none;
+* a VM that loses the focus sees every key it held go up, so a held key cannot leak into the next VM.
+
+**What is not.**  A guest may draw a false frame inside its own window; the bar is what to believe.
+What a user types into the wrong window is lost to that window.  The Raspberry Pi's
+firmware draws the frame on the wire and is trusted, as it is for booting.
+
+**Side channels.**  A drawing command is answered when the picture is in the VM's own slot, not when it is on
+the screen, so its answer does not depend on which windows cover it.  Time on a shared core
+stays a channel (D14).
+
+## 3. The manifest
+
+It gains one screen and one seat.  A VM's row may ask for a window, with a name, a color, a largest size and
+its number of picture slots, and may ask to hear input.  The validator refuses two VMs with the same name
+and color, more slots than the screen service's memory holds, and a window whose VM has no declared flow to
+the screen service.
+
+A picture of 1920 by 1080 takes 7.9 MiB, so slots are the largest memory cost of a window.
+The pool has to hold a picture while it is copied, or the parts of it that changed.  How Linux's driver
+behaves with its pictures in a pool or a window is not measured, and VM16.20 begins with that.
+
+## 4. Who drives USB and Ethernet
+
+*Decided by the owner on 2026-12-26 (D29): native drivers for both, the first line of the table.*
+
+RP1, the board's I/O chip, holds two USB controllers and the Ethernet controller behind **one** PCIe
+function.  They reach memory through the same inbound window of the same root complex, so D12's window
+cannot keep one of them from the memory of another.  A guest that is given the Ethernet controller could
+use it to read the buffers the keyboard's reports land in.
+
+| Choice | Effect on typing | Cost |
+|---|---|---|
+| **Native drivers for both** (chosen) | No guest holds a device on RP1.  Each driver's addresses come from a proved core.  A driver whose Rust code is taken over could still misuse its device | a USB driver and an Ethernet driver |
+| One Linux driver VM for both | Whoever takes over that VM reads the typing and can fake it | the least code; possible only if VM4.9 confirms the window |
+| Native USB driver, network on a card | The card sits behind the external connector's own root complex, with its own window, and can go to a driver VM if VM4.9 confirms that window too | a USB driver, a card, and the built-in Ethernet stays unused |
+
+The validator refuses a manifest that gives a guest any device behind the PCIe
+function that carries the seat's keyboard (VM17.1).
+
+**A USB device is an adversary.**  It may lie in every descriptor and report, and it may claim to be a
+keyboard.  Parsing is a core's work.  A keyboard that is plugged in while the machine runs is
+used only after the user accepts it with a device that is already accepted; the first one at start is taken
+as it is.
+
+**Memory.**  The device tree files for the Raspberry Pi 5, in Linux and in Raspberry Pi's own kernel
+(read on 2026-12-26), do not say `dma-coherent` on any node.  So these devices are taken not to snoop the
+processor's caches.  A driver then needs uncached memory, or must clean and invalidate the cache around each
+transfer.  seLe4n allows neither today (need X18).  This holds for the SD card driver (VM16.5) as well.
+
+## 5. The display
+
+The firmware allocates a frame when asked through its mailbox and shows whatever the frame's memory holds.  That
+needs no driver for the display hardware.  According to the bare-metal library Circle, a program on this
+board cannot choose the resolution, so Odo takes the one the firmware gives.
+
+The graphics processor is given to nobody.  Its IOMMU, as the proposed Linux driver describes it, translates one
+4 GiB range at a high address and passes every other address through to memory, and it does not
+tell the devices behind it apart.  So it does not confine a guest.  Guests therefore draw in software.
+
+## 6. Order
+
+The specifications and cores (VM16.17 to VM16.21) need no kernel and can be written now.  The services wait for
+the runtime on seLe4n and for guests.  Until the USB driver exists, input comes from a script in
+development builds.  USB under emulation waits for rpi5_machine's model of RP1 (X4), and the
+emulated screen for its framebuffer (X19).

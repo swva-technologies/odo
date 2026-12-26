@@ -15,10 +15,11 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D27 (§4), **all decided by the owner**: D1–D17 on
+> **Decisions**: D1–D29 (§4), **all decided by the owner**: D1–D17 on
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
 > D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot),
-> D25 (a manager's restart), D26 (the MIT license) and D27 (a window for devices) on 2026-12-26.
+> D25 (a manager's restart), D26 (the MIT license), D27 (a window for devices), D28 (a
+> desktop) and D29 (native USB and Ethernet drivers on a desktop machine) on 2026-12-26.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -87,6 +88,7 @@ Items marked *(stretch)* are planned rows but do not gate the first release.
 | Time | Virtual timer run directly; physical timer emulated; per-VM counter offset; stolen-time reporting *(stretch)* | VM8, VM13 |
 | Devices | virtio-mmio (modern): console, block, network, entropy, socket (`vsock`) | VM15, VM16 |
 | Devices | Real-time clock and watchdog | VM16 |
+| Desktop | One screen shared by several VMs, each in windows whose frame Odo draws; keyboard and mouse input that reaches only the VM in focus; stock Linux drivers (`virtio-gpu` without 3D, `virtio-input`) in the guest (D28) | VM16, VM17 |
 | Devices | Passthrough of a platform device (its registers and interrupts) to one guest, with DMA confined (D12) | VM17 |
 | Lifecycle | Create, start, pause, resume, reset, shut down, destroy with revocation and scrubbing; restart policy on a crash | VM18 |
 | Integrity | Guest images measured against the manifest before they run; the manifest covered by the board's signed boot | VM11, VM18 |
@@ -98,6 +100,9 @@ Deliberately absent, with the reason:
 - **Nested virtualisation.** The Cortex-A76 has no `FEAT_NV`.
 - **Memory overcommit, swapping, live migration.** Each trades the isolation
   or timing guarantees this project exists for. Snapshots are not planned.
+- **3D graphics, video decoding, sound, touch and a clipboard shared between
+  VMs.** The first two need the graphics processor, and its IOMMU lets any address outside one
+  fixed range through to memory. A shared clipboard is a channel between VMs and needs a decision of its own.
 - **Emulated legacy hardware** (IDE, e1000, VGA). Every emulated device is
   attack surface in the monitor. Guests get virtio or a real device.
 - **Guests other than AArch64 at EL1.** AArch32 guests are refused
@@ -399,6 +404,21 @@ Reopening one changes the rows that cite it.
   kernel. *Changes:* VM15.4, VM16.15; the
   [guest firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §4 has the measurements.
 
+- **D28. A desktop.** *Decided by the owner (2026-12-26):* the first release shows several VMs on one
+  screen and shares one keyboard and mouse among them. Every part is a component of its own: a
+  display driver, a **screen service** that draws the windows, an **input service** that decides
+  who hears a key. Guests use their stock drivers. The
+  [desktop plan](ODO_DESKTOP_PLAN.md) has the design, and what is trusted. *Alternatives:* a desktop after the first
+  release; devices isolated and no screen. *Changes:*
+  VM16.17 to VM16.25, VM17.8 to VM17.11, VM20.1, VM21.1, X18, X19.
+- **D29. USB and Ethernet on a machine with a desktop.** *Decided by the owner (2026-12-26):* the board's
+  own USB and Ethernet share one PCIe function, and so one window onto memory. A guest that held either could
+  reach the other's buffers, the user's typing among them. So on a machine with a desktop no guest holds
+  any device behind that function, whatever VM4.9 finds: native drivers run them, and a proved core
+  computes each address they give a device. D12 stands for every other machine and for a card on the
+  external connector. *Alternatives:* one Linux driver VM for both, which could read and fake the typing;
+  a native USB driver with the network on a card. *Changes:* VM17.1, VM17.6 to VM17.10; the desktop plan's §4.
+
 ## 5. Architecture
 
 ### 5.1 Subjects and what each is trusted for
@@ -575,9 +595,10 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   row, the shell that uses its core on a running guest, stays in its phase, and
   the row closes there. This takes
   the time VM11.4 to VM11.8 and VM11.11 spend waiting for seLe4n (X9, X13,
-  X14).
+  X14). The specifications and cores of VM16.17 to VM16.21 (the desktop) may
+  be written ahead in the same way, in their order.
 - **Within VM16**, the device groups (console, entropy, block, network,
-  socket, clock and watchdog) may run in parallel once VM15 is closed. Rows
+  socket, clock and watchdog, desktop) may run in parallel once VM15 is closed. Rows
   inside a group are sequential.
 - **VM4.9** is a hardware experiment. It may run at any time before VM17
   and does not hold up VM5.
@@ -592,6 +613,7 @@ The milestones:
 | **M2** First guest instruction | VM8 | a guest's `HVC` and a trapped access reach a user-level handler and return, under QEMU, allocation-free |
 | **M3** Linux to a shell, one VCPU | VM13 | Raspberry Pi OS kernel boots to an initramfs shell on the development console |
 | **M4** A useful guest | VM16 | four VCPUs, root file system on virtio-blk, two VMs exchanging packets |
+| **MD** A desktop | VM17 | two VMs in windows on one screen, with a USB keyboard and mouse |
 | **M5** Isolation proved | VM20 | T1–T8 closed; the claim index has no open row |
 | **M6** On the board | VM21 | the full gate set passes on a Raspberry Pi 5 |
 
@@ -602,7 +624,7 @@ The milestones:
 | X1 | A slot in seLe4n's queue for the kernel phases, and their registration in seLe4n's `docs/REGISTERED_DEBT.md` and `WORKSTREAM_CONTEXT.md` under these row IDs | VM5 | not registered; seLe4n's queue after WS-SX is WS-KI, WS-PK, WS-CK, WS-CV's closure, WS-CB, WS-FZ, with WS-SM and WS-BP in flight |
 | X2 | A seLe4n root task that starts separately built user programs | VM10.4, VM10.8, VM10.9 | absent (F6); owned by seLe4n's SM10 |
 | X3 | seLe4n's SMP closure, for guests on more than one core | VM14 | in flight (WS-SM) |
-| X4 | rpi5_machine's RP1 model (its M5) | VM17.5–VM17.8 under emulation | not done (F9) |
+| X4 | rpi5_machine's RP1 model (its M5), USB included | VM17.5–VM17.11 under emulation | not done (F9) |
 | X5 | A Raspberry Pi 5 with a serial console, for the rows marked *track H* | VM4.7, VM4.9, VM21 | owner's |
 | X6 | seLe4n's Rust Lean runtime as a crate a user program can link | VM2.3 | met by `sele4n-lean-runtime` (its v0.37.195), which is GPL-3.0-or-later |
 | X7 | Cada's proved block tree, slot pool and region heap (D19) | MM1.3, then VM10, VM11, VM15 | delivered; the memory plan's §6 lists each part |
@@ -615,6 +637,8 @@ The milestones:
 | X15 | Lean-gz's proved gzip decoder (D23) | VM12.8 | delivered |
 | X16 | A way for a program to clean its own pages to the point of coherency: `DC CVAC` allowed in user programs (`SCTLR_EL1.UCI`), or seL4's `ARMPageClean_Data`. A guest starts with its MMU off and reads past the cache, so without it a guest may run bytes other than those that were loaded and hashed. And a frame the kernel cleared stays cleaned to memory before a guest gets it, when clearing moves out of the carve (seLe4n's VZ3.20) | VM12.8's shell, VM12.12, VM18.4 | absent; the calls are planned in seLe4n as SX77.1, and a carve cleans what it clears today |
 | X17 | A call by which the holder of an untyped learns where its memory starts, how large it is and whether anything was carved from it, and which tells an empty slot from a full one. It changes nothing and tells the holder only of what it holds. seL4 says the first two only once, in its boot information | MM6.5 | absent; seLe4n plans `GetAddress` for pages alone (SX77.1) |
+| X18 | A way for a native driver to share RAM with a device that does not snoop the caches: uncached RAM under a right of its own, or X16's cleaning with an invalidate beside it. No device tree file for the Raspberry Pi 5, in Linux or in Raspberry Pi's kernel, says `dma-coherent` | VM16.5, VM17.4, VM17.7, VM17.8 | seLe4n registers uncached RAM as a workstream of its own, after WS-CB and after its v1.0.0 |
+| X19 | rpi5_machine's model of the framebuffer that the firmware allocates (its WS8.1) | VM16.22, VM16.25 | planned there as a stretch row |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -894,19 +918,31 @@ a gate with Linux as the guest.
 | VM16.14 | Guest firmware (D24): the pinned lean-boot image as a guest. First a device whose interrupt line stays up and one whose line drops early, since QEMU's tests cover only a line that stays up; then a small disk with one UEFI program | VM16.13 | the program prints on the virtio console and the guest powers itself off | M |
 | VM16.15 | Gate: Debian 13, Ubuntu 24.04 and Fedora 45 from their unmodified disk images, Ubuntu with a pool and the others with a window (D27, [firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §4) | VM16.14 | each reaches a login prompt under Odo, and with memory short no page of ordinary memory is found in the window | M |
 | VM16.16 | A disk for the firmware's variables, for a guest whose manifest asks for it: at least 1 MiB with `FLUSH`, marked `reserved` in the device tree, with a restricted pool that no other device names, and its registers and pool each in 64 KiB frames of their own ([firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §3.7). It waits for lean-boot's final contract (its row 11.1) | VM16.15 | a variable set in Linux is there after a `SYSTEM_RESET` and after the VM was stopped and started; no other device's backend can reach the pool | M |
+| VM16.17 | Desktop: specifications of the `virtio-gpu` commands without 3D, and of `virtio-input`'s configuration and events | VM15 | parsing is total; every command and event has one meaning or a named refusal | M |
+| VM16.18 | Desktop: the manifest's screen and seat. Which VMs have a window, each one's name, color and largest size, and which VMs may hear input ([desktop plan](ODO_DESKTOP_PLAN.md) §3) | VM16.17 | each new conjunct of `wellFormed` has a named refusal and a negative manifest; no two VMs share a color and name | M |
+| VM16.19 | Desktop: the window core. Where each window is, which is in front, and who draws each pixel | VM16.18 | `pixel_has_one_owner`; `frame_is_ours`: no guest's picture reaches a frame, the bar or another VM's window; bounded by the manifest's number of windows | L |
+| VM16.20 | Desktop: the display device core. A guest's pictures, copied from its pool into slots that are its own | VM16.17 | `copy_in_bounds`; the work of one command is bounded by the slot's size; one VM's use of slots is no limit on another's | L |
+| VM16.21 | Desktop: the focus core. Which VM hears an event, and the reserved key chord that no VM hears | VM16.18 | `event_reaches_focus_only`, `chord_reaches_nobody`; `focus_change_releases`: a VM that loses the focus sees every held key go up | M |
+| VM16.22 | Desktop: the display driver. It asks the firmware once for a frame and holds the frame's memory, and nothing else of the display hardware. It starts by measuring which memory type the kernel gives that memory and what a full redraw costs | VM16.19, X19 | a test picture is on the emulated screen | M |
+| VM16.23 | Desktop: the screen service, and the display device's backend | VM16.20, VM16.22 | a stock Linux draws in its window; a test guest that draws outside its picture changes nothing | L |
+| VM16.24 | Desktop: the input service, the input devices' backend, and in development builds a source of scripted events | VM16.21 | a stock Linux hears scripted keys | M |
+| VM16.25 | Gate: two Linux VMs, each in its window, with a desktop drawn in software | VM16.23, VM16.24 | screen dumps match on `raspi5b`; keys sent to one VM leave no trace in the other | M |
 
 ### VM17 — Passthrough and bus-mastering devices (`Odo`)
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM17.1 | Manifest and validator: a device's registers and interrupts given to one guest; the D12 rule in `wellFormed`, in the branch VM4.9 decided | VM4.9, VM16 | a manifest giving a bus-mastering device to a guest outside the rule is refused | M |
+| VM17.1 | Manifest and validator: a device's registers and interrupts given to one guest; the D12 rule in `wellFormed`, in the branch VM4.9 decided. A guest is refused every device behind the PCIe function that carries the seat's keyboard (D29) | VM4.9, VM16 | a manifest giving a bus-mastering device to a guest outside the rule is refused | M |
 | VM17.2 | The monitor maps device frames into the guest space and binds each interrupt hardware-linked (VM9.7); the device's node is copied into the guest's tree from the manifest | VM17.1 | a guest drives a device that does not master the bus (a UART or an I2C controller) with no exit per interrupt completion | M |
 | VM17.3 | Boundary contract: a named DMA contract of the platform (which devices can write which physical ranges), a hypothesis of T6 and never an axiom | VM17.1 | T6's statement names it; the claim index says what would falsify it | M |
 | VM17.4 | Native drivers of mastering devices: each computes the addresses it hands its device in a core, as VM16.5 does | VM17.3 | the same theorem shape for each such driver | M |
 | VM17.5 | The root complex guard *(only if VM4.9 confirmed confinement)*: a guest's writes to the root complex's window registers are trapped and filtered by a core that accepts only the manifest's window | VM17.3, X4 | `inboundWindow_fixed`: no guest write changes the window | L |
-| VM17.6 | The driver domain *(same condition)*: a Linux guest whose RAM is exactly the window owns PCIe2 and RP1, with the message-signalled interrupts routed to it | VM17.5 | the driver domain brings up RP1's Ethernet; a deliberate out-of-window transfer does not land | L |
-| VM17.7 | The network uplink: the switch's uplink port served by the driver domain over a declared channel, or, in the other branch of D12, by a native RP1 Ethernet driver under VM17.4 | VM17.4 or VM17.6 | a guest reaches the wire | L |
-| VM17.8 | USB and the 40-pin header through the same branch *(stretch)* | VM17.7 | registered as debt if deferred | L |
+| VM17.6 | The driver domain *(same condition, and only on a machine without a desktop, D29)*: a Linux guest whose RAM is exactly the window owns PCIe2 and RP1, with the message-signalled interrupts routed to it | VM17.5 | the driver domain brings up RP1's Ethernet; a deliberate out-of-window transfer does not land | L |
+| VM17.7 | The network uplink: the switch's uplink port served by the driver domain over a declared channel, or, in the other branch of D12 and on a machine with a desktop (D29), by a native RP1 Ethernet driver under VM17.4 | VM17.4 or VM17.6 | a guest reaches the wire | L |
+| VM17.8 | USB: a native driver for RP1's USB controllers under VM17.4, for the devices a desktop needs. The addresses it writes for a controller come from a core | VM17.4, X4, X18 | the theorem of VM17.4; a device that is unplugged, or lies about its descriptors, costs only itself | L |
+| VM17.9 | USB: hubs, and keyboards and mice in the fixed report format of the USB standard's boot protocol, read by a core | VM17.8 | parsing is total; a report gives at most a fixed number of events | M |
+| VM17.10 | Gate: VM16.25's two VMs with a USB keyboard and mouse, and a hostile USB device from an in-tree generator | VM16.25, VM17.9 | **MD** | M |
+| VM17.11 | Other USB devices and the 40-pin header through D12's branch *(stretch)* | VM17.10 | registered as debt if deferred | L |
 
 ### VM18 — Lifecycle (`Odo`)
 
@@ -944,7 +980,7 @@ the measurement that justifies it.
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM20.1 | The backend assumptions T6 needs, each stated as a specification the backend's core is already proved against | VM19 | no assumption of T6 is unproved except the named hardware contracts | M |
+| VM20.1 | The backend assumptions T6 needs, each stated as a specification the backend's core is already proved against. The screen and input services are backends here: what one VM sees of another through them is the focus it is given and time, and nothing drawn or typed | VM19 | no assumption of T6 is unproved except the named hardware contracts | M |
 | VM20.2 | T6, whole (D21): `subjectIsolation` extended to guest steps, virtual interrupts and shared backends, over VMs created and destroyed at run time (MM6.2) and a shared backend's per-client pools (MM4.4), in one theorem from an accepted manifest to seLe4n's transitions | VM11.11, VM20.1, MM4.4, MM6.3, X9 | `vmIsolation`, no `sorry`, no `axiom`; VM11.11's audit covers it, and the only hypotheses on its list are the manifest's acceptance and the hardware contracts | L |
 | VM20.3 | T7: temporal isolation, from `refill_window_bound` and the manifest's admissibility | VM20.1 | `vcpuReceivesBudget` | M |
 | VM20.4 | Adversarial campaign: the in-tree generators of VM2.5 and VM15.8 extended to every core and to a whole monitor driven by a hostile guest model, run nightly | VM20.1 | each core has run a stated number of cases with the specification as oracle | L |
@@ -958,7 +994,7 @@ the measurement that justifies it.
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM21.1 | Bring-up on a Raspberry Pi 5 (*track H*): the kernel at EL2, then one guest on the debug UART, then cache maintenance, which no emulator models: the loader's cleaning (VM12.8) and lean-boot's own, with a small disk | VM20 | a guest boots on the board; lean-boot starts from cold and after a restart | M |
+| VM21.1 | Bring-up on a Raspberry Pi 5 (*track H*): the kernel at EL2, then one guest on the debug UART, then the screen, the keyboard and the mouse, then cache maintenance, which no emulator models: the loader's cleaning (VM12.8) and lean-boot's own, with a small disk | VM20 | a guest boots on the board; lean-boot starts from cold and after a restart | M |
 | VM21.2 | The board test procedure, scripted, in the manner of seLe4n's hardware testing guide | VM21.1 | one command runs the gate set over the serial console | M |
 | VM21.3 | The full gate set on the board; both silicon revisions where available | VM21.2 | **M6**; differences from emulation are fixed or recorded in rpi5_machine | L |
 | VM21.4 | Board performance, with the processor's own counters, against VM19's budgets | VM21.3 | the numbers are recorded; a miss reopens the VM19 row that owns the budget | M |
@@ -977,6 +1013,8 @@ the measurement that justifies it.
 | The emulator differs from the board | gates pass and the board fails | VM4 tests the emulator against the architecture first; VM21 runs every gate on the board |
 | RP1 emulation arrives late (X4) | no emulated uplink or RP1 passthrough | **M4** does not need it; the rows that do are marked and may be registered as debt |
 | Composing T6 over shared backends proves harder than its parts | **M5** slips | T5 and T6's native form are closed early (VM11), backends are specified from VM15, and VM20.1 collects the assumptions before the composition starts |
+| The desktop makes the first release later | everything that waits for the release waits longer | the rows from VM16.17 are a group beside the others, and **M4** and **M5**'s earlier rows do not need it; the cores of VM16.17 to VM16.21 need no kernel and may be written early (§6) |
+| The display or USB needs memory that does not snoop the caches (X18) | the drivers cannot be written on seLe4n as it is | asked of seLe4n now; the scripted input of VM16.24 keeps the desktop's own rows moving |
 | Zero dependencies means writing ELF, device-tree, virtio and SHA-256 code in tree | more code to own | each is restricted to what Odo uses and is a proved core; this is the cost D17 chooses knowingly |
 
 ## 10. How a row is worked
@@ -1005,8 +1043,8 @@ These apply to every row, in whichever repository it lands.
 |------|--------|------|
 | `rpi5_machine` | VM4 | 9 |
 | `seLe4n` | VM5–VM9 | 57 |
-| `Odo` | VM1–VM3, VM10–VM21 | 137 |
-| **Total** | 21 | 203 |
+| `Odo` | VM1–VM3, VM10–VM21 | 150 |
+| **Total** | 21 | 216 |
 
 Kernel rows inside Odo-homed phases (VM19.2–VM19.4) land in seLe4n and are
 counted with their phase. The memory plan's rows are its own. The counts are those of this revision; a split

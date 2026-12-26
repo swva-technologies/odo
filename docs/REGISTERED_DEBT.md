@@ -19,7 +19,7 @@ The plan's §7, with where each one stands.
 | X1. A slot in seLe4n's queue for the kernel phases | seLe4n | Registered there as WS-VZ (`docs/planning/HYPERVISOR_SUPPORT_PLAN.md`), last in the queue; no row has landed | seLe4n | VM5 |
 | X2. A root task that starts separately built programs | seLe4n | Absent; seLe4n's SM10 owns it | seLe4n | VM10.4, VM10.8, VM10.9 |
 | X3. SMP closure, for guests on more than one core | seLe4n | In flight (WS-SM) | seLe4n | VM14 |
-| X4. The RP1 model | rpi5_machine | Not done (its M5) | rpi5_machine | VM17.5 to VM17.8 under emulation |
+| X4. The RP1 model | rpi5_machine | Not done (its M5) | rpi5_machine | VM17.5 to VM17.11 under emulation |
 | X5. A Raspberry Pi 5 with a serial console | hardware | To be provided | Adam Hall | VM4.7, VM4.9, VM21 |
 | X6. seLe4n's Rust Lean runtime as a crate a user program links | seLe4n | Met at the pinned commit: the crate `sele4n-lean-runtime` (VZ1.1, its v0.37.195).  Odo does not link it, and it is GPL-3.0-or-later | seLe4n | the first core whose compiled code calls the runtime; a core on machine words needs none of it (VM2.3) |
 | X7. The proved block tree, slot pool and region heap | Cada, formerly Topomalloc | Delivered, and pinned at `baa7240` (v0.15.1): the memory plan's Y1 to Y4 and Y7 to Y11, which is all it asks of Cada.  Y8 is `mostDivided_eq`: the core's `most_divided` is the specification's `Config.maxNodes`.  Y10 is the pool's name in the core, and Y11 the sizes as `const` functions.  Y9 is `from_blocks`, a tree built again from its leaves | Cada | MM1.3; Y8 for MM6.3; Y9 for MM6.5; Y10 for MM4.4; Y11 for MM3.3 and MM5.2 |
@@ -33,6 +33,8 @@ The plan's §7, with where each one stands.
 | X15. The proved gzip decoder | Lean-gz | Delivered, and pinned at `e53c639` (v0.7.0) | Lean-gz | VM12.8 |
 | X16. Cleaning memory to the point of coherency from a program | seLe4n | Absent: `SCTLR_EL1.UCI` is clear, so `DC CVAC` traps in a user program, and the page calls are planned there as SX77.1.  A guest's first reads go past the cache | seLe4n WS-SX | VM12.8's shell, VM12.12, VM18.4 |
 | X17. Reading an untyped's base, size and use | seLe4n | Absent, and not planned there: no call answers a question about an untyped.  A manager that restarts needs it to rebuild its block trees from the kernel's state | seLe4n | the memory plan's MM6.5 |
+| X18. Memory shared with a device that does not snoop the caches | seLe4n | Absent: RAM is mapped cacheable or not at all, and a program cannot clean or invalidate the cache.  Registered there as "Uncached RAM for non-coherent DMA", after its v1.0.0 | seLe4n | VM16.5, VM17.4, VM17.7, VM17.8 |
+| X19. A model of the firmware's framebuffer | rpi5_machine | Not done (its WS8.1, a stretch row) | rpi5_machine | VM16.22, VM16.25 |
 
 ## Debt register
 

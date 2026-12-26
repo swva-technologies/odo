@@ -3,6 +3,18 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.1 — A desktop in the first release, planned (WS-VM, D28 and D29, documents only)
+
+- Decision D28: several VMs share one screen, keyboard and mouse.  The new
+  [desktop plan](docs/planning/ODO_DESKTOP_PLAN.md) has the parts, what is proved about them, and what is trusted.
+- New rows VM16.17 to VM16.25 (specifications, window, display and focus cores, the services, a gate) and
+  VM17.8 to VM17.10 (USB, keyboards and mice, a gate).  The stretch row for other USB devices and the 40-pin header is now
+  VM17.11.  The plan's count of rows was one short and is corrected.
+- Decision D29: on a machine with a desktop, native drivers run the board's own USB and Ethernet.  The two share one
+  window onto memory, so a guest that held either could read the user's typing.
+- New needs: X18, memory that a driver can share with a device that does not snoop the caches, which the SD card
+  driver needs too; X19, a framebuffer in rpi5_machine.
+
 ## v0.2.0 — lean-boot 0.10.0, and a smaller window (WS-VM)
 
 - lean-boot is pinned at `7222794` (0.10.0).  It reads the window from the device tree and keeps its own queues
