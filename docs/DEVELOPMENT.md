@@ -21,10 +21,10 @@ into `.lake/packages/`.
 
 | Script | Tiers | Contents |
 |---|---|---|
-| `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, file names, shellcheck, rustfmt |
+| `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, guest firmware pin, file names, shellcheck, rustfmt |
 | `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
 | `test_tier2_tests.sh` | 2 | `cargo test`, the runtime's memory code in Miri, `test_gates.py` |
-| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded |
 | `test_fast.sh` | 0–1 | |
 | `test_smoke.sh` | 0–2 | minimum before a PR |
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
@@ -63,7 +63,9 @@ too, for the gates' own tests.  Tier 2 also installs, with `rustup`, the nightly
 toolchain that `scripts/check_undefined_behavior.sh` pins, which has Miri.  Tier 3
 downloads, the first time, the device tree validator and Linux's bindings, at the
 versions `scripts/check_device_tree.py` pins; it needs Python 3.12 or later with
-`venv`, a C compiler and Git.
+`venv`, a C compiler and Git.  Its last step builds the pinned guest firmware, which
+takes some ten minutes the first time; the image is kept in `rust/target/guest-firmware`
+and used again while it has the pinned hash.
 
 ## 4. Writing a component
 
@@ -106,6 +108,9 @@ the statement in Odo.
 
 Lean-gz's decoder follows the same steps: `lake update LeanGz`, `LEAN_GZ_COMMIT` in that
 script, and Lean-gz's `lean/LeanGz/Promises.lean`.
+
+The guest firmware's pin is a file, `firmware/lean-boot.json`; the
+[guest firmware plan](planning/ODO_GUEST_FIRMWARE_PLAN.md) §6 says how to move it.
 
 ## 6. Versioning
 

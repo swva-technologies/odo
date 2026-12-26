@@ -1,0 +1,236 @@
+# Guest firmware: booting Odo's guests with lean-boot
+
+> **Part of**: WS-VM ([`ODO_VMM_WORKSTREAM_PLAN.md`](ODO_VMM_WORKSTREAM_PLAN.md)), whose rows
+> carry the work.  This document says why, and what each fix does to the specifications and
+> the proofs.
+> **Decision**: D24.
+> **Pin**: `firmware/lean-boot.json`, held by `scripts/check_guest_firmware.py`.
+> **Read at**: lean-boot `c4baabf` (0.9.0), Odo `1566c50` (0.1.39), seLe4n `7658450`, and Linux
+> 6.12.117 as Debian packages it.
+
+[lean-boot](https://github.com/swva-technologies/lean-boot) is UEFI firmware for a guest.  It
+lets an unmodified disk image of a distribution boot: the firmware finds the boot loader on the
+disk, and that starts the distribution's own kernel.  Its `docs/PLATFORM_CONTRACT.md` says what
+machine it needs; G1 to G11 below are the numbers of that document's section 9.
+
+## 1. The rules
+
+1. **The firmware is guest code.**  It runs at EL1 in the guest and is replaced by whoever
+   configures the guest.  The monitor has no UEFI service, and there is no call between the two but
+   what any guest has: PSCI and the devices in the device tree.
+2. **No theorem rests on it.**  T6 speaks of whatever code a guest runs.  Nothing lean-boot proves
+   or promises is a premise of an Odo theorem.
+3. **Its code is never linked.**  lean-boot is MIT and Odo is GPL-3.0-or-later.  Odo loads
+   a file.  The dependency gate refuses its crates and its Lean library.
+4. **A fault in it is reported to lean-boot,** with what the debug console printed, and is not worked
+   around in Odo.
+
+## 2. What fits already
+
+* **Loading.**  The image has the header of an arm64 `Image`.  Odo's own loader takes it, against
+  the pinned hash, into a guest of 8 MiB with a device tree of 2 MiB:
+  `scripts/check_guest_firmware.py build` checks this in Tier 3.
+* **Measurement.**  The manifest names the image by its hash, as it names a kernel (T8).  What the
+  firmware then reads from the disk is not measured: with lean-boot, T8 covers the firmware and
+  the device tree, and not the guest's kernel.
+* **Power calls, the virtual timer, the distributor's registers** up to `0xcff`: specified as
+  the contract needs them.
+
+## 3. The gaps
+
+"Open" was checked in the code at the commit above.
+
+| Gap | State | Fix | Row |
+|---|---|---|---|
+| G1. No device offers `VIRTIO_F_ACCESS_PLATFORM` | Open | §3.1 | VM15.4 |
+| G2. A queue outside the pool is accepted | Open | §3.1 | VM15.4 |
+| G3. Memory attributes and cleaning | Open; the mappings are planned in seLe4n, the cleaning is not possible today | §3.2 | VM12.8, VM15.4, X16 |
+| G4. Status reads 0 before the backend let go | Open | §3.3 | VM15.5 |
+| G5. `/chosen/stdout-path` | Open | §3.4 | VM16.3 |
+| G6. The clock's type | Open | A PL031: lean-boot drives it, and Debian, Ubuntu and Fedora all build its Linux driver | VM16.11 |
+| G7. Block and console features, queue limits, empty slots | Open.  `Odo.Spec.VirtioDevice` has the fields, and nothing says which bits are offered | Block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; every queue takes at least 64 entries; an empty slot has no node | VM16.3, VM16.7 |
+| G8. The pool's size | Open | A field of the manifest, 64 MiB unless it says otherwise; that is the size lean-boot tried with all three distributions.  The firmware alone needs 276 KiB with one disk | VM15.4 |
+| G9. A restart loses UEFI variables | Holds by design (VM18.5) | Accepted: each boot takes the disk's fallback path.  Keeping variables would be a device of its own, asked for later | none |
+| G10. The state at entry | The placement is specified; the registers are not | §3.5 | VM12.8, VM18.3 |
+| G11. An access to an unclaimed address | Manifest policy (VM12.4) | None: the firmware makes no such access | none |
+
+Two things that the contract does not list were found on the way: §3.6, and Debian's and Fedora's
+kernels, §4.
+
+### 3.1 The pool is offered, required and checked (G1, G2)
+
+**The fault.**  Linux sends a virtio device's queues and buffers through its DMA interface, and so
+through the restricted pool, only if the device offers `VIRTIO_F_ACCESS_PLATFORM`, bit 33
+(`virtio_has_dma_quirk`, `vring_use_dma_api`).  Without it, it hands out addresses anywhere in
+RAM.  Under D10 the backend sees the pool alone, so it refuses each request, while the monitor has
+already told the guest that its queue is ready.
+
+**The fix.**  A device is one of two kinds, and the kind gives both what it offers and which
+memory its queues may lie in:
+
+| Kind | Bit 33 | A queue must lie in |
+|---|---|---|
+| confined, the default | offered and required | the pool |
+| of an exposed machine (D10's opt-in) | not offered | the guest's RAM |
+
+A driver that does not take bit 33 from a confined device sees `FEATURES_OK` read back as 0.
+A queue outside the pool sees `QueueReady` read back as 0.  Both refusals are visible, and both are
+what the standard tells a driver to check.
+
+**Specification.**  `Queue.valid`, `write` and the rest take a `Map` already and ask only whether
+an area is RAM in it.  So they stay as they are, and what changes is the map they are given: a
+new `Device.reach` is a map whose one entry is the pool, or the guest's map.  New definitions:
+`Device.confined`, which sets bit 33 in `offered` and `required`, and `reach`.
+
+**Proofs.**  `transport_eq_spec` and `enabled_is_valid` hold for every ordered table, so they apply
+to the pool's table unchanged.  Two corollaries are new: past the agreement of features a confined
+device's driver has taken bit 33 (from `WellFormed.features`), and each area of an enabled
+queue lies in the pool (from `enabled_is_valid` and `resolveRam_in_bounds`).  VM15.4's
+`backendAccess_in_pool` uses the second.
+
+**Code.**  The core does not change, nor does its instruction budget.  The Rust face takes a type
+of its own for the map, so that a monitor cannot pass the guest's map for a confined device.
+
+**The device tree.**  `/reserved-memory` with one `restricted-dma-pool` node, and
+`memory-region` on each virtio node.  The nodes join `Odo.Spec.Board` with the devices, so
+`Guest.Valid` gains that the pool is whole pages inside RAM and apart from the kernel, the
+initial file system and the tree.  `words_eq` and `read_words` are proved again for the longer
+tree, and `KernelImage.place` keeps out of the pool because it is given the region below it.
+
+### 3.2 One view of memory (G3)
+
+Three separate things have to agree.
+
+* **How a backend maps the pool.**  seLe4n already maps RAM as normal write-back memory and nothing
+  else, for native programs (`frameMappingAdmissible`) and, in its plan, for guests (VZ3.5).  VM6.1's
+  descriptor must also say *inner shareable*, so that all cores see one memory.  The spec of
+  VM15.4 states both as what the pool rests on.
+* **How the guest maps it.**  On arm64 Linux maps a device's queues uncached unless its node has
+  `dma-coherent`.  A backend that uses the cache would then not see them.  Every virtio node has
+  the property.  In the tree's specification it is one property with no value; the proofs of §3.1's
+  tree cover it.
+* **What the guest reads before its MMU is on.**  Those reads go past the cache.  The loader writes
+  through it, so the guest could run bytes that are not the ones that were hashed.  Before the
+  first instruction the loader has to clean the kernel's whole extent (`Header.extent`, not only
+  the file) and the device tree to the point of coherency.
+
+**The cleaning cannot be written today.**  seLe4n leaves `SCTLR_EL1.UCI` clear, so `DC CVAC` in a
+user program traps, and the calls that would clean a page for it (`ARMPageClean_Data` and
+`ARMVSpaceClean_Data`) are absent, planned there as SX77.1.  This is a new outside need, **X16**.
+It also asks that the kernel go on cleaning a frame it has cleared before a guest gets it, when
+the clearing moves out of the carve (seLe4n's VZ3.20): a guest whose MMU is off would otherwise read
+what the frame's last owner left in memory.
+
+**Specification and proofs.**  `Odo.Spec.KernelLoad` gains the list of ranges to clean, with a
+theorem that they cover the kernel's extent and the tree.  T8's statement gains a third obligation
+beside its two: the cleaning comes after the last write and before the start.  That a clean makes
+memory hold what the cache held is the architecture's, a named hardware contract.
+
+### 3.3 A reset is finished when the backend has let go (G4)
+
+**The fault.**  `writeStatus` shows 0 at once and tells the backend by `Effect.reset`.  A guest may
+reuse the queue's memory as soon as it sees 0, and the backend may still write there.  The harm
+stays inside that guest's pool.
+
+**The contract offers two answers, and only one works.**  Reading a nonzero status until the
+backend is done fails with Linux: its virtio-mmio driver writes 0 and goes on without reading the
+register back (`vm_reset` in `virtio_mmio.c`).  It would reuse the memory at once, and its next
+status write would be lost.  So the monitor **holds the guest's write** until the backend has
+answered that it let go.  Only the processor that wrote waits: its handler thread keeps the reply, and the
+VM's server goes on serving the others (D9).
+
+**A backend that does not answer** must not hold a guest for ever.  After a time limit the write is
+answered, and status reads `DEVICE_NEEDS_RESET`, not 0, until the backend lets go.  lean-boot
+waits for 0 and gives the device up.  Linux may reuse the memory, which costs it nothing that a
+faulty backend could not do to the pool at any time.
+
+**The same fault in one queue.**  A driver may also turn off a single queue by writing 0 to
+`QueueReady`.  `setReady` shows 0 at once there too, and gives no effect at all, so the backend never
+hears of it.  Linux and lean-boot reset the device first and do not meet this.  It gets the same
+answer: an effect `release queue`, and the write held until the backend has let go.
+
+**Specification.**  `Phase` stays.  `State` gains `releasing : Bool`: set by a reset if any queue was
+enabled, cleared by a new device event `released`.  While it is set, `status` has bit 6, and no
+write but a reset has an effect.  A reset of a device with no queue enabled finishes at once.
+
+**Proofs.**  `WellFormed` gains that no queue is enabled while `releasing`; `reset_wellFormed`,
+`writeStatus_wellFormed` and `write_wellFormed` gain the case.  `writeStatus_in_order` stands.  A new
+theorem is the point of it: if status reads 0, the backend holds no queue.  The core keeps the flag in a
+free bit of its status word, so `status`, `read` and `signal` change, and the lemmas of
+`transport_eq_spec` about those three are proved again; the vectors gain the event.
+
+### 3.4 What `stdout-path` names (G5)
+
+It names the virtio console's node, on every board that has one.  It is the truth, EBBR asks
+for the property, and it does no harm: Linux matches it only against drivers that register a
+console for their own node (`of_console_check`), which `hvc0` does not.  A kernel's messages on
+`hvc0` therefore need `console=hvc0` on the command line, which with lean-boot is the
+distribution's boot loader's to give.  VM12.10's development UART takes the property over where a manifest
+turns it on.  In the specification `chosen` gains one property, and the tree's proofs are run again.
+
+VM12.10's UART has the type `arm,pl011`, because lean-boot prints its debug console there.
+
+### 3.5 The state at entry (G10)
+
+A new specification of a virtual processor's first state, which VM18.3's reset state then
+extends: EL1h with all interrupts masked, the MMU and both caches off, the entry point, the
+tree's address in `x0`, and 0 in `x1` to `x3` and every other register, so that nothing of the
+monitor's shows.  Secondary processors start through `CPU_ON` with its context in `x0`
+(`Odo.Spec.Power`) and the same rest.  It is a record of constants with no core.  The kernel call that
+sets it is VM7's.
+
+### 3.6 A guest's addresses have 39 bits
+
+`Odo.Spec.Board` lets RAM end at 2^40.  D6 gives a guest 39 bits, and lean-boot maps no more.
+The board's limit becomes 2^39: one constant in `Guest.Valid`, one in the core's check, and the
+vectors at the boundary.  Nothing reaches it on a Raspberry Pi 5, whose RAM is at most 16 GiB.
+
+## 4. Two distributions cannot use the pool
+
+Linux uses a `restricted-dma-pool` only if it was built with `CONFIG_DMA_RESTRICTED_POOL`.  Read
+from the distributions' own arm64 kernel packages on 2026-12-26:
+
+| Kernel | `CONFIG_DMA_RESTRICTED_POOL` |
+|---|---|
+| Ubuntu 24.04, `6.8.0-163-generic` | set |
+| Debian 13, `6.12.117+deb13-arm64` | not set |
+| Fedora 45, `7.2.11-300.fc45` | not set |
+
+Debian and Fedora leave the pool alone and use all of RAM.  QEMU could not show this, because its
+devices reach all of RAM too; lean-boot's contract says so in its section 8.  With §3.1 their
+drivers are refused at the first queue, instead of failing at every request.  lean-boot itself does use
+the pool, so each would start its firmware and its boot loader, and stop in Linux.
+
+What to do is the owner's choice, and it is open:
+
+1. **Mark those guests as exposed** (D10's opt-in).  Their backends may then read and write all of
+   that guest's memory, and no other guest's.  VM19.8 moves ahead of VM16.15.  No new design, and
+   T6 is unchanged, because the manifest records the wider trust.  *Recommended.*
+2. **Copy in the monitor.**  The monitor sees all of its guest's RAM and could carry each request
+   between it and the pool.  The guest stays confined and unmodified.  It gives up D11's
+   path without the monitor for these guests, and needs a new core with its proofs.
+3. **Ask for a kernel with the option.**  Nothing changes in Odo.  The two distributions boot only
+   with a rebuilt kernel, until they turn the option on.
+
+## 5. Starting it
+
+Nothing here can run yet: at the pinned commit seLe4n has no virtual processors (X1), and Odo has no
+monitor (VM12).  The order, once it can:
+
+1. **Interrupts by level** (VM16.14).  Odo's virtio lines are level-triggered, and QEMU's own are edges, so
+   lean-boot never ran with them.  Odo's distributor is what gives a guest its levels, so the emulated board
+   can test this: a line that stays up is delivered again, and one that drops before it is
+   acknowledged is taken back (`lowered_is_withdrawn`).
+2. **A small disk** (VM16.14): firmware, console and one UEFI program.
+3. **The three distributions** (VM16.15), as they were released, pinned by lean-boot's
+   `scripts/distributions.py`: Ubuntu 24.04 with the pool, Debian 13 and Fedora 45 by the choice of §4.
+4. **Cache maintenance** (VM21.1, on the board).  QEMU models no caches, so no emulator can test it.
+   On the board it comes first, before the small disk and the distributions, together with the cleaning of §3.2.
+
+A guest for a distribution gets 512 MiB and the pool on top.  Those sizes need 2 MiB frames (D20, X8).
+
+## 6. Moving the pin
+
+Change `commit` and `sha256` in `firmware/lean-boot.json` together, and `LEAN_BOOT_COMMIT` and
+`LEAN_BOOT_IMAGE` in `scripts/test_gates.py`.  Then run `scripts/check_guest_firmware.py build`.
+Read what changed in lean-boot's `docs/PLATFORM_CONTRACT.md` before.

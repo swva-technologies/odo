@@ -15,9 +15,9 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D23 (§4), **all decided by the owner**: D1–D17 on
+> **Decisions**: D1–D24 (§4), **all decided by the owner**: D1–D17 on
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
-> D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25.
+> D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot) on 2026-12-26.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -360,6 +360,17 @@ Reopening one changes the rows that cite it.
   and leaves the rest of it unchanged. *Alternatives:* a decoder written in Odo,
   which would prove the same thing twice; plain `Image` files only. *Changes:* the
   dependency gate, VM12.8, VM18.4.
+- **D24. lean-boot.** *Decided by the owner (2026-12-26):* a guest boots a
+  distribution's own disk image through lean-boot, a first-party UEFI firmware
+  that runs inside the guest. It is guest code: the monitor has no UEFI service and
+  no private call for it, and no theorem of Odo's rests on it. Odo loads its image as
+  it loads a kernel, pinned by commit and SHA-256, and links none of its code
+  (lean-boot is MIT, Odo GPL-3.0-or-later). A fault in it is reported and not
+  worked around. *Alternatives:* UEFI services in the monitor, which would put every
+  guest's boot in the trusted code; kernels loaded by Odo alone, which an unmodified
+  disk image does not offer. *Changes:* VM12.8, VM15.4, VM15.5, VM16.3, VM16.7,
+  VM16.11, VM16.14, VM16.15, VM21.1; the
+  [guest firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) has the reasons.
 
 ## 5. Architecture
 
@@ -573,6 +584,7 @@ The milestones:
 | X13 | A call that sets a thread's registers: its entry point, its stack and its first argument (seL4's `TCB_WriteRegisters`). Without it the initialiser can build a program's address space and never start it | VM11.4, VM11.7 | absent; planned in seLe4n as SX74.1 |
 | X14 | Labels for a manifest's domains. seLe4n takes an object's label from the untyped it was made from, by ranges of object ids fixed when the kernel starts, and those ranges are compiled in for two domains. The manifest's domains must reach that configuration, and the initialiser needs an untyped in each domain's range | VM11.4, VM11.5 | ranges have landed (SX53.1), for the two built-in domains; no way to configure them from a manifest |
 | X15 | Lean-gz's proved gzip decoder (D23) | VM12.8 | delivered |
+| X16 | A way for a program to clean its own pages to the point of coherency: `DC CVAC` allowed in user programs (`SCTLR_EL1.UCI`), or seL4's `ARMPageClean_Data`. A guest starts with its MMU off and reads past the cache, so without it a guest may run bytes other than those that were loaded and hashed. And a frame the kernel cleared stays cleaned to memory before a guest gets it, when clearing moves out of the carve (seLe4n's VZ3.20) | VM12.8's shell, VM12.12, VM18.4 | absent; the calls are planned in seLe4n as SX77.1, and a carve cleans what it clears today |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -785,9 +797,9 @@ From here the tracks have joined: this phase needs VM3, VM9 and VM11.
 | VM12.5 | Exception injection: the guest-visible state of a synchronous exception delivered to the guest's EL1, as a core | VM12.4 | the state matches the architecture's exception-entry rules, by theorem over a specification of them (`vector_eq_spec`, `status_eq_spec`, `syndrome_eq_spec`) | M |
 | VM12.6 | System register emulation (VM3.7) | VM12.4 | `classify_eq_spec`, `view_eq_spec`; a guest reads the identification values the specification lists | M |
 | VM12.7 | PSCI and SMCCC for one VCPU: version, features, system off and reset | VM3.6, VM12.4 | a guest's `SYSTEM_OFF` stops the VM cleanly | M |
-| VM12.8 | The guest image loader: the arm64 `Image` header as a core; placement of kernel, initramfs and device tree; the kernel's file hashed, unpacked with Lean-gz's decoder if it is a gzip member (D23), and put in guest RAM (`odo-kernel-loader`) | VM12.2, VM11.9, X15 | placements are in guest RAM, aligned and disjoint, by theorem (`place_good`, `layout_eq_spec`). An accepted file has the manifest's hash, RAM holds the kernel it unpacks to and the layout is right for that kernel (`right_bytes`); only the region and the work area change (`confined`); RAM around an accepted kernel is as it was (`frame`); the work is bounded (`bounded`) | M |
+| VM12.8 | The guest image loader: the arm64 `Image` header as a core; placement of kernel, initramfs and device tree; the kernel's file hashed, unpacked with Lean-gz's decoder if it is a gzip member (D23), and put in guest RAM (`odo-kernel-loader`). The shell cleans the kernel's extent and the device tree to the point of coherency and gives the first processor its first state ([firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §3.2, §3.5) | VM12.2, VM11.9, X15, X16 | placements are in guest RAM, aligned and disjoint, by theorem (`place_good`, `layout_eq_spec`). An accepted file has the manifest's hash, RAM holds the kernel it unpacks to and the layout is right for that kernel (`right_bytes`); only the region and the work area change (`confined`); RAM around an accepted kernel is as it was (`frame`); the work is bounded (`bounded`) | M |
 | VM12.9 | The device tree builder: a core that emits the guest's tree from its manifest row | VM12.8 | the output is structurally well formed by theorem, and passes rpi5_machine's schema check in CI (`read_words`, `words_eq`; `scripts/check_device_tree.py`) | L |
-| VM12.10 | A development console: transmit-only emulation of one UART data register, enabled per VM in the manifest and absent from release manifests | VM12.4 | a bare-metal guest prints through it | S |
+| VM12.10 | A development console: transmit-only emulation of one UART data register, of the type `arm,pl011` that lean-boot prints to, enabled per VM in the manifest and absent from release manifests | VM12.4 | a bare-metal guest prints through it | S |
 | VM12.11 | Counters: exits by kind, per VCPU, readable by the manager; the measurement harness (instruction counts under rpi5_machine) | VM12.4 | a baseline is recorded for the conformance guests | M |
 | VM12.12 | Gate: rpi5_machine's bare-metal tests that need no interrupt controller run as guests | VM12.10 | the tests pass under Odo on `raspi5b` and `virt` | M |
 
@@ -821,8 +833,8 @@ From here the tracks have joined: this phase needs VM3, VM9 and VM11.
 | VM15.1 | The virtio-mmio transport core (VM3.8), in the monitor | VM14 | `transport_eq_spec` | M |
 | VM15.2 | The split virtqueue core (VM3.9): each field of guest memory is read once, into a value the core then validates | VM3.9 | `walk_eq_spec` and `walk_bounded` under adversarial memory (T3, T4) | L |
 | VM15.3 | Event suppression (`EVENT_IDX`) | VM15.2 | notifications are sent exactly when the specification requires | M |
-| VM15.4 | The restricted pool (D10): the manifest's pool region, the device tree's marking, and a region table for the backend that holds the pool alone | VM15.2 | `backendAccess_in_pool`: a backend's every guest access lies in the pool | M |
-| VM15.5 | The control channel: the monitor passes negotiated features and queue addresses to the backend, which validates them against its own region table | VM15.4 | a monitor that lies about a queue address cannot make the backend read outside the pool | M |
+| VM15.4 | The restricted pool (D10): the manifest's pool region, the device tree's marking, and a region table for the backend that holds the pool alone. A device with a pool offers and requires `VIRTIO_F_ACCESS_PLATFORM`, its queues are checked against the pool, and its node says `dma-coherent` ([firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §3.1, §3.2) | VM15.2 | `backendAccess_in_pool`: a backend's every guest access lies in the pool; a queue outside it reads back as not ready | M |
+| VM15.5 | The control channel: the monitor passes negotiated features and queue addresses to the backend, which validates them against its own region table, and answers a reset once it has let go of every queue. The guest's write is held until then, for a limited time ([firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §3.3) | VM15.4 | a monitor that lies about a queue address cannot make the backend read outside the pool; where status reads 0, the backend holds no queue | M |
 | VM15.6 | Notifications without the monitor (D11): when a queue is enabled the monitor registers its notify address as a doorbell bound to the backend's notification, and mints the device's interrupt line capability to the backend; the transport's interrupt status is a word in the control region the backend sets and the guest's read observes | VM15.5 | a buffer round trip runs with zero monitor exits, counted by VM12.11's harness; a backend cannot raise another device's interrupt | M |
 | VM15.7 | The backend skeleton: event loop, queue set, a device interface each device core implements | VM15.6 | a test device that echoes buffers | M |
 | VM15.8 | Adversarial tests: generators that mutate ring memory between the core's reads, against the specification | VM15.2 | a deliberately double-fetching walker is caught | M |
@@ -838,17 +850,19 @@ a gate with Linux as the guest.
 |-----|------|-------|-----------|------|
 | VM16.1 | Console: the board's debug UART driver | VM15 | characters in and out under interrupt | M |
 | VM16.2 | Console: the multiplexer, one stream per VM and one for diagnostics, with input routed only to the selected VM | VM16.1 | no VM receives another's input, by the multiplexer core's theorem | M |
-| VM16.3 | Console: virtio-console | VM16.2 | Linux logs in on it | M |
+| VM16.3 | Console: virtio-console, named by `/chosen/stdout-path` | VM16.2 | Linux logs in on it | M |
 | VM16.4 | Entropy: the SoC generator's driver and virtio-rng, rate-limited per VM | VM15 | a guest's entropy pool is seeded at boot; one VM cannot starve another | M |
 | VM16.5 | Block: the SD host driver, with the addresses it hands the controller computed by a core | VM15 | `transferAddresses_in_driverRegion`: every address written to the controller lies in the driver's own region | L |
 | VM16.6 | Block: the disk service. Each client VM is given extents by the manifest | VM16.5 | `clientSector_in_extent`: no request reaches outside its client's extents | M |
-| VM16.7 | Block: virtio-blk (read, write, flush, capacity; discard as *stretch*) | VM16.6 | Linux mounts its root file system | M |
+| VM16.7 | Block: virtio-blk (read, write, flush, capacity, block size and request limits; at least 64 entries a queue; discard as *stretch*) | VM16.6 | Linux mounts its root file system | M |
 | VM16.8 | Network: the virtual switch core. A bounded address table, ports and the flows the manifest permits between them | VM15 | `forward_respects_flows`; table growth is bounded | L |
 | VM16.9 | Network: virtio-net without offloads | VM16.8 | two VMs exchange packets | M |
 | VM16.10 | Socket: virtio-vsock between VMs and to native services, limited to the manifest's flows | VM15 | a connection the manifest does not permit is refused | L |
-| VM16.11 | Clock: a time service over the firmware's real-time clock, and a real-time clock device for guests | VM15 | a guest's wall clock is correct at boot | M |
+| VM16.11 | Clock: a time service over the firmware's real-time clock, and a real-time clock device for guests, a PL031 | VM15 | a guest's wall clock is correct at boot | M |
 | VM16.12 | Watchdog: an emulated generic watchdog per VM whose expiry is reported to the manager | VM15 | a guest that stops petting it is reported | M |
 | VM16.13 | Gate: a guest with four VCPUs, its root on virtio-blk, a console, entropy and a second VM on the switch | VM16.3, VM16.4, VM16.7, VM16.9 | **M4** | M |
+| VM16.14 | Guest firmware (D24): the pinned lean-boot image as a guest. First a device whose interrupt line stays up and one whose line drops early, because lean-boot never met level-triggered interrupts; then a small disk with one UEFI program | VM16.13 | the program prints on the virtio console and the guest powers itself off | M |
+| VM16.15 | Gate: Debian 13, Ubuntu 24.04 and Fedora 45 from their unmodified disk images, by the [firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §4 | VM16.14 | each reaches a login prompt under Odo | M |
 
 ### VM17 — Passthrough and bus-mastering devices (`Odo`)
 
@@ -913,7 +927,7 @@ the measurement that justifies it.
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM21.1 | Bring-up on a Raspberry Pi 5 (*track H*): the kernel at EL2, then one guest on the debug UART | VM20 | a guest boots on the board | M |
+| VM21.1 | Bring-up on a Raspberry Pi 5 (*track H*): the kernel at EL2, then one guest on the debug UART, then cache maintenance, which no emulator models: the loader's cleaning (VM12.8) and lean-boot's own, with a small disk | VM20 | a guest boots on the board; lean-boot starts from cold and after a restart | M |
 | VM21.2 | The board test procedure, scripted, in the manner of seLe4n's hardware testing guide | VM21.1 | one command runs the gate set over the serial console | M |
 | VM21.3 | The full gate set on the board; both silicon revisions where available | VM21.2 | **M6**; differences from emulation are fixed or recorded in rpi5_machine | L |
 | VM21.4 | Board performance, with the processor's own counters, against VM19's budgets | VM21.3 | the numbers are recorded; a miss reopens the VM19 row that owns the budget | M |
@@ -960,8 +974,8 @@ These apply to every row, in whichever repository it lands.
 |------|--------|------|
 | `rpi5_machine` | VM4 | 9 |
 | `seLe4n` | VM5–VM9 | 57 |
-| `Odo` | VM1–VM3, VM10–VM21 | 135 |
-| **Total** | 21 | 201 |
+| `Odo` | VM1–VM3, VM10–VM21 | 137 |
+| **Total** | 21 | 203 |
 
 Kernel rows inside Odo-homed phases (VM19.2–VM19.4) land in seLe4n and are
 counted with their phase. The memory plan's rows are its own. The counts are those of this revision; a split

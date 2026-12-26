@@ -26,6 +26,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 VERSION = ["python3", "scripts/version_sync.py", "check"]
 DEPENDENCIES = ["python3", "scripts/check_dependency_policy.py"]
 SAVED_METADATA = [*DEPENDENCIES, "--metadata", "saved-metadata.json"]
+FIRMWARE = ["python3", "scripts/check_guest_firmware.py"]
+FIRMWARE_PIN = "firmware/lean-boot.json"
 NAMES = ["python3", "scripts/check_identifier_naming.py"]
 BUILD = ["lake", "build"]
 AUDIT = ["lake", "build", "OdoAudit"]
@@ -149,6 +151,11 @@ def extra_package(packages):
 
 CADA = "https://github.com/swva-technologies/cada"
 CADA_COMMIT = "5e2963147738e1ddf80be6a32d60bcbaa8d787b7"
+LEAN_BOOT = "https://github.com/swva-technologies/lean-boot"
+LEAN_BOOT_COMMIT = "c4baabf53568e8042e1b462431ed94adf3294f66"
+LEAN_BOOT_IMAGE = "20bb858b9fe6662c5252829018e73ed637d872199b00748453355ec0554a9180"
+# A commit of lean-boot's own before that one, which states another image.
+LEAN_BOOT_EARLIER = "80a3c3a6a6f2ec4dcac49cb22233234836afa508"
 LEAN_GZ = "https://github.com/swva-technologies/lean-gz"
 LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 
@@ -321,6 +328,24 @@ CASES = [
      lake_package("LeanGz", url="https://example.invalid/lean-gz"), "'LeanGz': third-party"),
     ("hygiene", "the Lean library LeanGz brought in by another package", DEPENDENCIES,
      lake_package("LeanGz", inherited=True), "'LeanGz': brought in by another package"),
+    ("hygiene", "firmware from an earlier commit under the pinned hash", FIRMWARE,
+     edit(FIRMWARE_PIN, LEAN_BOOT_COMMIT, LEAN_BOOT_EARLIER),
+     f"guest firmware: {LEAN_BOOT_EARLIER} states another image"),
+    ("hygiene", "firmware with a hash its commit does not state", FIRMWARE,
+     edit(FIRMWARE_PIN, LEAN_BOOT_IMAGE, "0" * 64),
+     f"guest firmware: {LEAN_BOOT_COMMIT} states another image"),
+    ("hygiene", "firmware from a branch", FIRMWARE,
+     edit(FIRMWARE_PIN, LEAN_BOOT_COMMIT, "main"), "guest firmware: lean-boot.json: wrong commit"),
+    ("hygiene", "firmware from another repository", FIRMWARE,
+     edit(FIRMWARE_PIN, LEAN_BOOT, "https://example.invalid/lean-boot"),
+     "guest firmware: lean-boot.json: wrong repository"),
+    ("hygiene", "the firmware's code linked into Odo", SAVED_METADATA,
+     saved_crates(("lean-boot-queue", f"git+{LEAN_BOOT}?rev={LEAN_BOOT_COMMIT}#{LEAN_BOOT_COMMIT}")),
+     "lean-boot-queue: third-party dependency"),
+    ("hygiene", "the firmware's Lean library in Odo's proofs", DEPENDENCIES,
+     lake_manifest(lambda packages: packages.append(
+         {**packages[0], "name": "LeanBoot", "url": LEAN_BOOT})),
+     "'LeanBoot': third-party"),
     ("hygiene", "a plan code in a file name", [*NAMES, "paths"],
      create("scripts/vm3_helper.sh", ""), "scripts/vm3_helper.sh"),
     ("hygiene", "a memory plan code in a file name", [*NAMES, "paths"],

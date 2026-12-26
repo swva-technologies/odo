@@ -141,7 +141,7 @@ jobs:
   target:
     name: Target build (Tier 3, aarch64-unknown-none-softfloat)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -178,6 +178,13 @@ jobs:
 
       - name: Set up toolchains and git hooks
         run: ./scripts/setup_env.sh
+
+      # Tier 3 uses a kept image only if it has the pinned hash.
+      - name: Restore the guest firmware's image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/target/guest-firmware/lean-boot.img
+          key: ${{ runner.os }}-odo-guest-firmware-${{ hashFiles('firmware/lean-boot.json') }}
 
       - name: Install QEMU
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-system-arm qemu-user
