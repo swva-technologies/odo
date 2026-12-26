@@ -22,7 +22,7 @@ The plan's §7, with where each one stands.
 | X4. The RP1 model | rpi5_machine | Not done (its M5) | rpi5_machine | VM17.5 to VM17.8 under emulation |
 | X5. A Raspberry Pi 5 with a serial console | hardware | To be provided | Adam Hall | VM4.7, VM4.9, VM21 |
 | X6. seLe4n's Rust Lean runtime as a crate a user program links | seLe4n | Planned there as VZ1.1; still a module of the HAL crate | seLe4n | the first core whose compiled code calls the runtime; a core on machine words needs none of it (VM2.3) |
-| X7. The proved block tree, slot pool and region heap | Cada, formerly Topomalloc | Delivered, and pinned at `cf1a687` (v0.14.0): the memory plan's Y1 to Y4, Y7 and Y8.  Y8 is `mostDivided_eq`: the core's `most_divided` is the specification's `Config.maxNodes` | Cada | MM1.3; Y8 for MM6.3 |
+| X7. The proved block tree, slot pool and region heap | Cada, formerly Topomalloc | Delivered, and pinned at `810a601` (v0.14.1): the memory plan's Y1 to Y4, Y7 and Y8.  Y8 is `mostDivided_eq`: the core's `most_divided` is the specification's `Config.maxNodes` | Cada | MM1.3; Y8 for MM6.3 |
 | X8. 2 MiB frames before the first Linux guest | seLe4n | Every frame is 4 KiB and at most 65,536 kernel objects exist, so all guests together stay under 256 MiB (D20) | seLe4n WS-VZ | VM12 |
 | X9. Non-interference for the observer's own steps, composed over a trace | seLe4n | Partial: `NonInterferenceTrace` covers only steps the observer cannot see | seLe4n | VM11.11 (D21) |
 | X10. More than two mutually isolated security labels | seLe4n | The labels its flow checks and its non-interference theorems use have four values, and only one pair of them has no flow either way | seLe4n | VM11.2, VM11.11, VM20.2 |

@@ -33,7 +33,7 @@ rev = "7658450cab5090457613294821f0dc24953663a8"
 [[require]]
 name = "Cada"
 git = "https://github.com/swva-technologies/cada"
-rev = "cf1a687e2b0bd17ea74e1c502fea7435baabba42"
+rev = "810a601657039eba7629b5915c518c0ecc65dd8a"
 
 # The proved gzip decoder (decision D23), pinned to the one commit the same script
 # allows.  Its library `LeanGz` rests on nothing but Lean's `Init` and `Std`.

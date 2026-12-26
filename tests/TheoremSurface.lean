@@ -958,6 +958,14 @@ example (h : UInt64) : Pool.exec p.state (.reuse (.decode h.toNat)) =
     ((reuse p h).state, (reuse p h).reuseReply) := reuse_eq p h
 example (i : UInt64) : Pool.exec p.state (.nextUsed i.toNat) =
     ((nextUsed p i).state, (nextUsed p i).nextUsedReply) := nextUsed_eq p i
+example (i : UInt64) : (nextUsed p i).state = p.state ∧
+    match (nextUsed p i).nextUsedReply with
+    | .held h => i.toNat ≤ h.index ∧ p.state.Holds h ∧
+        ∀ j, i.toNat ≤ j → j < h.index → ¬ p.state.Used j
+    | .closed h => i.toNat ≤ h.index ∧ p.state.Closed h ∧
+        ∀ j, i.toNat ≤ j → j < h.index → ¬ p.state.Used j
+    | .none => ∀ j, i.toNat ≤ j → ¬ p.state.Used j
+    | _ => False := nextUsed_first p i
 
 end SlotPoolThatRuns
 

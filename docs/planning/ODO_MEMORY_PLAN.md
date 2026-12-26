@@ -4,7 +4,7 @@
 > **Status**: the live status is the workstream index in
 > `docs/REGISTERED_DEBT.md`.
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
-> Cada `cf1a687e2b0bd17ea74e1c502fea7435baabba42` (`v0.14.0`). Cada is the new
+> Cada `810a601657039eba7629b5915c518c0ecc65dd8a` (`v0.14.1`). Cada is the new
 > name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
 > Cada's (§6, needs Y1 to Y4 and Y7) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
@@ -296,7 +296,7 @@ Columns and sizes are the WS-VM plan's.
 | MM4.2 | The capability slot table (VM10.2) stands on it | MM4.1, VM10.2 | VM10.2's acceptance holds; no second free-slot search exists in the tree | S |
 | MM4.3 | Request tables sized from the negotiated queue, one per client; a descriptor head already in flight is refused before a slot is taken; when a client VM goes away, or resets its device, its table is emptied in place. Slots that stand for buffers a device may still write are found with Cada's `next_used` and closed, and the backend's driver calls `reuse` for each once the device has finished with it (§4.7); any other table is emptied with `release_all` | MM4.1, VM15.2 | `requestPool_never_exhausted` for queues within the manifest's bound while no slot is closed; a handle issued before the client went away is refused; with a test device that finishes late, a closed slot is not taken before its `reuse`; by type, a ticket cannot be given to `reuse` | M |
 | MM4.4 | Contents: a slot is initialised when taken, and a buffer that held one client's data is never handed to another | MM4.3 | by type: a pool's storage names its client | S |
-| MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol, and not the pool's `take_run`, `release_all` or `next_used` | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
+| MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol, and not the pool's `take_run`, `release_all` or `next_used`. One call of `next_used` passes over 64 free slots in a step, and still reads up to one word for each 64 slots of the pool and one for each retired slot that it passes, so it stays off this path | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
 
 ### MM5 — The region heap
 

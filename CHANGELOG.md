@@ -3,9 +3,9 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.1.41 — Cada v0.14.0, and who waits for a device (WS-MM)
+## v0.1.41 — Cada v0.14.1, and who waits for a device (WS-MM)
 
-- Cada is pinned at `cf1a687` (v0.14.0), for Cargo and Lake.  A pool's slot can now be closed
+- Cada is pinned at `810a601` (v0.14.1), for Cargo and Lake.  A pool's slot can now be closed
   as well, so two pool theorems that Odo restates count the closed slots too.
   `counts_without_close` keeps the old sum for a pool on which `close` is never called.
 - Need Y8 is met: Cada's core computes `most_divided`, and `mostDivided_eq` proves it.

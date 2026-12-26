@@ -150,7 +150,7 @@ def extra_package(packages):
 
 
 CADA = "https://github.com/swva-technologies/cada"
-CADA_COMMIT = "cf1a687e2b0bd17ea74e1c502fea7435baabba42"
+CADA_COMMIT = "810a601657039eba7629b5915c518c0ecc65dd8a"
 LEAN_BOOT = "https://github.com/swva-technologies/lean-boot"
 LEAN_BOOT_COMMIT = "c4baabf53568e8042e1b462431ed94adf3294f66"
 LEAN_BOOT_IMAGE = "20bb858b9fe6662c5252829018e73ed637d872199b00748453355ec0554a9180"
