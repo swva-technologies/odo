@@ -429,7 +429,7 @@ Reopening one changes the rows that cite it.
   all: every address and length given to a device lies in the memory set aside for it. Odo keeps the programs
   around them, the policy (who hears a key, who reaches a sector or a port) and the virtual devices.
   *Alternatives:* a repository for USB alone; all three in Odo; drivers for the Raspberry Pi 5 alone. *Changes:* the dependency gate and `CLAUDE.md`,
-  once there is a commit to pin; VM16.5, VM17.4, VM17.7 to VM17.9; X20.
+  when VM16.5 adds the pin; VM16.5, VM17.4, VM17.7 to VM17.9; X20.
 
 ## 5. Architecture
 
@@ -649,9 +649,9 @@ The milestones:
 | X15 | Lean-gz's proved gzip decoder (D23) | VM12.8 | delivered |
 | X16 | A way for a program to clean its own pages to the point of coherency: `DC CVAC` allowed in user programs (`SCTLR_EL1.UCI`), or seL4's `ARMPageClean_Data`. A guest starts with its MMU off and reads past the cache, so without it a guest may run bytes other than those that were loaded and hashed. And a frame the kernel cleared stays cleaned to memory before a guest gets it, when clearing moves out of the carve (seLe4n's VZ3.20) | VM12.8's shell, VM12.12, VM18.4 | absent; the calls are planned in seLe4n as SX77.1, and a carve cleans what it clears today |
 | X17 | A call by which the holder of an untyped learns where its memory starts, how large it is and whether anything was carved from it, and which tells an empty slot from a full one. It changes nothing and tells the holder only of what it holds. seL4 says the first two only once, in its boot information | MM6.5 | absent; seLe4n plans `GetAddress` for pages alone (SX77.1) |
-| X18 | A way for a native driver to share RAM with a device that does not snoop the caches: uncached RAM under a right of its own, or X16's cleaning with an invalidate beside it. No device tree file for the Raspberry Pi 5, in Linux or in Raspberry Pi's kernel, says `dma-coherent` | VM16.5, VM17.4, VM17.7, VM17.8 | seLe4n registers uncached RAM as a workstream of its own, after WS-CB and after its v1.0.0 |
+| X18 | A way for a native driver to share RAM with a device that does not snoop the caches: uncached RAM under a right of its own, or X16's cleaning with an invalidate beside it. No device tree file for the Raspberry Pi 5, in Linux or in Raspberry Pi's kernel, says `dma-coherent` | VM16.5, VM17.4, VM17.7, VM17.8 | seLe4n registers uncached RAM as a workstream of its own, after WS-CB and after its v1.0.0. Cleaning with an invalidate would unblock the SD card and USB. Ethernet needs uncached RAM, because several descriptors of the GEM's rings share a cache line of 64 bytes and both sides write them; this follows from the descriptor layout and was not seen on a board |
 | X19 | rpi5_machine's model of the framebuffer that the firmware allocates (its WS8.1) | VM16.22, VM16.25 | planned there as a stretch row |
-| X20 | odo-drive's proved USB, Ethernet and SD card drivers (D30) | VM16.5, VM17.4, VM17.7, VM17.8, VM17.9 | the repository exists; the work has not started |
+| X20 | odo-drive's proved USB, Ethernet and SD card drivers (D30) | VM16.5, VM17.4, VM17.7, VM17.8, VM17.9 | the SD card driver is done at `204b285` (v0.1.2), run on two emulated machines and not on a real board; USB is being built; Ethernet has not started |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.

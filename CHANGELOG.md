@@ -3,6 +3,14 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.3 — odo-drive's SD card driver is done (WS-VM, X18 and X20, documents only)
+
+- Need X20 is met for the SD card: odo-drive's proved driver is merged at `204b285` (its v0.1.2).  It ran on two
+  emulated machines and not on a real board.  USB is being built, and Ethernet has not started.  Odo adds the dependency
+  with VM16.5.
+- Need X18 says what each driver needs where devices do not snoop the caches.  Cleaning and invalidating
+  would be enough for the SD card and USB.  Ethernet needs uncached memory for its descriptor rings.
+
 ## v0.2.2 — Virtio devices that keep to their pool and finish a reset, and 39-bit guests (WS-VM)
 
 - A confined virtio device offers and requires `VIRTIO_F_ACCESS_PLATFORM`, and its queues are checked against its
