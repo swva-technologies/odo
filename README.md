@@ -73,6 +73,7 @@ See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for the workflow and
 
 MIT.  See [`LICENSE`](LICENSE).  Versions up to 0.1.41 were released under GPL-3.0-or-later.
 
-seLe4n is GPL-3.0-or-later.  `odo-rt` links its crates `sele4n-types`, `sele4n-abi` and
-`sele4n-sys`, and the Lean library `OdoSystem` imports its model, so what is built from either and given
-to others must meet the GPL's terms as well.
+The seLe4n crates that `odo-rt` links, `sele4n-types`, `sele4n-abi` and `sele4n-sys`, are MIT
+too, from the pinned commit on.  The seLe4n kernel, its proofs and its other crates are
+GPL-3.0-or-later.  The Lean library `OdoSystem` imports the kernel's model, so what is built
+from it and given to others must meet the GPL's terms as well.

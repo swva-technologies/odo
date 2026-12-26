@@ -25,7 +25,7 @@ linter.missingDocs = true
 [[require]]
 name = "seLe4n"
 git = "https://github.com/hatter6822/seLe4n"
-rev = "7658450cab5090457613294821f0dc24953663a8"
+rev = "9f2b7b95982ab6bd43f77ab14b6496c4d24f9e9f"
 
 # The proved allocators (decision D19), pinned to the one commit
 # `scripts/check_dependency_policy.py` allows.  Of the package's libraries Odo

@@ -202,16 +202,16 @@ version = "0.2.0"
 
 [[package]]
 name = "sele4n-abi"
-version = "0.37.190"
-source = "git+https://github.com/hatter6822/seLe4n?rev=7658450cab5090457613294821f0dc24953663a8#7658450cab5090457613294821f0dc24953663a8"
+version = "0.37.200"
+source = "git+https://github.com/hatter6822/seLe4n?rev=9f2b7b95982ab6bd43f77ab14b6496c4d24f9e9f#9f2b7b95982ab6bd43f77ab14b6496c4d24f9e9f"
 dependencies = [
  "sele4n-types",
 ]
 
 [[package]]
 name = "sele4n-sys"
-version = "0.37.190"
-source = "git+https://github.com/hatter6822/seLe4n?rev=7658450cab5090457613294821f0dc24953663a8#7658450cab5090457613294821f0dc24953663a8"
+version = "0.37.200"
+source = "git+https://github.com/hatter6822/seLe4n?rev=9f2b7b95982ab6bd43f77ab14b6496c4d24f9e9f#9f2b7b95982ab6bd43f77ab14b6496c4d24f9e9f"
 dependencies = [
  "sele4n-abi",
  "sele4n-types",
@@ -219,5 +219,5 @@ dependencies = [
 
 [[package]]
 name = "sele4n-types"
-version = "0.37.190"
-source = "git+https://github.com/hatter6822/seLe4n?rev=7658450cab5090457613294821f0dc24953663a8#7658450cab5090457613294821f0dc24953663a8"
+version = "0.37.200"
+source = "git+https://github.com/hatter6822/seLe4n?rev=9f2b7b95982ab6bd43f77ab14b6496c4d24f9e9f#9f2b7b95982ab6bd43f77ab14b6496c4d24f9e9f"

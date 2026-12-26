@@ -383,9 +383,11 @@ Reopening one changes the rows that cite it.
   [memory plan](ODO_MEMORY_PLAN.md) §4.8 has the steps.
 - **D26. Odo's license is MIT.** *Decided by the owner (2026-12-26):* it was
   GPL-3.0-or-later up to version 0.1.41, and those versions stay so. Cada, Lean-gz and
-  lean-boot are MIT too. seLe4n stays GPL-3.0-or-later. `odo-rt` links three of its crates
-  and `Odo.System` imports its model, so what is built from either and given to others
-  must meet the GPL's terms as well.
+  lean-boot are MIT too, and so are the three seLe4n crates that `odo-rt` links, from
+  seLe4n v0.37.200. seLe4n's kernel, its proofs and its other crates stay
+  GPL-3.0-or-later. `Odo.System` imports the kernel's model, so what is built from it and
+  given to others must meet the GPL's terms as well. The same would hold for a component
+  that links seLe4n's Lean runtime (X6).
 - **D27. A window for devices.** *Decided by the owner (2026-12-26):* a guest whose
   kernel has no support for restricted pools (Debian 13, Fedora 45) gets a window. Its
   device tree says that virtio devices reach only 36 MiB at the bottom of RAM (70 MiB until 0.1.43), the
@@ -602,7 +604,7 @@ The milestones:
 | X3 | seLe4n's SMP closure, for guests on more than one core | VM14 | in flight (WS-SM) |
 | X4 | rpi5_machine's RP1 model (its M5) | VM17.5–VM17.8 under emulation | not done (F9) |
 | X5 | A Raspberry Pi 5 with a serial console, for the rows marked *track H* | VM4.7, VM4.9, VM21 | owner's |
-| X6 | seLe4n's Rust Lean runtime as a crate a user program can link (today it is a module of the kernel's HAL crate) | VM2.3 | not factored out (F8) |
+| X6 | seLe4n's Rust Lean runtime as a crate a user program can link | VM2.3 | met by `sele4n-lean-runtime` (its v0.37.195), which is GPL-3.0-or-later |
 | X7 | Cada's proved block tree, slot pool and region heap (D19) | MM1.3, then VM10, VM11, VM15 | delivered; the memory plan's §6 lists each part |
 | X9 | Non-interference for the observer's own steps. seLe4n's `NonInterferenceTrace` admits only steps an observer cannot see; T6 follows two VMs that both run, so it also needs that a step the observer takes from two low-equivalent states ends in low-equivalent states, for every step, and that the facts each link of a trace asks for (`bindingLabelsEqual` among them) follow from the kernel's invariant | VM11.11 for native steps, VM20.2 for guest steps | partial: two-run theorems exist for some operations (the notification lend, the domain switch), and none composes them over a trace |
 | X10 | More than two mutually isolated security labels. seLe4n's flow checks and its non-interference theorems use a label with four values, of which one pair alone has no flow in either direction, so T6 can speak of at most two VMs isolated from each other | VM11.2 for the labels a manifest may give, VM11.11, VM20.2 | absent; seLe4n has a policy type over any number of domains (`DomainFlowPolicy`), but its kernel entries reach that only through the four-valued label |
