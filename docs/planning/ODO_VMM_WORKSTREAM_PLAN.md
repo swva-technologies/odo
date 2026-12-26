@@ -422,11 +422,13 @@ Reopening one changes the rows that cite it.
 
 - **D30. The drivers have a repository of their own.** *Decided by the owner (2026-12-26):* the USB,
   Ethernet and SD card drivers are a first-party project, odo-drive (`swva-technologies/odo-drive`), as Cada and Lean-gz are: proved cores in Lean and a thin Rust
-  part, as libraries that know neither Odo nor seLe4n. Odo pins one reviewed commit and names each crate
+  part, as libraries that know neither Odo nor seLe4n. They are written for kinds of controller (SDHCI, xHCI,
+  the Cadence GEM family) and not for a board: what is special to one board is a small part beside them, which gives a device
+  no address. The proofs hold for every accepted configuration. Odo pins one reviewed commit and names each crate
   it uses, which extends D17's first rule by name as D19 and D23 do. They owe Odo one theorem above
   all: every address and length given to a device lies in the memory set aside for it. Odo keeps the programs
   around them, the policy (who hears a key, who reaches a sector or a port) and the virtual devices.
-  *Alternatives:* a repository for USB alone; all three in Odo. *Changes:* the dependency gate and `CLAUDE.md`,
+  *Alternatives:* a repository for USB alone; all three in Odo; drivers for the Raspberry Pi 5 alone. *Changes:* the dependency gate and `CLAUDE.md`,
   once there is a commit to pin; VM16.5, VM17.4, VM17.7 to VM17.9; X20.
 
 ## 5. Architecture

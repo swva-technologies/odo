@@ -12,7 +12,8 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   VM17.11.  The plan's count of rows was one short and is corrected.
 - Decision D29: on a machine with a desktop, native drivers run the board's own USB and Ethernet.  The two share one
   window onto memory, so a guest that held either could read the user's typing.
-- Decision D30: the USB, Ethernet and SD card drivers get a first-party repository of their own, odo-drive (need X20).
+- Decision D30: the USB, Ethernet and SD card drivers get a first-party repository of their own, odo-drive (need X20).  They are
+  written for kinds of controller and not for one board.
 - New needs: X18, memory that a driver can share with a device that does not snoop the caches, which the SD card
   driver needs too; X19, a framebuffer in rpi5_machine.
 
