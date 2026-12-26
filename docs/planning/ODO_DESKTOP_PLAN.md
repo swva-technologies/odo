@@ -80,6 +80,7 @@ as it is.
 (read on 2026-12-26), do not say `dma-coherent` on any node.  So these devices are taken not to snoop the
 processor's caches.  A driver then needs uncached memory, or must clean and invalidate the cache around each
 transfer.  seLe4n allows neither today (need X18).  This holds for the SD card driver (VM16.5) as well.
+Cleaning and invalidating would be enough for USB and the SD card; Ethernet's descriptor rings need uncached memory.
 
 ## 5. The display
 
