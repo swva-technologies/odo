@@ -8,6 +8,11 @@
 //! told.  The device learns where a queue is from [`Transport::queue`], which gives only a
 //! queue that is enabled, and so one whose size and place were checked.
 //!
+//! A device is confined to a pool of the guest's RAM, or not.  The transport keeps the pool,
+//! so a monitor cannot check a confined device's queues against more than that.
+//!
+//! A reset of a running device waits for the device: see [`Effect::Release`].
+//!
 //! `Odo.Refinement.VirtioTransport` states the calls each function here makes, as `read`,
 //! `write`, `step` and `line`, and proves over any run of events that they do what
 //! `Odo.Spec.VirtioTransport` says.  `odo-core-image` replays whole runs through this face.
@@ -15,8 +20,8 @@
 #![no_std]
 
 use odo_core_decode::Width;
-use odo_core_memory_map::MemoryMap;
-use odo_types::Ipa;
+use odo_core_memory_map::{MemoryMap, Use};
+use odo_types::{Ipa, OdoError};
 use odo_untrusted::{open, Untrusted};
 
 /// The linked core, declared by the build script.
@@ -24,6 +29,10 @@ use odo_untrusted::{open, Untrusted};
 mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
 }
+
+/// The feature that has a driver keep to the memory a device can reach,
+/// `VIRTIO_F_ACCESS_PLATFORM` (`Odo.Spec.VirtioTransport.accessPlatform`).
+const ACCESS_PLATFORM: u64 = 1 << 33;
 
 /// What the monitor fixes about a device with `N` queues.
 #[derive(Clone, Copy, Debug)]
@@ -46,16 +55,26 @@ pub struct Device<const N: usize> {
 pub enum Effect {
     /// Nothing.
     None,
-    /// Tell the device it was reset: it must let go of every queue.
+    /// Tell the device it was reset.  It was not running, so it holds no queue.
     Reset,
+    /// Tell the device it was reset: it must let go of every queue, and then the monitor
+    /// calls [`Transport::released`].  Hold the driver's write until then: Linux does not
+    /// read the register back before it uses the memory again.
+    Release,
+    /// Tell the device nothing: it is letting go already.  Hold the driver's write until
+    /// [`Transport::released`] here too.
+    Wait,
     /// Tell the device it may start.
     Start,
     /// Tell the device there are buffers in this queue.
     Notify(usize),
+    /// Tell the device to let go of this queue, and then call [`Transport::stopped`].  Hold
+    /// the driver's write until then.
+    Stop(usize),
 }
 
 /// A queue that the driver enabled: its size is a power of two within the device's
-/// limit, and its three areas are aligned and lie in the guest's RAM.
+/// limit, and its three areas are aligned and lie in the memory the device can reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Queue {
     /// How many descriptors.
@@ -72,6 +91,8 @@ pub struct Queue {
 #[derive(Clone, Debug)]
 pub struct Transport<const N: usize> {
     device: Device<N>,
+    /// The pool that the device is confined to, if it is.
+    pool: Option<MemoryMap<1>>,
     /// The device's own words, at the core's places 0 to 3.
     words: [u64; 4],
     /// Each queue's words, at the core's places 4 to 7.
@@ -79,11 +100,30 @@ pub struct Transport<const N: usize> {
 }
 
 impl<const N: usize> Transport<N> {
-    /// A device that is reset.
+    /// A device confined to one pool of the guest's RAM, reset.  It offers and requires the
+    /// feature that has its driver use the pool alone.
+    ///
+    /// # Errors
+    ///
+    /// If the pool is not whole pages inside the address space.
+    pub fn confined(mut device: Device<N>, base: Ipa, size: u64) -> Result<Self, OdoError> {
+        device.offered |= ACCESS_PLATFORM;
+        device.required |= ACCESS_PLATFORM;
+        let mut pool = MemoryMap::new();
+        pool.add(Use::Ram, base, size)?;
+        Ok(Self {
+            pool: Some(pool),
+            ..Self::exposed(device)
+        })
+    }
+
+    /// A device that can reach all of the guest's RAM, reset.  Only a machine whose
+    /// manifest gives up confinement has one.
     #[must_use]
-    pub const fn new(device: Device<N>) -> Self {
+    pub const fn exposed(device: Device<N>) -> Self {
         Self {
             device,
+            pool: None,
             words: [0; 4],
             queues: [[0; 4]; N],
         }
@@ -110,11 +150,11 @@ impl<const N: usize> Transport<N> {
         )
     }
 
-    /// The guest writes the register at an offset below `0x100`.  `map` is the guest's
-    /// memory, in which a queue must lie.
+    /// The guest writes the register at an offset below `0x100`.  A queue must lie in the
+    /// device's pool or, if it is not confined, in `guest`, the guest's memory.
     pub fn write<const R: usize>(
         &mut self,
-        map: &MemoryMap<R>,
+        guest: &MemoryMap<R>,
         offset: Untrusted<u64>,
         width: Width,
         value: Untrusted<u64>,
@@ -147,23 +187,31 @@ impl<const N: usize> Transport<N> {
                 let next =
                     linked::odo_core_transport_status(status, value, offered, required, taken);
                 self.words = [next & 0xffff, halves, turn, taken];
-                match next >> 16 {
-                    1 => {
-                        let turn = linked::odo_core_transport_reset(turn);
-                        self.words = [next & 0xffff, 0, turn, 0];
-                        self.queues = [[0; 4]; N];
-                        return Effect::Reset;
-                    }
+                let effect = match next >> 16 {
+                    0 => return Effect::None,
+                    1 => Effect::Reset,
                     2 => return Effect::Start,
-                    _ => {}
-                }
+                    3 => Effect::Release,
+                    _ => Effect::Wait,
+                };
+                let turn = linked::odo_core_transport_reset(turn);
+                self.words = [next & 0xffff, 0, turn, 0];
+                self.queues = [[0; 4]; N];
+                return effect;
             }
             9 => {
                 let limit = self.limit(selected);
                 if let Some(queue) = self.queues.get_mut(selected) {
-                    let usable = u64::from(usable(map, queue, limit));
+                    let usable = u64::from(match &self.pool {
+                        Some(pool) => usable(pool, queue, limit),
+                        None => usable(guest, queue, limit),
+                    });
                     let [shape, ..] = queue;
+                    let stops = linked::odo_core_transport_stops(status, value, *shape);
                     *shape = linked::odo_core_transport_enable(status, value, *shape, usable);
+                    if stops == 1 {
+                        return Effect::Stop(selected);
+                    }
                 }
             }
             10 => {
@@ -194,6 +242,20 @@ impl<const N: usize> Transport<N> {
     /// The device cannot go on until the driver resets it.
     pub fn broken(&mut self) {
         self.signal(2);
+    }
+
+    /// The device has let go of every queue, as [`Effect::Release`] asked.  Nothing that it
+    /// drives may touch the guest's memory again.
+    pub fn released(&mut self) {
+        self.signal(3);
+    }
+
+    /// The device has let go of one queue, as [`Effect::Stop`] asked.
+    pub fn stopped(&mut self, queue: usize) {
+        let [status, ..] = self.words;
+        if let Some([shape, ..]) = self.queues.get_mut(queue) {
+            *shape = linked::odo_core_transport_stopped(status, *shape);
+        }
     }
 
     /// Whether the device's interrupt line is up.
@@ -264,23 +326,23 @@ const fn bytes(width: Width) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use odo_core_memory_map::Use;
-
     use super::*;
 
-    /// A guest with 64 KiB of RAM and an entropy device.
+    /// An entropy device.
+    const DEVICE: Device<1> = Device {
+        id: 4,
+        vendor: 0x006f_646f,
+        offered: 1 << 32 | 1,
+        required: 0,
+        limits: [64],
+    };
+
+    /// A guest with 64 KiB of RAM and a device that can reach it all.
     fn guest() -> (MemoryMap<1>, Transport<1>) {
         let mut map = MemoryMap::new();
         map.add(Use::Ram, Ipa::new(0x4000_0000), 0x1_0000)
             .expect("one region fits");
-        let device = Device {
-            id: 4,
-            vendor: 0x006f_646f,
-            offered: 1 << 32 | 1,
-            required: 0,
-            limits: [64],
-        };
-        (map, Transport::new(device))
+        (map, Transport::exposed(DEVICE))
     }
 
     /// Writes each register in turn and gives the last effect.
@@ -331,8 +393,55 @@ mod tests {
         assert!(transport.line());
         assert_eq!(write_all(&map, &mut transport, &[(0x64, 1)]), Effect::None);
         assert!(!transport.line());
-        assert_eq!(write_all(&map, &mut transport, &[(0x70, 0)]), Effect::Reset);
+        assert_eq!(
+            write_all(&map, &mut transport, &[(0x70, 0)]),
+            Effect::Release
+        );
         assert_eq!(transport.queue(0), None);
+    }
+
+    #[test]
+    fn a_reset_waits_until_the_device_has_let_go() {
+        let status = |transport: &Transport<1>| transport.read(Untrusted::new(0x70), Width::Word);
+        let (map, mut transport) = guest();
+        bring_up(&map, &mut transport, 0x4000_0000);
+        assert_eq!(
+            write_all(&map, &mut transport, &[(0x70, 15), (0x44, 0)]),
+            Effect::Stop(0)
+        );
+        assert!(transport.queue(0).is_some());
+        transport.stopped(0);
+        assert_eq!(transport.queue(0), None);
+        assert_eq!(
+            write_all(&map, &mut transport, &[(0x70, 0)]),
+            Effect::Release
+        );
+        // It is asked once, and no step is taken before it answers.
+        assert_eq!(write_all(&map, &mut transport, &[(0x70, 0)]), Effect::Wait);
+        assert_eq!(write_all(&map, &mut transport, &[(0x70, 1)]), Effect::None);
+        assert_eq!(status(&transport), 64);
+        transport.released();
+        assert_eq!(status(&transport), 0);
+        assert_eq!(write_all(&map, &mut transport, &[(0x70, 0)]), Effect::Reset);
+    }
+
+    #[test]
+    fn a_confined_device_keeps_to_its_pool() {
+        let (map, _) = guest();
+        let pool = |base| Transport::confined(DEVICE, Ipa::new(base), 0x1000).expect("a page");
+        // The driver that does not take the feature does not get past agreeing.
+        let mut transport = pool(0x4000_0000);
+        let writes = [(0x70, 1), (0x70, 3), (0x24, 1), (0x20, 1), (0x70, 11)];
+        assert_eq!(write_all(&map, &mut transport, &writes), Effect::None);
+        assert_eq!(transport.read(Untrusted::new(0x70), Width::Word), 3);
+        for (base, enabled) in [(0x4000_0000, true), (0x4000_1000, false)] {
+            let mut transport = pool(base);
+            let writes = [(0x70, 1), (0x70, 3), (0x24, 1), (0x20, 3), (0x70, 11)];
+            assert_eq!(write_all(&map, &mut transport, &writes), Effect::None);
+            bring_up(&map, &mut transport, 0x4000_0000);
+            assert_eq!(transport.queue(0).is_some(), enabled);
+        }
+        assert!(Transport::confined(DEVICE, Ipa::new(0x4000_0800), 0x1000).is_err());
     }
 
     #[test]

@@ -410,6 +410,42 @@ example {table : List Refinement.MemoryMap.Line}
       q.valid (Refinement.MemoryMap.mapOf table) limit.toNat = true :=
   Refinement.VirtioTransport.enabled_is_valid o hcap f events hw hr
 
+-- A confined device's driver agrees to keep to what the device can reach, and the queues
+-- that the linked core then calls enabled lie in the device's pool.
+example {m : Spec.MemoryMap.Map} {d : Spec.VirtioTransport.Device} {s : Spec.VirtioTransport.State}
+    (wf : Spec.VirtioTransport.WellFormed m d.confined s)
+    (h : s.phase.pastAgreement = true) : s.taken.testBit 33 = true :=
+  Spec.VirtioTransport.confined_agrees wf h
+example (f : Refinement.VirtioTransport.Fixed) : f.confined.device = f.device.confined :=
+  Refinement.VirtioTransport.confined_device f
+example {pool : Spec.GuestMem.Region} (hp : pool.endAddr < 2 ^ 64)
+    (hs : pool.size.toNat % pageSize = 0) (f : Refinement.VirtioTransport.Fixed)
+    (events : List Refinement.VirtioTransport.Event) {i : Nat}
+    {w : Refinement.VirtioTransport.Slot}
+    (hw : ((Refinement.VirtioTransport.Words.new f.confined).run
+      (Refinement.VirtioTransport.poolTable pool.base.val pool.size) f.confined
+      events).1.queues[i]? = some w)
+    (hr : 0x100000000 ≤ w.shape) :
+    ∃ q, w = Refinement.VirtioTransport.slotOf q ∧ ∀ a ∈ q.areas, a.1 % a.2.1 = 0 ∧
+      pool.base.toNat ≤ a.1 ∧ a.1 + a.2.2 ≤ pool.endAddr :=
+  Refinement.VirtioTransport.confined_in_pool hp hs f events hw hr
+
+-- Once the linked core reads the status register as 0, the device holds no queue; and none
+-- that reads as off, unless a reset waits.
+example {table : List Refinement.MemoryMap.Line}
+    (o : Spec.MemoryMap.Ordered (Refinement.MemoryMap.mapOf table)) (hcap : table.length < 65536)
+    (f : Refinement.VirtioTransport.Fixed) (events : List Refinement.VirtioTransport.Event)
+    (hz : ((Refinement.VirtioTransport.Words.new f).run table f events).1.read f 0x70 .word = 0)
+    (i : Nat) :
+    Refinement.VirtioTransport.heldRun table f (.reset f.device 0) (fun _ => false) events i =
+      false :=
+  Refinement.VirtioTransport.zero_after_run o hcap f events hz i
+example {s : Spec.VirtioTransport.State} {held : Spec.VirtioTransport.Held}
+    (h : Spec.VirtioTransport.Shows s held) (hr : s.releasing = false) {i : Nat}
+    {q : Spec.VirtioTransport.Queue} (hq : s.queues[i]? = some q) (hoff : q.ready = false) :
+    held i = false :=
+  Spec.VirtioTransport.off_is_let_go h hr hq hoff
+
 -- The linked walk of a virtqueue is the specification's whatever each read returned, reads
 -- no more descriptors than the queue has, and so takes only sound chains.
 example {table : List Refinement.MemoryMap.Line}

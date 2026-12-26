@@ -55,8 +55,8 @@ structure Guest where
 structure Guest.Valid (g : Guest) : Prop where
   /-- The interrupt controller serves eight processors. -/
   processors : 1 ≤ g.processors ∧ g.processors ≤ 8
-  /-- RAM is whole pages and ends within the 40 bits of a guest's addresses. -/
-  ram : 0 < g.ramSize.toNat ∧ g.ramSize.toNat % 4096 = 0 ∧ ramBase + g.ramSize.toNat ≤ 2 ^ 40
+  /-- RAM is whole pages and ends within the 39 bits of a guest's addresses. -/
+  ram : 0 < g.ramSize.toNat ∧ g.ramSize.toNat % 4096 = 0 ∧ ramBase + g.ramSize.toNat ≤ 2 ^ 39
   /-- The initial file system is in RAM. -/
   initramfs : ramBase ≤ g.initramfsStart.toNat ∧
     g.initramfsStart.toNat ≤ g.initramfsEnd.toNat ∧
@@ -68,7 +68,7 @@ structure Guest.Valid (g : Guest) : Prop where
 
 instance (g : Guest) : Decidable g.Valid :=
   decidable_of_iff ((1 ≤ g.processors ∧ g.processors ≤ 8) ∧
-      (0 < g.ramSize.toNat ∧ g.ramSize.toNat % 4096 = 0 ∧ ramBase + g.ramSize.toNat ≤ 2 ^ 40) ∧
+      (0 < g.ramSize.toNat ∧ g.ramSize.toNat % 4096 = 0 ∧ ramBase + g.ramSize.toNat ≤ 2 ^ 39) ∧
       (ramBase ≤ g.initramfsStart.toNat ∧ g.initramfsStart.toNat ≤ g.initramfsEnd.toNat ∧
         g.initramfsEnd.toNat ≤ ramBase + g.ramSize.toNat) ∧
       g.commandLine.length < 2048 ∧ (0 : UInt8) ∉ g.commandLine)

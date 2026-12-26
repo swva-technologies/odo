@@ -36,7 +36,7 @@ def length (processors text : UInt64) : UInt64 :=
 and holds the initial file system from `start` to `stop`. -/
 @[export odo_core_device_tree_fits]
 def fits (ram start stop : UInt64) : UInt64 :=
-  if ram != 0 && ram % 0x1000 == 0 && ram ≤ 0xffc0000000 && 0x40000000 ≤ start &&
+  if ram != 0 && ram % 0x1000 == 0 && ram ≤ 0x7fc0000000 && 0x40000000 ≤ start &&
     start ≤ stop && stop ≤ 0x40000000 + ram then 1 else 0
 
 /-- Words `2 * k` and `2 * k + 1` of the template, the first in the high half,

@@ -38,6 +38,14 @@ fn main() {
                 parameters: &["status", "value", "shape", "usable"],
             },
             Function {
+                symbol: "odo_core_transport_stops",
+                parameters: &["status", "value", "shape"],
+            },
+            Function {
+                symbol: "odo_core_transport_stopped",
+                parameters: &["status", "shape"],
+            },
+            Function {
                 symbol: "odo_core_transport_hears",
                 parameters: &["status", "shape"],
             },

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.1`
+**Version:** `0.2.2`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -244,7 +244,13 @@ every value the hardware may hold.
 
 **Virtio.**  `Odo.Spec.VirtioTransport` is the modern virtio-mmio register
 window: a driver brings a device up one step at a time, and a queue is enabled
-only if its three areas are in RAM.  The core keeps a device in four words and four for
+only if its three areas are in the memory the device can reach.  A device is confined to one
+pool of the guest's RAM, unless its manifest gives that up: it then offers and requires
+`VIRTIO_F_ACCESS_PLATFORM`, and the Rust face keeps the pool, so that no caller can have its
+queues checked against more (`confined_in_pool`).  A reset of a running device shows as
+finished only once the device has let go of its queues.  Until then the status register
+reads as `DEVICE_NEEDS_RESET`, and `zero_after_run` proves that where it reads 0 the device
+holds none.  The same goes for one queue and `QueueReady` (`off_is_let_go`).  The core keeps a device in four words and four for
 each queue, and asks the guest's memory map about each area.  `transport_eq_spec` states
 that after any run of a driver's writes and the device's own events, every effect, every
 register, the interrupt line and every queue are the specification's, and

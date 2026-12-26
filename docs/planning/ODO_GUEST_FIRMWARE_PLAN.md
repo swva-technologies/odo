@@ -41,10 +41,10 @@ machine it needs; G1 to G11 below are the numbers of that document's section 9.
 
 | Gap | State | Fix | Row |
 |---|---|---|---|
-| G1. No device offers `VIRTIO_F_ACCESS_PLATFORM` | Open | §3.1 | VM15.4 |
-| G2. A queue outside the pool is accepted | Open | §3.1 | VM15.4 |
+| G1. No device offers `VIRTIO_F_ACCESS_PLATFORM` | Fixed in the transport (v0.2.2); the device tree is open | §3.1 | VM15.4 |
+| G2. A queue outside the pool is accepted | Fixed (v0.2.2) | §3.1 | VM15.4 |
 | G3. Memory attributes and cleaning | Open; the mappings are planned in seLe4n, the cleaning is not possible today | §3.2 | VM12.8, VM15.4, X16 |
-| G4. Status reads 0 before the backend let go | Open | §3.3 | VM15.5 |
+| G4. Status reads 0 before the backend let go | Fixed in the transport (v0.2.2); holding the write is open | §3.3 | VM15.5 |
 | G5. `/chosen/stdout-path` | Open | §3.4 | VM16.3 |
 | G6. The clock's type | Open | A PL031: lean-boot drives it, and Debian, Ubuntu and Fedora all build its Linux driver | VM16.11 |
 | G7. Block and console features, queue limits, empty slots | Open.  `Odo.Spec.VirtioDevice` has the fields, and nothing says which bits are offered | Block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; every queue takes at least 64 entries; an empty slot has no node | VM16.3, VM16.7 |
@@ -76,19 +76,19 @@ A driver that does not take bit 33 from a confined device sees `FEATURES_OK` rea
 A queue outside the pool sees `QueueReady` read back as 0.  Both refusals are visible, and both are
 what the standard tells a driver to check.
 
-**Specification.**  `Queue.valid`, `write` and the rest take a `Map` already and ask only whether
-an area is RAM in it.  So they stay as they are, and what changes is the map they are given: a
-new `Device.reach` is a map whose one entry is the pool, or the guest's map.  New definitions:
-`Device.confined`, which sets bit 33 in `offered` and `required`, and `reach`.
+**Specification** (done, v0.2.2).  `Queue.valid`, `write` and the rest take a `Map` already and ask only whether
+an area is RAM in it.  So they stay as they are, and what changes is the map they are given:
+`reach` is a map whose one entry is the pool, or the guest's map.  `Device.confined` sets bit 33 in
+`offered` and `required`.
 
 **Proofs.**  `transport_eq_spec` and `enabled_is_valid` hold for every ordered table, so they apply
 to the pool's table unchanged.  Two corollaries are new: past the agreement of features a confined
-device's driver has taken bit 33 (from `WellFormed.features`), and each area of an enabled
-queue lies in the pool (from `enabled_is_valid` and `resolveRam_in_bounds`).  VM15.4's
+device's driver has taken bit 33 (`confined_agrees`), and each area of an enabled
+queue lies in the pool (`confined_in_pool`).  VM15.4's
 `backendAccess_in_pool` uses the second.
 
-**Code.**  The core does not change, nor does its instruction budget.  The Rust face takes a type
-of its own for the map, so that a monitor cannot pass the guest's map for a confined device.
+**Code.**  The core does not change for this.  The Rust face's `Transport::confined` takes the pool once and
+keeps it, so that a monitor cannot have a confined device's queues checked against the guest's map.
 
 **The device tree.**  `/reserved-memory` with one `restricted-dma-pool` node, and
 `memory-region` on each virtio node.  The nodes join `Odo.Spec.Board` with the devices, so
@@ -149,19 +149,22 @@ waits for 0 and gives the device up.  Linux may reuse the memory, which costs it
 faulty backend could not do to the pool at any time.
 
 **The same fault in one queue.**  A driver may also turn off a single queue by writing 0 to
-`QueueReady`.  `setReady` shows 0 at once there too, and gives no effect at all, so the backend never
-hears of it.  Linux and lean-boot reset the device first and do not meet this.  It gets the same
-answer: an effect `release queue`, and the write held until the backend has let go.
+`QueueReady`.  `setReady` showed 0 at once there too, and gave no effect at all, so the backend never
+heard of it.  Linux and lean-boot reset the device first and do not meet this.  It gets the same
+answer: an effect `stop queue`, and the write held until the backend has let go.  Until then the queue reads as enabled.
 
-**Specification.**  `Phase` stays.  `State` gains `releasing : Bool`: set by a reset if any queue was
-enabled, cleared by a new device event `released`.  While it is set, `status` has bit 6, and no
-write but a reset has an effect.  A reset of a device with no queue enabled finishes at once.
+**Specification** (done, v0.2.2).  `Phase` stays.  `State` gains `releasing : Bool`: set by a reset of a device that was
+started, cleared by a new device event `released`.  While it is set, `status` has bit 6, and no
+step can be taken.  A device that was never started was told of no queue, so its reset finishes at once.  The
+condition is the start and not an enabled queue, because a queue that is being turned off may still be in use when the reset comes.
 
-**Proofs.**  `WellFormed` gains that no queue is enabled while `releasing`; `reset_wellFormed`,
-`writeStatus_wellFormed` and `write_wellFormed` gain the case.  `writeStatus_in_order` stands.  A new
-theorem is the point of it: if status reads 0, the backend holds no queue.  The core keeps the flag in a
-free bit of its status word, so `status`, `read` and `signal` change, and the lemmas of
-`transport_eq_spec` about those three are proved again; the vectors gain the event.
+**Asked once.**  A second reset while the first one waits tells the backend nothing, and its write is held too.  If it did, the backend would answer
+twice, and the second answer could be taken for the answer to a later reset, while the backend held the queues of the
+start between them.  For the same reason a backend has to answer in the order in which it was asked (VM15.5).
+
+**Proofs** (done, v0.2.2).  `WellFormed` gains that the phase is `reset` while `releasing`.  `writeStatus_in_order` stands.  A new
+theorem is the point of it: if status reads 0, the backend holds no queue (`zero_after_run`, over any run of the linked
+core; `off_is_let_go` for one queue).  The core keeps the flag in a free bit of its status word.  The vectors gain both events.
 
 ### 3.4 What `stdout-path` names (G5)
 
@@ -185,9 +188,8 @@ sets it is VM7's.
 
 ### 3.6 A guest's addresses have 39 bits
 
-`Odo.Spec.Board` lets RAM end at 2^40.  D6 gives a guest 39 bits, and lean-boot maps no more.
-The board's limit becomes 2^39: one constant in `Guest.Valid`, one in the core's check, and the
-vectors at the boundary.  Nothing reaches it on a Raspberry Pi 5, whose RAM is at most 16 GiB.
+`Odo.Spec.Board` let RAM end at 2^40 until v0.2.2.  D6 gives a guest 39 bits, and lean-boot maps no more, so
+the board's limit is now 2^39, in `Guest.Valid` and in the core's check.  Nothing reaches it on a Raspberry Pi 5, whose RAM is at most 16 GiB.
 
 ### 3.7 A disk for the firmware's variables (G9)
 
