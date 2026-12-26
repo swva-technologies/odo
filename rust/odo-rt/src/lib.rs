@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Runtime for a component: a program that runs as a seLe4n user process.
 //!
 //! - [`entry!`] declares the component's main function and its stack.

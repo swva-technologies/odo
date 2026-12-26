@@ -11,7 +11,7 @@ D1 to D17 were decided by the owner on 2026-11-30, before this repository was
 started afresh; the restart changed none of them.  D18 to D20 were decided on
 2026-12-23, on the recommendation the
 [memory plan](planning/ODO_MEMORY_PLAN.md) sets out, and D21 and D22 on 2026-12-24.
-D23 was decided on 2026-12-25 and D24 to D26 on 2026-12-26.
+D23 was decided on 2026-12-25 and D24 to D27 on 2026-12-26.
 "Held by" names a gate or theorem that exists, or the phase that will add one.
 
 | ID | Question | Decided | Plan's default? | Held by |
@@ -41,4 +41,5 @@ D23 was decided on 2026-12-25 and D24 to D26 on 2026-12-26.
 | D23 | Gzip kernels | Lean-gz's proved gzip decoder is a first-party dependency pinned to one commit, as Cada is (D19); of its crates Odo may use `lean-gz` alone | added by the owner | `scripts/check_dependency_policy.py` names the crate, the library and the commit; `tests/ModuleAudit.lean` keeps a specification to what Lean-gz specifies; `tests/TheoremSurface.lean` restates its promises |
 | D24 | Booting a distribution's disk image | lean-boot, a first-party UEFI firmware that runs inside the guest: guest code, loaded as a file and pinned by commit and SHA-256; none of its code is linked, the monitor has no service for it, and no theorem rests on it | added by the owner | `scripts/check_guest_firmware.py` checks the commit, the hash, the build and that Odo's loader takes the image; `scripts/check_dependency_policy.py` refuses its crates and its Lean library |
 | D25 | A manager that restarts | It rebuilds its block trees from what the kernel says of the untypeds it still holds, never from a record of its own, and the VMs keep running.  Cada's `from_blocks` checks the blocks; if it refuses them, that reserve is revoked and starts fresh.  No isolation theorem rests on the rebuild.  A small supervisor, separate from the initialiser, starts the manager again | added by the owner | the memory plan's §4.8 and MM6.5 (Cada, Y9; seLe4n, X17) |
-| D26 | Devices of a guest whose kernel lacks restricted pools (Debian 13, Fedora 45) | A window of 68 to 70 MiB at the bottom of its RAM, set in its device tree; the stock kernel copies through its own bounce buffer there, and a backend maps nothing else | yes | VM15.4, VM16.15 |
+| D26 | Odo's license | MIT, from version 0.1.42; earlier versions stay under GPL-3.0-or-later.  seLe4n stays GPL-3.0-or-later, so what is built from both must meet the GPL's terms as well | added by the owner | `LICENSE`, `rust/Cargo.toml` and each file's SPDX line |
+| D27 | Devices of a guest whose kernel lacks restricted pools (Debian 13, Fedora 45) | A window of 68 to 70 MiB at the bottom of its RAM, set in its device tree; the stock kernel copies through its own bounce buffer there, and a backend maps nothing else | yes | VM15.4, VM16.15 |

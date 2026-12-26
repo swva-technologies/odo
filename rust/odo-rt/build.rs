@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Lets a component find `component.ld`.  Cargo passes a search path on to
 //! the programs that depend on this crate, and no other linker argument, so a
 //! component's own build script names the file:

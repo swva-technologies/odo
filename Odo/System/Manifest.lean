@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: GPL-3.0-or-later
+-- SPDX-License-Identifier: MIT
 /-
   Odo - a verified virtual machine monitor for the seLe4n microkernel.
   Copyright (C) 2026  Adam Hall

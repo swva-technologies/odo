@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! The validator reads what `scripts/make_manifest.py` writes.
 
 use std::path::PathBuf;

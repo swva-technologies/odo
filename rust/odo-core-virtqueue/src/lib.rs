@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Rust face of the proved core that takes buffers from a split virtqueue and
 //! gives them back, `Odo.Core.Virtqueue`.
 //!

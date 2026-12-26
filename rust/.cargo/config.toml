@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # seLe4n's crates come from its Git repository, whose history is large; the
 # `git` program unpacks it several times faster than Cargo's own library.
 [net]

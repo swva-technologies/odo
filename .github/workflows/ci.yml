@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 #
 # Odo CI.  Every third-party action is pinned by commit SHA (same pins as
 # seLe4n), the token is read-only, and the Rust toolchain comes from

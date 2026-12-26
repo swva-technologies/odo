@@ -3,7 +3,7 @@
 > **Part of**: WS-VM ([`ODO_VMM_WORKSTREAM_PLAN.md`](ODO_VMM_WORKSTREAM_PLAN.md)), whose rows
 > carry the work.  This document says why, and what each fix does to the specifications and
 > the proofs.
-> **Decisions**: D24, and D26 for §4.
+> **Decisions**: D24, and D27 for §4.
 > **Pin**: `firmware/lean-boot.json`, held by `scripts/check_guest_firmware.py`.
 > **Read at**: lean-boot `c4baabf` (0.9.0), Odo `1566c50` (0.1.39), seLe4n `7658450`, and Linux
 > 6.12.117 as Debian packages it.
@@ -20,8 +20,7 @@ machine it needs; G1 to G11 below are the numbers of that document's section 9.
    what any guest has: PSCI and the devices in the device tree.
 2. **No theorem rests on it.**  T6 speaks of whatever code a guest runs.  Nothing lean-boot proves
    or promises is a premise of an Odo theorem.
-3. **Its code is never linked.**  lean-boot is MIT and Odo is GPL-3.0-or-later.  Odo loads
-   a file.  The dependency gate refuses its crates and its Lean library.
+3. **Its code is never linked.**  Odo loads a file.  The dependency gate refuses its crates and its Lean library.
 4. **A fault in it is reported to lean-boot,** with what the debug console printed, and is not worked
    around in Odo.
 
@@ -206,7 +205,7 @@ devices reach all of RAM too; lean-boot's contract says so in its section 8.  Wi
 drivers are refused at the first queue, instead of failing at every request.  lean-boot itself does use
 the pool, so each would start its firmware and its boot loader, and stop in Linux.
 
-The owner chose the window of §4.1 for them on 2026-12-26 (D26).  §4.2 compares it with the other ways, and §4.3 says how the numbers were taken.
+The owner chose the window of §4.1 for them on 2026-12-26 (D27).  §4.2 compares it with the other ways, and §4.3 says how the numbers were taken.
 
 ### 4.1 A window that a stock kernel keeps to
 

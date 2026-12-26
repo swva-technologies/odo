@@ -1,8 +1,8 @@
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- SPDX-License-Identifier: MIT -->
 # Odo
 
 [![version](https://img.shields.io/badge/version-0.1.43-blue)](CHANGELOG.md)
-[![license](https://img.shields.io/badge/license-GPLv3%2B-green)](LICENSE)
+[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
 [seLe4n](https://github.com/hatter6822/seLe4n) microkernel, written in Rust
@@ -71,4 +71,8 @@ See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for the workflow and
 
 ## License
 
-GPL-3.0-or-later.  See [`LICENSE`](LICENSE).
+MIT.  See [`LICENSE`](LICENSE).  Versions up to 0.1.41 were released under GPL-3.0-or-later.
+
+seLe4n is GPL-3.0-or-later.  `odo-rt` links its crates `sele4n-types`, `sele4n-abi` and
+`sele4n-sys`, and the Lean library `OdoSystem` imports its model, so what is built from either and given
+to others must meet the GPL's terms as well.

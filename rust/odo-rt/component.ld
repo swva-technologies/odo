@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 /* The image of a component.  Each kind of access is a segment of its own, on
    its own pages, and none is both writable and executable.  The stack is the
    lowest thing in the image and grows down, so overrunning it leaves the

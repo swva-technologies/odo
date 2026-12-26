@@ -15,9 +15,10 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D26 (§4), **all decided by the owner**: D1–D17 on
+> **Decisions**: D1–D27 (§4), **all decided by the owner**: D1–D17 on
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
-> D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot), D25 (a manager's restart) and D26 (a window for devices) on 2026-12-26.
+> D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot),
+> D25 (a manager's restart), D26 (the MIT license) and D27 (a window for devices) on 2026-12-26.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -364,8 +365,7 @@ Reopening one changes the rows that cite it.
   distribution's own disk image through lean-boot, a first-party UEFI firmware
   that runs inside the guest. It is guest code: the monitor has no UEFI service and
   no private call for it, and no theorem of Odo's rests on it. Odo loads its image as
-  it loads a kernel, pinned by commit and SHA-256, and links none of its code
-  (lean-boot is MIT, Odo GPL-3.0-or-later). A fault in it is reported and not
+  it loads a kernel, pinned by commit and SHA-256, and links none of its code. A fault in it is reported and not
   worked around. *Alternatives:* UEFI services in the monitor, which would put every
   guest's boot in the trusted code; kernels loaded by Odo alone, which an unmodified
   disk image does not offer. *Changes:* VM12.8, VM15.4, VM15.5, VM16.3, VM16.7,
@@ -381,7 +381,12 @@ Reopening one changes the rows that cite it.
   always revoke and start fresh, which proves nothing new but stops every VM; the
   initialiser as supervisor, which would keep all the boot code loaded. *Changes:* MM6.1, MM6.5, VM18.7, X17; the
   [memory plan](ODO_MEMORY_PLAN.md) §4.8 has the steps.
-- **D26. A window for devices.** *Decided by the owner (2026-12-26):* a guest whose
+- **D26. Odo's license is MIT.** *Decided by the owner (2026-12-26):* it was
+  GPL-3.0-or-later up to version 0.1.41, and those versions stay so. Cada, Lean-gz and
+  lean-boot are MIT too. seLe4n stays GPL-3.0-or-later. `odo-rt` links three of its crates
+  and `Odo.System` imports its model, so what is built from either and given to others
+  must meet the GPL's terms as well.
+- **D27. A window for devices.** *Decided by the owner (2026-12-26):* a guest whose
   kernel has no support for restricted pools (Debian 13, Fedora 45) gets a window. Its
   device tree says that virtio devices reach only 68 to 70 MiB at the bottom of RAM, the
   stock kernel copies through its own bounce buffer there, and the backend maps the
@@ -856,7 +861,7 @@ From here the tracks have joined: this phase needs VM3, VM9 and VM11.
 | VM15.1 | The virtio-mmio transport core (VM3.8), in the monitor | VM14 | `transport_eq_spec` | M |
 | VM15.2 | The split virtqueue core (VM3.9): each field of guest memory is read once, into a value the core then validates | VM3.9 | `walk_eq_spec` and `walk_bounded` under adversarial memory (T3, T4) | L |
 | VM15.3 | Event suppression (`EVENT_IDX`) | VM15.2 | notifications are sent exactly when the specification requires | M |
-| VM15.4 | The restricted pool (D10), and the window for a guest whose kernel lacks pools (D26): the manifest's region and which of the two it is, the device tree's marking, and a region table for the backend that holds that region alone. A device with a pool offers and requires `VIRTIO_F_ACCESS_PLATFORM`, its queues are checked against the region, and its node says `dma-coherent` ([firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §3.1, §3.2, §4.1) | VM15.2 | `backendAccess_in_pool`: a backend's every guest access lies in the region; a queue outside it reads back as not ready | M |
+| VM15.4 | The restricted pool (D10), and the window for a guest whose kernel lacks pools (D27): the manifest's region and which of the two it is, the device tree's marking, and a region table for the backend that holds that region alone. A device with a pool offers and requires `VIRTIO_F_ACCESS_PLATFORM`, its queues are checked against the region, and its node says `dma-coherent` ([firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §3.1, §3.2, §4.1) | VM15.2 | `backendAccess_in_pool`: a backend's every guest access lies in the region; a queue outside it reads back as not ready | M |
 | VM15.5 | The control channel: the monitor passes negotiated features and queue addresses to the backend, which validates them against its own region table, and answers a reset once it has let go of every queue. The guest's write is held until then, for a limited time ([firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §3.3) | VM15.4 | a monitor that lies about a queue address cannot make the backend read outside the pool; where status reads 0, the backend holds no queue | M |
 | VM15.6 | Notifications without the monitor (D11): when a queue is enabled the monitor registers its notify address as a doorbell bound to the backend's notification, and mints the device's interrupt line capability to the backend; the transport's interrupt status is a word in the control region the backend sets and the guest's read observes | VM15.5 | a buffer round trip runs with zero monitor exits, counted by VM12.11's harness; a backend cannot raise another device's interrupt | M |
 | VM15.7 | The backend skeleton: event loop, queue set, a device interface each device core implements | VM15.6 | a test device that echoes buffers | M |
@@ -885,7 +890,7 @@ a gate with Linux as the guest.
 | VM16.12 | Watchdog: an emulated generic watchdog per VM whose expiry is reported to the manager | VM15 | a guest that stops petting it is reported | M |
 | VM16.13 | Gate: a guest with four VCPUs, its root on virtio-blk, a console, entropy and a second VM on the switch | VM16.3, VM16.4, VM16.7, VM16.9 | **M4** | M |
 | VM16.14 | Guest firmware (D24): the pinned lean-boot image as a guest. First a device whose interrupt line stays up and one whose line drops early, because lean-boot never met level-triggered interrupts; then a small disk with one UEFI program | VM16.13 | the program prints on the virtio console and the guest powers itself off | M |
-| VM16.15 | Gate: Debian 13, Ubuntu 24.04 and Fedora 45 from their unmodified disk images, Ubuntu with a pool and the others with a window (D26, [firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §4) | VM16.14 | each reaches a login prompt under Odo, and with memory short no page of ordinary memory is found in the window | M |
+| VM16.15 | Gate: Debian 13, Ubuntu 24.04 and Fedora 45 from their unmodified disk images, Ubuntu with a pool and the others with a window (D27, [firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §4) | VM16.14 | each reaches a login prompt under Odo, and with memory short no page of ordinary memory is found in the window | M |
 
 ### VM17 — Passthrough and bus-mastering devices (`Odo`)
 

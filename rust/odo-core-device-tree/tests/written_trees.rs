@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Writes the device trees of some guests to files, for
 //! `scripts/check_device_tree.py`, which says where and holds them against
 //! Linux's bindings.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Links the proved core `Odo.Core.KernelImage`.
 
 #[path = "../core-build/link.rs"]

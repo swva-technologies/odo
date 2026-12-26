@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Replays the specification's whole manifests (`tests/WholeManifestVectors.lean`)
 //! against the validator: the linked core and the loops around it.
 

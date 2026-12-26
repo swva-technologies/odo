@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! A fixed number of slots, in memory given at the start, for what a component
 //! holds while it serves others.
 //!

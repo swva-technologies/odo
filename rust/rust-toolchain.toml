@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Pin the Rust toolchain for Odo; `rustup` reads this for every command run
 # from `rust/` or below.  Matches seLe4n's pin (`rust/rust-toolchain.toml`
 # there) so both repositories build with the same compiler and `clippy`.

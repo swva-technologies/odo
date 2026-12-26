@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Entry, output, exit and instruction counting for the bare-metal form.
 //!
 //! It runs alone at EL1, on a machine whose semihosting is enabled, and its count is exact when QEMU runs with `-icount`.

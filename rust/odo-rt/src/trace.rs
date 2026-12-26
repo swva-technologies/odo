@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Trace records: how a component says what it is doing.
 //!
 //! A record is a number for what happened and three words about it.  The

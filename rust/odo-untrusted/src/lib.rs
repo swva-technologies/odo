@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Values that a guest, or another protection domain, chose.
 //!
 //! Shell code may move an [`Untrusted`] value and hand it to a proved core.

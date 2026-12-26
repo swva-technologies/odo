@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Replays the vectors of the cores whose functions take and return words
 //! (`tests/WordVectors.lean`).
 

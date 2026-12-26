@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 //! Identifier newtypes (mirror `Odo.VmId` and `Odo.VcpuId`).
 
 /// Identifies one guest virtual machine managed by an Odo instance.

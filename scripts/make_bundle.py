@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 """Write a boot bundle, by the layout `Odo/Spec/Bundle.lean` states.
 
     scripts/make_bundle.py OUTPUT KIND=FILE [KIND=FILE ...]

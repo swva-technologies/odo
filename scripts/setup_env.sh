@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Installs Odo's toolchains and git hooks.  Idempotent.
 #
 # - Lean: the elan binary and the toolchain named in `lean-toolchain`, both
