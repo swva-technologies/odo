@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.2.3 — The monitor runs its first guest, on a test bench (WS-VM, D31)
+## v0.2.4 — The monitor runs its first guest, on a test bench (WS-VM, D31)
 
 - `odo-monitor` is the monitor's first form: it puts a guest's kernel, initial file system and device tree in its RAM,
   and answers its exits by asking the proved cores.  A guest has one processor, and nothing interrupts it yet.  The
