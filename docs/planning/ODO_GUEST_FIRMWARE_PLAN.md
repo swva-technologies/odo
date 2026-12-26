@@ -201,16 +201,108 @@ devices reach all of RAM too; lean-boot's contract says so in its section 8.  Wi
 drivers are refused at the first queue, instead of failing at every request.  lean-boot itself does use
 the pool, so each would start its firmware and its boot loader, and stop in Linux.
 
-What to do is the owner's choice, and it is open:
+What to do is the owner's choice, and it is open.  §4.1 is the way recommended, §4.2 compares it with
+the others, and §4.3 says how the numbers were taken.
 
-1. **Mark those guests as exposed** (D10's opt-in).  Their backends may then read and write all of
-   that guest's memory, and no other guest's.  VM19.8 moves ahead of VM16.15.  No new design, and
-   T6 is unchanged, because the manifest records the wider trust.  *Recommended.*
-2. **Copy in the monitor.**  The monitor sees all of its guest's RAM and could carry each request
-   between it and the pool.  The guest stays confined and unmodified.  It gives up D11's
-   path without the monitor for these guests, and needs a new core with its proofs.
-3. **Ask for a kernel with the option.**  Nothing changes in Odo.  The two distributions boot only
-   with a rebuilt kernel, until they turn the option on.
+### 4.1 A window that a stock kernel keeps to
+
+Linux has had a bounce buffer of its own for much longer than it has had restricted pools: SWIOTLB, for devices
+that cannot reach all of RAM.  All three kernels are built with it.  So the device tree says that the
+virtio devices reach only a **window** at the bottom of RAM, and the kernel does the rest:
+
+* its bounce buffer goes into the window, because it must be where such devices reach;
+* a virtio queue is allocated there, for the same reason;
+* a buffer that lies elsewhere is copied through the bounce buffer, as it would be through a pool.
+
+The backend's region table holds the window and nothing else.  D10's rule stands as it is: a backend sees the
+part of a guest that the manifest gives it.  The data path stays out of the monitor (D11).
+
+**The device tree** needs five things.  Tests showed the need for the node's type, the reservation and the contiguous
+area; the need for the rest was read in Linux's source and in lean-boot's contract.
+
+| What | Why |
+|---|---|
+| A node of type `simple-bus` whose `dma-ranges` is the window.  Each virtio node names it by `interconnects`, with `interconnect-names = "dma-mem"` | A device takes its limit from its parent for DMA.  The virtio nodes have to stay children of the root, where lean-boot looks for them.  Without the type, Linux waits for a driver of the node that never comes |
+| `VIRTIO_F_ACCESS_PLATFORM`, offered and required (§3.1) | Without it Linux does not use its DMA interface at all |
+| The window in the tree's reservation block | lean-boot then gives none of it out, so the kernel, which its EFI stub places at random, cannot land there.  In a test without this it did.  The EFI stub drops the block before Linux starts, so Linux can use the window |
+| The default area for contiguous memory (`linux,cma-default`) outside the window | Linux would put 32 or 64 MiB of it into the window.  Debian then finds 4 MiB for its bounce buffer, fills it and stops |
+| A restricted pool at the window's start | lean-boot itself uses only this.  1 MiB is enough for it |
+
+**A kernel that supports pools gets the pool of §3.1, not this.**  Ubuntu hangs with a pool of 1 MiB, and with a pool
+of 64 MiB and a window it uses the pool and puts ordinary memory in the rest of the window.  So the manifest says for each
+guest which of the two it has.  If Debian or Fedora turns the option on in an update, that guest stops at its next boot until its
+manifest says pool.  A tree with both, 134 MiB in all, starts all three distributions, and is the answer for a guest whose
+kernel may change; for Ubuntu it exposes about 70 MiB of ordinary memory.
+
+The loader puts lean-boot, and any kernel it loads itself, above the window.  A kernel that Odo loads without
+firmware gets no reservation, since it would honour it.
+
+**What the window does not promise.**  A restricted pool holds only what a driver put there.  A window
+also has a little ordinary memory, which Linux gives out last.  Linux keeps back 1/256 of the memory
+above for the devices, so if the free rest of the window is smaller than that, nothing else was
+found there, even with memory short.  That is how Linux behaves today, and no contract.  If the rest is too large, up to a few MiB of
+programs' pages and a few page tables land where a backend can write.  The harm stays inside that guest.  No theorem of
+Odo's speaks of what a guest puts into its window, nor of what it puts into its pool.
+
+**Specification and proofs.**  `Device.reach` of §3.1 is the window's map instead of the pool's, and its two
+corollaries are the same.  The board gains the window, whole pages at the bottom of RAM, apart from the
+kernel, the initial file system and the tree, and the nodes above; the tree's proofs, which §3.1 redoes anyway,
+cover them.  `backendAccess_in_pool` is stated of the region that the manifest names.  No core is new, and T6 does not change.
+
+### 4.2 The ways compared
+
+| | What a backend reaches | Instructions added to a read of 4 KiB / 64 KiB / 1 MiB | Monitor on the data path | New proofs |
+|---|---|---|---|---|
+| **The window** | 68 to 70 MiB: buffers, queues, and a spare 1 to 3 MiB | 5,000 to 13,000 / 54,000 to 83,000 / 0.7 to 0.8 million, measured, in the guest | no | the tree's |
+| All of RAM (D10's opt-in) | everything | 0 | no | none |
+| Pages mapped for each request | the pages of the buffers in flight, and what else is on them | 86,000 / 730,000 / 11 million, estimated from measured calls, in the kernel; waking the monitor comes on top | yes, twice a request | a core that reads and checks the queue, and a second queue of the monitor's own |
+| Copying in the monitor | the pool | about the window's copy, and waking the monitor; estimated | yes, twice a request | the same, and the copy |
+| A kernel built with the option | the pool | about the window's | no | none; but the images are no longer the distributions' own |
+
+**Mapping for each request** was the first idea for a better way.  It would work, but it costs about ten times the copy it
+saves.  One page needs a map and an unmap, 19,000 and 24,000 instructions, and copying a page costs less than either.
+The smallest request touches two pages, because its header and status lie on a page of their own.  It
+is no tighter in kind either: a page of 4 KiB is the least that can be mapped, and what lies beside the
+buffer comes with it.  Two more things would be needed: a queue for the backend that is the monitor's
+copy, since the guest can change its own after it was checked, and frames of 4 KiB for guest
+RAM, against D20.
+
+### 4.3 How this was measured
+
+On 2026-12-26, on an emulated Cortex-A76 with 1 GiB of RAM, two processors, two disks, a console and entropy,
+with lean-boot at the pinned commit and the unmodified disk images that its `scripts/distributions.py` names.  QEMU 8.2.2 was
+changed so that its virtio devices **fail** on any address outside the window, instead of reaching all of RAM.  Not one
+address was outside.  Nothing of this ran under Odo or on hardware.
+
+| Guest | Window or pool | Ordinary memory found in it, with memory short |
+|---|---|---|
+| Debian 13, 1 GiB | window, 70 MiB | none |
+| Debian 13, 512 MiB | window, 68 MiB | none |
+| Debian 13, 512 MiB | window, 70 MiB | 1.3 MiB |
+| Debian 13 and Fedora 45, 1 GiB | window, 80 MiB | 8.4 MiB each |
+| Fedora 45, 1 GiB | window, 70 MiB | none |
+| Ubuntu 24.04, 1 GiB | restricted pool, 64 MiB | none is possible |
+| Debian 13 and Fedora 45, 1 GiB | a pool of 64 MiB and a window, 134 MiB together | 0.2 to 0.3 MiB |
+| Ubuntu 24.04, 1 GiB | the same | about 60 MiB, and 12 MiB free |
+
+All of them started and did their work.  In the rows that say none, the window held the pool, the bounce buffer of 64 MiB, 2.3 MiB of the
+kernel's own, which is about what its queues and its pool for devices take, and free pages.
+
+
+Each run read about 400 MiB and wrote 128 MiB, half of it with nearly all free memory taken by a program.  Then
+`/proc/kpageflags` said what each page of the window was.  Debian also ran with a network
+device, whose receive buffers all lay in the window; no packet was exchanged.  Debian offered only a restricted pool
+stops at its first device, which is the failure this section began with.  One run of Fedora ended in its emergency mode
+while three machines and a build shared the host; the same run alone passed.
+
+* **Instructions in the guest** are the processor's own count, for Debian, with the window and without, over 2,000 reads of 4 KiB, 1,000 of
+  64 KiB and 128 of 1 MiB.  The two ends of a range are from an idle guest and one short of memory.  They include whatever else
+  the guest did meanwhile.
+* **Instructions in the kernel** are the time of one `vspace-map` and one `vspace-unmap` in seLe4n's own exerciser image at
+  `d152718` on QEMU's `virt`, whose clock there counts instructions: 1,210 and 1,484 ticks of 16.  They are maps of a program's own
+  space; the calls take no batch.
+* **Not measured:** time on a processor.  An instruction that copies may miss the cache, and one that invalidates a TLB waits for all
+  cores, so the ratio on a Raspberry Pi 5 will differ.  VM19 measures it there.
 
 ## 5. Starting it
 
