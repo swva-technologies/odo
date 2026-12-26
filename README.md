@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.1.39-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.1.40-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-GPLv3%2B-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,10 +13,11 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.1.39` |
+| Version | `0.1.40` |
 | Kernel | seLe4n, pinned by commit |
 | Memory allocators | [Cada](https://github.com/swva-technologies/cada)'s proved cores, pinned by commit; its slot pool is linked |
 | Gzip decoder | [Lean-gz](https://github.com/swva-technologies/lean-gz)'s proved core, pinned by commit; it unpacks a guest's kernel |
+| Guest firmware | [lean-boot](https://github.com/swva-technologies/lean-boot), UEFI firmware that runs inside a guest, pinned by commit and SHA-256; loaded as a file, never linked |
 | First hardware target | Raspberry Pi 5 (BCM2712, Cortex-A76, GIC-400); emulated by [rpi5_machine](https://github.com/hatter6822/rpi5_machine) |
 | Toolchains | Lean `4.37.1`, Rust `1.94.1`, target `aarch64-unknown-none-softfloat` |
 | Third-party dependencies | none |
@@ -46,6 +47,7 @@ and runs on the bare-metal target.
 Odo.lean, Odo/            Lean: Prelude, Spec, Core, Refinement, System
 tests/                    Lean audits: axioms, import graph, cited theorems, names; test vectors
 rust/                     Cargo workspace: types, the cores' Rust faces, their test program
+firmware/                 the pin of the firmware a guest can boot with
 examples/                 a system description in its source form
 scripts/                  tiered test scripts, gates, setup, git hooks
 docs/                     spec, threat model, debt register, claims, planning

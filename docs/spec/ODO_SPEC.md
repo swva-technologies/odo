@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.1.39`
+**Version:** `0.1.40`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -197,6 +197,12 @@ stored block whole or not at all.  `peek_agrees` proves that no kernel is refuse
 want of it.  With the decoder's own 25,024 bytes that makes the work area 90,624
 bytes, which the caller gives.  After a refusal guest RAM may hold part of a kernel,
 so the guest must not start and its memory must be scrubbed.
+
+**Guest firmware.**  To boot a distribution's own disk image a guest starts with
+lean-boot, a UEFI firmware (D24).  Its image has a kernel's header, and Odo loads
+and measures it as a kernel.  It is guest code: the monitor does nothing for it that
+it does not do for any guest, and nothing Odo proves rests on it.
+`firmware/lean-boot.json` pins its commit and its hash.
 
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors and power calls.  The guest learns of it

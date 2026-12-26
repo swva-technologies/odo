@@ -16,5 +16,6 @@ run_step rust "a component returns, panics and overruns its stack as documented"
 run_step rust "a component has no text formatting code" python3 scripts/check_component_formatting.py
 run_step rust "built components load from a built bundle" in_rust cargo test --locked -p odo-core-bundle --test built_components -- --ignored
 run_step rust "guests' device trees agree with Linux's bindings" python3 scripts/check_device_tree.py
+run_step rust "the pinned guest firmware builds to its hash, and the loader takes it" python3 scripts/check_guest_firmware.py build
 [[ "${BASH_SOURCE[0]}" == "$0" ]] && finish
 true

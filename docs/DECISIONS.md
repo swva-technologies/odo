@@ -11,7 +11,7 @@ D1 to D17 were decided by the owner on 2026-11-30, before this repository was
 started afresh; the restart changed none of them.  D18 to D20 were decided on
 2026-12-23, on the recommendation the
 [memory plan](planning/ODO_MEMORY_PLAN.md) sets out, and D21 and D22 on 2026-12-24.
-D23 was decided on 2026-12-25.
+D23 was decided on 2026-12-25 and D24 on 2026-12-26.
 "Held by" names a gate or theorem that exists, or the phase that will add one.
 
 | ID | Question | Decided | Plan's default? | Held by |
@@ -39,3 +39,4 @@ D23 was decided on 2026-12-25.
 | D21 | The isolation theorem | One theorem from a VM down to the kernel, applying seLe4n's and Cada's own theorems, so the allocator is included; no restated kernel model and no assumed kernel property | added by the owner | MM2.6, VM11.11, VM20.2 |
 | D22 | Guest debug exceptions | They stay in the guest: a guest kernel's `BRK` goes straight to it.  Debugging a VM from outside is opt-in, per VM, in the manifest | no | `Odo.Spec.Exit.kindOf_eq_debug_iff`; VM7.3 and VM11.2 (seLe4n, X12) |
 | D23 | Gzip kernels | Lean-gz's proved gzip decoder is a first-party dependency pinned to one commit, as Cada is (D19); of its crates Odo may use `lean-gz` alone | added by the owner | `scripts/check_dependency_policy.py` names the crate, the library and the commit; `tests/ModuleAudit.lean` keeps a specification to what Lean-gz specifies; `tests/TheoremSurface.lean` restates its promises |
+| D24 | Booting a distribution's disk image | lean-boot, a first-party UEFI firmware that runs inside the guest: guest code, loaded as a file and pinned by commit and SHA-256; none of its code is linked, the monitor has no service for it, and no theorem rests on it | added by the owner | `scripts/check_guest_firmware.py` checks the commit, the hash, the build and that Odo's loader takes the image; `scripts/check_dependency_policy.py` refuses its crates and its Lean library |

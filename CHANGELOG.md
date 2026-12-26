@@ -3,6 +3,25 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.40 — The guest firmware lean-boot is pinned, and planned for (WS-VM)
+
+- Decision D24: a guest boots a distribution's own disk image through lean-boot, UEFI
+  firmware that runs inside the guest.  It is guest code, loaded as a file, and none of it is
+  linked.
+- `firmware/lean-boot.json` pins lean-boot's commit `c4baabf` (0.9.0) and its image's
+  SHA-256.  `scripts/check_guest_firmware.py` checks in Tier 0 that the commit states that hash.  In
+  Tier 3 it builds the image from that commit, compares the hash, and loads the
+  image with `odo-kernel-loader` into a guest of 8 MiB.  Six planted faults show that the
+  pin and the dependency gate fail when they should.
+- The new guest firmware plan checks each gap that lean-boot's platform contract lists
+  against Odo's code and gives the fix, with its effect on specifications and proofs.
+  Rows VM12.8, VM12.10, VM15.4, VM15.5, VM16.3, VM16.7, VM16.11 and VM21.1 take
+  them up, and VM16.14 and VM16.15 are new: the firmware, then three distributions.
+- Found on the way: Debian 13's and Fedora 45's kernels are built without support for the
+  restricted pool; turning off a single virtio queue is not told to its backend; a guest's RAM may
+  end past the 39 bits of D6; and seLe4n gives a program no way to clean memory to the point of
+  coherency (X16).
+
 ## v0.1.39 — Gzip kernels are unpacked into guest RAM (WS-VM VM12.8)
 
 - `odo-kernel-loader`: `load` hashes a kernel's file, unpacks it straight into guest RAM if
