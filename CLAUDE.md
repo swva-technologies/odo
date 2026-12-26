@@ -8,7 +8,7 @@
 Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
 and formalized in Lean 4, focused on security and performance.  It runs as a
 seLe4n userspace component.  First hardware target: Raspberry Pi 5.
-Lean 4.37.1 toolchain, Lake build system, version 0.2.3.
+Lean 4.37.1 toolchain, Lake build system, version 0.2.4.
 
 > The line above is a version site (`scripts/version_sync.py`); keep the
 > phrase `Lake build system, version <x.y.z>` intact on one line.
@@ -95,14 +95,15 @@ source ~/.elan/env && lake build                  # Lean default targets
 
 ## Rust
 
-- **`unsafe` lives in three places only**: a core's Rust face, to declare the
-  linked function; `odo-core-image`, the bare-metal test program; and the
-  runtime crate `odo-rt`, in its entry and its shared-memory modules
+- **`unsafe` lives in four places only**: a core's Rust face, to declare the
+  linked function; `odo-core-image`, the bare-metal test program; `odo-bench`,
+  the test bench that stands in for the kernel (D31) and is part of no release; and
+  the runtime crate `odo-rt`, in its entry and its shared-memory modules
   (`scripts/check_unsafe_census.py`).  The workspace denies
   `unsafe_code`, every `unsafe` block carries a `// SAFETY:` comment, and every
   other crate adds `#![forbid(unsafe_code)]`.
 - **What a guest or another domain chose is `Untrusted<T>`** (from
-  `odo-types`).  Only a core's Rust face may depend on `odo-untrusted` and open
+  `odo-types`).  Only a core's Rust face and `odo-bench` may depend on `odo-untrusted` and open
   one; the dependency gate lists them.
 - **No panics on guest-controlled data.**  Return `Result<_, OdoError>`;
   use `checked_*` arithmetic and `TryFrom`; `unwrap` is denied outside tests.

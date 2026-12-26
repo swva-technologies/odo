@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.3`
+**Version:** `0.2.4`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -63,7 +63,8 @@ subvert its own monitor into misusing the authority it holds.
 | SHA-256 | `odo-core-sha256` | `Odo.Spec.Sha256`, `Odo.Core.Sha256`, `Odo.Refinement.Sha256` | proved and linked |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
-| Monitor | `odo-vmm` | — | planned, VM12 |
+| Development console | `odo-core-console` | `Odo.Spec.Console`, `Odo.Core.Console`, `Odo.Refinement.Console` | proved, linked and measured |
+| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one processor and no interrupts, on the test bench (D31); not on seLe4n |
 
 Every component that decides on guest-controlled input is a **proved core**,
 written in Lean and linked into the Rust components: a specification
@@ -156,6 +157,17 @@ computes all but the values that only move, and `vector_eq_spec`,
 `status_eq_spec` and `syndrome_eq_spec` cover every input.  The syndrome of a
 refused access costs 24 instructions.  Every exception is synchronous: an
 interrupt reaches a guest through the virtual interrupt interface.
+
+**The monitor.**  `odo-monitor` turns each exit into a reply: put this value in the
+register the exit names and step over the instruction, return from a call, hold the processor, give the guest an exception, or end the guest.
+It decodes the exit, finds the device, and asks the core whose matter it is.  It reads the processor through a
+trait that offers what decision D8's message will carry, so it knows no kernel.  Where nothing
+is, the guest takes an external abort or stops, by its configuration.  A guest that uses `SMC` finds it undefined.  Until
+seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.
+
+**The development console.**  A guest can have a UART of the type `arm,pl011` at `0x09000000` that only
+transmits, takes every byte at once and has no interrupt.  `read_eq_spec` and `write_eq_spec`
+cover every offset and value.  What a load of any width and sign leaves in the guest's register is `loaded_eq_spec`'s.
 
 **Time.**  `Odo.Spec.Timer` describes one timer of a virtual CPU.  Its deadline
 is a number of ticks from now, so it stays right when the counter wraps.
@@ -395,7 +407,7 @@ each start a new number; until a manager does (VM18.7), that is a registered deb
   `Odo.System` reaches the kernel (`tests/ModuleAudit.lean`); every theorem a
   public claim cites is restated in `tests/TheoremSurface.lean`.
 - Rust: `unsafe` only to declare a linked core, in the bare-metal test
-  program, and in the runtime's entry and shared-memory modules
+  program and the test bench, and in the runtime's entry and shared-memory modules
   (`scripts/check_unsafe_census.py`); no
   third-party crates; no library or program refers to Rust's allocator
   (`scripts/check_no_allocation.py`), and a guest exit and an I/O path

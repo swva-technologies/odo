@@ -430,6 +430,12 @@ Reopening one changes the rows that cite it.
   around them, the policy (who hears a key, who reaches a sector or a port) and the virtual devices.
   *Alternatives:* a repository for USB alone; all three in Odo; drivers for the Raspberry Pi 5 alone. *Changes:* the dependency gate and `CLAUDE.md`,
   when VM16.5 adds the pin; VM16.5, VM17.4, VM17.7 to VM17.9; X20.
+- **D31. A test bench before the kernel is ready.** *Decided by the owner (2026-12-26):* Odo's monitor is
+  built and run now, against a stand-in for the kernel, so that mistakes in how the proved cores fit together show before seLe4n can run a
+  guest. The stand-in, `odo-bench`, is a bare-metal test program at EL2 on QEMU's `virt` machine, for one guest at a time.
+  `unsafe` may live in it. It is part of no release, isolates nothing, and no claim rests on it: a row whose check is a guest under
+  the kernel still closes there. The monitor makes no kernel call itself. What it needs is a trait, which the bench implements now and
+  seLe4n's calls later. *Alternatives:* the device cores first; small fixes only. *Changes:* `CLAUDE.md`, the unsafe census, VM12.
 
 ## 5. Architecture
 
@@ -549,7 +555,7 @@ Odo/
 │   │                       psci, sysreg, virtio-mmio, virtqueue, manifest,
 │   │                       sha256, …)
 │   ├── odo-kernel-loader   hashes, unpacks and places a guest's kernel
-│   ├── odo-vmm             the monitor: shells and the run loop
+│   ├── odo-monitor         the monitor: shells and the run loop
 │   ├── odo-virtio-*        device backends
 │   ├── odo-driver-*        native drivers
 │   ├── odo-manager         VM lifecycle
@@ -609,6 +615,8 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   the time VM11.4 to VM11.8 and VM11.11 spend waiting for seLe4n (X9, X13,
   X14). The specifications and cores of VM16.17 to VM16.21 (the desktop) may
   be written ahead in the same way, in their order.
+- **The shells of VM12 and VM13 may run ahead of the kernel on the test bench** (D31), in their
+  order. Each row still closes with a guest under seLe4n.
 - **Within VM16**, the device groups (console, entropy, block, network,
   socket, clock and watchdog, desktop) may run in parallel once VM15 is closed. Rows
   inside a group are sequential.

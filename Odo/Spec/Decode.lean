@@ -157,6 +157,16 @@ def decode (esr : UInt64) : Option DataAbort :=
     }
   else none
 
+/-- What a load leaves in its register when the device answers `value`: as many
+low bits as the access moves, extended by their sign or by zeros to the 32 or 64
+bits the register is used at.  A 32-bit register's upper half reads as zero. -/
+def Access.loaded (a : Access) (value : UInt64) : UInt64 :=
+  let moved := value.toBitVec.setWidth (8 * a.width.bytes)
+  let used := if a.wide then 64 else 32
+  let filled : BitVec used :=
+    if a.signExtend then moved.signExtend used else moved.setWidth used
+  ⟨filled.setWidth 64⟩
+
 /-- A field is below its width's limit. -/
 theorem field_lt (w : UInt64) (lo width : Nat) : field w lo width < 2 ^ width :=
   Nat.mod_lt _ (Nat.two_pow_pos width)

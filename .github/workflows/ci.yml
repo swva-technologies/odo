@@ -131,9 +131,9 @@ jobs:
       - name: Set up toolchains and git hooks
         run: ./scripts/setup_env.sh
 
-      # The gates' own tests run the example components.
-      - name: Install QEMU's user emulator
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-user
+      # The gates' own tests run the example components and the test bench.
+      - name: Install QEMU
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-system-arm qemu-user
 
       - name: Rust steps of Tier 0-2
         run: ./scripts/test_smoke.sh --continue --lane rust

@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: MIT
+//! What the stand-in for the kernel does with the hardware: its entry, the guest's address
+//! space, its registers and the way in and out of it.
+//!
+//! One guest runs at a time, on one processor, so its registers at EL1 stay in the
+//! hardware while the monitor works.
+
+#![allow(unsafe_code)]
+
+use core::arch::{asm, global_asm};
+use core::fmt::{self, Write};
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+/// The guest's general-purpose registers, `X0` to `X30`.
+pub(crate) type Registers = [u64; 31];
+
+/// Reads a system register.
+macro_rules! read {
+    ($register:expr) => {{
+        let value: u64;
+        // SAFETY: the program runs alone at EL2, and reading these changes nothing.
+        unsafe { core::arch::asm!(concat!("mrs {}, ", $register), out(reg) value, options(nomem, nostack)) };
+        value
+    }};
+}
+pub(crate) use read;
+
+/// Writes a system register that belongs to the guest, or to what holds the guest.
+macro_rules! write {
+    ($register:expr, $value:expr) => {{
+        let value: u64 = $value;
+        // SAFETY: the program runs alone at EL2.  The registers written this way act on the
+        // guest alone, which has no memory of this program's.
+        unsafe { core::arch::asm!(concat!("msr ", $register, ", {}"), in(reg) value, options(nostack)) };
+    }};
+}
+pub(crate) use write;
+
+// Entry, with one table that maps the first gibibyte of addresses to itself as device
+// memory and the second, which holds this program and the guest, as normal write-back
+// memory.  The decoder that unpacks a kernel loads eight bytes at any address, which needs
+// the MMU.
+global_asm!(
+    ".section .text.start, \"ax\"",
+    ".global _start",
+    "_start:",
+    "adrp x0, __stack_top",
+    "add x0, x0, :lo12:__stack_top",
+    "mov sp, x0",
+    "adrp x0, {vectors}",
+    "add x0, x0, :lo12:{vectors}",
+    "msr vbar_el2, x0",
+    "adrp x0, __own_table",
+    "mov x1, #0x405", // A block: attribute 1, accessed, read and write.
+    "movk x1, #0x40, lsl #48", // Never executed.
+    "mov x2, #0x701", // A block: attribute 0, inner shareable, accessed, read and write.
+    "movk x2, #0x4000, lsl #16",
+    "stp x1, x2, [x0]",
+    "dsb sy",
+    "msr ttbr0_el2, x0",
+    "mov x0, #0xff", // Attribute 0: normal, write-back.  Attribute 1: device.
+    "msr mair_el2, x0",
+    "mov x0, #0x3519", // 39-bit addresses, 4 KiB granule, cacheable table walks.
+    "movk x0, #0x8082, lsl #16", // 40-bit physical addresses, and bits that must be 1.
+    "msr tcr_el2, x0",
+    "isb",
+    "tlbi alle2",
+    "dsb sy",
+    "isb",
+    "mov x0, #0x1835", // MMU and caches on, no check of alignment.
+    "movk x0, #0x30c5, lsl #16", // Bits that must be 1.
+    "msr sctlr_el2, x0",
+    "isb",
+    "bl {main}",
+    "b .",
+    ".section .bss.own_table, \"aw\", @nobits",
+    ".balign 4096",
+    "__own_table: .skip 4096",
+    ".text",
+    vectors = sym odo_bench_vectors,
+    main = sym crate::bare_metal::bench_main,
+);
+
+extern "C" {
+    /// The exception vectors.
+    fn odo_bench_vectors();
+    /// Runs the guest until an exception, and says which vector took it.
+    fn odo_bench_enter(registers: *mut Registers) -> u64;
+}
+
+// The way in saves what a Rust function must find unchanged on this program's stack, and
+// the way out takes it from there.  `TPIDR_EL2` holds where the guest's registers go.
+global_asm!(
+    ".text",
+    ".global odo_bench_enter",
+    "odo_bench_enter:",
+    "stp x29, x30, [sp, #-96]!",
+    "stp x19, x20, [sp, #16]",
+    "stp x21, x22, [sp, #32]",
+    "stp x23, x24, [sp, #48]",
+    "stp x25, x26, [sp, #64]",
+    "stp x27, x28, [sp, #80]",
+    "msr tpidr_el2, x0",
+    "ldp x2, x3, [x0, #16]",
+    "ldp x4, x5, [x0, #32]",
+    "ldp x6, x7, [x0, #48]",
+    "ldp x8, x9, [x0, #64]",
+    "ldp x10, x11, [x0, #80]",
+    "ldp x12, x13, [x0, #96]",
+    "ldp x14, x15, [x0, #112]",
+    "ldp x16, x17, [x0, #128]",
+    "ldp x18, x19, [x0, #144]",
+    "ldp x20, x21, [x0, #160]",
+    "ldp x22, x23, [x0, #176]",
+    "ldp x24, x25, [x0, #192]",
+    "ldp x26, x27, [x0, #208]",
+    "ldp x28, x29, [x0, #224]",
+    "ldr x30, [x0, #240]",
+    "ldp x0, x1, [x0]",
+    "eret",
+    // Out of the guest.  The vector has pushed X0 and X1, and put its number in X1.
+    "odo_bench_leave:",
+    "mrs x0, tpidr_el2",
+    "stp x2, x3, [x0, #16]",
+    "stp x4, x5, [x0, #32]",
+    "stp x6, x7, [x0, #48]",
+    "stp x8, x9, [x0, #64]",
+    "stp x10, x11, [x0, #80]",
+    "stp x12, x13, [x0, #96]",
+    "stp x14, x15, [x0, #112]",
+    "stp x16, x17, [x0, #128]",
+    "stp x18, x19, [x0, #144]",
+    "stp x20, x21, [x0, #160]",
+    "stp x22, x23, [x0, #176]",
+    "stp x24, x25, [x0, #192]",
+    "stp x26, x27, [x0, #208]",
+    "stp x28, x29, [x0, #224]",
+    "str x30, [x0, #240]",
+    "ldp x2, x3, [sp], #16",
+    "stp x2, x3, [x0]",
+    "mov x0, x1",
+    "ldp x19, x20, [sp, #16]",
+    "ldp x21, x22, [sp, #32]",
+    "ldp x23, x24, [sp, #48]",
+    "ldp x25, x26, [sp, #64]",
+    "ldp x27, x28, [sp, #80]",
+    "ldp x29, x30, [sp], #96",
+    "ret",
+    ".balign 2048",
+    ".global odo_bench_vectors",
+    "odo_bench_vectors:",
+    // From this program itself.
+    ".rept 8",
+    ".balign 128",
+    "b {fault}",
+    ".endr",
+    // From the guest, in AArch64 and then in AArch32: an exit is 0 modulo 4, and an
+    // interrupt or a system error is not.
+    ".set number, 0",
+    ".rept 8",
+    ".balign 128",
+    "stp x0, x1, [sp, #-16]!",
+    "mov x1, #number",
+    "b odo_bench_leave",
+    ".set number, number + 1",
+    ".endr",
+    fault = sym fault,
+);
+
+/// This program itself took an exception.
+extern "C" fn fault() -> ! {
+    stop(format_args!(
+        "bench: exception in the bench: syndrome {:#x}, address {:#x}, at {:#x}",
+        read!("esr_el2"),
+        read!("far_el2"),
+        read!("elr_el2")
+    ))
+}
+
+/// What made the guest exit.
+pub(crate) enum Exit {
+    /// An exception that its syndrome describes.
+    Synchronous,
+    /// Anything else, by the number of its vector.
+    Other(u64),
+}
+
+/// Runs the guest until it exits.
+pub(crate) fn run(registers: &mut Registers) -> Exit {
+    // SAFETY: `odo_bench_enter` keeps to the calling convention, writes only the registers
+    // it is given, and the guest can reach no memory of this program's.
+    let vector = unsafe { odo_bench_enter(registers) };
+    if vector % 4 == 0 {
+        Exit::Synchronous
+    } else {
+        Exit::Other(vector)
+    }
+}
+
+/// A translation table.
+#[repr(C, align(4096))]
+struct Table([AtomicU64; 512]);
+
+impl Table {
+    /// One that maps nothing.
+    const fn new() -> Self {
+        Self([const { AtomicU64::new(0) }; 512])
+    }
+
+    /// Where it is.  This program's addresses are the machine's.
+    fn address(&self) -> u64 {
+        number(core::ptr::from_ref(self).expose_provenance())
+    }
+
+    /// Fills the entries from the one numbered `first`.
+    fn fill(&self, first: u64, entries: impl Iterator<Item = u64>) {
+        let first = usize::try_from(first).unwrap_or(usize::MAX);
+        for (to, entry) in self.0.iter().skip(first).zip(entries) {
+            to.store(entry, Relaxed);
+        }
+    }
+}
+
+/// An address or a length as a register's 64 bits.  Every one fits.
+pub(crate) fn number(word: usize) -> u64 {
+    u64::try_from(word).unwrap_or(u64::MAX)
+}
+
+/// Gives the guest the memory at `physical` as its RAM at `guest`, in blocks of 2 MiB and
+/// within one gibibyte, and nothing else.  Fixes what the guest may do by itself, and puts
+/// its registers at EL1 as a processor's reset leaves them.  Its counter begins at 0.
+pub(crate) fn hold(guest: u64, physical: u64, size: u64) {
+    const BLOCK: u64 = 1 << 21;
+    /// A block: normal write-back memory, read and write, inner shareable, accessed.
+    const RAM: u64 = 0x7fd;
+    static ROOT: Table = Table::new();
+    static BLOCKS: Table = Table::new();
+    let blocks = (0..size / BLOCK).map(|i| (physical + i * BLOCK) | RAM);
+    BLOCKS.fill(guest % (1 << 30) / BLOCK, blocks);
+    ROOT.fill(guest >> 30, core::iter::once(BLOCKS.address() | 3));
+    write!("vttbr_el2", ROOT.address() | (1 << 48));
+    // 39-bit addresses from level 1, 4 KiB granule, cacheable walks, 40-bit physical.
+    write!("vtcr_el2", 0x8002_3559);
+    // SAFETY: only orders memory and drops translations.
+    unsafe {
+        asm!(
+            "dsb ishst",
+            "isb",
+            "tlbi vmalls12e1",
+            "ic ialluis",
+            "dsb ish",
+            "isb",
+            options(nostack)
+        );
+    };
+    // `VM`, `SWIO`, `FMO`, `IMO`, `AMO`, `TWI`, `TID3`, `TSC`, `TIDCP`, `TACR`, `TSW` and
+    // `RW`, as `Odo.Spec.Exit` describes them.
+    write!("hcr_el2", 0x807c_203b);
+    // `TPMCR`, `TPM`, `TDA`, `TDOSA` and `TDRA`, not `TDE`, and `HPMN` as many as there are.
+    write!("mdcr_el2", 0xe60 | ((read!("pmcr_el0") >> 11) & 0x1f));
+    // `TTA` and `TAM`, and bits that must be 1.
+    write!("cptr_el2", 0x4010_33ff);
+    // The physical counter and timer trap.
+    write!("cnthctl_el2", 0);
+    write!("cntvoff_el2", count());
+    write!("vpidr_el2", read!("midr_el1"));
+    write!("vmpidr_el2", 1 << 31);
+    write!("sctlr_el1", 0x30d0_0800);
+    write!("cpacr_el1", 0);
+    write!("mdscr_el1", 0);
+    write!("cntv_ctl_el0", 0);
+    write!("cntkctl_el1", 0);
+    write!("vbar_el1", 0);
+    write!("ttbr0_el1", 0);
+    write!("ttbr1_el1", 0);
+    write!("tcr_el1", 0);
+    write!("mair_el1", 0);
+    write!("esr_el1", 0);
+    write!("far_el1", 0);
+    write!("elr_el1", 0);
+    write!("spsr_el1", 0);
+    write!("sp_el0", 0);
+    write!("sp_el1", 0);
+    write!("tpidr_el0", 0);
+    write!("tpidrro_el0", 0);
+    write!("tpidr_el1", 0);
+    write!("contextidr_el1", 0);
+}
+
+/// The system's count.
+pub(crate) fn count() -> u64 {
+    // SAFETY: waits for the instructions before it, so that the count is not an early one.
+    unsafe { asm!("isb", options(nostack)) };
+    read!("cntpct_el0")
+}
+
+/// The hardware's identification register of the space `op0` 3, `op1` 0, `CRn` 0.
+pub(crate) fn identification(crm: u8, op2: u8) -> u64 {
+    macro_rules! row {
+        ($crm:literal) => {
+            match op2 {
+                0 => read!(concat!("s3_0_c0_c", $crm, "_0")),
+                1 => read!(concat!("s3_0_c0_c", $crm, "_1")),
+                2 => read!(concat!("s3_0_c0_c", $crm, "_2")),
+                3 => read!(concat!("s3_0_c0_c", $crm, "_3")),
+                4 => read!(concat!("s3_0_c0_c", $crm, "_4")),
+                5 => read!(concat!("s3_0_c0_c", $crm, "_5")),
+                6 => read!(concat!("s3_0_c0_c", $crm, "_6")),
+                _ => read!(concat!("s3_0_c0_c", $crm, "_7")),
+            }
+        };
+    }
+    match crm {
+        1 => row!("1"),
+        2 => row!("2"),
+        3 => row!("3"),
+        4 => row!("4"),
+        5 => row!("5"),
+        6 => row!("6"),
+        _ => row!("7"),
+    }
+}
+
+/// The bytes that QEMU loaded, or left for the guest, at an address.
+///
+/// # Safety
+///
+/// They must be RAM that nothing else uses for as long as the slice lives.
+pub(crate) unsafe fn memory(address: u64, length: u64) -> &'static mut [u8] {
+    let [address, length] = [address, length].map(|n| usize::try_from(n).unwrap_or(0));
+    let start = core::ptr::with_exposed_provenance_mut(address);
+    // SAFETY: by the caller's word; any bytes are valid.
+    unsafe { core::slice::from_raw_parts_mut(start, length) }
+}
+
+/// Writes memory back past the caches and drops it from them, for a guest whose own caches
+/// are off.
+pub(crate) fn clean(memory: &mut [u8]) {
+    for line in memory.chunks(64) {
+        // SAFETY: changes no memory's content.
+        unsafe { asm!("dc civac, {}", in(reg) line.as_ptr(), options(nostack)) };
+    }
+    // SAFETY: only orders memory.
+    unsafe { asm!("dsb sy", options(nostack)) };
+}
+
+/// The semihosting console.
+pub(crate) struct Host;
+
+impl Write for Host {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        s.bytes().for_each(put);
+        Ok(())
+    }
+}
+
+/// Writes one byte to the host's console, by `SYS_WRITEC`.
+pub(crate) fn put(byte: u8) {
+    semihost(0x03, (&raw const byte).cast());
+}
+
+/// Stops the machine with an exit code, by `SYS_EXIT`.
+pub(crate) fn finish(code: u64) -> ! {
+    /// `ADP_Stopped_ApplicationExit`.
+    const APPLICATION_EXIT: u64 = 0x20026;
+    let block = [APPLICATION_EXIT, code];
+    loop {
+        semihost(0x18, (&raw const block).cast());
+    }
+}
+
+/// Says why, and stops the machine as failed.
+pub(crate) fn stop(why: fmt::Arguments<'_>) -> ! {
+    let _ = writeln!(Host, "{why}");
+    finish(1)
+}
+
+/// Makes one semihosting call.
+fn semihost(operation: u64, argument: *const u8) {
+    // SAFETY: both callers pass an operation that only reads, through a pointer to a live
+    // local of the size the operation reads.
+    unsafe {
+        asm!("hlt #0xf000", inout("x0") operation => _, in("x1") argument, options(nostack));
+    }
+}

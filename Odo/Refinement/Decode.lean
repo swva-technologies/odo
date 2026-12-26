@@ -215,4 +215,93 @@ theorem decode_ignores (esr : UInt64) :
   unfold Core.Decode.decode
   simp only [hs, h 0x1000000 (by decide), h 0x3f (by decide), hk]
 
+/-- The word a width is passed as. -/
+def sizeWord : Width → UInt64
+  | .byte => 0
+  | .half => 1
+  | .word => 2
+  | .double => 3
+
+/-- A value of `n` bits filled up to 64 by its sign or by zeros, with masks as the core
+has them: `m` is the low `n` bits and `s` the highest of those. -/
+theorem filled_eq (value m s : UInt64) (signed : Bool) {n : Nat} (hn : 0 < n ∧ n ≤ 64)
+    (hm : ∀ i < 64, m.toBitVec.getLsbD i = decide (i < n)) (hs : s.toNat = 2 ^ (n - 1)) :
+    (if signed && value &&& s != 0 then (value &&& m) ||| ~~~m else value &&& m).toBitVec =
+      if signed then (value.toBitVec.setWidth n).signExtend 64
+      else (value.toBitVec.setWidth n).setWidth 64 := by
+  have ht : (value &&& s != 0) = value.toBitVec.getLsbD (n - 1) := by
+    have h := and_bit_eq_zero_iff value.toNat (n - 1)
+    rw [← hs, ← UInt64.toNat_and] at h
+    rw [bne, word_eq_iff, BitVec.getLsbD, UInt64.toNat_toBitVec]
+    cases hb : value.toNat.testBit (n - 1)
+    · simp [h.mpr hb]
+    · have : ¬(value &&& s).toNat = 0 := fun hz => by rw [h.mp hz] at hb; cases hb
+      simp only [UInt64.toNat_ofNat, Nat.zero_mod, this, decide_false, Bool.not_false]
+  have hmsb : (value.toBitVec.setWidth n).msb = value.toBitVec.getLsbD (n - 1) := by
+    rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_setWidth,
+      decide_eq_true (Nat.sub_lt hn.1 Nat.one_pos), Bool.true_and]
+  rw [ht]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have hmi := hm i hi
+  cases signed <;> cases hb : value.toBitVec.getLsbD (n - 1) <;> by_cases h : i < n <;>
+    simp only [Bool.false_and, Bool.true_and, Bool.false_eq_true, ite_true, ite_false,
+      UInt64.toBitVec_or, UInt64.toBitVec_and, UInt64.toBitVec_not, BitVec.getLsbD_or,
+      BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_signExtend,
+      BitVec.getLsbD_setWidth, hmsb, hmi, h, hi, hb, decide_true, decide_false,
+      Bool.and_true, Bool.and_false, Bool.or_false, Bool.or_true, Bool.not_true, Bool.not_false]
+
+/-- The same value, used at 64 bits or cut to 32. -/
+theorem used_eq (value m s : UInt64) (signed wide : Bool) {n : Nat} (hn : 0 < n ∧ n ≤ 64)
+    (hm : ∀ i < 64, m.toBitVec.getLsbD i = decide (i < n)) (hs : s.toNat = 2 ^ (n - 1)) :
+    let filled := if signed && value &&& s != 0 then (value &&& m) ||| ~~~m else value &&& m
+    let moved := value.toBitVec.setWidth n
+    (if wide then filled else filled &&& 0xffffffff).toBitVec =
+      (if signed then moved.signExtend (if wide then 64 else 32)
+        else moved.setWidth (if wide then 64 else 32)).setWidth 64 := by
+  intro filled moved
+  have h : filled.toBitVec = if signed then moved.signExtend 64 else moved.setWidth 64 :=
+    filled_eq value m s signed hn hm hs
+  have ones : ∀ i : Fin 64, (0xffffffff : UInt64).toBitVec.getLsbD i = decide (i.val < 32) := by
+    decide
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have ho := ones ⟨i, hi⟩
+  simp only at ho
+  cases wide <;> cases signed <;> by_cases h32 : i < 32 <;>
+    simp only [Bool.false_eq_true, ite_true, ite_false, UInt64.toBitVec_and, h, BitVec.getLsbD_and,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend, ho, hi, h32, decide_true, decide_false,
+      Bool.true_and, Bool.false_and, Bool.and_true, Bool.and_false]
+
+/-- **Refinement**, for what a load leaves in its register. -/
+theorem loaded_eq_spec (a : Access) (value : UInt64) :
+    Core.Decode.loaded (sizeWord a.width) (if a.signExtend then 1 else 0)
+      (if a.wide then 1 else 0) value = a.loaded value := by
+  have ones : ∀ n : Fin 4, ∀ i : Fin 64,
+      ([0xff, 0xffff, 0xffffffff, 0xffffffffffffffff][n] : UInt64).toBitVec.getLsbD i =
+        decide (i.val < [8, 16, 32, 64][n]) := by decide
+  have flag1 : ∀ b : Bool, ((if b then (1 : UInt64) else 0) != 0) = b := by decide
+  obtain ⟨width, signed, register, wide, ordered⟩ := a
+  apply UInt64.toBitVec_inj.mp
+  unfold Core.Decode.loaded
+  simp only [flag1]
+  have masks : ∀ w : Width, Core.Decode.moved (sizeWord w) = match w with
+      | .byte => 0xff | .half => 0xffff | .word => 0xffffffff
+      | .double => 0xffffffffffffffff := by
+    intro w; cases w <;> decide
+  have signs : (0xff : UInt64) ^^^ ((0xff : UInt64) >>> 1) = 0x80 ∧
+      (0xffff : UInt64) ^^^ ((0xffff : UInt64) >>> 1) = 0x8000 ∧
+      (0xffffffff : UInt64) ^^^ ((0xffffffff : UInt64) >>> 1) = 0x80000000 ∧
+      (0xffffffffffffffff : UInt64) ^^^ ((0xffffffffffffffff : UInt64) >>> 1) =
+        0x8000000000000000 := by decide
+  cases width <;> simp only [masks, signs]
+  · exact used_eq value 0xff 0x80 signed wide (n := 8) (by decide)
+      (fun i hi => ones 0 ⟨i, hi⟩) rfl
+  · exact used_eq value 0xffff 0x8000 signed wide (n := 16) (by decide)
+      (fun i hi => ones 1 ⟨i, hi⟩) rfl
+  · exact used_eq value 0xffffffff 0x80000000 signed wide (n := 32) (by decide)
+      (fun i hi => ones 2 ⟨i, hi⟩) rfl
+  · exact used_eq value 0xffffffffffffffff 0x8000000000000000 signed wide (n := 64) (by decide)
+      (fun i hi => ones 3 ⟨i, hi⟩) rfl
+
 end Odo.Refinement.Decode

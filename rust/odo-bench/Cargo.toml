@@ -1,0 +1,22 @@
+[package]
+name = "odo-bench"
+description = "Test program: a stand-in for the kernel that runs a guest under Odo's monitor on an emulated board"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-core-power = { workspace = true }
+odo-core-exception = { workspace = true }
+odo-core-sha256 = { workspace = true }
+odo-core-system-register = { workspace = true }
+odo-kernel-loader = { workspace = true }
+odo-monitor = { workspace = true }
+odo-types = { workspace = true }
+odo-untrusted = { workspace = true }
+
+[lints]
+workspace = true

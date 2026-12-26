@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MIT
+//! A guest's monitor.
+//!
+//! [`start::prepare`] puts a guest's images in its RAM and says where its first processor
+//! begins.  From then on the kernel runs the guest, and gives the monitor what the guest
+//! cannot do by itself: [`Machine::answer`] takes one such exit and says how the guest goes
+//! on.
+//!
+//! The monitor decides nothing on a guest's data.  It asks the proved cores, in an order
+//! that this crate states, and moves what they say between them.  It makes no kernel call
+//! either: what it needs of the processor that exited it reads through [`Exited`], and what
+//! it wants done is its [`Reply`].  So the same code runs over seLe4n's calls and over the
+//! stand-in for them in `odo-bench`.
+//!
+//! A guest has one processor for now, and no device can interrupt it.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod machine;
+pub mod start;
+
+pub use machine::{Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE};

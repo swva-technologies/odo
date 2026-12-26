@@ -18,6 +18,10 @@ fn main() {
                 symbol: "odo_core_exit",
                 parameters: &["esr", "debugged"],
             },
+            Function {
+                symbol: "odo_core_loaded",
+                parameters: &["size", "signed", "wide", "value"],
+            },
         ],
     );
 }

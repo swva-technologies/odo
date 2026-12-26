@@ -23,7 +23,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("cargo::rerun-if-changed={}", root.join(input).display());
     }
     let cores = [
+        "Console",
         "Decode",
+        "Load",
         "Elf",
         "WholeElf",
         "Bundle",

@@ -7,7 +7,7 @@
 //! specifications `Odo.Spec.Exit` and `Odo.Spec.Decode`, whose types this
 //! crate mirrors.  Nothing here decides anything: [`exit`] and [`decode`] call
 //! the core and read the fields of the word it answers with, at the positions
-//! `Odo/Core/Decode.lean` states.
+//! `Odo/Core/Decode.lean` states.  [`Access::loaded`] is `loaded_eq_spec`'s.
 //! `odo-core-image` replays the specification's vectors through this face.
 
 #![no_std]
@@ -69,6 +69,21 @@ pub struct Access {
     pub wide: bool,
     /// Whether the access has acquire or release semantics.
     pub ordered: bool,
+}
+
+impl Access {
+    /// What a load leaves in its register when the device answers `value`.
+    #[inline]
+    #[must_use]
+    pub fn loaded(&self, value: u64) -> u64 {
+        let size = match self.width {
+            Width::Byte => 0,
+            Width::Half => 1,
+            Width::Word => 2,
+            Width::Double => 3,
+        };
+        linked::odo_core_loaded(size, self.sign_extend.into(), self.wide.into(), value)
+    }
 }
 
 /// A data abort a guest took to the kernel.

@@ -3,6 +3,21 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.4 — The monitor runs its first guest, on a test bench (WS-VM, D31)
+
+- `odo-monitor` is the monitor's first form: it puts a guest's kernel, initial file system and device tree in its RAM,
+  and answers its exits by asking the proved cores.  A guest has one processor, and nothing interrupts it yet.  The
+  crate makes no kernel call and has no `unsafe`; what it needs of the kernel is the trait `Exited` and its `Reply`.
+- `odo-bench` stands in for seLe4n, which cannot run guests yet (D31).  It is a test program at EL2 on QEMU's `virt` machine: second
+  stage, trap configuration, world switch.  `unsafe` may live there too.  It proves nothing and isolates nothing.
+- `odo-bench-guest` is a guest that makes 40 checks of its machine: loads and stores to devices and to nothing, undefined
+  instructions, identification registers, power calls, the physical timer, and that nothing else changes.  The bench
+  runs it before and after a reset, and once more to be stopped at an address where nothing is.  Tier 3 runs it.
+- New proved core `Odo.Core.Console` with its face `odo-core-console`: a PL011 that only transmits, for VM12.10.
+- New in `Odo.Core.Decode`: `loaded`, what a load that a device answers leaves in its register, extended by sign or by zeros
+  (`loaded_eq_spec`).  `Access::loaded` calls it.
+- Six planted faults.  One of them showed that the guest's checks of undefined instructions could not fail, which is corrected.
+
 ## v0.2.3 — odo-drive's SD card driver is done (WS-VM, X18 and X20, documents only)
 
 - Need X20 is met for the SD card: odo-drive's proved driver is merged at `204b285` (its v0.1.2).  It ran on two
