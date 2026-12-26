@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.1.42 — A window for guests whose kernels lack restricted pools (WS-VM, documents only)
+## v0.1.43 — A window for guests whose kernels lack restricted pools (WS-VM, documents only)
 
 - The guest firmware plan has a better way for Debian 13 and Fedora 45 than opening all of their
   memory.  The device tree limits the virtio devices to a window of 68 to 70 MiB, and the stock kernel copies
