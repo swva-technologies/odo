@@ -3,6 +3,18 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.0 — lean-boot 0.10.0, and a smaller window (WS-VM)
+
+- lean-boot is pinned at `7222794` (0.10.0).  It reads the window from the device tree and keeps its own queues
+  and buffers there, so the design no longer needs a restricted pool of 1 MiB for the firmware.
+- The window shrinks from 70 MiB to 36 (D27), 35 for a guest of 512 MiB.  Linux then takes a bounce buffer of 32 MiB, and in
+  the tests no ordinary memory was found beside it.  A window of 64 MiB would hold 25 MiB of ordinary memory.
+- The guest firmware plan says what the device tree must contain for lean-boot 0.10.0, and why Ubuntu 24.04
+  needs a pool: its kernel puts the bounce buffer outside a window.
+- New row VM16.16: a disk for the firmware's variables, so that they outlast a restart.  It waits for lean-boot's contract.
+- The minor version goes up because the owner asked for it.  No interface of Odo changes, and nothing here has run under Odo or on
+  hardware.
+
 ## v0.1.46 — Cada v0.15.1: a block tree from its leaves (WS-MM)
 
 - Cada is pinned at `baa7240` (v0.15.1), for Cargo and Lake.  Need Y9 (`from_blocks`) is met,

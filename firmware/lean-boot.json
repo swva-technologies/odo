@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/swva-technologies/lean-boot",
-  "commit": "c4baabf53568e8042e1b462431ed94adf3294f66",
+  "commit": "7222794c0ebe07feedf3882f55293d73aea39c95",
   "image": "lean-boot.img",
-  "sha256": "20bb858b9fe6662c5252829018e73ed637d872199b00748453355ec0554a9180"
+  "sha256": "b16a4dbc367fd31151687e1543094a4f73f9f4dfb82e874fb4f429c45ded2b34"
 }
