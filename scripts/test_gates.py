@@ -150,7 +150,7 @@ def extra_package(packages):
 
 
 CADA = "https://github.com/swva-technologies/cada"
-CADA_COMMIT = "810a601657039eba7629b5915c518c0ecc65dd8a"
+CADA_COMMIT = "baa72403d89b854d27ff601a677ad93ad8c8cd98"
 LEAN_BOOT = "https://github.com/swva-technologies/lean-boot"
 LEAN_BOOT_COMMIT = "7222794c0ebe07feedf3882f55293d73aea39c95"
 LEAN_BOOT_IMAGE = "b16a4dbc367fd31151687e1543094a4f73f9f4dfb82e874fb4f429c45ded2b34"
@@ -447,8 +447,8 @@ CASES = [
      "odo_core_decode is not uint64_t(uint64_t)"),
     ("rust", "a restarted component that takes a ticket from before", POOL,
      edit("rust/odo-pool/src/lib.rs",
-          "        if pool != self.name {\n            return Err(OdoError::NotFound);\n        }\n",
-          "        let _ = pool;\n"),
+          "start_named(memory, capacity, longest, Generations::ALL, name)",
+          "start_named(memory, capacity, longest, Generations::ALL, name & 0xffff)"),
      "a_component_that_restarts_refuses_every_ticket_from_before ... FAILED"),
     ("rust", "a pool that promises longer runs than it can have", POOL,
      edit("rust/odo-pool/src/lib.rs", "if longest > LONGEST_RUN {", "if longest > capacity {"),

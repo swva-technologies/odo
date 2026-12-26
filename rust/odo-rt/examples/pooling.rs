@@ -22,7 +22,7 @@ fn component(argument: u64) {
 
 fn pooling(life: u64) -> Result<(), OdoError> {
     let mut life = Life::new(life)?;
-    let mut memory = [u64::MAX; words(100)];
+    let mut memory = [u64::MAX; words(100).unwrap()];
     let mut table = SlotTable::<Endpoint>::new(&mut life, &mut memory, CPtr::from(16), SLOTS)?;
     for address in 16..116 {
         let slot = table.take()?;
@@ -31,7 +31,7 @@ fn pooling(life: u64) -> Result<(), OdoError> {
     assert!(table.take().is_err());
 
     // Two slots side by side, for the halves of a divided block.
-    let mut memory = [u64::MAX; words_with_runs(100, 2)];
+    let mut memory = [u64::MAX; words_with_runs(100, 2).unwrap()];
     let first = CPtr::from(16);
     let mut table = SlotTable::<Endpoint>::with_runs(&mut life, &mut memory, first, SLOTS, 2)?;
     for low in (16..116).step_by(2) {
@@ -44,7 +44,7 @@ fn pooling(life: u64) -> Result<(), OdoError> {
     }
     assert!(table.take_run(2, |_| ()) == Err(OdoError::CapacityExhausted));
 
-    let mut memory = [u64::MAX; words(2)];
+    let mut memory = [u64::MAX; words(2).unwrap()];
     let mut pool = Pool::<()>::start(&mut life, &mut memory, 2)?;
     let slot = pool.take()?;
     let ticket = slot.ticket().to_words();

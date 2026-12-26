@@ -57,56 +57,6 @@ theorem perm_eraseP {α : Type} {p : α → Bool} : ∀ {l : List α} {a : α}, 
 theorem largestFirst_perm (needs : List Need) : (largestFirst needs).Perm needs :=
   List.mergeSort_perm ..
 
-/-! ## The block tree's plan -/
-
-open Cada.BlockTree in
-/-- Enough steps for a `drive` to finish are enough when there are more. -/
-theorem drive_more {κ : Type} (call : κ → Cada.BlockTree.Step → κ × Bool) (k : Nat) :
-    ∀ {n m : Nat} {x : κ} {s : Cada.BlockTree.State}, n ≤ m →
-      (drive call k n x s).result ≠ .error .unfinished →
-      drive call k m x s = drive call k n x s := by
-  intro n
-  induction n with
-  | zero => intro m x s _ h; exact absurd rfl h
-  | succ n ih =>
-    intro m x s hm h
-    obtain ⟨m, rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
-    unfold drive at h ⊢
-    rcases hp : plan s k with e | step
-    · rfl
-    simp only [hp] at h ⊢
-    rcases hc : call x step with ⟨x', _ | _⟩
-    · rfl
-    simp only [hc] at h ⊢
-    rcases ht : commit s step with e | s'
-    · rfl
-    simp only [ht] at h ⊢
-    cases step <;> first
-      | rfl
-      | (simp only at h ⊢; rw [ih (by omega) h])
-
-open Cada.BlockTree in
-/-- One planned step brings `take` nearer to the block it was going to take. -/
-theorem take_after {s s' : Cada.BlockTree.State} (hs : s.Invariant) {k : Nat}
-    {step : Cada.BlockTree.Step} (hp : Cada.BlockTree.plan s k = .ok step)
-    (hc : Cada.BlockTree.commit s step = .ok s') :
-    match step with
-    | .take b => Cada.BlockTree.take s k = .ok (b, s')
-    | _ => Cada.BlockTree.take s' k = Cada.BlockTree.take s k := by
-  have hcfg := (commit_spec hs hc).2.1
-  have fin := (drive_finishes (fun _ _ => ((), true)) () hs k).2.1
-  obtain ⟨f, hf⟩ : ∃ f, s.config.stepBound k = f + 1 := ⟨_, rfl⟩
-  have key : drive (fun _ _ => ((), true)) k (f + 1) () s = match step with
-      | .take b => ⟨s', (), [step], .ok b⟩
-      | _ => let d := drive (fun _ _ => ((), true)) k f () s'
-             { d with trace := step :: d.trace } := by
-    rw [drive]; simp only [hp, hc]; cases step <;> rfl
-  unfold take
-  rw [hcfg, hf, key]
-  rw [hf, key] at fin
-  cases step <;> simp only at fin ⊢
-  all_goals rw [drive_more _ k (Nat.le_succ f) fin]
-
 /-! ## The splits set aside -/
 
 /-- What `splitsFor` answers is the exact number of splits, or all that the tree has
@@ -212,7 +162,7 @@ theorem advance_spec {r r' : Reserve} (h : r.Invariant) {step : Cada.BlockTree.S
   obtain ⟨step', tree, hs', hc, hstep⟩ := h.plans hn
   obtain rfl : step = step' := by rw [hs] at hs'; injection hs'
   have hspec := Cada.BlockTree.commit_spec h.tree hc
-  have hafter := take_after h.tree hs hc
+  have hafter := Cada.BlockTree.take_after h.tree hs hc
   obtain ⟨x, hx⟩ := h.fits
   have hcount : tree.blocks.length = 2 * tree.nodes + r.tree.roots.length := by
     rw [Cada.BlockTree.blocks_length, Cada.BlockTree.roots_length hspec.2.1]
@@ -497,18 +447,6 @@ theorem commit_spec {r r' : Reserve} (h : r.Invariant) {step : Step}
     · subst e; cases h2
     · exact ⟨i1, i2, hp, hg⟩
 
-/-- A tree that nobody has divided has its roots for blocks, and no other. -/
-theorem started_blocks {c : Cada.BlockTree.Config} {tree : Cada.BlockTree.State}
-    (h : Cada.BlockTree.start c = .ok tree) : tree.nodes = 0 ∧ tree.roots.length = c.roots.length := by
-  unfold Cada.BlockTree.start at h
-  split at h
-  · cases h
-    simp only [Cada.BlockTree.State.nodes, List.map_map, List.length_map, and_true]
-    induction c.roots with
-    | nil => rfl
-    | cons _ _ ih => simpa [Cada.BlockTree.Tree.nodes] using ih
-  · cases h
-
 theorem start_spec {a : Allotment} {r : Reserve} (h : start a = .ok r) :
     r.Invariant ∧ r.allotment = a ∧ r.grants = [] ∧ r.pending = [] ∧ a.memory.Valid := by
   unfold start at h
@@ -518,7 +456,7 @@ theorem start_spec {a : Allotment} {r : Reserve} (h : start a = .ok r) :
     split at h; · cases h
     cases h
     obtain ⟨h1, h2, h3⟩ := Cada.BlockTree.start_spec ht
-    obtain ⟨h4, h5⟩ := started_blocks ht
+    obtain ⟨h4, h5⟩ := Cada.BlockTree.started_blocks ht
     have h6 := Cada.BlockTree.blocks_length tree
     refine ⟨⟨h1, h2, by simp [h3], ?_, ?_, .inl (Cada.BlockTree.splits_nil h1),
       by simp [demands, Cada.BlockTree.takeAll]⟩, rfl, rfl, rfl, h2 ▸ h1.1⟩

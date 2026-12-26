@@ -375,7 +375,10 @@ that makes several objects its consecutive slots.
 **The pool's name.**  A handle from Cada counts how often its slot was given back,
 and a component that restarts counts from zero again.  So each pool has a name that no
 other has: 48 bits that number the component's start, then 16 that number its pools.
-That is one comparison in Rust, beside the proof.  Whoever starts a component gives
+The name is fixed when the pool starts, and Cada's core compares it: a ticket with
+another name is refused for ever and changes no slot (`other_name_stale`).  That names
+differ is Odo's part, and tests show it.  A name is no secret, so a client that is not
+trusted has a pool of its own.  Whoever starts a component gives
 each start a new number; until a manager does (VM18.7), that is a registered debt.
 
 ## 9. Assurance

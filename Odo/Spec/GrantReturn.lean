@@ -256,27 +256,6 @@ theorem regrant_after_reset {domains : List Allotment} {s₀ : State} (h : start
 
 /-! ## A demand is refused only when it has to be -/
 
-/-- Cada's admission question answers exactly whether taking the demands largest first
-succeeds. -/
-theorem takeAll_iff_fits {s : Cada.BlockTree.State} (hs : s.Invariant)
-    {ds : List Cada.BlockTree.Demand} (hsort : ds.Pairwise fun a b => b.order ≤ a.order) :
-    (∃ x, Cada.BlockTree.takeAll s ds = .ok x) ↔ Cada.BlockTree.fits s ds = .ok () := by
-  refine ⟨fun ⟨⟨placed, s'⟩, h⟩ => ?_, Cada.BlockTree.fits_takeAll hs hsort⟩
-  obtain ⟨h1, h2, h3, h4, h5⟩ := Cada.BlockTree.takeAll_ok hs h
-  have hp := (h5.pairwise_iff fun h => Block.Disjoint.symm h).mp
-    (Cada.BlockTree.live_pairwise h3)
-  rw [List.pairwise_append] at hp
-  refine (Cada.BlockTree.fits_ok_iff hs ds).mpr ⟨fun d hd => ?_, placed.map (·.2), ?_, hp.1, ?_⟩
-  · rw [← h1] at hd
-    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hd
-    exact (h2 p hp).2
-  · rw [← h1, List.map_map, List.map_map]
-    exact List.map_congr_left fun p hp => (h2 p hp).1
-  · intro b hb
-    have hg := Cada.BlockTree.live_geometry h3 (h5.mem_iff.mpr (List.mem_append_left _ hb))
-    rw [h4] at hg
-    exact ⟨hg.1, hg.2.1, fun l hl => hp.2.2 b hb l hl⟩
-
 namespace Reserve
 
 theorem demands_perm (needs : List Need) :
@@ -331,7 +310,7 @@ theorem ask_accepts_iff {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
       (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
       ∃ blocks : List Block, blocks.map (·.order) = needs.map (·.order) ∧
         blocks.Pairwise Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b := by
-    rw [takeAll_iff_fits h.tree hsort, Cada.BlockTree.fits_perm hperm,
+    rw [Cada.BlockTree.takeAll_iff_fits h.tree hsort, Cada.BlockTree.fits_perm hperm,
       Cada.BlockTree.fits_ok_iff h.tree]
     simp [demands, List.map_map, Function.comp_def]
   rw [← key, ask_ok_iff hp]
@@ -354,7 +333,7 @@ theorem ask_accepts_iff_tidy {r : Reserve} (h : r.Invariant) (hp : r.pending = [
   rw [ask_ok_iff hp]
   constructor
   · rintro ⟨hx, h1, h2⟩
-    have := splitsFor_exact h.tree hm ((takeAll_iff_fits h.tree hsort).mp hx)
+    have := splitsFor_exact h.tree hm ((Cada.BlockTree.takeAll_iff_fits h.tree hsort).mp hx)
     rw [splitsFor_largestFirst, Cada.BlockTree.splits_perm (demands_perm needs)] at this
     exact ⟨_, this, h1, h2⟩
   · rintro ⟨n, hn, h1, h2⟩
