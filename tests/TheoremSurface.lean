@@ -931,9 +931,10 @@ open Cada Cada.Core.Pool
 variable (p : Core.Pool.Pool)
 
 -- Each call, and any sequence of them, does what the specification does.
-example (c b f l : UInt64) (s : Storage c b f l) :
-    Pool.start (.tagged l.toNat) c.toNat f.toNat = .ok (start c b f l s).state ∧
-      (start c b f l s).limit = b.toNat := start_eq c b f l s
+example (c b f l n : UInt64) (s : Storage c b f l) :
+    Pool.start (.tagged l.toNat) c.toNat f.toNat = .ok (start c b f l n s).state ∧
+      (start c b f l n s).limit = b.toNat ∧ (start c b f l n s).name = n.toNat :=
+  start_eq c b f l n s
 example : Pool.exec p.state .take = ((take p).state, (take p).takeReply) := take_eq p
 example (n : UInt64) : Pool.exec p.state (.takeMany (min n.toNat p.limit)) =
     ((takeMany p n).state, (takeMany p n).takeManyReply) := takeMany_eq p n
@@ -966,6 +967,51 @@ example (i : UInt64) : (nextUsed p i).state = p.state ∧
         ∀ j, i.toNat ≤ j → j < h.index → ¬ p.state.Used j
     | .none => ∀ j, i.toNat ≤ j → ¬ p.state.Used j
     | _ => False := nextUsed_first p i
+
+-- A pool has a name, fixed at its start.  Any sequence of calls, with tickets or without,
+-- does what the specification of a pool with a name does.
+example : p.named = ⟨p.name, p.state⟩ := rfl
+example (cs : List NamedCall) :
+    (cs.foldl NamedCall.run p).named = p.named.run (cs.map (NamedCall.request p.limit)) :=
+  named_run_eq cs p
+
+-- A ticket with another name is refused for ever, whatever is asked with it, and no slot
+-- changes.
+example (c b f l n : UInt64) (s : Storage c b f l) (cs : List NamedCall) (a : Pool.Access)
+    {name : UInt64} (hn : name ≠ n) (h : UInt64) :
+    let q := cs.foldl NamedCall.run (start c b f l n s)
+    let r := (NamedCall.present a name h).run q
+    (NamedCall.present a name h).reply r = .refused .stale ∧ r.state = q.state :=
+  other_name_stale c b f l n s cs a hn h
+
+-- How each call changes the numbers of held and of closed slots.  Its answer says it.
+example (s s' : Pool.State) (req : Pool.Request) (reply : Pool.Reply) :
+    Pool.Counted s s' req reply ↔ match req, reply with
+    | .take, .taken hs | .takeMany _, .taken hs | .takeRun _, .taken hs =>
+      s'.liveCount = s.liveCount + hs.length ∧ s'.closedCount = s.closedCount
+    | .release _, .done | .releaseHandle _, .done =>
+      s'.liveCount + 1 = s.liveCount ∧ s'.closedCount = s.closedCount
+    | .releaseMany _, .released n =>
+      s'.liveCount + n = s.liveCount ∧ s'.closedCount = s.closedCount
+    | .close _, .done => s'.liveCount + 1 = s.liveCount ∧ s'.closedCount = s.closedCount + 1
+    | .reuse _, .done => s'.liveCount = s.liveCount ∧ s'.closedCount + 1 = s.closedCount
+    | .releaseAll, .done => s'.liveCount = 0 ∧ s'.closedCount = s.closedCount
+    | _, _ => s' = s := Iff.rfl
+example (c : NamedCall) :
+    match (c.request p.limit).reaching p.name with
+    | some req => Pool.Counted p.state (c.run p).state req (c.reply (c.run p))
+    | none => (c.run p).state = p.state := call_counts p c
+
+-- A pool with more slots than are held and closed at once never refuses a `take`, as long as
+-- there were fewer releases than a slot has generations: 2^48 with every one there is.
+example (c b f l n : UInt64) (s : Storage c b f l) (cs : List NamedCall)
+    (hr : Pool.releases (start c b f l n s).state
+      ((cs.map (NamedCall.request b.toNat)).filterMap (Pool.NamedRequest.reaching n.toNat)) <
+      l.toNat + 1 - f.toNat)
+    (hn : (cs.foldl NamedCall.run (start c b f l n s)).state.liveCount +
+      (cs.foldl NamedCall.run (start c b f l n s)).state.closedCount < c.toNat) :
+    ∃ h, (take (cs.foldl NamedCall.run (start c b f l n s))).takeReply = .taken [h] :=
+  take_never_refuses c b f l n s cs hr hn
 
 end SlotPoolThatRuns
 

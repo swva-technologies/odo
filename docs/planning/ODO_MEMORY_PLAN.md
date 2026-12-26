@@ -4,7 +4,7 @@
 > **Status**: the live status is the workstream index in
 > `docs/REGISTERED_DEBT.md`.
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
-> Cada `810a601657039eba7629b5915c518c0ecc65dd8a` (`v0.14.1`). Cada is the new
+> Cada `11318cdb329ce28110aa032f132e3db4725deadb` (`v0.15.0`). Cada is the new
 > name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
 > Cada's (§6, needs Y1 to Y4 and Y7 to Y11) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
@@ -128,7 +128,10 @@ No number in this plan is a speed claim. MM7 sets budgets from measurements.
   room for 65,536 starts of 256 pools, a slot retires after 2^24 releases, which is
   under twelve hours at 400 a second. The starter would still have to supply a number.
   The second word costs one comparison and leaves each slot 2^48 releases, so it
-  stays.
+  stays. Cada's core makes the comparison, and proves that a ticket with another name is
+  refused for ever and changes no slot (`other_name_stale`). That no two pools share a
+  name is Odo's to see to (`odo_pool::Life`): a name is needed before a pool starts, and
+  a start that is refused for its size or its memory uses up none.
 - **A run of slots is for setup.** `take_run` gives a retype consecutive slots, or
   none, from one aligned group of 64. Single takes can leave gaps, so a table that
   must always have a run is kept for runs of one length.
@@ -137,6 +140,8 @@ No number in this plan is a speed claim. MM7 sets budgets from measurements.
   again. §4.7 says who calls `reuse`, and when.
 - **One owner thread** (D9). Requests from elsewhere arrive as messages, so
   the pool needs no atomic.
+- **A name is not a secret**, and a ticket can be guessed. So each client that is not
+  trusted has a pool of its own, whatever the names are.
 - **One pool per client VM** in a shared backend, so a client exhausts only
   its own.
 
@@ -342,7 +347,7 @@ Columns and sizes are the WS-VM plan's.
 |---|---|---|---|---|
 | MM4.1 | The pool in the runtime: storage given at start, owned slots, checked handles | Y2, VM10.1 | compile-fail tests for a double release and a copied slot; a stale handle is refused; a component that restarts refuses every handle issued before | M |
 | MM4.2 | The capability slot table (VM10.2) stands on it | MM4.1, VM10.2 | VM10.2's acceptance holds; no second free-slot search exists in the tree | S |
-| MM4.3 | Request tables sized from the negotiated queue, one per client; a descriptor head already in flight is refused before a slot is taken; when a client VM goes away, or resets its device, its table is emptied in place. Slots that stand for buffers a device may still write are found with Cada's `next_used` and closed, and the backend's driver calls `reuse` for each once the device has finished with it (§4.7); any other table is emptied with `release_all` | MM4.1, VM15.2 | `requestPool_never_exhausted` for queues within the manifest's bound while no slot is closed; a handle issued before the client went away is refused; with a test device that finishes late, a closed slot is not taken before its `reuse`; by type, a ticket cannot be given to `reuse` | M |
+| MM4.3 | Request tables sized from the negotiated queue, one per client; a descriptor head already in flight is refused before a slot is taken; when a client VM goes away, or resets its device, its table is emptied in place. Slots that stand for buffers a device may still write are found with Cada's `next_used` and closed, and the backend's driver calls `reuse` for each once the device has finished with it (§4.7); any other table is emptied with `release_all` | MM4.1, VM15.2 | `requestPool_never_exhausted` for queues within the manifest's bound while no slot is closed, from Cada's `take_never_refuses` and Odo's own bound on the requests in flight; a handle issued before the client went away is refused; with a test device that finishes late, a closed slot is not taken before its `reuse`; by type, a ticket cannot be given to `reuse` | M |
 | MM4.4 | Contents: a slot is initialised when taken, and a buffer that held one client's data is never handed to another | MM4.3 | by type: a pool's storage names its client | S |
 | MM4.5 | The hot path, audited: the exit loop and the queue loop link no grant, heap or allocation symbol, and not the pool's `take_run`, `release_all` or `next_used`. One call of `next_used` passes over 64 free slots in a step, and still reads up to one word for each 64 slots of the pool and one for each retired slot that it passes, so it stays off this path | MM4.3, VM15.7 | a gate over the linked call graph, tested with a planted call | M |
 
@@ -375,7 +380,7 @@ Columns and sizes are the WS-VM plan's.
 
 ## 6. What the plan needs from outside
 
-Cada has delivered Y1 to Y4, Y7 and Y8, and the commit this plan names has them all. Y9 to Y11 are open. Every statement it
+Cada has delivered Y1 to Y4, Y7, Y8, Y10 and Y11, and the commit this plan names has them all. Y9 is open. Every statement it
 promises is in its `lean/CadaAudit/Surface.lean`.
 
 | ID | Need | Where | Needed by |
@@ -389,8 +394,8 @@ promises is in its `lean/CadaAudit/Surface.lean`.
 | Y7 | Theorems that Odo's isolation theorem can apply (D21): importable from Y1's library under seLe4n's exact Lean toolchain; covering every run of operations from the initial state, which `start_spec` and `exec_invariant` do together; in plain numbers (offset and order), so they join to seLe4n's untyped regions, with the owner of each block kept by Odo (MM2.2); with the refinement theorem that ties each to the compiled core exported beside it; and resting on `propext`, `Classical.choice` and `Quot.sound` alone | Cada: `Cada.BlockTree`, `Cada.Pool`, `Cada.Heap` and the refinement theorems of each core | MM2.6 |
 | Y8 | A theorem that `most_divided` answers the specification's `Config.maxNodes`, so that the count `ask` falls back on is proved for the code that runs. The core computes it, for a started tree | Cada: `Cada.Core.BlockTree.mostDivided_eq`, `cada-tree` | MM6.3 |
 | Y9 | `from_blocks`: a tree built from the list of its leaves, each held or free. It accepts a list exactly when the blocks are aligned, inside the roots, no smaller than the smallest block, pairwise disjoint and cover the roots. The tree has exactly those blocks, and the leaves of any reachable tree give that tree back. Asked for on 2026-12-26 | Cada: `Cada.BlockTree`, `cada-tree` | MM6.5 |
-| Y10 | The pool's name inside the proved core: a call by name and handle is refused unless the name is the pool's, and no call changes the name. `odo-pool` compares the name in Rust today, and only tests show it. Asked for on 2026-12-26 | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.4, whose tables of two clients must refuse each other's tickets |
-| Y11 | The sizes of a pool, a tree and a heap as `const` functions, so that a program without an allocator sizes its memory by Cada's own answer. `odo-pool` repeats the pool's formula today and tests it. Asked for on 2026-12-26 | Cada: `cada-pool`, `cada-tree`, `cada-heap` | MM3.3 and MM5.2 |
+| Y10 | The pool's name inside the proved core: a call by name and handle is refused unless the name is the pool's, and no call changes the name. Delivered in v0.15.0 as `other_name_stale` and `named_run_eq`; `odo-pool` uses it | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.4, whose tables of two clients must refuse each other's tickets |
+| Y11 | The sizes of a pool, a tree and a heap as `const` functions, so that a program without an allocator sizes its memory by Cada's own answer. Delivered in v0.15.0 as `words`; `odo-pool` sizes its memory by the pool's | Cada: `cada-pool`, `cada-tree`, `cada-heap` | MM3.3 and MM5.2 |
 
 The capability slot table (VM10.2) was written before Cada's pool, over a fixed
 array of its own, and MM4.2 replaces that.

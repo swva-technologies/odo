@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.45 — Cada v0.15.0: named pools and constant sizes (WS-MM)
+
+- Cada is pinned at `11318cd` (v0.15.0), for Cargo and Lake.  Needs Y10 and Y11 are met; Y9
+  (`from_blocks`) is open.
+- `odo-pool` starts its pools with a name, and Cada's core compares the name of a ticket, with
+  a proof.  The two comparisons in Rust are gone.  A start that is refused for its size or its
+  memory uses up no name.
+- `odo_pool::words` and `words_with_runs` are Cada's own answer.  They take `u32` and return
+  `None` for a pool that cannot be, so an array sized for one does not compile.
+- `tests/TheoremSurface.lean` restates `other_name_stale`, `named_run_eq`, `call_counts` and
+  `take_never_refuses`.
+- Five lemmas about Cada's block tree that Odo proved for itself are now Cada's, and Odo's
+  copies are gone.
+
 ## v0.1.44 — The seLe4n crates Odo links are MIT-licensed
 
 - seLe4n is pinned at `9f2b7b9` (v0.37.200), for Cargo and Lake.  Its user-space crates

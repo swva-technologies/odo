@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn every_slot_is_handed_out_once_and_then_the_table_is_exhausted() {
-        let mut memory = [0; words(3)];
+        let mut memory = [0; words(3).unwrap()];
         let mut t = table(&mut Life::new(0).unwrap(), &mut memory, 16, 3);
         let taken = [(); 3].map(|()| t.take().unwrap().address().raw());
         assert_eq!(taken, [16, 17, 18]);
@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn a_slot_given_back_is_handed_out_again() {
-        let mut memory = [0; words(2)];
+        let mut memory = [0; words(2).unwrap()];
         let mut t = table(&mut Life::new(0).unwrap(), &mut memory, 16, 2);
         let first = t.take().unwrap();
         let _second = t.take().unwrap();
@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn a_slot_of_another_table_is_refused_and_returned() {
         let mut life = Life::new(0).unwrap();
-        let (mut m, mut n) = ([0; words(2)], [0; words(2)]);
+        let (mut m, mut n) = ([0; words(2).unwrap()], [0; words(2).unwrap()]);
         let mut t = table(&mut life, &mut m, 16, 2);
         let mut other = table(&mut life, &mut n, 18, 2);
         let _taken = t.take().unwrap();
@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn a_run_that_is_empty_null_or_past_the_end_is_refused() {
         let mut life = Life::new(0).unwrap();
-        let mut memory = [0; words(2)];
+        let mut memory = [0; words(2).unwrap()];
         let mut new = |first: u64, capacity| {
             SlotTable::<Endpoint>::new(&mut life, &mut memory, CPtr::from(first), capacity)
                 .map(drop)
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn a_run_has_consecutive_addresses_or_takes_nothing() {
-        let mut memory = [0; words_with_runs(5, 2)];
+        let mut memory = [0; words_with_runs(5, 2).unwrap()];
         let life = &mut Life::new(0).unwrap();
         let first = CPtr::from(16);
         let mut t = SlotTable::<Endpoint>::with_runs(life, &mut memory, first, 5, 2).unwrap();
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_held_capability_names_its_slot() {
-        let mut memory = [0; words(1)];
+        let mut memory = [0; words(1).unwrap()];
         let mut t = table(&mut Life::new(0).unwrap(), &mut memory, 16, 1);
         let held = t.take().unwrap().filled::<FullRights>();
         assert_eq!(held.cap().cptr().raw(), 16);

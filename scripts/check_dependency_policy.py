@@ -47,7 +47,7 @@ RUST_DIR = ROOT / "rust"
 LAKE_MANIFEST = ROOT / "lake-manifest.json"
 # The commit of Cada that was reviewed.  Moving to another one changes this line,
 # `lakefile.toml` and `rust/Cargo.toml` together.
-CADA_COMMIT = "810a601657039eba7629b5915c518c0ecc65dd8a"
+CADA_COMMIT = "11318cdb329ce28110aa032f132e3db4725deadb"
 # The commit of Lean-gz that was reviewed, held the same way.
 LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 # Lake package name -> (repository, the crates Odo may use, the one commit

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.1.44-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.1.45-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,7 +13,7 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.1.44` |
+| Version | `0.1.45` |
 | Kernel | seLe4n, pinned by commit |
 | Memory allocators | [Cada](https://github.com/swva-technologies/cada)'s proved cores, pinned by commit; its slot pool is linked |
 | Gzip decoder | [Lean-gz](https://github.com/swva-technologies/lean-gz)'s proved core, pinned by commit; it unpacks a guest's kernel |
