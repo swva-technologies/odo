@@ -18,8 +18,8 @@ import Odo.Spec.GrantSafety
 domain's allotment, some sequence of its calls leaves it in the state the domain's
 reserve is in, whatever calls the domains have made.
 
-`splitsFor_runs` says that `ask`'s count of splits is what Cada's compiled `splits` and
-`divided` answer.
+`splitsFor_runs` says that `ask`'s count of splits is what Cada's compiled `splits`,
+`divided` and `most_divided` answer.
 
 Every step is one call, `cada_tree_commit`, and Cada's `run_eq` says what a sequence
 of them does.
@@ -184,16 +184,18 @@ theorem tree_runs {domains : List Allotment} {s : State} (h : start domains = .o
 
 /-- **The count of splits that runs is the one that `ask` makes.**  Give Cada's compiled
 `splits` how many blocks are wanted of each order.  Its answer is `splitsFor`'s, or it is
-a refusal, and then `splitsFor` is what is left of the most that can be divided. -/
+a refusal, and then `splitsFor` is what is left of the most that can be divided, which the
+compiled `most_divided` and `divided` give. -/
 theorem splitsFor_runs (p : Cada.Core.BlockTree.BlockTree) (wanted : Cada.Core.BlockTree.Wanted)
     {ds : List Cada.BlockTree.Demand} (h : Cada.Core.BlockTree.Tallies wanted ds) :
     splitsFor p.state ds =
       if (Cada.Core.BlockTree.splitsAll p wanted).toNat < 2 ^ 63 then
         (Cada.Core.BlockTree.splitsAll p wanted).toNat
-      else p.state.config.maxNodes - (Cada.Core.BlockTree.dividedAll p).toNat := by
+      else (Cada.Core.BlockTree.mostDividedAll p).toNat -
+        (Cada.Core.BlockTree.dividedAll p).toNat := by
   unfold splitsFor
   rw [Cada.Core.BlockTree.splits_eq p wanted h, Cada.Core.BlockTree.divided_eq,
-    Cada.Core.BlockTree.splitsReply]
+    Cada.Core.BlockTree.mostDivided_eq, Cada.Core.BlockTree.splitsReply]
   by_cases hw : (Cada.Core.BlockTree.splitsAll p wanted).toNat < 2 ^ 63
   · simp only [ite_eq_left hw]
   · simp only [ite_eq_right hw]
