@@ -3,6 +3,16 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.46 — Cada v0.15.1: a block tree from its leaves (WS-MM)
+
+- Cada is pinned at `baa7240` (v0.15.1), for Cargo and Lake.  Need Y9 (`from_blocks`) is met,
+  and with it everything the memory plan asks of Cada.
+- `tests/TheoremSurface.lean` restates what a manager that restarts will rest on (MM6.5): which
+  lists of blocks are accepted, that the tree has exactly those blocks, and that the leaves of a
+  tree in any order give that tree back, for the specification and for the compiled core.
+- Nothing calls `from_blocks` yet.  MM6.5 waits for MM6.4 and for a kernel call that reads an
+  untyped (X17).
+
 ## v0.1.45 — Cada v0.15.0: named pools and constant sizes (WS-MM)
 
 - Cada is pinned at `11318cd` (v0.15.0), for Cargo and Lake.  Needs Y10 and Y11 are met; Y9

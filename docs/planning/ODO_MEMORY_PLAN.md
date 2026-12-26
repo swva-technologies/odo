@@ -4,7 +4,7 @@
 > **Status**: the live status is the workstream index in
 > `docs/REGISTERED_DEBT.md`.
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
-> Cada `11318cdb329ce28110aa032f132e3db4725deadb` (`v0.15.0`). Cada is the new
+> Cada `baa72403d89b854d27ff601a677ad93ad8c8cd98` (`v0.15.1`). Cada is the new
 > name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
 > Cada's (§6, needs Y1 to Y4 and Y7 to Y11) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
@@ -291,7 +291,10 @@ and whether anything was carved from it (X17). No call says so today.
 3. **Check and build.** Cada's `from_blocks` (Y9) takes the leaves of one reserve. It
    accepts them only if each is aligned, inside a root and no smaller than the smallest block, no
    two share a byte, and together they cover the roots. The tree it builds has exactly those
-   blocks, so it is the tree the manager lost.
+   blocks, so it is the tree the manager lost. The leaves may come in any order, and the tree's
+   own memory is enough. The check is that the list forms a tree, not that it is true: which
+   blocks are held is the kernel's answer alone. Cada gives the manager one `Block` for each
+   held leaf, and the manager keeps no other for the same memory.
 4. **Count.** Every untyped has one id and one slot, and a VM's own come from its row in the
    manifest or its template. What is left of the allotment is the reserve's. Which VM holds a block
    follows from the slot of its capability, because each VM's untypeds are kept in slots of
@@ -380,8 +383,8 @@ Columns and sizes are the WS-VM plan's.
 
 ## 6. What the plan needs from outside
 
-Cada has delivered Y1 to Y4, Y7, Y8, Y10 and Y11, and the commit this plan names has them all. Y9 is open. Every statement it
-promises is in its `lean/CadaAudit/Surface.lean`.
+Cada has delivered every need asked of it, Y1 to Y4 and Y7 to Y11, and the commit this plan
+names has them all. Every statement it promises is in its `lean/CadaAudit/Surface.lean`.
 
 | ID | Need | Where | Needed by |
 |---|---|---|---|
@@ -393,7 +396,7 @@ promises is in its `lean/CadaAudit/Surface.lean`.
 | Y6 | Disjointness of untypeds at every nesting depth | seLe4n debt rows 24 and 27 | MM3.4 |
 | Y7 | Theorems that Odo's isolation theorem can apply (D21): importable from Y1's library under seLe4n's exact Lean toolchain; covering every run of operations from the initial state, which `start_spec` and `exec_invariant` do together; in plain numbers (offset and order), so they join to seLe4n's untyped regions, with the owner of each block kept by Odo (MM2.2); with the refinement theorem that ties each to the compiled core exported beside it; and resting on `propext`, `Classical.choice` and `Quot.sound` alone | Cada: `Cada.BlockTree`, `Cada.Pool`, `Cada.Heap` and the refinement theorems of each core | MM2.6 |
 | Y8 | A theorem that `most_divided` answers the specification's `Config.maxNodes`, so that the count `ask` falls back on is proved for the code that runs. The core computes it, for a started tree | Cada: `Cada.Core.BlockTree.mostDivided_eq`, `cada-tree` | MM6.3 |
-| Y9 | `from_blocks`: a tree built from the list of its leaves, each held or free. It accepts a list exactly when the blocks are aligned, inside the roots, no smaller than the smallest block, pairwise disjoint and cover the roots. The tree has exactly those blocks, and the leaves of any reachable tree give that tree back. Asked for on 2026-12-26 | Cada: `Cada.BlockTree`, `cada-tree` | MM6.5 |
+| Y9 | `from_blocks`: a tree built from the list of its leaves, each held or free. It accepts a list exactly when the blocks are aligned, inside the roots, no smaller than the smallest block, pairwise disjoint and cover the roots. The tree has exactly those blocks, and the leaves of any reachable tree give that tree back. Delivered in v0.15.1 as `fromBlocks_accepts_iff`, `fromBlocks_spec` and `fromBlocks_leaves`, and for the core as `rebuild_eq` and `rebuild_restores` | Cada: `Cada.BlockTree`, `cada-tree` | MM6.5 |
 | Y10 | The pool's name inside the proved core: a call by name and handle is refused unless the name is the pool's, and no call changes the name. Delivered in v0.15.0 as `other_name_stale` and `named_run_eq`; `odo-pool` uses it | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.4, whose tables of two clients must refuse each other's tickets |
 | Y11 | The sizes of a pool, a tree and a heap as `const` functions, so that a program without an allocator sizes its memory by Cada's own answer. Delivered in v0.15.0 as `words`; `odo-pool` sizes its memory by the pool's | Cada: `cada-pool`, `cada-tree`, `cada-heap` | MM3.3 and MM5.2 |
 
