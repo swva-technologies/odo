@@ -3,6 +3,13 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.1.44 — The seLe4n crates Odo links are MIT-licensed
+
+- seLe4n is pinned at `9f2b7b9` (v0.37.200), for Cargo and Lake.  Its user-space crates
+  `sele4n-types`, `sele4n-abi` and `sele4n-sys` are MIT there, and their code is the same as
+  at the last pin, `7658450`.  `README.md` and D26 say what is still under the GPL.
+- Need X6 is met: seLe4n's Lean runtime is a crate of its own.  Odo does not link it.
+
 ## v0.1.43 — A window for guests whose kernels lack restricted pools (WS-VM, D27, documents only)
 
 - The guest firmware plan has a better way for Debian 13 and Fedora 45 than opening all of their
