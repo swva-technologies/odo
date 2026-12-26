@@ -3,7 +3,7 @@
 > **Part of**: WS-VM ([`ODO_VMM_WORKSTREAM_PLAN.md`](ODO_VMM_WORKSTREAM_PLAN.md)), whose rows
 > carry the work.  This document says why, and what each fix does to the specifications and
 > the proofs.
-> **Decision**: D24.
+> **Decisions**: D24, and D26 for §4.
 > **Pin**: `firmware/lean-boot.json`, held by `scripts/check_guest_firmware.py`.
 > **Read at**: lean-boot `c4baabf` (0.9.0), Odo `1566c50` (0.1.39), seLe4n `7658450`, and Linux
 > 6.12.117 as Debian packages it.
@@ -206,8 +206,7 @@ devices reach all of RAM too; lean-boot's contract says so in its section 8.  Wi
 drivers are refused at the first queue, instead of failing at every request.  lean-boot itself does use
 the pool, so each would start its firmware and its boot loader, and stop in Linux.
 
-What to do is the owner's choice, and it is open.  §4.1 is the way recommended, §4.2 compares it with
-the others, and §4.3 says how the numbers were taken.
+The owner chose the window of §4.1 for them on 2026-12-26 (D26).  §4.2 compares it with the other ways, and §4.3 says how the numbers were taken.
 
 ### 4.1 A window that a stock kernel keeps to
 
@@ -235,7 +234,7 @@ area; the need for the rest was read in Linux's source and in lean-boot's contra
 
 **A kernel that supports pools gets the pool of §3.1, not this.**  Ubuntu hangs with a pool of 1 MiB, and with a pool
 of 64 MiB and a window it uses the pool and puts ordinary memory in the rest of the window.  So the manifest says for each
-guest which of the two it has.  If Debian or Fedora turns the option on in an update, that guest stops at its next boot until its
+guest which of the two it has (VM15.4).  If Debian or Fedora turns the option on in an update, that guest stops at its next boot until its
 manifest says pool.  A tree with both, 134 MiB in all, starts all three distributions, and is the answer for a guest whose
 kernel may change; for Ubuntu it exposes about 70 MiB of ordinary memory.
 
@@ -320,7 +319,7 @@ monitor (VM12).  The order, once it can:
    acknowledged is taken back (`lowered_is_withdrawn`).
 2. **A small disk** (VM16.14): firmware, console and one UEFI program.
 3. **The three distributions** (VM16.15), as they were released, pinned by lean-boot's
-   `scripts/distributions.py`: Ubuntu 24.04 with the pool, Debian 13 and Fedora 45 by the choice of §4.
+   `scripts/distributions.py`: Ubuntu 24.04 with the pool, Debian 13 and Fedora 45 with the window of §4.1.
 4. **Cache maintenance** (VM21.1, on the board).  QEMU models no caches, so no emulator can test it.
    On the board it comes first, before the small disk and the distributions, together with the cleaning of §3.2.
 

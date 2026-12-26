@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.1.43 — A window for guests whose kernels lack restricted pools (WS-VM, documents only)
+## v0.1.43 — A window for guests whose kernels lack restricted pools (WS-VM, D26, documents only)
 
 - The guest firmware plan has a better way for Debian 13 and Fedora 45 than opening all of their
   memory.  The device tree limits the virtio devices to a window of 68 to 70 MiB, and the stock kernel copies
@@ -11,7 +11,8 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   QEMU whose devices refuse every address outside the window.
 - The plan compares it with four other ways.  Mapping the pages of each request costs about ten times
   the instructions of the copy it saves, by seLe4n's own map and unmap calls in emulation.
-- The choice stays the owner's.  Nothing here has run under Odo or on hardware.
+- Decision D26: the owner chose the window for these guests.  Rows VM15.4 and VM16.15 carry it.
+  Nothing here has run under Odo or on hardware.
 
 ## v0.1.41 — Cada v0.14.1, and who waits for a device (WS-MM)
 
