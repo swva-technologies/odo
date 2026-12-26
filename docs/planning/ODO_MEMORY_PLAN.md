@@ -7,12 +7,12 @@
 > Cada `810a601657039eba7629b5915c518c0ecc65dd8a` (`v0.14.1`). Cada is the new
 > name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
-> Cada's (§6, needs Y1 to Y4 and Y7) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
+> Cada's (§6, needs Y1 to Y4 and Y7 to Y11) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
 > **Rows**: phases MM1–MM7, numbered in the order they are implemented. A row
 > consumes only lower-numbered MM rows, and the WS-VM rows and outside needs
 > its *Needs* cell names. §7 says where each phase sits in WS-VM's schedule.
 > **Decisions**: D18, D19 and D20, decided by the owner on 2026-12-23, and
-> D21 on 2026-12-24, stated in §4 of the [WS-VM plan](ODO_VMM_WORKSTREAM_PLAN.md).
+> D21 on 2026-12-24 and D25 on 2026-12-26, stated in §4 of the [WS-VM plan](ODO_VMM_WORKSTREAM_PLAN.md).
 
 ## 1. The shape of the answer
 
@@ -207,6 +207,7 @@ where Odo keeps it.
 | `plan_merge` changes nothing: make the kernel call, then commit the step. Merging early is optional, and a small request may then need splits again | the manager, between VMs (MM6.4) |
 | `fits`, `splits`, `divided`, `plan_merge`, `take_run`, `release_all` and `next_used` can pass over the whole tree or pool, so none is called on a guest exit or an I/O path | the gate over the linked call graph (MM4.5) |
 | `release_all` ends every handle issued before it, but only in a pool whose memory is kept. A process that lost its pool's memory must not accept handles it issued before | the backend, when a client VM goes away (MM4.3); one that restarts takes no old handle, because each start has a number and a ticket carries it (MM4.1) |
+| A tree is lost with the memory of the process that held it | the manager, which rebuilds it from the kernel's answers and not from a record of its own (§4.8, MM6.5) |
 | `release` and `release_all` let a held slot be taken again at once, and `release_all` leaves a closed slot closed. A slot whose buffer a device may still write is closed instead | the backend (§4.7, MM4.3) |
 | The pool cannot tell when a device has finished, so `reuse` is Odo's word for it. A handle that a client sent is never a reason to call it | the driver in the backend, which alone hears the device (§4.7, MM4.3) |
 
@@ -255,6 +256,42 @@ reused: status then reads `DEVICE_NEEDS_RESET`, and the slots stay closed.
 that a device may write goes back to the kernel's reset, and to its next owner, only after the
 backend has let go of it (MM6.1). If the backend itself failed, that is after its next start
 has stopped the device.
+
+### 4.8 When the manager restarts
+
+Decided by the owner on 2026-12-26: a manager that restarts rebuilds its block trees and
+goes on, and the VMs keep running. Its memory is lost, and it may have crashed from a fault of
+its own, so it trusts no record that it wrote.
+
+**The kernel's answer is the record.** The capabilities in the manager's own slots
+survive it. For each untyped among them the kernel says where the memory starts, how large it is
+and whether anything was carved from it (X17). No call says so today.
+
+1. **Read.** The manager asks about each of its slots. Only these calls are made.
+2. **Sort.** An untyped that contains another one was divided, so it is not a leaf. The others are
+   the leaves. A leaf from which something was carved is held, and any other is free. The free
+   ones count too: without them a divided block would look whole, or a lost capability would
+   go unnoticed.
+3. **Check and build.** Cada's `from_blocks` (Y9) takes the leaves of one reserve. It
+   accepts them only if each is aligned, inside a root and no smaller than the smallest block, no
+   two share a byte, and together they cover the roots. The tree it builds has exactly those
+   blocks, so it is the tree the manager lost.
+4. **Count.** Every untyped has one id and one slot, and a VM's own come from its row in the
+   manifest or its template. What is left of the allotment is the reserve's. Which VM holds a block
+   follows from the slot of its capability, because each VM's untypeds are kept in slots of
+   their own. A held leaf in no VM's slots is a divided block that lost both its halves, so it
+   counts as a failed check. A held block is taken as not yet revoked: to revoke it again does no harm.
+5. **Go on.** A VM that was only partly built, or partly returned, is destroyed as MM6.1
+   says.
+
+**If the check fails,** that reserve starts again: the manager revokes and resets its
+roots, and the VMs in it stop. Other reserves are not touched. The rule of §4.7 holds here as well:
+no memory that a device may write is reset before its backend has let go of it.
+
+**Isolation does not rest on this.** The kernel refuses to carve bytes that are carved already,
+whatever tree the manager planned from. A slot with the wrong VM's block in it costs a VM its life
+and gives nobody its memory, which is what the manager's row in the threat model allows. So no
+theorem about isolation may have the rebuild, or a correct tree, as a premise.
 
 ## 5. The rows
 
@@ -311,10 +348,11 @@ Columns and sizes are the WS-VM plan's.
 
 | Row | Work | Needs | Done when | Size |
 |---|---|---|---|---|
-| MM6.1 | Destroy returns the VM's grants: revoke, reset, commit, one bounded step at a time, resumable by the manager. A pool that a device may write is reset only after its backend has let go of it (§4.7) | MM3.4, MM4.3, VM18.6 | a stop at any step resumes to the same final state; no reset of a pool comes before its backend's answer | M |
+| MM6.1 | Destroy returns the VM's grants: revoke, reset, commit, one bounded step at a time, resumable by the manager, also by one that has restarted (MM6.5). A pool that a device may write is reset only after its backend has let go of it (§4.7) | MM3.4, MM4.3, VM18.6 | a stop at any step resumes to the same final state; no reset of a pool comes before its backend's answer | M |
 | MM6.2 | Refinement of the return against seLe4n's revoke and reset | MM6.1 | `returnedGrant_unreachable`, used by `destroyedVm_unreachable` | L |
 | MM6.3 | Templates draw from their own reserve. Cada's `fits` and `splits` answer `ask` in the code that runs, before the first kernel call and with other VMs' blocks already granted | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants; the code admits exactly what `ask` admits (`takeAll_iff_fits`, `fits_eq`, `splitsFor_runs`, which rests on Y8) | M |
 | MM6.4 | Soak: create, run and destroy at mixed sizes. Between VMs the manager makes the merges that Cada's `plan_merge` names, one kernel call each | MM6.3, VM18.10 | bytes, ids, slots and the largest free order all return to their boot values | M |
+| MM6.5 | The manager restarts (§4.8): it reads its untypeds from the kernel, rebuilds each reserve with Cada's `from_blocks`, and goes on. A reserve that is refused is revoked and starts fresh | MM6.4, Y9, X17 | `rebuild_restores`: from the untypeds of a reserve that Odo's calls can reach, the rebuild gives that reserve's tree and grants; `rebuild_reads`: it changes no kernel object unless the check fails; MM6.4's soak with the manager killed at every step, in which no running VM stops; a planted lost, doubled and misplaced capability is refused; an audit over `vmIsolation` finds no use of the rebuild | L |
 
 ### MM7 — Budgets
 
@@ -326,7 +364,7 @@ Columns and sizes are the WS-VM plan's.
 
 ## 6. What the plan needs from outside
 
-Cada has delivered Y1 to Y4, Y7 and Y8, and the commit this plan names has them all. Every statement it
+Cada has delivered Y1 to Y4, Y7 and Y8, and the commit this plan names has them all. Y9 to Y11 are open. Every statement it
 promises is in its `lean/CadaAudit/Surface.lean`.
 
 | ID | Need | Where | Needed by |
@@ -339,6 +377,9 @@ promises is in its `lean/CadaAudit/Surface.lean`.
 | Y6 | Disjointness of untypeds at every nesting depth | seLe4n debt rows 24 and 27 | MM3.4 |
 | Y7 | Theorems that Odo's isolation theorem can apply (D21): importable from Y1's library under seLe4n's exact Lean toolchain; covering every run of operations from the initial state, which `start_spec` and `exec_invariant` do together; in plain numbers (offset and order), so they join to seLe4n's untyped regions, with the owner of each block kept by Odo (MM2.2); with the refinement theorem that ties each to the compiled core exported beside it; and resting on `propext`, `Classical.choice` and `Quot.sound` alone | Cada: `Cada.BlockTree`, `Cada.Pool`, `Cada.Heap` and the refinement theorems of each core | MM2.6 |
 | Y8 | A theorem that `most_divided` answers the specification's `Config.maxNodes`, so that the count `ask` falls back on is proved for the code that runs. The core computes it, for a started tree | Cada: `Cada.Core.BlockTree.mostDivided_eq`, `cada-tree` | MM6.3 |
+| Y9 | `from_blocks`: a tree built from the list of its leaves, each held or free. It accepts a list exactly when the blocks are aligned, inside the roots, no smaller than the smallest block, pairwise disjoint and cover the roots. The tree has exactly those blocks, and the leaves of any reachable tree give that tree back. Asked for on 2026-12-26 | Cada: `Cada.BlockTree`, `cada-tree` | MM6.5 |
+| Y10 | The pool's name inside the proved core: a call by name and handle is refused unless the name is the pool's, and no call changes the name. `odo-pool` compares the name in Rust today, and only tests show it. Asked for on 2026-12-26 | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.4, whose tables of two clients must refuse each other's tickets |
+| Y11 | The sizes of a pool, a tree and a heap as `const` functions, so that a program without an allocator sizes its memory by Cada's own answer. `odo-pool` repeats the pool's formula today and tests it. Asked for on 2026-12-26 | Cada: `cada-pool`, `cada-tree`, `cada-heap` | MM3.3 and MM5.2 |
 
 The capability slot table (VM10.2) was written before Cada's pool, over a fixed
 array of its own, and MM4.2 replaces that.

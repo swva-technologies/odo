@@ -15,9 +15,9 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D24 (§4), **all decided by the owner**: D1–D17 on
+> **Decisions**: D1–D25 (§4), **all decided by the owner**: D1–D17 on
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
-> D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot) on 2026-12-26.
+> D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot) and D25 (a manager's restart) on 2026-12-26.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -371,6 +371,14 @@ Reopening one changes the rows that cite it.
   disk image does not offer. *Changes:* VM12.8, VM15.4, VM15.5, VM16.3, VM16.7,
   VM16.11, VM16.14, VM16.15, VM21.1; the
   [guest firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) has the reasons.
+- **D25. A manager that restarts.** *Decided by the owner (2026-12-26):* it rebuilds its
+  block trees and goes on, and the VMs keep running. It reads the untypeds it still
+  holds from the kernel, and trusts no record of its own, because it may have crashed
+  from a fault of its own. Cada checks the blocks before it builds the tree
+  (`from_blocks`). If the check fails, that reserve is revoked and starts fresh. No
+  isolation theorem rests on the rebuild. *Alternatives:* always revoke and start
+  fresh, which proves nothing new but stops every VM. *Changes:* MM6.1, MM6.5, VM18.7, X17; the
+  [memory plan](ODO_MEMORY_PLAN.md) §4.8 has the steps.
 
 ## 5. Architecture
 
@@ -585,6 +593,7 @@ The milestones:
 | X14 | Labels for a manifest's domains. seLe4n takes an object's label from the untyped it was made from, by ranges of object ids fixed when the kernel starts, and those ranges are compiled in for two domains. The manifest's domains must reach that configuration, and the initialiser needs an untyped in each domain's range | VM11.4, VM11.5 | ranges have landed (SX53.1), for the two built-in domains; no way to configure them from a manifest |
 | X15 | Lean-gz's proved gzip decoder (D23) | VM12.8 | delivered |
 | X16 | A way for a program to clean its own pages to the point of coherency: `DC CVAC` allowed in user programs (`SCTLR_EL1.UCI`), or seL4's `ARMPageClean_Data`. A guest starts with its MMU off and reads past the cache, so without it a guest may run bytes other than those that were loaded and hashed. And a frame the kernel cleared stays cleaned to memory before a guest gets it, when clearing moves out of the carve (seLe4n's VZ3.20) | VM12.8's shell, VM12.12, VM18.4 | absent; the calls are planned in seLe4n as SX77.1, and a carve cleans what it clears today |
+| X17 | A call by which the holder of an untyped learns where its memory starts, how large it is and whether anything was carved from it, and which tells an empty slot from a full one. It changes nothing and tells the holder only of what it holds. seL4 says the first two only once, in its boot information | MM6.5 | absent; seLe4n plans `GetAddress` for pages alone (SX77.1) |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -887,7 +896,7 @@ a gate with Linux as the guest.
 | VM18.4 | Measured start (T8): the kernel's file is hashed where it lies in the bundle, before it is unpacked or copied (`odo_kernel_loader::load`); the other images are hashed in place in guest memory after loading; each hash is compared with the manifest's, and only then is the VCPU made runnable. The proof discharges T8's two obligations: nothing else can write the kernel's file between hashing and unpacking, nor the kernel in guest memory between unpacking and the first instruction. After any refusal the VM does not start and its memory is scrubbed | VM11.9, VM18.3 | `firstStep_after_measurement`; an image altered in the bundle does not run | M |
 | VM18.5 | Reset: stop, scrub, reload, measure, start. The kernel is hashed and unpacked again from the bundle, never kept from the start before | VM18.4 | a guest's `SYSTEM_RESET` returns it to its boot state with no memory surviving | M |
 | VM18.6 | Destroy: revoke the VM's untyped subtree | VM18.1 | `destroyedVm_unreachable`, from seLe4n's revocation theorems: no capability to the VM's memory remains, and it is zeroed before reuse | M |
-| VM18.7 | Crash containment: a monitor's own fault, or a guest's watchdog, reaches the manager, which applies the manifest's restart policy with a bounded rate and gives each start of a component a number it had in no earlier one (`odo_pool::Life`) | VM18.5 | killing a monitor affects its VM alone; the restart count is bounded per interval | M |
+| VM18.7 | Crash containment: a monitor's own fault, or a guest's watchdog, reaches the manager, which applies the manifest's restart policy with a bounded rate and gives each start of a component a number it had in no earlier one (`odo_pool::Life`). The manager's own restart is the memory plan's MM6.5 | VM18.5 | killing a monitor affects its VM alone; the restart count is bounded per interval | M |
 | VM18.8 | Templates: VMs created at run time from templates and resource pools the manifest declares, with T5 extended by induction over the manager's operations | VM18.6 | `managerPreservesConfinement` | L |
 | VM18.9 | Free-page reporting *(stretch)*: pages a guest returns are unmapped and scrubbed | VM18.6 | registered as debt if deferred | L |
 | VM18.10 | Gate: a soak of create, run and destroy cycles under QEMU with the kernel's object counts equal before and after; the kill-a-monitor test | VM18.7 | no slot, object or page leaks over the soak | M |
