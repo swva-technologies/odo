@@ -67,7 +67,7 @@ use it to read the buffers the keyboard's reports land in.
 | One Linux driver VM for both | Whoever takes over that VM reads the typing and can fake it | the least code; possible only if VM4.9 confirms the window |
 | Native USB driver, network on a card | The card sits behind the external connector's own root complex, with its own window, and can go to a driver VM if VM4.9 confirms that window too | a USB driver, a card, and the built-in Ethernet stays unused |
 
-The two drivers, and the SD card's, come from a first-party repository of their own (D30).  The
+The two drivers, and the SD card's, come from a first-party repository of their own, odo-drive (D30).  The
 validator refuses a manifest that gives a guest any device behind the PCIe
 function that carries the seat's keyboard (VM17.1).
 

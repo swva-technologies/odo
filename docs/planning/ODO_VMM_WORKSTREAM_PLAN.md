@@ -421,7 +421,7 @@ Reopening one changes the rows that cite it.
   a native USB driver with the network on a card. *Changes:* VM17.1, VM17.6 to VM17.10; the desktop plan's §4.
 
 - **D30. The drivers have a repository of their own.** *Decided by the owner (2026-12-26):* the USB,
-  Ethernet and SD card drivers are a first-party project, as Cada and Lean-gz are: proved cores in Lean and a thin Rust
+  Ethernet and SD card drivers are a first-party project, odo-drive (`swva-technologies/odo-drive`), as Cada and Lean-gz are: proved cores in Lean and a thin Rust
   part, as libraries that know neither Odo nor seLe4n. Odo pins one reviewed commit and names each crate
   it uses, which extends D17's first rule by name as D19 and D23 do. They owe Odo one theorem above
   all: every address and length given to a device lies in the memory set aside for it. Odo keeps the programs
@@ -649,7 +649,7 @@ The milestones:
 | X17 | A call by which the holder of an untyped learns where its memory starts, how large it is and whether anything was carved from it, and which tells an empty slot from a full one. It changes nothing and tells the holder only of what it holds. seL4 says the first two only once, in its boot information | MM6.5 | absent; seLe4n plans `GetAddress` for pages alone (SX77.1) |
 | X18 | A way for a native driver to share RAM with a device that does not snoop the caches: uncached RAM under a right of its own, or X16's cleaning with an invalidate beside it. No device tree file for the Raspberry Pi 5, in Linux or in Raspberry Pi's kernel, says `dma-coherent` | VM16.5, VM17.4, VM17.7, VM17.8 | seLe4n registers uncached RAM as a workstream of its own, after WS-CB and after its v1.0.0 |
 | X19 | rpi5_machine's model of the framebuffer that the firmware allocates (its WS8.1) | VM16.22, VM16.25 | planned there as a stretch row |
-| X20 | The proved USB, Ethernet and SD card drivers (D30) | VM16.5, VM17.4, VM17.7, VM17.8, VM17.9 | the repository does not exist yet |
+| X20 | odo-drive's proved USB, Ethernet and SD card drivers (D30) | VM16.5, VM17.4, VM17.7, VM17.8, VM17.9 | the repository exists; the work has not started |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.

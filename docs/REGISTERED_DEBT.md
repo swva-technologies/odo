@@ -35,7 +35,7 @@ The plan's §7, with where each one stands.
 | X17. Reading an untyped's base, size and use | seLe4n | Absent, and not planned there: no call answers a question about an untyped.  A manager that restarts needs it to rebuild its block trees from the kernel's state | seLe4n | the memory plan's MM6.5 |
 | X18. Memory shared with a device that does not snoop the caches | seLe4n | Absent: RAM is mapped cacheable or not at all, and a program cannot clean or invalidate the cache.  Registered there as "Uncached RAM for non-coherent DMA", after its v1.0.0 | seLe4n | VM16.5, VM17.4, VM17.7, VM17.8 |
 | X19. A model of the firmware's framebuffer | rpi5_machine | Not done (its WS8.1, a stretch row) | rpi5_machine | VM16.22, VM16.25 |
-| X20. The proved USB, Ethernet and SD card drivers | a repository of their own (D30) | Not started; the repository does not exist yet | Adam Hall | VM16.5, VM17.4, VM17.7 to VM17.9 |
+| X20. The proved USB, Ethernet and SD card drivers | odo-drive (`swva-technologies/odo-drive`, D30) | Not started | odo-drive | VM16.5, VM17.4, VM17.7 to VM17.9 |
 
 ## Debt register
 
