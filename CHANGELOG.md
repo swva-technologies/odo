@@ -9,6 +9,16 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   the C of the three moved cores is the same.
 - 11 modules have not moved yet: the manifest, memory grants and `Odo.System`.
 
+## v0.2.8 — Linux boots on the test bench (WS-VM, D31)
+
+- `scripts/run_linux_guest.py` boots Ubuntu 24.04's own kernel, unmodified, twice under Odo's monitor: once to a
+  restart and once to power off.  Tier 3 runs it, in about 12 seconds.
+- `guests/linux.json` pins the kernel's package by its hash.  Odo loads the kernel as a file and links none of it.
+- `odo-bench-init`, the one program in that Linux, is ours and uses no library.  It checks 64 MiB of memory, that a
+  sleep lasts as long as asked, that the timer's interrupts end it, and that a busy program loses its turn.
+- The bench gives its guests 256 MiB of RAM, from 64 MiB.  A page in memory now also says which guest runs.
+- Three planted faults: a Linux that restarts because it panicked, and a package with another hash or from elsewhere.
+
 ## v0.2.7 — A directory for each component's Lean: memory, power calls, interrupts and virtio (WS-VM)
 
 - `MemoryMap`, `Power`, `Distributor`, `Delivery`, `VirtioTransport`, `Virtqueue` and `VirtioDevice` move into the layout of

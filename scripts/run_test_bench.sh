@@ -10,7 +10,7 @@ if ! command -v qemu-system-aarch64 >/dev/null 2>&1; then
   echo "qemu-system-aarch64 not found (Debian and Ubuntu: qemu-system-arm)" >&2
   exit 1
 fi
-exec timeout 30 qemu-system-aarch64 -machine virt,virtualization=on,gic-version=2 \
+exec timeout 60 qemu-system-aarch64 -machine virt,virtualization=on,gic-version=2 \
   -cpu cortex-a76 -m 512M -nodefaults -nographic \
   -semihosting-config enable=on,target=native \
   -kernel "${built}/odo-bench" -device "loader,file=${built}/odo-bench-guest"

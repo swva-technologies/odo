@@ -30,6 +30,7 @@ ALLOWED = {
     UNSAFE: {
         "odo-bench/src/bare_metal.rs",
         "odo-bench/src/bin/odo-bench-guest.rs",
+        "odo-bench/src/bin/odo-bench-init.rs",
         "odo-bench/src/hardware.rs",
         "odo-core-image/src/bare_metal.rs",
         "odo-rt/src/shared.rs",

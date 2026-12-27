@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: MIT
+//! The first and only program of the Linux that the bench runs as a guest.
+//!
+//! It checks that Linux has what it needs of the machine: memory, a clock, and a timer that
+//! interrupts.  Each check writes a line in the kernel's log, which the development console
+//! shows.  Then it ends the machine as the command line asks.  A failed check ends this
+//! program instead, and Linux panics when its first program ends.
+
+#![cfg_attr(target_os = "none", no_std, no_main)]
+
+#[cfg(not(target_os = "none"))]
+fn main() {
+    println!("run scripts/run_linux_guest.py: this program runs in a guest");
+}
+
+#[cfg(target_os = "none")]
+mod init {
+    #![allow(unsafe_code)]
+
+    use core::arch::{asm, global_asm};
+    use core::ffi::CStr;
+    use core::fmt::{self, Write};
+    use core::panic::PanicInfo;
+    use core::ptr::{with_exposed_provenance, with_exposed_provenance_mut};
+
+    // Linux starts a program with its arguments on the stack.
+    global_asm!(
+        ".text",
+        ".global _start",
+        "_start:",
+        "mov x0, sp",
+        "bl {main}",
+        "b .",
+        main = sym main,
+    );
+
+    // The numbers of the calls, for arm64.
+    const MOUNT: usize = 40;
+    const OPEN: usize = 56;
+    const CLOSE: usize = 57;
+    const READ: usize = 63;
+    const WRITE: usize = 64;
+    const EXIT: usize = 93;
+    const SLEEP: usize = 101;
+    const CLOCK: usize = 113;
+    const KILL: usize = 129;
+    const REBOOT: usize = 142;
+    const GETPID: usize = 172;
+    const CLONE: usize = 220;
+    const MMAP: usize = 222;
+    const WAIT: usize = 260;
+
+    /// Relative to the working directory, which an absolute path ignores.
+    const HERE: usize = (-100_isize).cast_unsigned();
+    const READ_ONLY: usize = 0;
+    const WRITE_ONLY: usize = 1;
+    const SIGNAL_KILL: usize = 9;
+    const SIGNAL_CHILD: usize = 17;
+    /// What `reboot` wants to see first, and the two ends it is asked for.
+    const MAGIC: [usize; 2] = [0xfee1_dead, 672_274_793];
+    const RESTART: usize = 0x0123_4567;
+    const POWER_OFF: usize = 0x4321_fedc;
+
+    /// Asks Linux for something.
+    fn call(number: usize, [first, second, third, fourth, fifth, sixth]: [usize; 6]) -> isize {
+        let result;
+        // SAFETY: each use below passes addresses only of memory that is there for as long as
+        // the call takes and that nothing else uses.  Linux changes no other register.
+        unsafe {
+            asm!(
+                "svc #0",
+                in("x8") number,
+                inlateout("x0") first => result,
+                in("x1") second,
+                in("x2") third,
+                in("x3") fourth,
+                in("x4") fifth,
+                in("x5") sixth,
+                options(nostack),
+            );
+        }
+        result
+    }
+
+    /// The log, one line at a time: each write is a line of its own there.
+    struct Log {
+        line: [u8; 160],
+        used: usize,
+    }
+
+    impl Write for Log {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            let end = self.used + text.len();
+            self.line
+                .get_mut(self.used..end)
+                .ok_or(fmt::Error)?
+                .copy_from_slice(text.as_bytes());
+            self.used = end;
+            Ok(())
+        }
+    }
+
+    /// Writes a line in the kernel's log.
+    fn say(text: fmt::Arguments<'_>) {
+        let mut log = Log {
+            line: [0; 160],
+            used: 0,
+        };
+        // A line that is too long is cut.
+        let _ = log.write_fmt(text);
+        let file = open(c"/dev/kmsg", WRITE_ONLY);
+        call(
+            WRITE,
+            [
+                file,
+                log.line.as_ptr().expose_provenance(),
+                log.used,
+                0,
+                0,
+                0,
+            ],
+        );
+        call(CLOSE, [file, 0, 0, 0, 0, 0]);
+    }
+
+    /// Ends this program, which Linux does not survive.
+    fn fail(text: fmt::Arguments<'_>) -> ! {
+        say(format_args!("init: FAILED: {text}"));
+        loop {
+            call(EXIT, [1, 0, 0, 0, 0, 0]);
+        }
+    }
+
+    #[panic_handler]
+    fn panicked(info: &PanicInfo<'_>) -> ! {
+        fail(format_args!("{info}"))
+    }
+
+    /// Holds a check.
+    fn check(what: &str, holds: bool) {
+        if !holds {
+            fail(format_args!("{what}"));
+        }
+        say(format_args!("init: ok: {what}"));
+    }
+
+    fn open(path: &CStr, how: usize) -> usize {
+        // A failure is no file's number, and the next call refuses it.
+        call(
+            OPEN,
+            [HERE, path.as_ptr().expose_provenance(), how, 0, 0, 0],
+        )
+        .cast_unsigned()
+    }
+
+    /// Puts one of the kernel's own file systems in a directory.
+    fn mount(kind: &CStr, directory: &CStr) -> bool {
+        let [kind, directory] = [kind, directory].map(|text| text.as_ptr().expose_provenance());
+        call(MOUNT, [kind, directory, kind, 0, 0, 0]) == 0
+    }
+
+    /// The start of a file, as much as there is room for.
+    fn read<'a>(path: &CStr, room: &'a mut [u8]) -> &'a [u8] {
+        let file = open(path, READ_ONLY);
+        let mut length = 0;
+        while let Some(rest) = room.get_mut(length..).filter(|rest| !rest.is_empty()) {
+            let more = call(
+                READ,
+                [
+                    file,
+                    rest.as_mut_ptr().expose_provenance(),
+                    rest.len(),
+                    0,
+                    0,
+                    0,
+                ],
+            );
+            match usize::try_from(more) {
+                Ok(more @ 1..) => length += more,
+                _ => break,
+            }
+        }
+        call(CLOSE, [file, 0, 0, 0, 0, 0]);
+        room.get(..length).unwrap_or_default()
+    }
+
+    /// Nanoseconds since Linux began to count.
+    fn now() -> u64 {
+        const MONOTONIC: usize = 1;
+        let mut time = [0_u64; 2];
+        call(
+            CLOCK,
+            [MONOTONIC, time.as_mut_ptr().expose_provenance(), 0, 0, 0, 0],
+        );
+        let [seconds, nanoseconds] = time;
+        seconds * 1_000_000_000 + nanoseconds
+    }
+
+    const MILLISECOND: u64 = 1_000_000;
+
+    /// Sleeps for less than a second.
+    fn sleep(nanoseconds: u64) {
+        let time = [0, nanoseconds];
+        call(SLEEP, [time.as_ptr().expose_provenance(), 0, 0, 0, 0, 0]);
+    }
+
+    /// How many interrupts the processor's timer has raised, as Linux counted them.
+    fn timer_interrupts() -> u64 {
+        let mut room = [0; 4096];
+        read(c"/proc/interrupts", &mut room)
+            .split(|byte| *byte == b'\n')
+            .filter(|line| line.ends_with(b"arch_timer"))
+            .filter_map(|line| {
+                let mut words = line
+                    .split(|byte| *byte == b' ')
+                    .filter(|word| !word.is_empty());
+                let count = words.nth(1)?;
+                str::from_utf8(count).ok()?.parse::<u64>().ok()
+            })
+            .sum()
+    }
+
+    /// Writes 64 MiB of memory that was not there before, and reads it back.
+    fn memory_holds() -> bool {
+        const SIZE: usize = 64 << 20;
+        const READ_WRITE: usize = 3;
+        const PRIVATE_AND_EMPTY: usize = 0x22;
+        let no_file = usize::MAX;
+        let at = call(MMAP, [0, SIZE, READ_WRITE, PRIVATE_AND_EMPTY, no_file, 0]);
+        let Ok(at @ 1..) = usize::try_from(at) else {
+            return false;
+        };
+        // SAFETY: Linux gave this program these zeroed pages, and nothing else uses them.
+        let words = unsafe {
+            core::slice::from_raw_parts_mut(with_exposed_provenance_mut::<usize>(at), SIZE / 8)
+        };
+        let value = |n: usize| n.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        for (n, word) in words.iter_mut().enumerate() {
+            *word = value(n);
+        }
+        words.iter().enumerate().all(|(n, word)| *word == value(n))
+    }
+
+    /// Whether this program gets the processor back from one that never gives it up.
+    fn preempts() -> bool {
+        let child = call(CLONE, [SIGNAL_CHILD, 0, 0, 0, 0, 0]);
+        if child == 0 {
+            loop {
+                core::hint::spin_loop();
+            }
+        }
+        let Ok(child @ 1..) = usize::try_from(child) else {
+            return false;
+        };
+        for _ in 0..5 {
+            sleep(20 * MILLISECOND);
+        }
+        call(KILL, [child, SIGNAL_KILL, 0, 0, 0, 0]);
+        call(WAIT, [child, 0, 0, 0, 0, 0]) == child.cast_signed()
+    }
+
+    /// Whether Linux was started with a word that it does not know itself.
+    ///
+    /// `stack` is the stack this program began with: the number of arguments, the arguments, a
+    /// zero, and then the words of the form `name=value`, up to another zero.
+    fn told(stack: *const usize, word: &CStr) -> bool {
+        // SAFETY: Linux put the count there.
+        let arguments = unsafe { stack.read() };
+        // SAFETY: that many places and a zero come after it, and then at least one more.
+        let mut place = unsafe { stack.add(arguments + 2) };
+        loop {
+            // SAFETY: every place up to the second zero is there, and this stops at that zero.
+            let at = unsafe { place.read() };
+            if at == 0 {
+                return false;
+            }
+            // SAFETY: Linux ended each of these texts with a zero.
+            if unsafe { CStr::from_ptr(with_exposed_provenance(at)) } == word {
+                return true;
+            }
+            // SAFETY: this was not the second zero, so there is a next place.
+            place = unsafe { place.add(1) };
+        }
+    }
+
+    extern "C" fn main(stack: *const usize) -> ! {
+        let devices = mount(c"devtmpfs", c"/dev");
+        check("Linux made its devices", devices);
+        check("this is its first program", call(GETPID, [0; 6]) == 1);
+        check("it shows its processes", mount(c"proc", c"/proc"));
+        let mut room = [0; 4096];
+        let processors = read(c"/proc/cpuinfo", &mut room)
+            .split(|byte| *byte == b'\n')
+            .filter(|line| line.starts_with(b"processor"))
+            .count();
+        check("it has one processor", processors == 1);
+        check("64 MiB of memory hold what is written", memory_holds());
+
+        let (begin, interrupts) = (now(), timer_interrupts());
+        for _ in 0..10 {
+            sleep(20 * MILLISECOND);
+        }
+        let slept = now() - begin;
+        check("a sleep is not cut short", slept >= 200 * MILLISECOND);
+        check("nor far too long", slept < 5000 * MILLISECOND);
+        check("the timer ended it", timer_interrupts() >= interrupts + 10);
+        check("the timer ends a busy program's turn", preempts());
+
+        let end = if told(stack, c"run=first") {
+            RESTART
+        } else {
+            check(
+                "the command line says how to end",
+                told(stack, c"run=second"),
+            );
+            POWER_OFF
+        };
+        say(format_args!("init: every check passed"));
+        let [first, second] = MAGIC;
+        let refused = call(REBOOT, [first, second, end, 0, 0, 0]);
+        fail(format_args!("no end: {refused}"))
+    }
+}
