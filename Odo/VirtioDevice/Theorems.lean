@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.VirtioDevice.Spec
+import Odo.VirtioDevice.Refinement
 
 /-!
 # Virtio device formats: theorems
@@ -28,11 +28,6 @@ theorem number_lt (bytes : List UInt8) : ∀ (count start : Nat),
     have hb := (bytes[start]?.getD 0).toNat_lt
     simp only [number, Nat.pow_succ]
     omega
-
-/-- An encoded number has as many bytes as asked for. -/
-theorem encode_length : ∀ (count v : Nat), (encode count v).length = count
-  | 0, _ => rfl
-  | count + 1, v => by simp only [encode, List.length_cons, encode_length count]
 
 /-- A number put in a configuration space reads back, at whatever offset it was
 put and whatever surrounds it. -/
@@ -68,6 +63,18 @@ theorem transfer_in_capacity {capacity sector length : Nat}
     512 * sector + length ≤ 512 * capacity := by
   simp only [transferOk, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   omega
+
+/-- Every sector that a request reads or writes is one that the device has. -/
+theorem action_in_capacity {capacity readable writable : Nat} {bytes : List UInt8}
+    {sector length : Nat}
+    (h : blockAction capacity bytes readable writable = .read sector length ∨
+      blockAction capacity bytes readable writable = .write sector length) :
+    512 * sector + length ≤ 512 * capacity := by
+  unfold blockAction at h
+  repeat' split at h
+  all_goals first
+    | (rcases h with h | h <;> cases h; done)
+    | (rename_i ht; rcases h with h | h <;> cases h <;> exact transfer_in_capacity ht)
 
 /-- An accepted packet comes from the guest that sent it, and its length is a
 32-bit number. -/

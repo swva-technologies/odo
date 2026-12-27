@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.8`
+**Version:** `0.2.10`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -53,7 +53,7 @@ subvert its own monitor into misusing the authority it holds.
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
-| Virtio device formats | — | `Odo.Spec.VirtioDevice` | specification |
+| Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's are proved, linked and measured; the others are specified |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
@@ -297,6 +297,13 @@ driver which follows the standard then tells it of the next.
 
 `Odo.Spec.VirtioDevice` gives the configuration spaces and request headers of
 the console, block, network, entropy and socket devices.
+
+**A disk.**  `blockAction` says what a disk does with a request, from the header and from how many bytes
+it may read and write; how the driver splits them over buffers means nothing.  A request for a sector
+that the disk does not have fails, and one with no room for a header or a status shows a broken driver
+(`block_eq_spec`, `action_in_capacity`).  `odo-disk` takes requests from the queue and does them on a
+store.  It reads each byte once, allocates nothing, and does a limited number at a time.  No guest uses it
+yet.
 
 ## 6. The manifest
 

@@ -611,7 +611,8 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   phases**, on the specification track, because each needs only VM3's finished
   specifications and VM2's way to link a core. They are the cores of VM12.1 to
   VM12.3, VM12.5 to VM12.9, VM13.1, VM13.2, VM13.4, VM14.3 and VM15.1 to VM15.3,
-  taken in that order; VM15.8's tests come with VM15.2. What is left of each
+  taken in that order; VM15.8's tests come with VM15.2. The core of VM16.7, a disk's
+  requests, follows them, so that Linux can use a disk on the test bench (D31). What is left of each
   row, the shell that uses its core on a running guest, stays in its phase, and
   the row closes there. This takes
   the time VM11.4 to VM11.8 and VM11.11 spend waiting for seLe4n (X9, X13,

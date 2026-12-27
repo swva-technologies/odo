@@ -135,6 +135,44 @@ make: whole sectors, all of them within its capacity. -/
 def transferOk (capacity sector length : Nat) : Bool :=
   length % 512 == 0 && decide (sector + length / 512 ≤ capacity)
 
+/-- What a block device does with one request. -/
+inductive BlockAction where
+  /-- Nothing: the driver gave no room for a header or for a status, so it is broken. -/
+  | refuse
+  /-- Put this many bytes from this sector in the buffers it writes. -/
+  | read (sector length : Nat)
+  /-- Put this many bytes of the buffers it reads, after the header, at this sector. -/
+  | write (sector length : Nat)
+  /-- Make earlier writes durable. -/
+  | flush
+  /-- Put its name in the buffers it writes. -/
+  | name
+  /-- Only say how the request ended. -/
+  | answer (status : BlockStatus)
+  deriving DecidableEq, Repr
+
+/-- The bytes in a block device's name. -/
+def blockName : Nat := 20
+
+/-- What a device of `capacity` sectors does with a chain of buffers.  `bytes` is its copy of
+the header, from the first of the `readable` bytes that it may read.  The last of the
+`writable` bytes that it may write is for the status.  How the bytes are split over buffers
+means nothing. -/
+def blockAction (capacity : Nat) (bytes : List UInt8) (readable writable : Nat) : BlockAction :=
+  if writable = 0 then .refuse
+  else match parseBlock bytes with
+    | .error _ => .refuse
+    | .ok (.read sector) =>
+      if transferOk capacity sector (writable - 1) then .read sector (writable - 1)
+      else .answer .failed
+    | .ok (.write sector) =>
+      if transferOk capacity sector (readable - blockHeader) then
+        .write sector (readable - blockHeader)
+      else .answer .failed
+    | .ok .flush => .flush
+    | .ok .name => if writable - 1 = blockName then .name else .answer .failed
+    | .ok .unsupported => .answer .unsupported
+
 /-! ## Network -/
 
 /-- The network device's configuration: its address, whether the link is up, one
