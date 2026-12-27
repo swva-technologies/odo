@@ -5,6 +5,7 @@
 #![allow(
     clippy::unwrap_used,
     clippy::panic,
+    clippy::indexing_slicing,
     reason = "clippy.toml allows it in tests, and that covers only the #[test] functions"
 )]
 
@@ -12,10 +13,10 @@ use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Console, Exited, Interface, Machine, NoDisk, Offer, Progress, Reply, Unclaimed,
+    Console, End, Exited, Interface, Machine, NoDisk, Offer, Progress, Reply, Unclaimed,
     DISTRIBUTOR_BASE,
 };
-use odo_types::{Ipa, Untrusted};
+use odo_types::{Ipa, Untrusted, VcpuId};
 
 /// A processor and the interrupts it holds.
 #[derive(Default)]
@@ -25,7 +26,10 @@ struct Processor {
     line: bool,
     syndrome: u64,
     accessed: u64,
+    /// What a store writes, or a call asks for.
     operand: u64,
+    /// The other registers of a call.
+    arguments: [u64; 3],
 }
 
 impl Interface for Processor {
@@ -60,7 +64,8 @@ impl Exited for Processor {
         Untrusted::new(self.operand)
     }
     fn call(&self) -> Call {
-        let [x0, x1, x2, x3] = [0; 4].map(Untrusted::new);
+        let [x1, x2, x3] = self.arguments.map(Untrusted::new);
+        let x0 = Untrusted::new(self.operand);
         Call { x0, x1, x2, x3 }
     }
     fn interrupted(&self) -> Interrupted {
@@ -92,40 +97,75 @@ impl Console for Silent {
 const VIRTUAL: u32 = 27;
 const PHYSICAL: u32 = 30;
 
+/// The exit of a power call.
+const CALL: u64 = 0x16 << 26 | 1 << 25;
+
 struct Guest {
     machine: Machine,
-    processor: Processor,
+    processors: Vec<Processor>,
+    /// The one that does what comes next.
+    now: usize,
 }
 
 impl Guest {
-    /// One that has switched its controller and its timers' interrupts on.
-    fn new() -> Self {
-        let machine = Machine::new(0x20_0000, false, None, Unclaimed::Abort, 0).unwrap();
+    /// One with so many processors that has switched its controller, and the first
+    /// processor's timers' interrupts, on.
+    fn new(processors: u32) -> Self {
+        let machine =
+            Machine::new(0x20_0000, processors, false, None, Unclaimed::Abort, 0).unwrap();
         let mut guest = Self {
             machine,
-            processor: Processor::default(),
+            processors: (0..processors).map(|_| Processor::default()).collect(),
+            now: 0,
         };
         guest.store(0, 1);
         guest.store(0x100, 1 << VIRTUAL | 1 << PHYSICAL);
         guest
     }
 
+    fn cpu(&self) -> VcpuId {
+        VcpuId::new(self.now.try_into().unwrap())
+    }
+
+    /// The same guest, where another processor does what comes next.
+    fn on(&mut self, now: usize) -> &mut Self {
+        self.now = now;
+        self
+    }
+
+    /// Exits.
+    fn reply(&mut self, syndrome: u64, operand: u64) -> Reply {
+        let cpu = self.cpu();
+        let processor = &mut self.processors[self.now];
+        (processor.syndrome, processor.operand) = (syndrome, operand);
+        self.machine
+            .answer(cpu, &*processor, &mut Silent, &mut NoDisk)
+    }
+
     /// Exits, and gives what a load reads.
     fn exit(&mut self, syndrome: u64, operand: u64) -> Option<u64> {
-        self.processor.syndrome = syndrome;
-        self.processor.operand = operand;
-        match self
-            .machine
-            .answer(&self.processor, &mut Silent, &mut NoDisk)
-        {
+        match self.reply(syndrome, operand) {
             Reply::Resume { value, .. } => value,
             _ => panic!("not resumed"),
         }
     }
 
+    /// Makes a power call.
+    fn call(&mut self, function: u64, arguments: [u64; 3]) -> Reply {
+        self.processors[self.now].arguments = arguments;
+        self.reply(CALL, function)
+    }
+
+    /// The processors that are due.
+    fn due(&self) -> Vec<u32> {
+        let all = 0..self.processors.len().try_into().unwrap();
+        all.filter(|cpu| self.machine.is_due(VcpuId::new(*cpu)))
+            .collect()
+    }
+
     /// Accesses a word of the distributor.
     fn access(&mut self, offset: u64, store: bool, operand: u64) -> Option<u64> {
-        self.processor.accessed = DISTRIBUTOR_BASE.raw() + offset;
+        self.processors[self.now].accessed = DISTRIBUTOR_BASE.raw() + offset;
         let access = 0x24 << 26 | 1 << 25 | 1 << 24 | 2 << 22 | 0x07;
         self.exit(access | u64::from(store) << 6, operand)
     }
@@ -146,18 +186,21 @@ impl Guest {
 
     /// Settles at a count, and gives when to do so again.
     fn settle(&mut self, count: u64) -> Option<u64> {
-        self.machine.settle(count, &mut self.processor).unwrap()
+        let cpu = self.cpu();
+        self.machine
+            .settle(cpu, count, &mut self.processors[self.now])
+            .unwrap()
     }
 
     /// The guest gets on with an interrupt it holds.
     fn progress(&mut self, interrupt: u32, to: Progress) {
-        let mut held = self.processor.held.iter_mut();
+        let mut held = self.processors[self.now].held.iter_mut();
         held.find(|(held, _)| *held == interrupt).unwrap().1 = to;
     }
 
     /// The interrupts it holds and has not deactivated.
     fn held(&self) -> Vec<u32> {
-        let held = self.processor.held.iter();
+        let held = self.processors[self.now].held.iter();
         held.filter(|(_, progress)| *progress != Progress::Done)
             .map(|(held, _)| *held)
             .collect()
@@ -166,7 +209,7 @@ impl Guest {
 
 #[test]
 fn the_emulated_timer_asks_for_a_turn_and_then_interrupts() {
-    let mut guest = Guest::new();
+    let mut guest = Guest::new(1);
     assert_eq!(guest.settle(1000), None);
     guest.timer(2, 1500);
     guest.timer(1, 1);
@@ -183,22 +226,22 @@ fn the_emulated_timer_asks_for_a_turn_and_then_interrupts() {
 
 #[test]
 fn a_line_that_stays_up_is_offered_again_when_the_guest_is_done() {
-    let mut guest = Guest::new();
-    guest.processor.line = true;
+    let mut guest = Guest::new(1);
+    guest.processors[0].line = true;
     guest.settle(0);
     assert_eq!(guest.held(), [VIRTUAL]);
     assert_eq!((guest.load(0x200), guest.load(0x300)), (1 << VIRTUAL, 0));
     guest.progress(VIRTUAL, Progress::Active);
     assert_eq!(guest.load(0x300), 1 << VIRTUAL);
     // An interrupt that the guest works on is not taken back.
-    guest.processor.line = false;
+    guest.processors[0].line = false;
     guest.settle(0);
     assert_eq!(guest.held(), [VIRTUAL]);
-    guest.processor.line = true;
+    guest.processors[0].line = true;
     guest.progress(VIRTUAL, Progress::Done);
     guest.settle(0);
     assert_eq!(guest.held(), [VIRTUAL]);
-    guest.processor.line = false;
+    guest.processors[0].line = false;
     guest.progress(VIRTUAL, Progress::Done);
     guest.settle(0);
     assert!(guest.held().is_empty());
@@ -207,7 +250,7 @@ fn a_line_that_stays_up_is_offered_again_when_the_guest_is_done() {
 
 #[test]
 fn a_more_urgent_interrupt_takes_the_place_of_the_least_urgent() {
-    let mut guest = Guest::new();
+    let mut guest = Guest::new(1);
     // The higher the number, the more urgent.
     guest.store(0x400, 0xa0b0_c0d0);
     guest.store(0x404, 0x6070_8090);
@@ -230,4 +273,98 @@ fn a_more_urgent_interrupt_takes_the_place_of_the_least_urgent() {
     assert_eq!(guest.held(), [0, 3, 4, 2]);
     // Each is still pending until the guest acknowledges it.
     assert_eq!((guest.load(0x200), guest.load(0x300)), (0b1_1110, 1));
+}
+
+/// Sends interrupt 3 to processor 1.
+const TO_SECOND: u64 = 1 << 17 | 3;
+
+#[test]
+fn a_processor_interrupts_another_and_no_sending_is_lost() {
+    let mut guest = Guest::new(2);
+    guest.on(0).store(0xf00, TO_SECOND);
+    assert_eq!(guest.due(), [1]);
+    guest.on(1).settle(0);
+    assert_eq!((guest.held(), guest.due()), (vec![3], vec![]));
+    // Sent again before the second acknowledged the first: that is still one interrupt.
+    guest.on(0).store(0xf00, TO_SECOND);
+    guest.on(1).settle(0);
+    guest.progress(3, Progress::Done);
+    guest.settle(0);
+    assert!(guest.held().is_empty());
+    // Sent again after it did, which the monitor does not know: that is another.
+    guest.on(0).store(0xf00, TO_SECOND);
+    guest.on(1).settle(0);
+    guest.progress(3, Progress::Active);
+    guest.on(0).store(0xf00, TO_SECOND);
+    guest.on(1).settle(0);
+    guest.progress(3, Progress::Done);
+    guest.settle(0);
+    assert_eq!(guest.held(), [3]);
+}
+
+#[test]
+fn an_interrupt_that_moves_is_never_with_two_processors() {
+    const SHARED: u32 = 40;
+    let mut guest = Guest::new(2);
+    guest.store(0x104, 1 << 8);
+    guest.store(0x828, 1);
+    // Made pending by hand: no device of this board raises it.
+    guest.store(0x204, 1 << 8);
+    guest.settle(0);
+    assert_eq!(guest.held(), [SHARED]);
+    // The second takes it over, once the first has given it back.
+    guest.store(0x828, 2);
+    assert_eq!(guest.due(), [0]);
+    guest.on(1).settle(0);
+    assert!(guest.held().is_empty());
+    guest.on(0).settle(0);
+    assert_eq!((guest.held(), guest.due()), (vec![], vec![1]));
+    guest.on(1).settle(0);
+    assert_eq!(guest.held(), [SHARED]);
+    // Sent back while the second handles it, and pending again: the first waits for the end.
+    guest.progress(SHARED, Progress::Active);
+    guest.settle(0);
+    guest.on(0).store(0x204, 1 << 8);
+    guest.store(0x828, 1);
+    guest.settle(0);
+    assert_eq!((guest.held(), guest.due()), (vec![], vec![]));
+    guest.on(1).progress(SHARED, Progress::Done);
+    guest.settle(0);
+    assert_eq!((guest.held(), guest.due()), (vec![], vec![0]));
+    guest.on(0).settle(0);
+    assert_eq!(guest.held(), [SHARED]);
+}
+
+#[test]
+fn processors_start_and_stop_each_with_its_own_timer() {
+    const ON: u64 = 0xc400_0003;
+    const OFF: u64 = 0x8400_0002;
+    const STATE: u64 = 0xc400_0004;
+    let mut guest = Guest::new(2);
+    let state = |guest: &mut Guest| match guest.on(0).call(STATE, [1, 0, 0]) {
+        Reply::Return(state) => state,
+        _ => panic!("no state"),
+    };
+    assert_eq!(state(&mut guest), 1);
+    assert!(matches!(
+        guest.call(ON, [1, 0x4000_0100, 7]),
+        Reply::Start { processor, entry, .. }
+            if processor == VcpuId::new(1) && entry == Ipa::new(0x4000_0100)
+    ));
+    assert_eq!(state(&mut guest), 2);
+    guest.machine.arrived(VcpuId::new(1));
+    assert_eq!(state(&mut guest), 0);
+
+    guest.on(1).timer(2, 1500);
+    guest.timer(1, 1);
+    assert_eq!(guest.settle(1000), Some(500));
+    assert_eq!(guest.on(0).settle(1000), None);
+    // It stops, and its timer with it.
+    assert!(matches!(guest.on(1).call(OFF, [0; 3]), Reply::Stop));
+    assert_eq!(guest.settle(1000), None);
+    assert_eq!(state(&mut guest), 1);
+    assert!(matches!(
+        guest.on(0).call(OFF, [0; 3]),
+        Reply::End(End::Shutdown)
+    ));
 }

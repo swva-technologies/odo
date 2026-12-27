@@ -301,7 +301,7 @@ pub(crate) const CORES: [Core; 18] = [
     Core {
         name: "distributor",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/distributor.vectors")),
-        fewest: 94172,
+        fewest: 94892,
         call: |function, [a, b, c, d, e, f, g, h, i, j, ..]| match function {
             0 => Some(linked::odo_core_distributor_register(a, b)),
             1 => Some(linked::odo_core_distributor_write(a, b, c, d)),
@@ -317,6 +317,7 @@ pub(crate) const CORES: [Core; 18] = [
             9 => Some(linked::odo_core_distributor_urgent(a, b, c, d, e)),
             10 => Some(linked::odo_core_distributor_sender(a, b, c)),
             11 => Some(linked::odo_core_distributor_stale(a, b, c, d, e, f)),
+            12 => Some(linked::odo_core_distributor_received(a, b)),
             _ => None,
         },
         // Clears senders of an interrupt, which every other kind comes before.

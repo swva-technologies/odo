@@ -8,8 +8,8 @@
 `guests/linux.json` pins a distribution's own kernel package by its hash.  Odo loads the
 kernel as a file and links none of it, as with the guest firmware (decision D24).  The
 initial file system holds one program, `odo-bench-init`, which checks memory, the clock,
-the timer and the disk from inside Linux, then restarts the machine the first time and switches it off the
-second.  `odo-bench` stands in for the kernel at EL2 (decision D31).
+four processors, their timers and the disk from inside Linux, then restarts the machine the first time and
+switches it off the second.  `odo-bench` stands in for the kernel at EL2 (decision D31).
 
 Needs `dpkg-deb`, QEMU, and a release build for the target (Tier 3 makes one).  The package is
 kept under rust/target/linux-guest, and so is what the last run printed.
@@ -103,8 +103,8 @@ def main() -> None:
     initramfs = initial_file_system((BUILT / "odo-bench-init").read_bytes())
     description = b"".join(n.to_bytes(8, "little") for n in (len(linux), len(initramfs), LINUX))
     command = ["qemu-system-aarch64", "-machine", "virt,virtualization=on,gic-version=2",
-               "-cpu", "cortex-a76", "-m", "512M", "-nodefaults", "-nographic",
-               "-semihosting-config", "enable=on,target=native",
+               "-cpu", "cortex-a76", "-smp", "4", "-m", "512M", "-nodefaults",
+               "-nographic", "-semihosting-config", "enable=on,target=native",
                "-kernel", str(BUILT / "odo-bench")]
     for name, content, address in [("description", description, FILES),
                                    ("kernel", linux, KERNEL), ("initramfs", initramfs, INITRAMFS)]:

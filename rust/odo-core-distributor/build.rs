@@ -39,6 +39,10 @@ fn main() {
                 parameters: &["word", "i", "value"],
             },
             Function {
+                symbol: "odo_core_distributor_received",
+                parameters: &["senders", "sent"],
+            },
+            Function {
                 symbol: "odo_core_distributor_risen",
                 parameters: &["latch", "line", "edge", "i", "level"],
             },

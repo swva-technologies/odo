@@ -107,7 +107,7 @@ theorem acknowledge_eq {m : Banks} {cpu n : Nat} (hc : cpu < m.processors) (sour
       (fun _ i => { i with sources := i.sources ^^^ (i.sources &&& 2 ^ source) }) ?_, two,
       modify_modify]
     intro k hk
-    rw [changed_targets, ite_eq_right (show ¬ (k % 32 / 8 = n / 8 ∧ 32 ≤ k) by omega)]
+    rw [changed_targets _ _ _ (.inl (by omega)), ite_eq_right (show ¬ (k % 32 / 8 = n / 8 ∧ 32 ≤ k) by omega)]
     by_cases hq : k % 32 / 8 = n / 8 ∧ k < 16
     · have ho : (irqOf (m'.word (m'.bank cpu (n / 32))) k).sources =
           lane 8 (m'.word (m'.bank cpu (n / 32)) (9 + n / 8)).toNat (k % 8) := by
@@ -169,6 +169,64 @@ theorem acknowledge_eq {m : Banks} {cpu n : Nat} (hc : cpu < m.processors) (sour
       simp only [this]
     · rfl
 
+/-- A processor receives in the face's memory what it does in the distributor. -/
+theorem receive_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors) :
+    (m.receive cpu).distributor = m.distributor.received cpu := by
+  have hb := h.blocks
+  have half : ∀ m' : Banks, cpu < m'.processors → ∀ q < 2,
+      ((m'.set cpu (9 + q) (Core.Distributor.received (m'.word cpu (9 + q))
+        (m'.word cpu (11 + q)))).set cpu (11 + q) 0).distributor =
+      m'.distributor.modify cpu (8 * q) 8 fun _ i =>
+        { i with sources := i.sources ||| i.sent, sent := 0 } := by
+    intro m' hc q hq
+    have hbank : ∀ m : Banks, m.bank cpu 0 = cpu := fun _ => rfl
+    have one := set_modify (m := m') (cpu := cpu) (block := 0) (first := 8 * q) (count := 8)
+      (w := 9 + q)
+      (v := Core.Distributor.received (m'.word cpu (9 + q)) (m'.word cpu (11 + q))) hc (by omega)
+      (by omega) (fun _ i => { i with sources := i.sources ||| i.sent }) ?_
+    · have two := set_modify
+        (m := m'.set cpu (9 + q) (Core.Distributor.received (m'.word cpu (9 + q))
+          (m'.word cpu (11 + q)))) (cpu := cpu) (block := 0) (first := 8 * q) (count := 8)
+        (w := 11 + q) (v := 0) hc (by omega) (by omega) (fun _ i => { i with sent := 0 }) ?_
+      · rw [hbank] at one two
+        rw [two, one, modify_modify]
+      · intro k hk
+        rw [changed_sent _ _ (by omega)]
+        by_cases hin : 8 * q ≤ k ∧ k < 8 * q + 8
+        · rw [ite_eq_left hin, ite_eq_left (by omega)]
+          simp [lane]
+        · rw [ite_eq_right hin, ite_eq_right (by omega)]
+    · intro k hk
+      rw [hbank, changed_targets _ _ _ (.inl hq), ite_eq_right (by omega)]
+      by_cases hin : 8 * q ≤ k ∧ k < 8 * q + 8
+      · rw [ite_eq_left hin, ite_eq_left (by omega)]
+        have hs : (irqOf (m'.word cpu) k).sources = lane 8 (m'.word cpu (9 + q)).toNat (k % 8) := by
+          simp only [irqOf]
+          rw [ite_eq_left (by omega), show k % 32 / 8 = q by omega, show k % 32 % 8 = k % 8 by omega]
+        have ht : (irqOf (m'.word cpu) k).sent = lane 8 (m'.word cpu (11 + q)).toNat (k % 8) := by
+          simp only [irqOf]
+          rw [ite_eq_left (by omega), show k % 32 / 8 = q by omega, show k % 32 % 8 = k % 8 by omega]
+        have hl : lane 8 (Core.Distributor.received (m'.word cpu (9 + q))
+            (m'.word cpu (11 + q))).toNat (k % 32 % 8) =
+            (irqOf (m'.word cpu) k).sources ||| (irqOf (m'.word cpu) k).sent := by
+          rw [hs, ht, show k % 32 % 8 = k % 8 by omega]
+          apply Nat.eq_of_testBit_eq
+          intro j
+          unfold Core.Distributor.received
+          rw [Nat.testBit_or, lane_testBit, lane_testBit, lane_testBit, or_testBit]
+          cases decide (j < 8) <;> simp
+        rw [hl]
+      · rw [ite_eq_right hin, ite_eq_right (by omega)]
+  unfold Banks.receive Distributor.received
+  simp only
+  rw [half _ (by exact hc) 1 (by decide), half m hc 0 (by decide)]
+  unfold Distributor.modify
+  simp only [Distributor.mk.injEq, true_and]
+  funext b k
+  by_cases h0 : k < 8 <;> by_cases h1 : k < 16 <;>
+    by_cases hx : k < m.distributor.lines ∧ b = Odo.Spec.Distributor.bank cpu k <;>
+    simp [h0, h1, hx, show (8 ≤ k) = ¬ k < 8 by simp] <;> omega
+
 /-- The memory after reset stands for the distributor after reset. -/
 theorem reset_eq {processors blocks : Nat} (hp : 1 ≤ processors ∧ processors ≤ 8)
     (hb : 1 ≤ blocks ∧ blocks ≤ 32) :
@@ -191,7 +249,8 @@ theorem reset_eq {processors blocks : Nat} (hp : 1 ≤ processors ∧ processors
         have := k0 ⟨n, h32⟩
         simp (decide := true) only [show n / 32 = 0 by omega, hbn, hz, Nat.mod_eq_of_lt h32,
           show ∀ j, ¬ 5 + j = 0 by omega, show ∀ j, ¬ 5 + j = 4 by omega, this,
-          show ∀ j, ¬ 9 + j = 0 by omega, show ∀ j, ¬ 9 + j = 4 by omega, ite_true, ite_false,
+          show ∀ j, ¬ 9 + j = 0 by omega, show ∀ j, ¬ 9 + j = 4 by omega,
+          show ∀ j, ¬ 11 + j = 0 by omega, show ∀ j, ¬ 11 + j = 4 by omega, ite_true, ite_false,
           or_false, and_true, and_false, ite_self]
         simp
       · simp (decide := true) only [show ¬ n / 32 = 0 by omega, ite_false, false_and, ite_self,
@@ -224,10 +283,10 @@ private theorem putBit_valid {m : Banks} (h : m.Valid) (cpu n w : Nat) {place : 
 /-- Every event keeps the memory as the proofs need it. -/
 theorem events_valid {m : Banks} (h : m.Valid) (cpu n source : Nat) (level : Bool) :
     (m.lineTo cpu n level).Valid ∧ (m.acknowledge cpu n source).Valid ∧
-      (m.deactivate cpu n).Valid := by
+      (m.deactivate cpu n).Valid ∧ (m.receive cpu).Valid := by
   have hv : (if level then (1 : UInt64) else 0) = 0 ∨ (if level then (1 : UInt64) else 0) = 1 := by
     cases level <;> decide
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · unfold Banks.lineTo
     split
     · exact h
@@ -251,6 +310,9 @@ theorem events_valid {m : Banks} (h : m.Valid) (cpu n source : Nat) (level : Boo
     split
     · exact h
     · exact putBit_valid h _ _ _ (by omega) (fun _ => by omega) (.inl rfl)
+  · unfold Banks.receive
+    exact set_valid (set_valid (set_valid (set_valid h (by omega)) (by omega)) (by omega))
+      (by omega)
 
 /-- So does every write. -/
 theorem write_valid {m : Banks} (h : m.Valid) (cpu : Nat) (offset value : UInt64)
@@ -280,6 +342,8 @@ inductive Event where
   | acknowledge (n source : Nat)
   /-- A processor deactivates interrupt `n`. -/
   | deactivate (n : Nat)
+  /-- A processor receives what was sent to it. -/
+  | receive
 
 /-- The bytes an access may have. -/
 noncomputable def accessBytes : List UInt64 := [1, 2, 4, 8]
@@ -290,6 +354,7 @@ noncomputable def Banks.step (m : Banks) (cpu : Nat) : Event → Banks
   | .line n level => m.lineTo cpu n level
   | .acknowledge n source => m.acknowledge cpu n source
   | .deactivate n => m.deactivate cpu n
+  | .receive => m.receive cpu
 
 /-- The specification's distributor after the same event. -/
 noncomputable def specStep (s : Distributor) (cpu : Nat) : Event → Distributor
@@ -297,6 +362,7 @@ noncomputable def specStep (s : Distributor) (cpu : Nat) : Event → Distributor
   | .line n level => s.setLine cpu n level
   | .acknowledge n source => s.acknowledged cpu n source
   | .deactivate n => s.deactivated cpu n
+  | .receive => s.received cpu
 
 /-- An event that can happen: at a processor there is, with a width there is. -/
 def Possible (processors : Nat) (e : Nat × Event) : Prop :=
@@ -314,7 +380,8 @@ private theorem step_eq {m : Banks} (h : m.Valid) {e : Nat × Event}
   | line n level => exact ⟨(events_valid h cpu n 0 level).1, lineTo_eq hc level⟩
   | acknowledge n source =>
     exact ⟨(events_valid h cpu n source false).2.1, acknowledge_eq hc source⟩
-  | deactivate n => exact ⟨(events_valid h cpu n 0 false).2.2, deactivate_eq hc⟩
+  | deactivate n => exact ⟨(events_valid h cpu n 0 false).2.2.1, deactivate_eq hc⟩
+  | receive => exact ⟨(events_valid h cpu 0 0 false).2.2.2, receive_eq h hc⟩
 
 private theorem specStep_processors (s : Distributor) (cpu : Nat) (e : Event) :
     (specStep s cpu e).processors = s.processors := by

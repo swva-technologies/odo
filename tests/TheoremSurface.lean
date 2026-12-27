@@ -209,6 +209,15 @@ example (s : Spec.Distributor.Distributor) (cpu value : Nat) (r : Spec.Distribut
     (s.writeRegister cpu value r).get c n = s.get c n :=
   Spec.Distributor.writeRegister_private s cpu value r hr hc hn
 
+-- An SGI that names a processor is pending there once it has received it, whatever the
+-- processor acknowledged after it was sent.
+example (s : Spec.Distributor.Distributor) {cpu n targets c : Nat} (hn : n < 16)
+    (ht : targets.testBit c = true) (hs : cpu < s.processors) (hl : n < s.lines)
+    (n' source : Nat) :
+    ((((s.send cpu n targets).acknowledged c n' source).received c).get c n).sources.testBit cpu =
+      true :=
+  Spec.Distributor.send_received s hn ht hs hl n' source
+
 -- After any run of writes and events, the linked core's distributor is the
 -- specification's, and every read answers alike.
 example {processors blocks : Nat} (hp : 1 ≤ processors ∧ processors ≤ 8)

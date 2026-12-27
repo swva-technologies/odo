@@ -20,6 +20,10 @@ the kernel's overflow set behind them, until the guest deactivates it.  `Held`
 describes either.  The hardware compares an offer with the guest's priority
 mask and running priority, so neither appears here.
 
+The list also has the shared interrupts that other processors hold.  One that the
+guest sends to another processor therefore moves only when the first has given it
+back, and no two processors ever take it at once.
+
 An interrupt already held is not offered again.  One that becomes pending once
 more while it is active waits for the deactivation, which is when the
 architecture would signal it.

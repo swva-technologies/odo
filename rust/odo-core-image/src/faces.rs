@@ -471,7 +471,7 @@ fn distributors() -> Result<usize, Failure> {
         priority: 0,
     };
     let mut held = [([none; 6], 0_usize); 8];
-    each(VECTORS, 18344, |line| {
+    each(VECTORS, 19036, |line| {
         let kind = line.next()?;
         if kind == 0 {
             let processors = line.processor()?.raw();
@@ -516,6 +516,9 @@ fn distributors() -> Result<usize, Failure> {
                 *count -= 1;
             }
             return Some(back == (line.next()? == 1));
+        }
+        if kind == 8 {
+            return Some(guest.receive(cpu).is_ok());
         }
         // An event of an interrupt that is not there is refused, and the reads that
         // follow show that nothing changed.

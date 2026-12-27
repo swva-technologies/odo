@@ -17,8 +17,8 @@ import tests.WordVectors
 Prints inputs of the core's twelve functions and the specification's answers, for
 `rust/odo-core-image`.  This file does not import the core.  Function 0 is
 `register`, 1 is `write`, 2 is `read`, 3 is `pending`, 4 is `recipients`, 5 is
-`put`, 6 is `risen`, 7 is `type`, 8 is `forwarded`, 9 is `urgent`, 10 is `sender` and
-11 is `stale`, each with its words in the core's order.
+`put`, 6 is `risen`, 7 is `type`, 8 is `forwarded`, 9 is `urgent`, 10 is `sender`,
+11 is `stale` and 12 is `received`, each with its words in the core's order.
 
 A bank is described in `Odo/Distributor/Impl.lean`.  Here `holding` makes the
 specification's distributor from one, and `wordOf` reads a word of one back.
@@ -40,7 +40,8 @@ def holding (processors : Nat) (word : Nat → UInt64) : Distributor where
     { enabled := bit 0, latch := bit 1, line := bit 2, active := bit 3, edge := bit 4
       priority := byte 5
       targets := if n < 32 then 0 else byte 9
-      sources := if n < 16 then byte 9 else 0 }
+      sources := if n < 16 then byte 9 else 0
+      sent := if n < 16 then byte 11 else 0 }
 
 /-- Word `w` of the bank that holds `cpu`'s copy of a block. -/
 def wordOf (d : Distributor) (cpu block w : Nat) : UInt64 :=
@@ -54,8 +55,9 @@ def wordOf (d : Distributor) (cpu block w : Nat) : UInt64 :=
     | 4 => bits (·.edge)
     | 5 | 6 | 7 | 8 => Lanes.pack 8 8 fun k => (irq (8 * (w - 5) + k)).priority
     | _ => Lanes.pack 8 8 fun k =>
-      let i := irq (8 * (w - 9) + k)
-      if block = 0 then i.sources else i.targets
+      if block ≠ 0 then (irq (8 * (w - 9) + k)).targets
+      else if w < 11 then (irq (8 * (w - 9) + k)).sources
+      else (irq (8 * (w - 11) + k)).sent
 
 /-- What `register` answers for a register, and the word of a bank it names. -/
 def codeOf (bytes : Nat) (r : Register) : UInt64 × Nat :=
@@ -100,6 +102,7 @@ def forwardedIf (ready : Bool) (priority sources : Nat) : Irq where
   targets := 1
   edge := true
   sources := sources
+  sent := 0
 
 /-- What is offered, and what is taken back. -/
 def deliveries (words : List UInt64) : IO Unit := do
@@ -186,8 +189,7 @@ def main : IO Unit := do
         let d := holding processors fun w' => if w' = w then word else 0
         if code % 256 != 5 then
           line 2 [code, word, .ofNat cpu, .ofNat processors] (some (d.readRegister cpu r))
-        -- Words 11 and 12 of a processor's own bank hold nothing.
-        for value in if block = 0 ∧ w > 10 then [] else words do
+        for value in words do
           line 1 [code, word, value, .ofNat processors]
             (some (wordOf (d.writeRegister cpu value.toNat r) cpu block w).toNat)
   for block in [0, 1, 31] do
@@ -232,10 +234,17 @@ def main : IO Unit := do
           for up in [false, true] do
             line 6 [mask, level, edge, .ofNat i, if up then 1 else 0]
               (some (wordOf (d.setLine 0 n up) 0 1 1).toNat)
-  -- The senders of an interrupt.
+  -- The senders of an interrupt, and those whose sending has not arrived.
   for i in List.range 64 do
     for word in words do
       let d := holding 8 fun _ => word
-      line 5 [word, .ofNat i, 1] (some (wordOf (d.send (i % 8) (i / 8) 1) 0 0 9).toNat)
+      line 5 [word, .ofNat i, 1] (some (wordOf (d.send (i % 8) (i / 8) 1) 0 0 11).toNat)
       line 5 [word, .ofNat i, 0] (some (wordOf (d.acknowledged 0 (i / 8) (i % 8)) 0 0 9).toNat)
+  for senders in words do
+    for sent in words do
+      let d := holding 8 fun
+        | 9 => senders
+        | 11 => sent
+        | _ => 0
+      line 12 [senders, sent] (some (wordOf (d.received 0) 0 0 9).toNat)
   deliveries words

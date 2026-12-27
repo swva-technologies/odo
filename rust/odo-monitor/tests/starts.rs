@@ -37,6 +37,7 @@ fn start(change: impl Fn(&mut Images<'_>)) -> (Result<Begin, Refusal>, Vec<u8>) 
         initramfs: &initramfs,
         initramfs_hash: &digest(&initramfs).unwrap(),
         command_line: b"console=ttyAMA0",
+        processors: 1,
         console: true,
         disk: true,
     };

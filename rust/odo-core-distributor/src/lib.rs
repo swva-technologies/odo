@@ -10,7 +10,7 @@
 //! words, in an array whose size the caller fixes, so an access changes one word.
 //!
 //! `Odo.Refinement.Distributor` states the calls each function here makes, as
-//! `readAt`, `writeAt`, `lineTo`, `acknowledge` and `deactivate`, and proves that
+//! `readAt`, `writeAt`, `lineTo`, `receive`, `acknowledge` and `deactivate`, and proves that
 //! they do what `Odo.Spec.Distributor` says.  `Odo/Delivery/Refinement.lean` does the same
 //! for offers, as `offerNext` and `staleAt`, and `Odo.Spec.Delivery`.
 //! `odo-core-image` replays whole runs of accesses, events and offers through this
@@ -38,14 +38,15 @@ const IMPLEMENTER: u64 = 0x43b;
 type Bank = [u64; 13];
 
 /// Where a bank keeps who is latched pending, whose line is up, who is active,
-/// who is edge-triggered, the first of how urgent each is and the first of who sent
-/// what.
+/// who is edge-triggered, the first of how urgent each is, the first of who sent what, and
+/// the first of who sent what that has not arrived.
 const LATCH: usize = 1;
 const LINE: usize = 2;
 const ACTIVE: usize = 3;
 const EDGE: usize = 4;
 const PRIORITIES: usize = 5;
 const SENDERS: usize = 9;
+const SENT: usize = 11;
 
 /// No interrupt, as the core writes it.
 const NOTHING: u64 = u64::MAX;
@@ -183,21 +184,50 @@ impl<const BANKS: usize> Distributor<BANKS> {
     }
 
     /// Processor `cpu` writes `value` to the register that interrupts other
-    /// processors.
+    /// processors.  They are to [`receive`](Self::receive) it.
     fn send(&mut self, cpu: u64, value: u64) {
         let interrupt = value % 16;
         let recipients = linked::odo_core_distributor_recipients(value, cpu, self.processors);
         for recipient in 0..self.processors {
             if recipients >> recipient & 1 == 1 {
-                self.put_sender(recipient, interrupt, cpu, 1);
+                self.put_sender(SENT, recipient, interrupt, cpu, 1);
             }
         }
     }
 
-    /// Records in processor `cpu`'s bank whether `sender` sent it `interrupt`,
-    /// which is below 16.
-    fn put_sender(&mut self, cpu: u64, interrupt: u64, sender: u64, sent: u64) {
-        let word = if interrupt < 8 { SENDERS } else { SENDERS + 1 };
+    /// Processor `cpu` receives the interrupts that others sent it: from now on they are
+    /// pending.  Its acknowledgements up to now must have been reported before, or one that
+    /// was sent since could be taken for one that it has acknowledged.
+    ///
+    /// # Errors
+    ///
+    /// [`OdoError::InvalidRange`] if there is no such processor.
+    pub fn receive(&mut self, cpu: VcpuId) -> Result<(), OdoError> {
+        let cpu = self.processor(cpu)?;
+        if let Some([.., first, second, sent_first, sent_second]) = self.bank_mut(cpu, 0) {
+            *first = linked::odo_core_distributor_received(*first, *sent_first);
+            *second = linked::odo_core_distributor_received(*second, *sent_second);
+            (*sent_first, *sent_second) = (0, 0);
+        }
+        Ok(())
+    }
+
+    /// Whether something was sent to processor `cpu` that it has not received.
+    ///
+    /// # Errors
+    ///
+    /// [`OdoError::InvalidRange`] if there is no such processor.
+    pub fn is_sent(&self, cpu: VcpuId) -> Result<bool, OdoError> {
+        let cpu = self.processor(cpu)?;
+        Ok(self
+            .bank(cpu, 0)
+            .is_some_and(|bank| bank[SENT] != 0 || bank[SENT + 1] != 0))
+    }
+
+    /// Records in the words of processor `cpu`'s bank from `first`, which is [`SENDERS`] or
+    /// [`SENT`], whether `sender` sent it `interrupt`, which is below 16.
+    fn put_sender(&mut self, first: usize, cpu: u64, interrupt: u64, sender: u64, sent: u64) {
+        let word = if interrupt < 8 { first } else { first + 1 };
         if let Some(word) = self.bank_mut(cpu, 0).and_then(|bank| bank.get_mut(word)) {
             *word = linked::odo_core_distributor_put(*word, 8 * (interrupt % 8) + sender, sent);
         }
@@ -238,7 +268,7 @@ impl<const BANKS: usize> Distributor<BANKS> {
         bank[ACTIVE] = linked::odo_core_distributor_put(bank[ACTIVE], i, 1);
         bank[LATCH] = linked::odo_core_distributor_put(bank[LATCH], i, 0);
         if interrupt < 16 && source.raw() < Self::MOST_PROCESSORS {
-            self.put_sender(cpu, i, source.raw().into(), 0);
+            self.put_sender(SENDERS, cpu, i, source.raw().into(), 0);
         }
         Ok(())
     }
@@ -255,9 +285,10 @@ impl<const BANKS: usize> Distributor<BANKS> {
     }
 
     /// What processor `cpu` is to be offered next, if anything: the most urgent
-    /// interrupt that is not among those it holds, the lowest number among equals.
+    /// interrupt that is not among those held, the lowest number among equals.
     /// It holds an offer until it deactivates the interrupt or the offer is
-    /// taken back.
+    /// taken back.  `held` is what it holds, and what other processors hold of the
+    /// interrupts that they share.
     ///
     /// # Errors
     ///
@@ -489,13 +520,24 @@ mod tests {
         let mut d = two();
         // Interrupt 3, to everyone but the sender.
         write(&mut d, FIRST, 0xf00, 1 << 24 | 3);
+        assert_eq!(read(&d, SECOND, 0x200), 0);
+        assert_eq!(
+            [FIRST, SECOND].map(|cpu| d.is_sent(cpu)),
+            [Ok(false), Ok(true)]
+        );
+        d.receive(SECOND).unwrap();
+        assert_eq!(d.is_sent(SECOND), Ok(false));
         assert_eq!(
             (read(&d, FIRST, 0x200), read(&d, SECOND, 0x200)),
             (0, 1 << 3)
         );
         assert_eq!(read(&d, SECOND, 0xf20), 1 << 24);
+        // One that is sent after the second acknowledged, and before that is reported.
+        write(&mut d, FIRST, 0xf00, 1 << 24 | 3);
         d.acknowledged(SECOND, 3, FIRST).unwrap();
         assert_eq!(read(&d, SECOND, 0x200), 0);
+        d.receive(SECOND).unwrap();
+        assert_eq!(read(&d, SECOND, 0x200), 1 << 3);
     }
 
     #[test]
@@ -526,6 +568,8 @@ mod tests {
         write(&mut d, FIRST, 0, 1);
         write(&mut d, FIRST, 0xf00, 2 << 16 | 9);
         write(&mut d, SECOND, 0xf00, 2 << 16 | 9);
+        assert_eq!(d.next_offer(SECOND, &[]), Ok(None));
+        d.receive(SECOND).unwrap();
         for sender in [FIRST, SECOND] {
             let offer = d.next_offer(SECOND, &[]).unwrap().unwrap();
             assert_eq!((offer.interrupt, offer.source), (9, sender));
@@ -547,6 +591,7 @@ mod tests {
         assert!(d.set_line(FIRST, 64, true).is_err());
         assert!(d.acknowledged(other, 40, FIRST).is_err());
         assert!(d.deactivated(FIRST, u32::MAX).is_err());
+        assert!(d.receive(other).is_err() && d.is_sent(other).is_err());
         assert!(d.next_offer(other, &[]).is_err());
         let offer = Offer {
             interrupt: 64,

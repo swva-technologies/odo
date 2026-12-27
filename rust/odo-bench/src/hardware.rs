@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 //! What the stand-in for the kernel does with the hardware: its entry, the guest's address
-//! space, its registers and the way in and out of it.
+//! space, its registers and the way in and out of it, and what the processors share.
 //!
-//! One guest runs at a time, on one processor, so its registers at EL1 stay in the
-//! hardware while the monitor works.
+//! One guest runs at a time, and each of its processors on one of the machine's own, so the
+//! registers of each at EL1 stay in the hardware while the monitor works.
 
 #![allow(unsafe_code)]
 
 use core::arch::{asm, global_asm};
+use core::cell::UnsafeCell;
 use core::fmt::{self, Write};
-use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use core::ops::{Deref, DerefMut};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use Ordering::{Acquire, Relaxed, Release};
 
 /// The guest's general-purpose registers, `X0` to `X30`.
 pub(crate) type Registers = [u64; 31];
@@ -39,17 +42,13 @@ pub(crate) use write;
 // Entry, with one table that maps the first gibibyte of addresses to itself as device
 // memory and the second, which holds this program and the guest, as normal write-back
 // memory.  The decoder that unpacks a kernel loads eight bytes at any address, which needs
-// the MMU.
+// the MMU, and so do the atomic instructions that the processors' lock is made of.  The first
+// processor writes the table, and starts the others at `odo_bench_second` with their numbers.
+// Each has 256 KiB of the stack.
 global_asm!(
     ".section .text.start, \"ax\"",
     ".global _start",
     "_start:",
-    "adrp x0, __stack_top",
-    "add x0, x0, :lo12:__stack_top",
-    "mov sp, x0",
-    "adrp x0, {vectors}",
-    "add x0, x0, :lo12:{vectors}",
-    "msr vbar_el2, x0",
     "adrp x0, __own_table",
     "mov x1, #0x405", // A block: attribute 1, accessed, read and write.
     "movk x1, #0x40, lsl #48", // Never executed.
@@ -57,6 +56,18 @@ global_asm!(
     "movk x2, #0x4000, lsl #16",
     "stp x1, x2, [x0]",
     "dsb sy",
+    "mov x0, #0",
+    ".global odo_bench_second",
+    "odo_bench_second:",
+    "mov x19, x0",
+    "adrp x0, __stack_top",
+    "add x0, x0, :lo12:__stack_top",
+    "sub x0, x0, x19, lsl #18",
+    "mov sp, x0",
+    "adrp x0, {vectors}",
+    "add x0, x0, :lo12:{vectors}",
+    "msr vbar_el2, x0",
+    "adrp x0, __own_table",
     "msr ttbr0_el2, x0",
     "mov x0, #0xff", // Attribute 0: normal, write-back.  Attribute 1: device.
     "msr mair_el2, x0",
@@ -71,6 +82,7 @@ global_asm!(
     "movk x0, #0x30c5, lsl #16", // Bits that must be 1.
     "msr sctlr_el2, x0",
     "isb",
+    "mov x0, x19",
     "bl {main}",
     "b .",
     ".section .bss.own_table, \"aw\", @nobits",
@@ -84,6 +96,8 @@ global_asm!(
 extern "C" {
     /// The exception vectors.
     fn odo_bench_vectors();
+    /// Where the processors after the first begin.
+    static odo_bench_second: u8;
     /// Runs the guest until an exception, and says which vector took it.
     fn odo_bench_enter(registers: *mut Registers) -> u64;
 }
@@ -228,17 +242,18 @@ pub(crate) fn number(word: usize) -> u64 {
     u64::try_from(word).unwrap_or(u64::MAX)
 }
 
+/// The root of the guest's address space.
+static ROOT: Table = Table::new();
+
 /// Gives the guest the memory at `physical` as its RAM at `guest`, in blocks of 2 MiB and
-/// within the second gibibyte, and the registers at `virtual_cpu` as its half of the interrupt
-/// controller at `interface`, 8 KiB within the first.  It has nothing else.  Fixes what the guest may do by itself, and puts
-/// its registers at EL1 as a processor's reset leaves them.  Its counter begins at 0.
-pub(crate) fn hold(guest: u64, physical: u64, size: u64, interface: u64, virtual_cpu: u64) {
+/// within the second gibibyte, and the registers at `virtual_cpu` as each processor's half of
+/// the interrupt controller at `interface`, 8 KiB within the first.  It has nothing else.
+pub(crate) fn give(guest: u64, physical: u64, size: u64, interface: u64, virtual_cpu: u64) {
     const BLOCK: u64 = 1 << 21;
     /// A block: normal write-back memory, read and write, inner shareable, accessed.
     const RAM: u64 = 0x7fd;
     /// A page: device memory, read and write, never executed, accessed.
     const DEVICE: u64 = (1 << 54) | 0x4c7;
-    static ROOT: Table = Table::new();
     static BLOCKS: Table = Table::new();
     static DEVICE_BLOCKS: Table = Table::new();
     static DEVICE_PAGES: Table = Table::new();
@@ -250,6 +265,12 @@ pub(crate) fn hold(guest: u64, physical: u64, size: u64, interface: u64, virtual
     DEVICE_BLOCKS.fill(interface / BLOCK, table(&DEVICE_PAGES));
     ROOT.fill(0, table(&DEVICE_BLOCKS));
     ROOT.fill(guest >> 30, table(&BLOCKS));
+}
+
+/// Makes this processor the guest's processor number `cpu`: gives it the guest's address space
+/// and a counter that is `offset` behind the system's, fixes what the guest may do by itself,
+/// and puts its registers at EL1 as a processor's reset leaves them.
+pub(crate) fn hold(cpu: u32, offset: u64) {
     write!("vttbr_el2", ROOT.address() | (1 << 48));
     // 39-bit addresses from level 1, 4 KiB granule, cacheable walks, 40-bit physical.
     write!("vtcr_el2", 0x8002_3559);
@@ -274,9 +295,9 @@ pub(crate) fn hold(guest: u64, physical: u64, size: u64, interface: u64, virtual
     write!("cptr_el2", 0x4010_33ff);
     // The physical counter and timer trap.
     write!("cnthctl_el2", 0);
-    write!("cntvoff_el2", count());
+    write!("cntvoff_el2", offset);
     write!("vpidr_el2", read!("midr_el1"));
-    write!("vmpidr_el2", 1 << 31);
+    write!("vmpidr_el2", 1 << 31 | u64::from(cpu));
     write!("sctlr_el1", 0x30d0_0800);
     write!("cpacr_el1", 0);
     write!("mdscr_el1", 0);
@@ -372,7 +393,24 @@ pub(crate) unsafe fn memory(address: u64, length: u64) -> &'static mut [u8] {
     unsafe { core::slice::from_raw_parts_mut(start, length) }
 }
 
-/// Some of the guest's RAM, for a device that serves the guest while it does not run.
+/// One access of the guest's RAM: a load gives what it read, and a store has a value.
+macro_rules! access {
+    ($load:literal, $from:expr) => {{
+        let value: u64;
+        // SAFETY: `place` found the address in the window, which is RAM by the word of whoever
+        // made it.  No reference to it exists, so what the guest does to it meanwhile is no
+        // concern of the compiler's.
+        unsafe { asm!($load, out(reg) value, in(reg) $from, options(nostack, readonly)) };
+        value
+    }};
+    ($store:literal, $to:expr, $value:expr) => {
+        // SAFETY: as for a load.
+        unsafe { asm!($store, in(reg) $value, in(reg) $to, options(nostack)) }
+    };
+}
+
+/// Some of the guest's RAM, for a device that serves the guest while its processors may run
+/// and write there too.
 #[derive(Clone, Copy)]
 pub(crate) struct Window {
     address: u64,
@@ -384,34 +422,175 @@ impl Window {
     ///
     /// # Safety
     ///
-    /// They must be RAM, and nothing else may use them during a call of [`Self::read`] or
-    /// [`Self::write`].
+    /// They must be RAM, and nothing in this program may have a reference to them during a call
+    /// of [`Self::read`] or [`Self::write`].
     pub(crate) const unsafe fn new(address: u64, size: u64) -> Self {
         Self { address, size }
     }
 
-    /// Copies bytes from an offset.
+    /// Copies bytes from an offset.  Eight at a time are one access, and so are the last two.
     pub(crate) fn read(self, offset: u64, into: &mut [u8]) {
-        into.copy_from_slice(self.bytes(offset, into.len()));
+        let mut from = self.place(offset, into.len());
+        let (words, rest) = into.as_chunks_mut::<8>();
+        for word in words {
+            *word = access!("ldr {:x}, [{}]", from).to_le_bytes();
+            from += 8;
+        }
+        let (halves, rest) = rest.as_chunks_mut::<2>();
+        for half in halves {
+            let [first, second, ..] = access!("ldrh {:w}, [{}]", from).to_le_bytes();
+            *half = [first, second];
+            from += 2;
+        }
+        for byte in rest {
+            [*byte, ..] = access!("ldrb {:w}, [{}]", from).to_le_bytes();
+        }
     }
 
-    /// Copies bytes to an offset.
+    /// Copies bytes to an offset, with the same accesses.
     pub(crate) fn write(self, offset: u64, from: &[u8]) {
-        self.bytes(offset, from.len()).copy_from_slice(from);
+        let mut to = self.place(offset, from.len());
+        let (words, rest) = from.as_chunks::<8>();
+        for word in words {
+            access!("str {:x}, [{}]", to, u64::from_le_bytes(*word));
+            to += 8;
+        }
+        let (halves, rest) = rest.as_chunks::<2>();
+        for half in halves {
+            access!("strh {:w}, [{}]", to, u64::from(u16::from_le_bytes(*half)));
+            to += 2;
+        }
+        for byte in rest {
+            access!("strb {:w}, [{}]", to, u64::from(*byte));
+        }
     }
 
-    /// Bytes in the window, for the length of one call.  Anything outside of it ends the bench:
-    /// the cores let none pass.
-    fn bytes(self, offset: u64, length: usize) -> &'static mut [u8] {
+    /// Where bytes of the window are.  Anything outside of it ends the bench: the cores let
+    /// none pass.
+    fn place(self, offset: u64, length: usize) -> u64 {
         let length = number(length);
         if offset > self.size || length > self.size - offset {
             stop(format_args!(
                 "bench: a device reached for {length} bytes at {offset:#x} of its window"
             ));
         }
-        // SAFETY: by the word of whoever made the window; both callers are done with the bytes
-        // when they return.
-        unsafe { memory(self.address + offset, length) }
+        self.address + offset
+    }
+}
+
+/// Every processor sees the accesses before this ahead of those after it.
+pub(crate) fn barrier() {
+    // SAFETY: only orders memory.
+    unsafe { asm!("dmb ish", options(nostack)) };
+}
+
+/// What the processors share.  One at a time has it.
+pub(crate) struct Lock<T> {
+    taken: AtomicBool,
+    value: UnsafeCell<T>,
+}
+
+// SAFETY: only the one processor that took the lock reaches the value.
+unsafe impl<T: Send> Sync for Lock<T> {}
+
+impl<T> Lock<T> {
+    pub(crate) const fn new(value: T) -> Self {
+        Self {
+            taken: AtomicBool::new(false),
+            value: UnsafeCell::new(value),
+        }
+    }
+
+    /// Waits until no other processor has the value, and takes it.
+    pub(crate) fn take(&self) -> Taken<'_, T> {
+        while self.taken.swap(true, Acquire) {
+            wait_for_event();
+        }
+        Taken(self)
+    }
+}
+
+/// The value of a [`Lock`], until this is dropped.
+pub(crate) struct Taken<'a, T>(&'a Lock<T>);
+
+impl<T> Deref for Taken<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: this processor has the lock.
+        unsafe { &*self.0.value.get() }
+    }
+}
+
+impl<T> DerefMut for Taken<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: this processor has the lock, and `self` is borrowed for as long.
+        unsafe { &mut *self.0.value.get() }
+    }
+}
+
+impl<T> Drop for Taken<'_, T> {
+    fn drop(&mut self) {
+        self.0.taken.store(false, Release);
+        send_event();
+    }
+}
+
+/// A number that some processors wait for.
+pub(crate) struct Signal(AtomicU64);
+
+impl Signal {
+    pub(crate) const fn new() -> Self {
+        Self(AtomicU64::new(0))
+    }
+
+    /// Counts one more.  Whoever waits for that sees everything done before this.
+    pub(crate) fn raise(&self) {
+        self.0.fetch_add(1, Release);
+        send_event();
+    }
+
+    /// Waits until it was raised so many times.
+    pub(crate) fn wait_for(&self, times: u64) {
+        while self.0.load(Acquire) < times {
+            wait_for_event();
+        }
+    }
+}
+
+/// Waits for a moment, or until another processor sends an event.
+fn wait_for_event() {
+    // SAFETY: changes nothing.
+    unsafe { asm!("wfe", options(nostack)) };
+}
+
+/// Wakes the processors that wait for an event.
+fn send_event() {
+    // SAFETY: only orders memory and wakes processors.
+    unsafe { asm!("dsb ish", "sev", options(nostack)) };
+}
+
+/// Starts processor `cpu` of the machine, which enters this program with that number.
+pub(crate) fn start_processor(cpu: u32) {
+    /// `CPU_ON`, which QEMU's machine answers in place of a firmware.
+    const ON: u64 = 0xc400_0003;
+    let entry = number((&raw const odo_bench_second).expose_provenance());
+    let answer: u64;
+    // SAFETY: the processor begins with a stack of its own.  The call changes no register but
+    // those that the calling convention lets it.
+    unsafe {
+        asm!(
+            "smc #0",
+            inlateout("x0") ON => answer,
+            inlateout("x1") u64::from(cpu) => _,
+            inlateout("x2") entry => _,
+            inlateout("x3") u64::from(cpu) => _,
+            clobber_abi("C"),
+        );
+    }
+    if answer != 0 {
+        stop(format_args!(
+            "bench: processor {cpu} did not start: {answer:#x}"
+        ));
     }
 }
 

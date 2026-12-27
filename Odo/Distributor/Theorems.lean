@@ -61,11 +61,30 @@ theorem writeRegister_private (s : Distributor) (cpu value : Nat) (r : Register)
     | (simp only [Distributor.writeRegister, get_modify]
        rw [ite_eq_right fun h => hb h.2.2.2])
 
-/-- Sending an SGI changes nothing but who sent it. -/
+/-- Sending an SGI changes nothing but what its processors are to receive. -/
 theorem send_frame (s : Distributor) (cpu n targets c m : Nat) :
-    { (s.send cpu n targets).get c m with sources := (s.get c m).sources } = s.get c m := by
+    { (s.send cpu n targets).get c m with sent := (s.get c m).sent } = s.get c m := by
   simp only [Distributor.send, Distributor.get]
   split <;> rfl
+
+/-- An SGI is not lost: it is pending from its sender once a processor that it names has
+received it, whatever that processor acknowledged in between. -/
+theorem send_received (s : Distributor) {cpu n targets c : Nat} (hn : n < 16)
+    (ht : targets.testBit c = true) (hs : cpu < s.processors) (hl : n < s.lines) (n' source : Nat) :
+    ((((s.send cpu n targets).acknowledged c n' source).received c).get c n).sources.testBit cpu =
+      true := by
+  have hb : bank c n = c := by simp only [bank]; rw [ite_eq_left (by omega)]
+  have he : 2 ^ cpu &&& s.everyone = 2 ^ cpu := by
+    rw [Distributor.everyone, Nat.and_two_pow_sub_one_eq_mod]
+    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hs)
+  have hg : (((s.send cpu n targets).acknowledged c n' source).get c n).sent =
+      (s.get c n).sent ||| 2 ^ cpu := by
+    have : ((s.send cpu n targets).get c n).sent = (s.get c n).sent ||| 2 ^ cpu := by
+      simp only [Distributor.send, Distributor.get, hb, hn, ht, and_self, ite_true, he]
+    rw [Distributor.acknowledged, get_modify]
+    split <;> exact this
+  rw [Distributor.received, get_modify, ite_eq_left ⟨Nat.zero_le _, by omega, hl, rfl⟩, hg]
+  simp [Nat.testBit_or]
 
 /-- Writing a set or clear enable register, seen by reading the enables back:
 each bit written as 1 takes the register's value, and each written as 0 keeps
@@ -93,7 +112,7 @@ theorem and_everyone_lt (s : Distributor) (v : Nat) : v &&& s.everyone < 2 ^ s.p
 /-- After reset. -/
 theorem reset_wellFormed (processors lines : Nat) :
     (Distributor.reset processors lines).WellFormed := fun _ _ =>
-  ⟨rfl, Nat.zero_lt_succ _, Nat.two_pow_pos _, Nat.two_pow_pos _, id⟩
+  ⟨rfl, Nat.zero_lt_succ _, Nat.two_pow_pos _, Nat.two_pow_pos _, Nat.two_pow_pos _, id⟩
 
 /-- A change that keeps each interrupt well formed keeps the distributor so. -/
 theorem modify_wellFormed {s : Distributor} (wf : s.WellFormed) {cpu first count : Nat}
@@ -114,26 +133,26 @@ theorem modify_wellFormed {s : Distributor} (wf : s.WellFormed) {cpu first count
 theorem apply_wellFormed (s : Distributor) (r : Register) (n : Nat) {v : Nat} {i : Irq}
     (hv : v < 256) (wf : i.WellFormed s.processors n) :
     (r.apply s.everyone s.processors n v i).WellFormed s.processors n := by
-  obtain ⟨hp, hr, ht, hs, he⟩ := wf
+  obtain ⟨hp, hr, ht, hs, hu, he⟩ := wf
   cases r <;> simp only [Register.apply]
-  case priority => exact ⟨by simp only; omega, by simp only; omega, ht, hs, he⟩
+  case priority => exact ⟨by simp only; omega, by simp only; omega, ht, hs, hu, he⟩
   case enable =>
     split
-    · rename_i h; exact ⟨hp, hr, ht, hs, fun h' => absurd h' h.2⟩
-    · exact ⟨hp, hr, ht, hs, he⟩
+    · rename_i h; exact ⟨hp, hr, ht, hs, hu, fun h' => absurd h' h.2⟩
+    · exact ⟨hp, hr, ht, hs, hu, he⟩
   case targets =>
     split
-    · exact ⟨hp, hr, and_everyone_lt s v, hs, he⟩
-    · exact ⟨hp, hr, ht, hs, he⟩
+    · exact ⟨hp, hr, and_everyone_lt s v, hs, hu, he⟩
+    · exact ⟨hp, hr, ht, hs, hu, he⟩
   case sgiPending set _ _ =>
-    refine ⟨hp, hr, ht, ?_, he⟩
+    refine ⟨hp, hr, ht, ?_, hu, he⟩
     simp only
     split
     · exact Nat.or_lt_two_pow hs (and_everyone_lt s v)
     · exact Nat.xor_lt_two_pow hs (Nat.and_lt_two_pow _ (and_everyone_lt s v))
   all_goals first
-    | exact ⟨hp, hr, ht, hs, he⟩
-    | (split <;> exact ⟨hp, hr, ht, hs, he⟩)
+    | exact ⟨hp, hr, ht, hs, hu, he⟩
+    | (split <;> exact ⟨hp, hr, ht, hs, hu, he⟩)
 
 /-- No write a guest makes, to any offset with any value, breaks the state. -/
 theorem write_wellFormed {s : Distributor} (wf : s.WellFormed) (cpu offset : Nat) (width : Width)
@@ -147,11 +166,11 @@ theorem write_wellFormed {s : Distributor} (wf : s.WellFormed) (cpu offset : Nat
     cases r <;> simp only [Distributor.writeRegister, Register.span]
     case generate =>
       intro b n
-      obtain ⟨hp, hr, ht, hs, he⟩ := wf b n
+      obtain ⟨hp, hr, ht, hs, hu, he⟩ := wf b n
       simp only [Distributor.send]
       split
-      · exact ⟨hp, hr, ht, Nat.or_lt_two_pow hs (and_everyone_lt s _), he⟩
-      · exact ⟨hp, hr, ht, hs, he⟩
+      · exact ⟨hp, hr, ht, hs, Nat.or_lt_two_pow hu (and_everyone_lt s _), he⟩
+      · exact ⟨hp, hr, ht, hs, hu, he⟩
     all_goals first
       | exact wf
       | exact modify_wellFormed wf fun k i hi =>
@@ -161,10 +180,11 @@ theorem write_wellFormed {s : Distributor} (wf : s.WellFormed) (cpu offset : Nat
 theorem events_wellFormed {s : Distributor} (wf : s.WellFormed) (cpu n source : Nat)
     (level : Bool) :
     (s.setLine cpu n level).WellFormed ∧ (s.acknowledged cpu n source).WellFormed ∧
-      (s.deactivated cpu n).WellFormed := by
-  refine ⟨?_, ?_, ?_⟩ <;> refine modify_wellFormed wf fun k i ⟨hp, hr, ht, hs, he⟩ => ?_
-  · exact ⟨hp, hr, ht, hs, he⟩
-  · exact ⟨hp, hr, ht, Nat.xor_lt_two_pow hs (Nat.lt_of_le_of_lt Nat.and_le_left hs), he⟩
-  · exact ⟨hp, hr, ht, hs, he⟩
+      (s.deactivated cpu n).WellFormed ∧ (s.received cpu).WellFormed := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> refine modify_wellFormed wf fun k i ⟨hp, hr, ht, hs, hu, he⟩ => ?_
+  · exact ⟨hp, hr, ht, hs, hu, he⟩
+  · exact ⟨hp, hr, ht, Nat.xor_lt_two_pow hs (Nat.lt_of_le_of_lt Nat.and_le_left hs), hu, he⟩
+  · exact ⟨hp, hr, ht, hs, hu, he⟩
+  · exact ⟨hp, hr, ht, Nat.or_lt_two_pow hs hu, Nat.two_pow_pos _, he⟩
 
 end Odo.Spec.Distributor

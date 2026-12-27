@@ -13,7 +13,7 @@ use odo_monitor::{
     Console, End, Exited, Interface, Machine, NoDisk, Offer, Progress, Reply, Unclaimed,
     CONSOLE_BASE, DISTRIBUTOR_BASE,
 };
-use odo_types::{Ipa, OdoError, Untrusted};
+use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
 
 /// A processor that exited with this syndrome at this address, whose other registers all
 /// hold `operand`.
@@ -83,23 +83,26 @@ type Said = (&'static str, Option<u64>, u8, Vec<u8>);
 
 /// What a new machine replies to one exit.
 fn reply(console: bool, unclaimed: Unclaimed, syndrome: u64, accessed: u64, operand: u64) -> Said {
-    let mut machine = Machine::new(0x20_0000, console, None, unclaimed, 0).unwrap();
+    let mut machine = Machine::new(0x20_0000, 1, console, None, unclaimed, 0).unwrap();
     let from = Processor {
         syndrome,
         accessed,
         operand,
     };
     let mut printed = Printed::default();
-    let (what, value, advance) = match machine.answer(&from, &mut printed, &mut NoDisk) {
-        Reply::Resume { value, advance } => ("resume", value, advance),
-        Reply::Return(value) => ("return", Some(value), 0),
-        Reply::Hold => ("hold", None, 0),
-        Reply::Enter(_) => ("enter", None, 0),
-        Reply::End(End::Shutdown) => ("shutdown", None, 0),
-        Reply::End(End::Reset) => ("reset", None, 0),
-        Reply::End(End::Unclaimed) => ("unclaimed", None, 0),
-        Reply::End(End::Unexpected) => ("unexpected", None, 0),
-    };
+    let (what, value, advance) =
+        match machine.answer(VcpuId::new(0), &from, &mut printed, &mut NoDisk) {
+            Reply::Resume { value, advance } => ("resume", value, advance),
+            Reply::Return(value) => ("return", Some(value), 0),
+            Reply::Hold => ("hold", None, 0),
+            Reply::Enter(_) => ("enter", None, 0),
+            Reply::Start { .. } => ("start", None, 0),
+            Reply::Stop => ("stop", None, 0),
+            Reply::End(End::Shutdown) => ("shutdown", None, 0),
+            Reply::End(End::Reset) => ("reset", None, 0),
+            Reply::End(End::Unclaimed) => ("unclaimed", None, 0),
+            Reply::End(End::Unexpected) => ("unexpected", None, 0),
+        };
     (what, value, advance, printed.0)
 }
 
@@ -227,8 +230,21 @@ fn other_exits_are_the_guests_or_not_the_monitors() {
 
 #[test]
 fn ram_that_is_no_whole_page_is_refused() {
-    let machine = |ram| Machine::new(ram, true, None, Unclaimed::Abort, 0).map(|_| ());
+    let machine = |ram| Machine::new(ram, 1, true, None, Unclaimed::Abort, 0).map(|_| ());
     assert_eq!(machine(0x20_0000), Ok(()));
     assert_eq!(machine(0x20_0001), Err(OdoError::Misaligned));
     assert!(machine(0).is_err());
+}
+
+#[test]
+fn a_guest_has_one_to_four_processors() {
+    let machine = |processors| {
+        Machine::new(0x20_0000, processors, true, None, Unclaimed::Abort, 0).map(|_| ())
+    };
+    for processors in 1..=4 {
+        assert_eq!(machine(processors), Ok(()));
+    }
+    for processors in [0, 5, u32::MAX] {
+        assert_eq!(machine(processors), Err(OdoError::InvalidRange));
+    }
 }

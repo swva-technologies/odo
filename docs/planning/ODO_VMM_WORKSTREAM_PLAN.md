@@ -620,7 +620,7 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   X14). The specifications and cores of VM16.17 to VM16.21 (the desktop) may
   be written ahead in the same way, in their order.
 - **The shells of VM12 and VM13 may run ahead of the kernel on the test bench** (D31), in their
-  order. Each row still closes with a guest under seLe4n.
+  order, and so may what VM14.3 to VM14.5 and VM14.7 need of the monitor. Each row still closes with a guest under seLe4n.
 - **Within VM16**, the device groups (console, entropy, block, network,
   socket, clock and watchdog, desktop) may run in parallel once VM15 is closed. Rows
   inside a group are sequential.

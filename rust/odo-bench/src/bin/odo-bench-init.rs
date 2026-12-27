@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! The first and only program of the Linux that the bench runs as a guest.
 //!
-//! It checks that Linux has what it needs of the machine: memory, a clock, a timer that
-//! interrupts, and a disk that holds what was written before the machine restarted.  Each check writes a line in the kernel's log, which the development console
-//! shows.  Then it ends the machine as the command line asks.  A failed check ends this
-//! program instead, and Linux panics when its first program ends.
+//! It checks that Linux has what it needs of the machine: memory, a clock, four processors
+//! that go off and on and interrupt each other, a timer for each, and a disk that holds what
+//! was written before the machine restarted.  Each check writes a line in the kernel's log,
+//! which the development console shows.  Then it ends the machine as the command line asks.
+//! A failed check ends this program instead, and Linux panics when its first program ends.
 
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
@@ -39,6 +40,7 @@ mod init {
     const MOUNT: usize = 40;
     const OPEN: usize = 56;
     const CLOSE: usize = 57;
+    const PIPE: usize = 59;
     const READ: usize = 63;
     const WRITE: usize = 64;
     const READ_AT: usize = 67;
@@ -47,6 +49,7 @@ mod init {
     const EXIT: usize = 93;
     const SLEEP: usize = 101;
     const CLOCK: usize = 113;
+    const PIN: usize = 122;
     const KILL: usize = 129;
     const REBOOT: usize = 142;
     const GETPID: usize = 172;
@@ -59,6 +62,7 @@ mod init {
     const READ_ONLY: usize = 0;
     const WRITE_ONLY: usize = 1;
     const READ_AND_WRITE: usize = 2;
+    const READ_WITHOUT_WAITING: usize = 0x800;
     const SIGNAL_KILL: usize = 9;
     const SIGNAL_CHILD: usize = 17;
     /// What `reboot` wants to see first, and the two ends it is asked for.
@@ -158,6 +162,15 @@ mod init {
         .cast_unsigned()
     }
 
+    /// Writes a few bytes to a file, and says whether it took them.
+    fn write(path: &CStr, content: &[u8]) -> bool {
+        let file = open(path, WRITE_ONLY);
+        let from = content.as_ptr().expose_provenance();
+        let written = call(WRITE, [file, from, content.len(), 0, 0, 0]);
+        call(CLOSE, [file, 0, 0, 0, 0, 0]);
+        written == content.len().cast_signed()
+    }
+
     /// Puts one of the kernel's own file systems in a directory.
     fn mount(kind: &CStr, directory: &CStr) -> bool {
         let [kind, directory] = [kind, directory].map(|text| text.as_ptr().expose_provenance());
@@ -209,20 +222,150 @@ mod init {
         call(SLEEP, [time.as_ptr().expose_provenance(), 0, 0, 0, 0, 0]);
     }
 
-    /// How many interrupts the processor's timer has raised, as Linux counted them.
-    fn timer_interrupts() -> u64 {
-        let mut room = [0; 4096];
-        read(c"/proc/interrupts", &mut room)
+    /// How many processors the machine has.
+    const PROCESSORS: usize = 4;
+
+    /// Runs this program, and those it starts from now on, on one processor.
+    fn pin(processor: usize) -> bool {
+        let set = 1_usize << processor;
+        let at = (&raw const set).expose_provenance();
+        call(PIN, [0, size_of_val(&set), at, 0, 0, 0]) == 0
+    }
+
+    /// The line of `/proc/interrupts` that ends with a name.
+    fn interrupt_line<'a>(name: &[u8], room: &'a mut [u8; 8192]) -> &'a [u8] {
+        read(c"/proc/interrupts", room)
             .split(|byte| *byte == b'\n')
-            .filter(|line| line.ends_with(b"arch_timer"))
-            .filter_map(|line| {
-                let mut words = line
-                    .split(|byte| *byte == b' ')
-                    .filter(|word| !word.is_empty());
-                let count = words.nth(1)?;
-                str::from_utf8(count).ok()?.parse::<u64>().ok()
+            .find(|line| line.ends_with(name))
+            .unwrap_or_default()
+    }
+
+    /// A decimal number at the start of some bytes, after any spaces.
+    fn number(bytes: &[u8]) -> u64 {
+        bytes
+            .trim_ascii_start()
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .fold(0, |number, digit| number * 10 + u64::from(digit - b'0'))
+    }
+
+    /// How many of the interrupts of that name each processor took, as Linux counted them.
+    fn interrupts(name: &[u8]) -> [u64; PROCESSORS] {
+        let mut room = [0; 8192];
+        let mut words = interrupt_line(name, &mut room)
+            .split(|byte| *byte == b' ')
+            .filter(|word| !word.is_empty())
+            .skip(1);
+        [(); PROCESSORS].map(|()| words.next().map_or(0, number))
+    }
+
+    /// Whether each processor took at least so many interrupts of that name since `before`.
+    fn took(name: &[u8], before: [u64; PROCESSORS], least: u64) -> bool {
+        interrupts(name)
+            .iter()
+            .zip(before)
+            .all(|(now, before)| *now >= before + least)
+    }
+
+    /// Whether each processor but the first said its own number when it came up.  Linux writes
+    /// in its log what the processor's identification register holds.
+    fn numbers_are_their_own() -> bool {
+        let file = open(c"/dev/kmsg", READ_WITHOUT_WAITING);
+        let mut room = [0_u8; 2048];
+        let mut seen = [true, false, false, false];
+        // Each read gives one line.
+        while let Ok(length @ 1..) = usize::try_from(call(
+            READ,
+            [
+                file,
+                room.as_mut_ptr().expose_provenance(),
+                room.len(),
+                0,
+                0,
+                0,
+            ],
+        )) {
+            let line = str::from_utf8(room.get(..length).unwrap_or_default()).unwrap_or_default();
+            if let Some((_, number)) = line.split_once(": Booted secondary processor 0x") {
+                let number = number.split(' ').next().unwrap_or_default();
+                let number = usize::from_str_radix(number, 16).unwrap_or(usize::MAX);
+                if let Some(seen) = seen.get_mut(number) {
+                    *seen = true;
+                }
+            }
+        }
+        call(CLOSE, [file, 0, 0, 0, 0, 0]);
+        seen == [true; PROCESSORS]
+    }
+
+    /// Switches each processor but the first off and on again.
+    fn go_off_and_on() -> bool {
+        [
+            c"/sys/devices/system/cpu/cpu1/online",
+            c"/sys/devices/system/cpu/cpu2/online",
+            c"/sys/devices/system/cpu/cpu3/online",
+        ]
+        .iter()
+        .all(|online| {
+            [b"0\n", b"1\n"].iter().all(|state| {
+                let mut room = [0; 4];
+                write(online, *state) && read(online, &mut room) == *state
             })
-            .sum()
+        })
+    }
+
+    /// Sends a byte around the processors so many times.  Each waits for it, and the one that
+    /// passes it on wakes the next with an interrupt.
+    fn pass_around(rounds: usize) -> bool {
+        let mut pipes = [[0_u32; 2]; PROCESSORS];
+        let made = pipes.iter_mut().all(|pipe| {
+            let at = pipe.as_mut_ptr().expose_provenance();
+            call(PIPE, [at, 0, 0, 0, 0, 0]) == 0
+        });
+        let end = |number: usize, side: usize| {
+            let pipe = pipes.get(number % PROCESSORS);
+            pipe.and_then(|pipe| pipe.get(side))
+                .and_then(|file| usize::try_from(*file).ok())
+                .unwrap_or(usize::MAX)
+        };
+        let byte = 0_u8;
+        let at = (&raw const byte).expose_provenance();
+        let pass = |number| call(WRITE, [end(number + 1, 1), at, 1, 0, 0, 0]) == 1;
+        let wait = |number| {
+            let mut room = 0_u8;
+            let to = (&raw mut room).expose_provenance();
+            call(READ, [end(number, 0), to, 1, 0, 0, 0]) == 1
+        };
+        let mut children = [None; PROCESSORS];
+        for (number, child) in children.iter_mut().enumerate().skip(1) {
+            *child = start(|| pin(number) && (0..rounds).all(|_| wait(number) && pass(number)));
+        }
+        let around = made && pin(0) && (0..rounds).all(|_| pass(0) && wait(0));
+        around
+            && children
+                .into_iter()
+                .skip(1)
+                .all(|child| child.is_some_and(ended_well))
+    }
+
+    /// Starts a copy of this program that does one thing, and gives its number.
+    fn start(body: impl FnOnce() -> bool) -> Option<usize> {
+        match call(CLONE, [SIGNAL_CHILD, 0, 0, 0, 0, 0]) {
+            0 => {
+                let done = body();
+                loop {
+                    call(EXIT, [usize::from(!done), 0, 0, 0, 0, 0]);
+                }
+            }
+            child => usize::try_from(child).ok(),
+        }
+    }
+
+    /// Waits until a copy ends, and says whether it did what it was to do.
+    fn ended_well(child: usize) -> bool {
+        let mut status = u32::MAX;
+        let to = (&raw mut status).expose_provenance();
+        call(WAIT, [child, to, 0, 0, 0, 0]) == child.cast_signed() && status == 0
     }
 
     /// Writes 64 MiB of memory that was not there before, and reads it back.
@@ -276,7 +419,8 @@ mod init {
                 return false;
             }
             (0..DISK_SIZE).step_by(PIECE).all(|at| {
-                self.pass(READ_AT, at) == PIECE.cast_signed()
+                direct_disk(at / PIECE % PROCESSORS)
+                    && self.pass(READ_AT, at) == PIECE.cast_signed()
                     && (at / 8..)
                         .zip(self.piece.as_chunks().0)
                         .all(|(n, bytes)| usize::from_le_bytes(*bytes) == word(n))
@@ -303,12 +447,30 @@ mod init {
         }
     }
 
+    /// Has a processor take the disk's interrupts from now on.
+    fn direct_disk(processor: usize) -> bool {
+        let mut room = [0; 8192];
+        let interrupt = number(interrupt_line(DISK, &mut room));
+        let mut path = Log {
+            line: [0; 160],
+            used: 0,
+        };
+        let written = write!(path, "/proc/irq/{interrupt}/smp_affinity_list\0");
+        let Ok(path) = CStr::from_bytes_until_nul(&path.line) else {
+            return false;
+        };
+        let digit = u8::try_from(processor).map_or(b'?', |processor| b'0' + processor);
+        written.is_ok() && write(path, &[digit])
+    }
+
     /// Checks the disk.  The first run writes it, and the second finds that.
     fn check_disk(first_run: bool) {
-        check("it shows its devices", mount(c"sysfs", c"/sys"));
         let mut room = [0; 64];
         let name = read(c"/sys/block/vda/serial", &mut room);
         check("the disk says its name", name == b"odo-bench-disk");
+        // So that each piece is asked for by itself, and interrupts by itself.
+        let alone = write(c"/sys/block/vda/queue/read_ahead_kb", b"0");
+        check("Linux reads no further than it is asked", alone);
         let mut disk = Disk {
             file: open(c"/dev/vda", READ_AND_WRITE),
             piece: &mut [0; PIECE],
@@ -319,26 +481,25 @@ mod init {
             check("the disk holds what it came with", disk.holds(first_word));
             check("it takes what is written", disk.fill(second_word));
         }
+        let before = interrupts(DISK);
         check("the disk holds what was written", disk.holds(second_word));
+        check("each processor took its interrupts", took(DISK, before, 1));
         call(CLOSE, [disk.file, 0, 0, 0, 0, 0]);
     }
 
     /// Whether this program gets the processor back from one that never gives it up.
     fn preempts() -> bool {
-        let child = call(CLONE, [SIGNAL_CHILD, 0, 0, 0, 0, 0]);
-        if child == 0 {
-            loop {
-                core::hint::spin_loop();
-            }
-        }
-        let Ok(child @ 1..) = usize::try_from(child) else {
+        let Some(child) = start(|| loop {
+            core::hint::spin_loop();
+        }) else {
             return false;
         };
         for _ in 0..5 {
             sleep(20 * MILLISECOND);
         }
         call(KILL, [child, SIGNAL_KILL, 0, 0, 0, 0]);
-        call(WAIT, [child, 0, 0, 0, 0, 0]) == child.cast_signed()
+        // It did not end well.
+        !ended_well(child)
     }
 
     /// Whether Linux was started with a word that it does not know itself.
@@ -365,6 +526,14 @@ mod init {
         }
     }
 
+    /// The names of the interrupts of the disk, of each processor's timer, and of a processor
+    /// that another wakes.
+    const DISK: &[u8] = b"virtio0";
+    const TIMER: &[u8] = b"arch_timer";
+    const WAKE: &[u8] = b"Function call interrupts";
+    /// How often a byte goes around.
+    const ROUNDS: usize = 1000;
+
     extern "C" fn main(stack: *const usize) -> ! {
         let devices = mount(c"devtmpfs", c"/dev");
         check("Linux made its devices", devices);
@@ -375,17 +544,32 @@ mod init {
             .split(|byte| *byte == b'\n')
             .filter(|line| line.starts_with(b"processor"))
             .count();
-        check("it has one processor", processors == 1);
+        check("it has four processors", processors == PROCESSORS);
+        check("each has its own number", numbers_are_their_own());
         check("64 MiB of memory hold what is written", memory_holds());
 
-        let (begin, interrupts) = (now(), timer_interrupts());
-        for _ in 0..10 {
-            sleep(20 * MILLISECOND);
-        }
+        check("it shows its devices", mount(c"sysfs", c"/sys"));
+        check("a processor goes off and on again", go_off_and_on());
+        let before = interrupts(WAKE);
+        check("a byte goes around the processors", pass_around(ROUNDS));
+        let woken = took(WAKE, before, ROUNDS.try_into().unwrap_or(u64::MAX) / 2);
+        check("their interrupts woke them", woken);
+
+        let (begin, before) = (now(), interrupts(TIMER));
+        let moved = (0..PROCESSORS).all(|processor| {
+            pin(processor) && {
+                (0..5).for_each(|_| sleep(20 * MILLISECOND));
+                true
+            }
+        });
+        check("this program moves to each processor", moved);
         let slept = now() - begin;
-        check("a sleep is not cut short", slept >= 200 * MILLISECOND);
+        check("a sleep is not cut short", slept >= 400 * MILLISECOND);
         check("nor far too long", slept < 5000 * MILLISECOND);
-        check("the timer ended it", timer_interrupts() >= interrupts + 10);
+        check(
+            "the timer of each processor ended it",
+            took(TIMER, before, 5),
+        );
         check("the timer ends a busy program's turn", preempts());
 
         let first_run = told(stack, c"run=first");
