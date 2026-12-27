@@ -44,8 +44,8 @@ use odo_untrusted::open;
 use crate::desktop::{Desktop, SLOTS_SIZE};
 use crate::disk::Disk;
 use crate::hardware::{
-    clean, count, finish, give, hold, identification, memory, put, read, run, start_processor,
-    stop, write, Exit, Host, Lock, Registers, Signal, Window, MOST_GUESTS,
+    check_stack, clean, count, finish, give, hold, identification, mark_stack, memory, put, read,
+    run, start_processor, stop, write, Exit, Host, Lock, Registers, Signal, Window, MOST_GUESTS,
 };
 use crate::interrupts;
 use crate::shown::{ALONE, BESIDE};
@@ -232,6 +232,7 @@ fn guest(number: usize) -> &'static Lock<Option<Guest>> {
 
 /// Where each of the machine's processors enters.
 pub(crate) extern "C" fn bench_main(cpu: u32) -> ! {
+    mark_stack(cpu);
     if cpu == 0 {
         first();
     }
@@ -253,6 +254,7 @@ fn take_part(run: Run, cpu: u32) {
         }
         first += plan.processors;
     }
+    check_stack(cpu);
 }
 
 /// The files that QEMU put in memory for the guests, and their hashes, which the manifest would

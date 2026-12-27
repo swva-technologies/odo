@@ -9,7 +9,7 @@ SECTIONS
   .rodata : { *(.rodata .rodata.*) }
   .data : { *(.data .data.*) }
   .bss (NOLOAD) : { *(.bss .bss.*) }
-  .stack (NOLOAD) : ALIGN(16) { . += 0x100000; __stack_top = .; } /* 256 KiB a processor */
+  .stack (NOLOAD) : ALIGN(16) { . += 0x400000; __stack_top = .; } /* 1 MiB a processor */
   ASSERT(. < 0x44000000, "the program reaches the guests' disks")
   /DISCARD/ : { *(.eh_frame .eh_frame_hdr) }
 }

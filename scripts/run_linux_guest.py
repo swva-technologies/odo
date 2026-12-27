@@ -163,7 +163,9 @@ def main() -> None:
     # A panic restarts the machine too, so how a run ended does not say enough.
     passed = text.count("init: every check passed")
     if ended != 0 or passed != RUNS:
-        print("\n".join(text.splitlines()[-60:]))
+        # Of two guests, the other may print much after one failed.
+        lines = text.splitlines()
+        print("\n".join([line for line in lines[:-60] if "init: FAILED" in line] + lines[-60:]))
         how = f"took over {SECONDS} seconds" if ended is None else f"ended with {ended}"
         sys.exit(f"linux guest: the bench {how}, and {passed} of {RUNS} runs passed their checks")
     for line in text.splitlines():

@@ -47,21 +47,18 @@ const VIRTUAL_TIMER: u32 = 27;
 /// Turns the controller on, for this program and for a guest that begins, whose processor
 /// holds no interrupt.  Each processor does this for itself.
 pub(crate) fn begin() {
-    for register in list_registers() {
-        store(register, 0);
-    }
-    store(GICH_APR, 0);
-    store(GICH_VMCR, 0);
-    store(GICH_HCR, 1);
-    write!("cnthp_ctl_el2", 0);
-    isb();
-    // Only now, when the last guest holds no line up: see `enable`.
     store(DISTRIBUTOR, 1);
     enable(CALL, true);
     enable(MAINTENANCE, true);
     enable(DEADLINE, true);
     store(CPU_INTERFACE + 4, 0xff);
     store(CPU_INTERFACE, 1);
+    for register in list_registers() {
+        store(register, 0);
+    }
+    store(GICH_APR, 0);
+    store(GICH_VMCR, 0);
+    store(GICH_HCR, 1);
 }
 
 /// Leaves the interrupts that a processor holds, and resets the rest of its interface, for a

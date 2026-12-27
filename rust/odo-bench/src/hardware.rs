@@ -45,7 +45,7 @@ pub(crate) use write;
 // memory.  The decoder that unpacks a kernel loads eight bytes at any address, which needs
 // the MMU, and so do the atomic instructions that the processors' lock is made of.  The first
 // processor writes the table, and starts the others at `odo_bench_second` with their numbers.
-// Each has 256 KiB of the stack.
+// Each has 1 MiB of the stack.
 global_asm!(
     ".section .text.start, \"ax\"",
     ".global _start",
@@ -63,7 +63,7 @@ global_asm!(
     "mov x19, x0",
     "adrp x0, __stack_top",
     "add x0, x0, :lo12:__stack_top",
-    "sub x0, x0, x19, lsl #18",
+    "sub x0, x0, x19, lsl #20",
     "mov sp, x0",
     "adrp x0, {vectors}",
     "add x0, x0, :lo12:{vectors}",
@@ -99,6 +99,8 @@ extern "C" {
     fn odo_bench_vectors();
     /// Where the processors after the first begin.
     static odo_bench_second: u8;
+    /// The end of the first processor's stack.  Those of the others are below it.
+    static __stack_top: u8;
     /// Runs the guest until an exception, and says which vector took it.
     fn odo_bench_enter(registers: *mut Registers) -> u64;
 }
@@ -641,6 +643,32 @@ pub(crate) fn start_processor(cpu: u32) {
         stop(format_args!(
             "bench: processor {cpu} did not start: {answer:#x}"
         ));
+    }
+}
+
+/// What the end of a processor's stack holds for as long as the stack does not reach it.
+const UNUSED: [u8; 4096] = [0xa5; 4096];
+
+/// The last page that the stack of processor `cpu` may grow to, which it must not reach.
+fn stack_end(cpu: u32) -> Window {
+    const STACK: u64 = 1 << 20;
+    let top = number((&raw const __stack_top).expose_provenance());
+    // SAFETY: it is a part of the stack that nothing uses, or `check_stack` ends the bench.
+    unsafe { Window::new(top - (u64::from(cpu) + 1) * STACK, number(UNUSED.len())) }
+}
+
+/// Marks the end of this processor's stack.
+pub(crate) fn mark_stack(cpu: u32) {
+    stack_end(cpu).write(0, &UNUSED);
+}
+
+/// Ends the bench if this processor's stack reached its end.  One frame that is larger than a page
+/// writes to each page that it covers.
+pub(crate) fn check_stack(cpu: u32) {
+    let mut end = [0; 4096];
+    stack_end(cpu).read(0, &mut end);
+    if end != UNUSED {
+        stop(format_args!("bench: the stack of processor {cpu} is full"));
     }
 }
 
