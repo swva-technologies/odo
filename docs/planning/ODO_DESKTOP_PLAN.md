@@ -83,8 +83,9 @@ and each VM's domain pays for its own.
 * The pool is taken in pieces of at most 256 KiB: 42 pieces for 1280 by 720 and 66 for 1920 by 1080, some of only
   one page.  So a device that allows as many pieces as a picture has pages refuses no picture of Linux's.
 * Before each copy that the driver asks for, Linux copies the *whole* picture into the pool, even if one line changed
-  (`dma_sync_sgtable_for_device` in `virtgpu_vq.c` of Linux 6.8).  The part that it then names is right, so Odo's
-  copy is only as large as the change.
+  (`dma_sync_sgtable_for_device` in `virtgpu_vq.c` of Linux 6.8).  Odo copies only the part that the driver then names.
+  On the test bench Ubuntu's 6.8.0-151 named the whole picture too, although the program had said which part it drew
+  (`DIRTYFB`), so a small change cost a copy of all of it.  VM16.23 must measure this before it sets a budget for drawing.
 * A window of ordinary memory (D27) uses the same bounce buffer, so the same holds for it.  That is read from the
   code, not measured.
 

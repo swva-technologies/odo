@@ -528,7 +528,9 @@ mod init {
     /// The screen, and the picture that this program has Linux show there.
     struct Picture {
         file: usize,
-        /// Linux's number for the picture.
+        /// Linux's name for the memory that the picture is in.
+        handle: u32,
+        /// Its number for the picture.
         number: u32,
         pixels: &'static mut [u32],
     }
@@ -578,6 +580,7 @@ mod init {
             let [number, ..] = named;
             Some(Self {
                 file,
+                handle,
                 number,
                 pixels,
             })
@@ -630,9 +633,10 @@ mod init {
             control(self.file, SHOW, &mut shown)
         }
 
-        /// Draws what the second picture changes, and tells Linux where that is.
+        /// Draws what the second picture changes, and has the driver copy that and no more.  When
+        /// a program only says where it drew (`DIRTYFB`), this kernel copies the whole picture.
         fn change(&mut self) -> bool {
-            const CHANGE: usize = 0xc018_64b1;
+            const COPY: usize = 0xc02c_6447;
             let [left, top, right, bottom] = CHANGED;
             for down in top..bottom {
                 for n in down * WIDTH + left..down * WIDTH + right {
@@ -641,10 +645,18 @@ mod init {
                     }
                 }
             }
-            let part = CHANGED.map(|edge| u16::try_from(edge).unwrap_or(0));
-            let [low, high] = halves(part.as_ptr().expose_provenance());
-            // The picture, no flags, no color, and one part.
-            control(self.file, CHANGE, &mut [self.number, 0, 0, 1, low, high])
+            let part = [
+                left,
+                top,
+                right - left,
+                bottom - top,
+                4 * (top * WIDTH + left),
+            ];
+            let [left, top, width, height, from] =
+                part.map(|number| u32::try_from(number).unwrap_or(0));
+            // The picture's handle, a box of depth 1, and where the box begins in its memory.
+            let mut copied = [self.handle, left, top, 0, width, height, 1, 0, from, 0, 0];
+            control(self.file, COPY, &mut copied)
         }
     }
 

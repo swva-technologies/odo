@@ -19,6 +19,8 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   1186 words and is written once, before the guest starts.
 - The monitor answers the registers of four virtio devices.  `odo_monitor::Disk` is now `odo_monitor::Backends`.
 - `guests/linux.json` pins a second package, Ubuntu's drivers for the same kernel.
+- A finding: this kernel copies the whole picture for a small change that a program reports (`DIRTYFB`).  So the program asks the
+  driver itself for a copy of the part, without which no test of Linux's reached the middle of a piece of memory.
 - Seven new planted faults.
 
 ## v0.2.18 — Which machine hears the keyboard (WS-VM, VM16.21)
