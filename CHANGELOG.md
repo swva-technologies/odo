@@ -3,6 +3,34 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.16 — Which machines have a window, and who draws each pixel (WS-VM, VM16.18, VM16.19)
+
+- The manifest has two more tables: the desktop, which names the program that draws the screen and the one that hears the
+  keyboard and the pointer, and the windows.  A window has its machine, a name, a color, a largest size, a number of picture
+  slots, the region they are in, and whether its machine hears.
+- The proved validator checks them, for eight more reasons to refuse a manifest.  `check_iff` and `validate_eq_spec` hold as
+  before, for the longer tables.  New theorems: `look_unique` (no two windows show the same name in the same color),
+  `window_unique` and `pictures_own`.
+- A window's pictures are held by its machine's side and not by the screen's program, as the desktop plan had it: the screen
+  is above every isolated VM, so the kernel would not have let it answer.  The plan is changed to match.
+- **The manifest's format changes.**  It starts with `ODOMNFT2` and twelve words.  `scripts/make_manifest.py` writes it, and
+  `examples/two_guests.toml` has two windows.
+- New proved core `odo-core-windows`: the windows on the screen, and who draws a pixel and those to its right.  Every pixel has
+  one owner (`pixel_has_one_owner`), and a machine's picture is seen only inside its own place, never in the bar, in a frame or
+  over a window in front of it (`frame_is_ours`).  Every window is wholly on the screen, whatever place was wanted.
+- The target's test program holds the core to an instruction budget for a pixel behind 16 windows.
+- Four planted faults.
+
+## v0.2.15 — What a guest's screen, keyboard and pointer say (WS-VM, VM16.17)
+
+- New specification `Odo.Spec.VirtioGpu`: the commands of `virtio-gpu` without 3D, for one screen, and their answers.
+  A command that makes sense by itself is read as itself (`parse_bytes`), what is accepted does make sense by itself
+  (`parse_valid`), and an answer has the fence of its command (`answer_fence`).
+- New specification `Odo.Spec.VirtioInput`: a keyboard and a pointer, what they tell a guest's driver of themselves, and
+  their events.  A device says only what it told its driver that it has (`said_is_announced`), and nothing in an accepted event is
+  passed over (`parse_sound`).  Neither has lights, so a guest cannot send anything through its keyboard.
+- Specifications only: no code uses them yet.
+
 ## v0.2.14 — Several processors for a guest on the test bench (WS-VM, D31)
 
 - Ubuntu's Linux runs with four processors under Odo's monitor.  Its processors go off and on again, wake each other with

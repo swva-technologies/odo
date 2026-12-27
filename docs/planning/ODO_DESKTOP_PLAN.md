@@ -2,7 +2,8 @@
 
 The design behind decisions D28 and D29.  The rows are in the
 [workstream plan](ODO_VMM_WORKSTREAM_PLAN.md): VM16.17 to VM16.25 and VM17.8 to VM17.10.
-Nothing here is built.
+The formats of the devices are specified (VM16.17) the manifest says who has a window (VM16.18), and
+a proved core says who draws each pixel (VM16.19); nothing else here is built.
 
 ## 1. What the user gets
 
@@ -11,20 +12,31 @@ name that the manifest gives its VM.  A bar that is always visible names the VM 
 Keys and mouse movements go to that VM and to no other.  One key chord belongs to Odo: no VM
 hears it, and it always leads back to Odo's own choice of window.
 
-A guest uses the drivers that Linux has: `virtio-gpu` without 3D, and `virtio-input`.
+A guest uses the drivers that Linux has: `virtio-gpu` without 3D, and `virtio-input`.  It sees one screen, a
+keyboard without lights, and a pointer that says where it is.
 
 ## 2. The parts
 
 | Part | Holds | Trusted for |
 |---|---|---|
 | Display driver | the memory of one frame, after asking the firmware for it once | showing what the screen service gives it |
-| Screen service | each VM's pictures, copied; the window list | keeping VMs' pictures apart, and drawing frames and bar truthfully.  It sees every window |
+| Display device's backend, one for each VM | that VM's pictures, copied from its pool or window into slots | nothing beyond its own VM: it is in the VM's domain |
+| Screen service | a share of every VM's slots, to read; the window list | keeping VMs' pictures apart, and drawing frames and bar truthfully.  It sees every window |
 | Input service | the seat's events; the focus | giving each event to one VM.  It sees every key |
 | USB driver | the USB controllers' registers and its own buffers | see §4 |
 
 The screen service and the input service are separate programs.  The first sees no keys, and the second
 sees no pictures; the input service tells the screen service only where the pointer and the focus
-are.  Neither can read a VM's memory outside the pool or window of that one device (D10, D27).
+are.  Neither can read a VM's memory: the screen service reads slots, which Odo's programs hold, and
+only the backends of the VM's own domain reach its pool or window (D10, D27).
+
+**Nothing comes back from the screen or goes back to the seat.**  Two VMs that are isolated from each other
+have labels with no flow either way.  The screen service hears from both, so its label is above both and the kernel
+lets it answer neither.  The input service tells both, so its label is below both and neither can answer it.  So
+the copy is made on the VM's side, which can answer the guest itself, and the screen service only reads.  If a guest
+draws while its picture is read, its own window may show half of each picture.  In the same way
+events that a VM does not collect in time are lost, and VM16.21 and VM16.24 must keep a lost event from leaving a key
+held.
 
 **What is proved** (the cores of VM16.19 to VM16.21):
 
@@ -43,12 +55,18 @@ stays a channel (D14).
 
 ## 3. The manifest
 
-It gains one screen and one seat.  A VM's row may ask for a window, with a name, a color, a largest size and
-its number of picture slots, and may ask to hear input.  The validator refuses two VMs with the same name
-and color, more slots than the screen service's memory holds, and a window whose VM has no declared flow to
-the screen service.
+*In the manifest since v0.2.16 (VM16.18).*  It has one screen and one seat, or neither: the row names the screen
+service and the input service.  A VM may have a window, with a name, a color, a largest size, its number of picture
+slots and the region they are in, and may ask to hear input.  The validator refuses
 
-A picture of 1920 by 1080 takes 7.9 MiB, so slots are the largest memory cost of a window.
+* two windows that show the same name in the same color.  A name has only letters, digits and hyphens, so nothing
+  in it is invisible;
+* slots in a region that is not held on the VM's own side, that has no room for them, or that another window names;
+* a window whose VM has no declared flow to the screen service, and hearing where the input service has none to the VM;
+* one program as both services.
+
+A picture of 1920 by 1080 takes 7.9 MiB, so slots are the largest memory cost of a window,
+and each VM's domain pays for its own.
 The pool has to hold a picture while it is copied, or the parts of it that changed.  How Linux's driver
 behaves with its pictures in a pool or a window is not measured, and VM16.20 begins with that.
 

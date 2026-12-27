@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.14`
+**Version:** `0.2.16`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -54,6 +54,8 @@ subvert its own monitor into misusing the authority it holds.
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
 | Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's are proved, linked and measured; the others are specified |
+| Windows on the screen | `odo-core-windows` | `Odo.Spec.Windows`, `Odo.Core.Windows`, `Odo.Refinement.Windows` | proved, linked and measured |
+| Screen, keyboard and pointer formats | — | `Odo.Spec.VirtioGpu`, `Odo.Spec.VirtioInput` | specified; no code yet |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
@@ -325,11 +327,18 @@ and its configuration from the device's core.  The trait `odo_monitor::Disk` is 
 is a queue, there are requests, let go.  A write that resets the device returns only when the disk has let go.  On the test bench the disk
 is 4 MiB of memory; on Odo a component will serve it.
 
+**A screen, a keyboard and a pointer** are specified, and no code serves them yet.  `Odo.Spec.VirtioGpu` has the commands of
+`virtio-gpu` without 3D, for one screen and pictures of four bytes a pixel.  `parse` gives the one command that some bytes
+stand for, or one of the standard's errors (`parse_bytes`, `parse_valid`, `refusal_is_an_error`).  Whether a picture exists and a
+rectangle lies in it is for the device's core.  `Odo.Spec.VirtioInput` has the two input devices.  A
+pointer says where it is, not how far it moved, because the desktop knows which window it is in.  A device says only
+what it told its driver that it has (`said_is_announced`).  Neither has lights, so what a guest sends to its keyboard means nothing.
+
 ## 6. The manifest
 
 The manifest describes a whole system: programs, virtual machines and their
-virtual CPUs, memory, devices, interrupts and channels, and the hash of every
-image.  `Odo.Spec.Manifest` states its binary layout, the 25 reasons to refuse
+virtual CPUs, memory, devices, interrupts and channels, the windows on the screen,
+and the hash of every image.  `Odo.Spec.Manifest` states its binary layout, the 33 reasons to refuse
 one, and `policyOf`, the authority each program is meant to have.
 
 **Flows.**  Programs belong to domains, and a domain has one of the kernel's
@@ -352,9 +361,28 @@ each budget the manifest accepts (`Odo.System.budgeted_admitted`) and does not a
 them up.  The validator carries one word through the programs and the virtual CPUs,
 with 16 bits for what each core has given out.
 
+**The desktop.**  A manifest may have one screen and one seat, which are the work of
+two programs: the one that draws sees no key, and the one that hears sees no picture.
+A machine may have one window, with a name of up to 16 letters, digits and hyphens, a
+color, a largest size and a number of picture slots, and it may be allowed to hear the
+keyboard.  No two windows show the same name in the same color
+(`WellFormed.look_unique`).  A window's pictures are in a region that a program of the
+machine's own domain holds and that no other window names (`WellFormed.pictures_own`);
+the screen's program is given a share of it to read.  A window is refused where its
+machine's label does not let information flow to the screen, and hearing where the
+seat's label does not let it flow to the machine.
+
+`Odo.Spec.Windows` says who draws each pixel: Odo's bar, a window's frame, a machine's
+picture or the ground, by the window in front that covers it.  Every pixel has one owner
+(`pixel_has_one_owner`), and a machine's picture is seen only inside its own place, never in
+the bar, in a frame or over a window in front of it (`frame_is_ours`).  Every window is
+wholly on the screen, whatever place was wanted.  The core answers for a pixel and as much
+of the line to its right as the same one draws (`ask_correct`), so a line takes at most four
+answers for each window and one more (`goes_bounded`).  Nothing draws or hears yet.
+
 **Validation.**  The core checks one row at a time and the Rust face loops over
 the tables.  `validate_iff_wellFormed` covers the loops as they are written in
-Lean; the Rust loops are the same by review, and by 4,205 manifests replayed on
+Lean; the Rust loops are the same by review, and by 5,292 manifests replayed on
 the host and on the target, among them one for every reason to refuse.
 
 **Images.**  The manifest names each image by its SHA-256 hash, the only

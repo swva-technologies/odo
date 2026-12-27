@@ -32,6 +32,7 @@ mod linked {
     include!(env!("ODO_CORE_TIMER_EXTERN"));
     include!(env!("ODO_CORE_VIRTIO_TRANSPORT_EXTERN"));
     include!(env!("ODO_CORE_VIRTQUEUE_EXTERN"));
+    include!(env!("ODO_CORE_WINDOWS_EXTERN"));
 }
 
 /// The words a vector gives, and zeros; a function ignores those it does not
@@ -76,7 +77,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 18] = [
+pub(crate) const CORES: [Core; 19] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -164,7 +165,7 @@ pub(crate) const CORES: [Core; 18] = [
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 55841,
+        fewest: 82702,
         call: |function, [a, b, c, d, e, f, g, h, i, j, k]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(
@@ -178,6 +179,14 @@ pub(crate) const CORES: [Core; 18] = [
             7 => Some(linked::odo_core_manifest_region(a, b, c, d, e, f, g, h)),
             8 => Some(linked::odo_core_manifest_interrupt(a, b, c, d, e, f)),
             9 => Some(linked::odo_core_manifest_channel(a, b, c, d, e, f, g)),
+            10 => Some(linked::odo_core_manifest_desktop(a, b, c)),
+            11 => Some(linked::odo_core_manifest_window(
+                a, b, c, d, e, f, g, h, i, j, k,
+            )),
+            12 => Some(linked::odo_core_manifest_pictures(
+                a, b, c, d, e, f, g, h, i, j,
+            )),
+            13 => Some(linked::odo_core_manifest_alike(a, b, c, d, e, f, g, h)),
             _ => None,
         },
         accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1],
@@ -425,6 +434,20 @@ pub(crate) const CORES: [Core; 18] = [
         },
         // A buffer to write, after another.
         accepted: [0x7_0003_0000_1000, 0x2_0000_1000, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "windows",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/windows.vectors")),
+        fewest: 18583,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(linked::odo_core_windows_screen(a, b)),
+            1 => Some(linked::odo_core_windows_place(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_windows_start(a, b)),
+            3 => Some(linked::odo_core_windows_look(a, b, c, d)),
+            _ => None,
+        },
+        // Places a window that fits.
+        accepted: [1280, 720, 100, 100, 640, 480, 0, 0, 0, 0, 0],
     },
 ];
 

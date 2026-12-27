@@ -10,7 +10,7 @@ use crate::replay::Failure;
 const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholemanifest.vectors"));
 
 /// Fewer manifests than this means the generator lost some.
-pub(crate) const FEWEST: usize = 4205;
+pub(crate) const FEWEST: usize = 5292;
 
 /// A manifest's words, as bytes, and how many bytes it has.
 struct Bytes([u8; 8 * 256], usize);

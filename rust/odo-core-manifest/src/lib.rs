@@ -41,10 +41,15 @@ pub enum Table {
     Interrupts,
     /// Channels: from, to, signal.
     Channels,
+    /// The desktop, at most one: screen, input.
+    Desktops,
+    /// Windows: machine, pictures, two words of name, color, width, height,
+    /// slots, hears.
+    Windows,
 }
 
 /// Every table, in the manifest's order.
-const TABLES: [Table; 9] = [
+const TABLES: [Table; 11] = [
     Table::Domains,
     Table::Images,
     Table::Programs,
@@ -54,6 +59,8 @@ const TABLES: [Table; 9] = [
     Table::Shares,
     Table::Interrupts,
     Table::Channels,
+    Table::Desktops,
+    Table::Windows,
 ];
 
 /// Where a table starts, in words, and how many rows it has.
@@ -67,7 +74,7 @@ struct Place {
 #[derive(Clone, Copy, Debug)]
 pub struct Manifest<'a> {
     memory: &'a [u8],
-    places: [Place; 9],
+    places: [Place; 11],
 }
 
 impl<'a> Manifest<'a> {
@@ -112,7 +119,7 @@ impl<'a> Manifest<'a> {
         let length = u64::try_from(memory.len() / 8).map_err(|_| Refusal::Layout)?;
         let header = |i| word(memory, i).ok_or(Refusal::Layout);
         let mut start = answer(linked::odo_core_manifest_begin(header(0)?, length))?;
-        let mut places = [Place::default(); 9];
+        let mut places = [Place::default(); 11];
         for (place, (table, i)) in places.iter_mut().zip((0..).zip(1..)) {
             let rows = header(i)?;
             *place = Place { start, rows };
@@ -188,6 +195,58 @@ impl<'a> Manifest<'a> {
                 lowest, programs, source, target, signal, labels[0], labels[1],
             )
         })?;
+        self.desktop(programs, machines, regions)
+    }
+
+    /// Checks the desktop and every window.
+    fn desktop(&self, programs: u64, machines: u64, regions: u64) -> Result<(), Refusal> {
+        self.each(Table::Desktops, 0, |_, [screen, input]| {
+            linked::odo_core_manifest_desktop(programs, screen, input)
+        })?;
+        let desktops = self.rows(Table::Desktops);
+        let desk: [u64; 2] = self.row(Table::Desktops, 0).unwrap_or_default();
+        let [screen, input] = desk.map(|p| self.label(p));
+        self.each(
+            Table::Windows,
+            0,
+            |lowest, [machine, _, name0, name1, color, _, _, _, hears]| {
+                let label = self.label(self.keeper(1, machine));
+                linked::odo_core_manifest_window(
+                    lowest, machines, desktops, machine, name0, name1, color, hears, label, screen,
+                    input,
+                )
+            },
+        )?;
+        self.each(
+            Table::Windows,
+            0,
+            |_, [machine, region, _, _, _, width, height, slots]| {
+                // A region that is not there reads as zeros, and is refused.
+                let [_, length, usage, guest, owner] =
+                    self.row(Table::Regions, region).unwrap_or_default();
+                let home = self.domain(self.keeper(1, machine));
+                linked::odo_core_manifest_pictures(
+                    regions,
+                    region,
+                    width,
+                    height,
+                    slots,
+                    usage,
+                    guest,
+                    length,
+                    self.domain(owner),
+                    home,
+                )
+            },
+        )?;
+        let windows = self.rows(Table::Windows);
+        for a in 0..windows {
+            let [_, r, m, n, c] = self.row(Table::Windows, a).ok_or(Refusal::Layout)?;
+            for b in a.saturating_add(1)..windows {
+                let [_, r1, m1, n1, c1] = self.row(Table::Windows, b).ok_or(Refusal::Layout)?;
+                answer(linked::odo_core_manifest_alike(m, n, c, r, m1, n1, c1, r1))?;
+            }
+        }
         Ok(())
     }
 
@@ -210,6 +269,12 @@ impl<'a> Manifest<'a> {
             .map_or(0, |[label]| label)
     }
 
+    /// `Odo.Spec.Manifest.Manifest.domainOf`.
+    fn domain(&self, program: u64) -> u64 {
+        self.row(Table::Programs, program)
+            .map_or(0, |[domain]| domain)
+    }
+
     /// `Odo.Spec.Manifest.Manifest.keeper`.
     fn keeper(&self, guest: u64, owner: u64) -> u64 {
         if guest == 1 {
@@ -221,7 +286,7 @@ impl<'a> Manifest<'a> {
     }
 
     fn place(&self, table: Table) -> Place {
-        let [domains, images, programs, machines, vcpus, regions, shares, interrupts, channels] =
+        let [domains, images, programs, machines, vcpus, regions, shares, interrupts, channels, desktops, windows] =
             self.places;
         match table {
             Table::Domains => domains,
@@ -233,6 +298,8 @@ impl<'a> Manifest<'a> {
             Table::Shares => shares,
             Table::Interrupts => interrupts,
             Table::Channels => channels,
+            Table::Desktops => desktops,
+            Table::Windows => windows,
         }
     }
 }
@@ -240,9 +307,10 @@ impl<'a> Manifest<'a> {
 /// The words of a table's row.
 const fn width(table: Table) -> usize {
     match table {
-        Table::Domains => 2,
+        Table::Domains | Table::Desktops => 2,
         Table::Images | Table::Vcpus | Table::Regions => 5,
         Table::Programs => 6,
+        Table::Windows => 9,
         Table::Machines | Table::Shares | Table::Interrupts | Table::Channels => 3,
     }
 }

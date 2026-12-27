@@ -94,6 +94,10 @@ import Odo.VirtioDevice.Impl
 import Odo.VirtioDevice.Refinement
 import Odo.VirtioDevice.Spec
 import Odo.VirtioDevice.Theorems
+import Odo.VirtioGpu.Spec
+import Odo.VirtioGpu.Theorems
+import Odo.VirtioInput.Spec
+import Odo.VirtioInput.Theorems
 import Odo.VirtioTransport.Impl
 import Odo.VirtioTransport.Refinement
 import Odo.VirtioTransport.Spec
@@ -102,6 +106,10 @@ import Odo.Virtqueue.Impl
 import Odo.Virtqueue.Refinement
 import Odo.Virtqueue.Spec
 import Odo.Virtqueue.Theorems
+import Odo.Windows.Impl
+import Odo.Windows.Refinement
+import Odo.Windows.Spec
+import Odo.Windows.Theorems
 
 /-!
 # Odo

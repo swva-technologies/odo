@@ -13,7 +13,8 @@ use core::panic::PanicInfo;
 use odo_core_decode::Width;
 use odo_core_distributor::Distributor;
 use odo_core_memory_map::Use;
-use odo_types::{Ipa, Untrusted, VcpuId};
+use odo_core_windows::{Desk, Place};
+use odo_types::{Ipa, Untrusted, VcpuId, VmId};
 
 use crate::replay::Failure;
 use crate::{direct, exit_of, exits, faces, hashes, linked, manifests, maps, replay_all, words};
@@ -32,6 +33,9 @@ const EXIT_BUDGET: u64 = 160;
 
 /// The most instructions finding the device an access is for may cost, among 16.
 const SEARCH_BUDGET: u64 = 192;
+
+/// The most instructions finding who draws a pixel may cost, behind 16 windows.
+const DRAW_BUDGET: u64 = 640;
 
 /// The most instructions hashing may cost for each byte of an image.  Most of
 /// it is the 64 rounds of each block, one call each.
@@ -149,6 +153,7 @@ extern "C" fn image_main() -> ! {
     );
     let search_cost = search_cost();
     within(&mut out, "whole memory maps", search_cost, SEARCH_BUDGET);
+    within(&mut out, "whole desks", draw_cost(), DRAW_BUDGET);
     check_hashes(&mut out);
     for face in &faces::FACES {
         agreed(&mut out, face.name, (face.replay)());
@@ -195,6 +200,29 @@ fn search_cost() -> u64 {
     let of = |i: u64| (i & 15) << 13;
     let base = count(of);
     count(|i| maps::access(&map, of(i), Width::Word, true)).saturating_sub(base)
+}
+
+/// What finding the owner of the ground costs [`CALLS`] times over, on a line that 16
+/// windows are on.
+fn draw_cost() -> u64 {
+    let Some(mut desk) = Desk::<16>::new(1920, 1080) else {
+        exit(1);
+    };
+    for i in 0..16 {
+        let wanted = Place {
+            x: 1000,
+            y: 100,
+            width: 640,
+            height: 480,
+        };
+        if desk.open(VmId::new(i), wanted).is_err() {
+            exit(1);
+        }
+    }
+    let desk = black_box(desk);
+    let of = |i: u64| i & 15;
+    let base = count(of);
+    count(|i| desk.at(of(i), 200).map_or(0, |stretch| stretch.end)).saturating_sub(base)
 }
 
 /// What choosing the next interrupt costs [`CALLS`] times over, for a processor

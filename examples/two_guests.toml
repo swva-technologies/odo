@@ -4,10 +4,17 @@
 #
 #     scripts/make_manifest.py examples/two_guests.toml OUTPUT DIRECTORY
 #
+# Each has a window on one screen.  The screen's program sees both windows and no
+# key; the input's program sees every key and no window.
+#
 # DIRECTORY holds the images.  Addresses are examples, not a board's.
 
 [domains.clock]
-reaches = ["red", "blue", "console"]
+reaches = ["seat", "red", "blue", "console"]
+
+# What is typed may go to either machine, so the seat is below both.
+[domains.seat]
+reaches = ["clock", "red", "blue", "console"]
 
 [domains.red]
 confidential = true
@@ -28,6 +35,8 @@ monitor = { item = 2, file = "monitor.elf" }
 console = { item = 3, file = "console.elf" }
 disk = { item = 4, file = "disk.elf" }
 linux = { item = 5, file = "Image" }
+screen = { item = 6, file = "screen.elf" }
+input = { item = 7, file = "input.elf" }
 
 # Budgets and periods are in ticks.  Those on one core must fit in it.
 [programs]
@@ -36,6 +45,13 @@ console = { domain = "console", image = "console", core = 0, priority = 50, budg
 red-monitor = { domain = "red", image = "monitor", core = 1, priority = 100, budget = 27000, period = 540000 }
 red-disk = { domain = "red", image = "disk", core = 1, priority = 120, budget = 27000, period = 540000 }
 blue-monitor = { domain = "blue", image = "monitor", core = 2, priority = 100, budget = 27000, period = 540000 }
+screen = { domain = "console", image = "screen", core = 0, priority = 80, budget = 135000, period = 540000 }
+input = { domain = "seat", image = "input", core = 0, priority = 150, budget = 27000, period = 540000 }
+
+# One program draws the screen and another hears the keyboard and the mouse.
+[desktop]
+screen = "screen"
+input = "input"
 
 [machines.red]
 monitor = "red-monitor"
@@ -44,15 +60,20 @@ vcpus = [
   { core = 1, priority = 90, budget = 108000, period = 540000 },
   { core = 3, priority = 90, budget = 108000, period = 540000 },
 ]
+# `color` is that of the frame, 0xRRGGBB.  `slots` is how many pictures of the
+# largest size there is room for.
+window = { name = "red", color = 0xcc2020, width = 1280, height = 720, slots = 2, hears = true }
 
 [machines.blue]
 monitor = "blue-monitor"
 image = "linux"
 debugged = true
 vcpus = [{ core = 2, priority = 90, budget = 162000, period = 540000 }]
+window = { name = "blue", color = 0x2040cc, width = 1280, height = 720, slots = 2, hears = true }
 
 # `use` is memory, shareable, device or bus-master.  The owner is a program or a
-# machine, and a share gives a region to one more program.
+# machine, and a share gives a region to one more program.  A region that is for the
+# `pictures` of a machine's window is shared with the screen's program.
 [[regions]]
 base = 0x1000_0000
 length = 0x1000
@@ -78,6 +99,20 @@ base = 0x3000_0000
 length = 0x400_0000
 use = "memory"
 owner = "blue"
+
+[[regions]]
+base = 0x3800_0000
+length = 0x80_0000
+use = "shareable"
+owner = "red-monitor"
+pictures = "red"
+
+[[regions]]
+base = 0x3880_0000
+length = 0x80_0000
+use = "shareable"
+owner = "blue-monitor"
+pictures = "blue"
 
 [[regions]]
 base = 0x10_7d00_1000

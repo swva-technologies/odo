@@ -41,7 +41,7 @@ pub enum Refusal {
     RegionOverlap,
     /// A device that masters the bus is given to a machine.
     BusMaster,
-    /// A share, or a channel, is repeated or out of order.
+    /// A share, a channel or a machine's window is repeated or out of order.
     Repeated,
     /// A region that is not shareable is shared.
     NotShareable,
@@ -55,11 +55,30 @@ pub enum Refusal {
     ChannelToItself,
     /// A channel carries information where no flow is declared.
     ChannelAgainstFlow,
+    /// One program is to draw the screen and to hear the keyboard.
+    OneService,
+    /// A window, and no desktop.
+    NoDesktop,
+    /// A window's name is empty, or has a character that is no letter, digit
+    /// or hyphen.
+    WindowName,
+    /// A window's pictures would reach the screen, or keys a machine, where no
+    /// flow is declared.
+    WindowAgainstFlow,
+    /// A window's pictures are not in a shareable region that a program of the
+    /// machine's domain holds.
+    PictureRegion,
+    /// A window's width, height or number of slots is 0 or too large.
+    WindowSize,
+    /// A window's slots do not fit in the region for its pictures.
+    PictureRoom,
+    /// Two windows have one name and color, or one region for their pictures.
+    WindowsAlike,
 }
 
 impl Refusal {
     /// Every refusal, in the order of their codes.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 33] = [
         Self::Layout,
         Self::Label,
         Self::ForbiddenFlow,
@@ -85,6 +104,14 @@ impl Refusal {
         Self::InterruptShared,
         Self::ChannelToItself,
         Self::ChannelAgainstFlow,
+        Self::OneService,
+        Self::NoDesktop,
+        Self::WindowName,
+        Self::WindowAgainstFlow,
+        Self::PictureRegion,
+        Self::WindowSize,
+        Self::PictureRoom,
+        Self::WindowsAlike,
     ];
 
     /// The number the specification gives it.

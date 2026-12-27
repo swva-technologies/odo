@@ -13,12 +13,13 @@ import Odo.Prelude
 # The manifest: specification
 
 The manifest names everything in a system and who may use it: the programs, the
-virtual machines, the memory, devices and interrupts each one has, and the
-channels between them.  The initialiser reads it from the boot bundle and hands
-out exactly the authority it describes.
+virtual machines, the memory, devices and interrupts each one has, the
+channels between them, and who may use the screen and the keyboard.  The
+initialiser reads it from the boot bundle and hands out exactly the authority it
+describes.
 
-It is a sequence of 64-bit little-endian words.  Ten words start it: the magic
-number `ODOMNFT1` and the number of rows in each table.  The tables follow in
+It is a sequence of 64-bit little-endian words.  Twelve words start it: the magic
+number `ODOMNFT2` and the number of rows in each table.  The tables follow in
 the same order, with nothing between them or after them.
 
 | Table | Words of a row |
@@ -32,6 +33,8 @@ the same order, with nothing between them or after them.
 | shares | region, program, write |
 | interrupts | number, guest, owner |
 | channels | from, to, signal |
+| desktops | screen, input |
+| windows | machine, pictures, two words of name, color, width, height, slots, hears |
 
 A row names another by its position in that row's table.  `guest` is 1 if the
 owner is a machine and 0 if it is a program.
@@ -55,6 +58,16 @@ Choices:
   or the machine is `exposed` (decision D10).
 * **A device that masters the bus is never a machine's** (decision D12).  The
   manifest says which devices do; that it says so truthfully is not checked.
+* **There is one screen and one seat or neither** (decision D28).  The desktop's
+  row names the program that draws the screen, which sees every picture, and the
+  one that hears the keyboard and the pointer, which sees every key.  They are two
+  programs, so that neither sees both.
+* **A window's pictures are its machine's side to write.**  They are in a region
+  that a program of the machine's domain holds, and the screen's program is given a
+  share of it to read.  So a machine whose label lets nothing come back from the
+  screen can have a window, and nobody but the machine pays for its pictures.
+* **Two windows never look alike**: no two have one name and one color, and a name
+  has only letters, digits and hyphens, which all can be seen.
 * **Tables are in increasing order** where a repeated row would be a conflict,
   so one pass finds an overlap or a second owner.
 -/
@@ -99,7 +112,7 @@ inductive Refusal where
   | regionOverlap
   /-- A device that masters the bus is given to a machine. -/
   | busMaster
-  /-- A share, or a channel, is repeated or out of order. -/
+  /-- A share, a channel or a machine's window is repeated or out of order. -/
   | repeated
   /-- A region that is not shareable is shared. -/
   | notShareable
@@ -113,6 +126,25 @@ inductive Refusal where
   | channelToItself
   /-- A channel carries information where no flow is declared. -/
   | channelAgainstFlow
+  /-- One program is to draw the screen and to hear the keyboard. -/
+  | oneService
+  /-- A window, and no desktop. -/
+  | noDesktop
+  /-- A window's name is empty, or has a character that is no letter, digit or
+  hyphen. -/
+  | windowName
+  /-- A window's pictures would reach the screen, or keys a machine, where no flow
+  is declared. -/
+  | windowAgainstFlow
+  /-- A window's pictures are not in a shareable region that a program of the
+  machine's domain holds. -/
+  | pictureRegion
+  /-- A window's width, height or number of slots is 0 or too large. -/
+  | windowSize
+  /-- A window's slots do not fit in the region for its pictures. -/
+  | pictureRoom
+  /-- Two windows have one name and color, or one region for their pictures. -/
+  | windowsAlike
   deriving DecidableEq, Repr
 
 /-- The number that stands for a refusal, never 0. -/
@@ -241,6 +273,36 @@ structure Channel where
   signal : UInt64
   deriving DecidableEq, Repr
 
+/-- The one screen and the one seat. -/
+structure Desktop where
+  /-- The program that draws the screen. -/
+  screen : UInt64
+  /-- The program that hears the keyboard and the pointer. -/
+  input : UInt64
+  deriving DecidableEq, Repr
+
+/-- A machine's window. -/
+structure Window where
+  /-- The machine. -/
+  machine : UInt64
+  /-- The region its pictures are in. -/
+  pictures : UInt64
+  /-- The first 8 characters of its name, the first in the lowest byte. -/
+  name0 : UInt64
+  /-- The next 8.  A shorter name ends in zeros. -/
+  name1 : UInt64
+  /-- The color of its frame: blue in bits 0 to 7, then green, then red. -/
+  color : UInt64
+  /-- The most pixels a line of it may have. -/
+  width : UInt64
+  /-- The most lines it may have. -/
+  height : UInt64
+  /-- How many pictures the region has room for. -/
+  slots : UInt64
+  /-- Whether the machine may hear the keyboard and the pointer. -/
+  hears : UInt64
+  deriving DecidableEq, Repr
+
 /-- A system. -/
 structure Manifest where
   /-- The domains. -/
@@ -261,21 +323,25 @@ structure Manifest where
   interrupts : List Interrupt
   /-- The channels. -/
   channels : List Channel
+  /-- The desktop, if there is one. -/
+  desktops : List Desktop
+  /-- The windows on its screen. -/
+  windows : List Window
   deriving DecidableEq, Repr
 
 /-! ## Layout -/
 
-/-- The number that starts a manifest: `ODOMNFT1`. -/
-def magic : UInt64 := 0x3154464e4d4f444f
+/-- The number that starts a manifest: `ODOMNFT2`. -/
+def magic : UInt64 := 0x3254464e4d4f444f
 
 /-- The words in a row of each table. -/
-def widths : List Nat := [2, 5, 6, 3, 5, 5, 3, 3, 3]
+def widths : List Nat := [2, 5, 6, 3, 5, 5, 3, 3, 3, 2, 9]
 
 /-- The most rows each table may have. -/
-def limits : List Nat := [32, 64, 64, 32, 128, 256, 256, 256, 256]
+def limits : List Nat := [32, 64, 64, 32, 128, 256, 256, 256, 256, 1, 32]
 
 /-- The words before the first table. -/
-def headerLength : Nat := 10
+def headerLength : Nat := 12
 
 /-- Word `i` of a manifest, or 0 past its end. -/
 def wordAt (words : List UInt64) (i : Nat) : UInt64 := words.getD i 0
@@ -283,7 +349,7 @@ def wordAt (words : List UInt64) (i : Nat) : UInt64 := words.getD i 0
 /-- The number of rows in table `t`. -/
 def rowCount (words : List UInt64) (t : Nat) : Nat := (wordAt words (t + 1)).toNat
 
-/-- The word table `t` starts at; for `t = 9`, one past the last word. -/
+/-- The word table `t` starts at; for `t = 11`, one past the last word. -/
 def start (words : List UInt64) : Nat → Nat
   | 0 => headerLength
   | t + 1 => start words t + widths.getD t 0 * rowCount words t
@@ -295,8 +361,8 @@ def table {α : Type} (words : List UInt64) (t : Nat) (row : (Nat → UInt64) �
 
 /-- Whether the words are laid out as a manifest is. -/
 def LaidOut (words : List UInt64) : Prop :=
-  wordAt words 0 = magic ∧ (∀ t < 9, rowCount words t ≤ limits.getD t 0) ∧
-    start words 9 = words.length
+  wordAt words 0 = magic ∧ (∀ t < 11, rowCount words t ≤ limits.getD t 0) ∧
+    start words 11 = words.length
 
 instance (words : List UInt64) : Decidable (LaidOut words) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _))
@@ -312,6 +378,8 @@ def tables (words : List UInt64) : Manifest where
   shares := table words 6 fun w => ⟨w 0, w 1, w 2⟩
   interrupts := table words 7 fun w => ⟨w 0, w 1, w 2⟩
   channels := table words 8 fun w => ⟨w 0, w 1, w 2⟩
+  desktops := table words 9 fun w => ⟨w 0, w 1⟩
+  windows := table words 10 fun w => ⟨w 0, w 1, w 2, w 3, w 4, w 5, w 6, w 7, w 8⟩
 
 /-! ## Rows
 
@@ -341,6 +409,15 @@ def Manifest.keeper (m : Manifest) (guest owner : UInt64) : Nat :=
     | none => 0
     | some k => k.monitor.toNat
   else owner.toNat
+
+/-- The domain of program `p`, or 0 if there is no such program. -/
+def Manifest.domainOf (m : Manifest) (p : Nat) : UInt64 :=
+  match m.programs[p]? with
+  | none => 0
+  | some q => q.domain
+
+/-- The desktop, or programs 0 if there is none. -/
+def Manifest.desk (m : Manifest) : Desktop := m.desktops.head?.getD ⟨0, 0⟩
 
 /-- The share of one core's time in thousandths, rounded up. -/
 def Run.share (r : Run) : Nat :=
@@ -381,6 +458,59 @@ def Share.key (s : Share) : Nat := s.region.toNat * 256 + s.program.toNat
 /-- The number a channel is ordered by. -/
 def Channel.key (c : Channel) : Nat :=
   (c.source.toNat * 256 + c.target.toNat) * 2 + c.signal.toNat
+
+/-- The characters a name may have, by their ASCII codes: letters, digits and the
+hyphen. -/
+def Readable (c : Nat) : Prop :=
+  48 ≤ c ∧ c ≤ 57 ∨ 65 ≤ c ∧ c ≤ 90 ∨ 97 ≤ c ∧ c ≤ 122 ∨ c = 45
+
+instance (c : Nat) : Decidable (Readable c) := inferInstanceAs (Decidable (_ ∨ _ ∨ _ ∨ _))
+
+/-- The name as one number of 16 bytes. -/
+def Window.nameNumber (w : Window) : Nat := w.name0.toNat + 2 ^ 64 * w.name1.toNat
+
+/-- The `n` lowest bytes of a number, the lowest first. -/
+def bytesOf : Nat → Nat → List Nat
+  | 0, _ => []
+  | n + 1, x => x % 256 :: bytesOf n (x / 256)
+
+/-- The name as it is shown: the characters before the first zero. -/
+def Window.name (w : Window) : List Nat := (bytesOf 16 w.nameNumber).takeWhile (· ≠ 0)
+
+/-- The window has a name: at least one character, each a readable one, and zeros
+from the first zero on. -/
+def Window.Named (w : Window) : Prop :=
+  w.nameNumber ≠ 0 ∧
+    ∀ k < 16, Readable (w.nameNumber / 256 ^ k % 256) ∨ w.nameNumber / 256 ^ k = 0
+
+/-- What the window shows reaches the screen, and the keys reach the machine if it
+hears them, only where the labels let information flow. -/
+def Window.Permitted (w : Window) (machine screen input : UInt64) : Prop :=
+  flowsTo machine screen = true ∧ (w.hears = 1 → flowsTo input machine = true)
+
+/-- The size is one that a screen can have. -/
+def Window.Sized (w : Window) : Prop :=
+  (0 < w.width.toNat ∧ w.width.toNat ≤ 4096) ∧ (0 < w.height.toNat ∧ w.height.toNat ≤ 4096) ∧
+    0 < w.slots.toNat ∧ w.slots.toNat ≤ 16
+
+/-- The bytes of one slot: the largest picture, four bytes for each pixel, in whole
+pages. -/
+def Window.slotLength (w : Window) : Nat :=
+  (w.width.toNat * w.height.toNat * 4 + (pageSize - 1)) / pageSize * pageSize
+
+/-- The windows cannot be told apart, or would show the same pictures. -/
+def Alike (a b : Window) : Prop :=
+  (a.name0 = b.name0 ∧ a.name1 = b.name1 ∧ a.color = b.color) ∨ a.pictures = b.pictures
+
+instance (w : Window) : Decidable w.Named := inferInstanceAs (Decidable (_ ∧ _))
+
+instance (w : Window) (a b c : UInt64) : Decidable (w.Permitted a b c) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
+instance (w : Window) : Decidable w.Sized :=
+  inferInstanceAs (Decidable ((_ ∧ _) ∧ (_ ∧ _) ∧ _ ∧ _))
+
+instance (a b : Window) : Decidable (Alike a b) := inferInstanceAs (Decidable ((_ ∧ _ ∧ _) ∨ _))
 
 instance (r : Run) : Decidable r.Placed := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -487,6 +617,47 @@ def Manifest.channel (m : Manifest) (lowest : Nat) (c : Channel) : Except Refusa
   need (c.Permitted (m.labelOf c.source.toNat) (m.labelOf c.target.toNat))
     .channelAgainstFlow <| .ok (c.key + 1)
 
+/-- The desktop. -/
+def Manifest.desktop (m : Manifest) (_ : Nat) (d : Desktop) : Except Refusal Nat :=
+  need (d.screen.toNat < m.programs.length ∧ d.input.toNat < m.programs.length)
+    .noSuchProgram <|
+  need (d.screen ≠ d.input) .oneService <| .ok 0
+
+/-- One window: whose it is, and how it looks. -/
+def Manifest.window (m : Manifest) (lowest : Nat) (w : Window) : Except Refusal Nat :=
+  need (w.machine.toNat < m.machines.length) .noSuchMachine <|
+  need (lowest ≤ w.machine.toNat) .repeated <|
+  need (m.desktops ≠ []) .noDesktop <| need w.Named .windowName <|
+  need (w.color.toNat < 2 ^ 24 ∧ w.hears.toNat < 2) .field <|
+  need (w.Permitted (m.labelOf (m.keeper 1 w.machine)) (m.labelOf m.desk.screen.toNat)
+    (m.labelOf m.desk.input.toNat)) .windowAgainstFlow <| .ok (w.machine.toNat + 1)
+
+/-- The region is for pictures of this window: it may be shared, and a program of
+the machine's domain holds it. -/
+def Manifest.Pictures (m : Manifest) (w : Window) (r : Region) : Prop :=
+  r.use = 1 ∧ r.guest = 0 ∧
+    m.domainOf r.owner.toNat = m.domainOf (m.keeper 1 w.machine)
+
+instance (m : Manifest) (w : Window) (r : Region) : Decidable (m.Pictures w r) :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+
+/-- The pictures of one window. -/
+def Manifest.pictures (m : Manifest) (_ : Nat) (w : Window) : Except Refusal Nat :=
+  match m.regions[w.pictures.toNat]? with
+  | none => .error .noSuchRegion
+  | some r =>
+    need (m.Pictures w r) .pictureRegion <| need w.Sized .windowSize <|
+    need (w.slotLength * w.slots.toNat ≤ r.length.toNat) .pictureRoom <| .ok 0
+
+/-- One window against a later one. -/
+def alike (_ : Nat) (x : Window × Window) : Except Refusal Nat :=
+  need (¬ Alike x.1 x.2) .windowsAlike <| .ok 0
+
+/-- Every row with every later one. -/
+def laterPairs {α : Type} : List α → List (α × α)
+  | [] => []
+  | x :: xs => xs.map (x, ·) ++ laterPairs xs
+
 /-- Checks every table in turn.  The answer is the first refusal, or the budget
 given out. -/
 def Manifest.check (m : Manifest) : Except Refusal Nat := do
@@ -500,6 +671,10 @@ def Manifest.check (m : Manifest) : Except Refusal Nat := do
   let _ ← m.shares.foldlM m.share 0
   let _ ← m.interrupts.foldlM m.interrupt 0
   let _ ← m.channels.foldlM m.channel 0
+  let _ ← m.desktops.foldlM m.desktop 0
+  let _ ← m.windows.foldlM m.window 0
+  let _ ← m.windows.foldlM m.pictures 0
+  let _ ← (laterPairs m.windows).foldlM alike 0
   return used
 
 /-- Reads a manifest, or refuses it. -/
@@ -559,6 +734,22 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
     c.Permitted (m.labelOf c.source.toNat) (m.labelOf c.target.toNat)
   /-- No channel is repeated. -/
   channelsOnce : m.channels.Pairwise fun a b => a.key < b.key
+  /-- The screen and the seat are two programs' work. -/
+  desktops : ∀ d ∈ m.desktops, d.screen.toNat < m.programs.length ∧
+    d.input.toNat < m.programs.length ∧ d.screen ≠ d.input
+  /-- Every window is a machine's and has a name and a color, there is a screen for
+  it, and it carries information only where a flow is permitted. -/
+  windows : ∀ w ∈ m.windows, w.machine.toNat < m.machines.length ∧ m.desktops ≠ [] ∧
+    w.Named ∧ w.color.toNat < 2 ^ 24 ∧ w.hears.toNat < 2 ∧
+    w.Permitted (m.labelOf (m.keeper 1 w.machine)) (m.labelOf m.desk.screen.toNat)
+      (m.labelOf m.desk.input.toNat)
+  /-- No machine has two windows. -/
+  windowsOnce : m.windows.Pairwise fun a b => a.machine.toNat < b.machine.toNat
+  /-- Every window's pictures fit in a region of the machine's own side. -/
+  pictures : ∀ w ∈ m.windows, ∃ r, m.regions[w.pictures.toNat]? = some r ∧ m.Pictures w r ∧
+    w.Sized ∧ w.slotLength * w.slots.toNat ≤ r.length.toNat
+  /-- No two windows look alike or show the same pictures. -/
+  windowsApart : m.windows.Pairwise fun a b => ¬ Alike a b
 
 /-! ## The checks accept exactly the well-formed manifests -/
 

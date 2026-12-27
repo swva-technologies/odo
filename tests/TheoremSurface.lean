@@ -561,6 +561,41 @@ example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
     (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :
     p.source = guest ∧ p.length < 2 ^ 32 := Spec.VirtioDevice.parseSocket_sound h
 
+-- A screen command that makes sense by itself is read as itself, with any fence.
+example {c : Spec.VirtioGpu.Command} {fence : Option Nat}
+    (h : (∀ w ∈ c.body, w < 2 ^ 32) ∧ c.check = .ok c) (hf : ∀ n ∈ fence, n < 2 ^ 64) :
+    Spec.VirtioGpu.parse c.queue (c.bytes fence) = .ok c := Spec.VirtioGpu.parse_bytes h hf
+
+-- An accepted screen command came by its own queue and makes sense by itself.
+example {queue : Spec.VirtioGpu.Queue} {bytes : List UInt8} {c : Spec.VirtioGpu.Command}
+    (h : Spec.VirtioGpu.parse queue bytes = .ok c) :
+    c.queue = queue ∧ (∀ w ∈ c.body, w < 2 ^ 32) ∧ c.check = .ok c := Spec.VirtioGpu.parse_valid h
+
+-- An answer has the fence of its command.
+example (a : Spec.VirtioGpu.Answer) {bytes : List UInt8} :
+    Spec.VirtioGpu.fence? (a.bytes (Spec.VirtioGpu.fence? bytes)) = Spec.VirtioGpu.fence? bytes :=
+  Spec.VirtioGpu.answer_fence a
+
+-- A refused screen command is answered with one of the standard's errors.
+example (why : Spec.VirtioGpu.Refusal) : 0x1200 ≤ why.code ∧ why.code ≤ 0x1205 :=
+  Spec.VirtioGpu.refusal_is_an_error why
+
+-- Every event that a keyboard or a pointer may say is read back as itself.
+example {kind : Spec.VirtioInput.Kind} {e : Spec.VirtioInput.Event} (h : kind.says e = true) :
+    Spec.VirtioInput.parse kind e.bytes = .ok e := Spec.VirtioInput.parse_bytes h
+
+-- An accepted event is one the device may say, and has the numbers that were sent.
+example {kind : Spec.VirtioInput.Kind} {bytes : List UInt8} {e : Spec.VirtioInput.Event}
+    (h : Spec.VirtioInput.parse kind bytes = .ok e) :
+    kind.says e = true ∧ bytes.length = 8 ∧ e.type = Spec.VirtioDevice.number bytes 0 2 ∧
+      e.code = Spec.VirtioDevice.number bytes 2 2 ∧ e.value = Spec.VirtioDevice.number bytes 4 4 :=
+  Spec.VirtioInput.parse_sound h
+
+-- A device says only what it told its driver that it has.
+example {kind : Spec.VirtioInput.Kind} {e : Spec.VirtioInput.Event} (h : kind.says e = true)
+    (hr : e ≠ .report) : Spec.VirtioInput.isSet (kind.answer 0x11 e.type) e.code = true :=
+  Spec.VirtioInput.said_is_announced h hr
+
 -- The linked file header core answers as the specification does.
 example (h : Spec.Elf.Header) (length : UInt64) :
     (let w := Core.Elf.segments h.identity h.padding h.machine h.table h.sizes h.counts length
@@ -651,6 +686,32 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {p q : Nat} {a b : Spec.
         .region i write ∉ Spec.Manifest.policyOf m q) ∧
       .signal q ∉ Spec.Manifest.policyOf m p ∧ .call q ∉ Spec.Manifest.policyOf m p ∧
       .call p ∉ Spec.Manifest.policyOf m q := w.undeclared ha hb hd h
+
+-- Of a well-formed manifest's windows no two show the same name in the same color, and
+-- each has pictures of its own, which its machine's side holds.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} {a b : Spec.Manifest.Window}
+    (ha : m.windows[i]? = some a) (hb : m.windows[j]? = some b) (hn : a.name = b.name)
+    (hc : a.color = b.color) : i = j := w.look_unique ha hb hn hc
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} {a b : Spec.Manifest.Window}
+    (ha : m.windows[i]? = some a) (hb : m.windows[j]? = some b) (h : a.machine = b.machine) :
+    i = j := w.window_unique ha hb h
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {a : Spec.Manifest.Window}
+    (ha : m.windows[i]? = some a) :
+    (∃ r, m.regions[a.pictures.toNat]? = some r ∧
+      m.domainOf (m.keeper r.guest r.owner) = m.domainOf (m.keeper 1 a.machine) ∧
+      a.slotLength * a.slots.toNat ≤ r.length.toNat) ∧
+    ∀ (j : Nat) (b : Spec.Manifest.Window), m.windows[j]? = some b →
+      a.pictures = b.pictures → i = j := w.pictures_own ha
+-- What a window shows may reach the screen's program, and keys may reach a machine that hears
+-- them.  The programs that see the pictures and the keys are two.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (a : Spec.Manifest.Window)
+    (ha : a ∈ m.windows) :
+    Spec.Manifest.flowsTo (m.labelOf (m.keeper 1 a.machine)) (m.labelOf m.desk.screen.toNat) =
+        true ∧
+      (a.hears = 1 → Spec.Manifest.flowsTo (m.labelOf m.desk.input.toNat)
+        (m.labelOf (m.keeper 1 a.machine)) = true) := (w.windows a ha).2.2.2.2.2
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (d : Spec.Manifest.Desktop)
+    (hd : d ∈ m.desktops) : d.screen ≠ d.input := (w.desktops d hd).2.2
 
 -- The core's loops compute the hash the standard defines, its tables included.
 example {load : Nat → UInt64} {m : List UInt8} (hm : m.length < 2 ^ 61)
@@ -1554,3 +1615,49 @@ example (h : start domains = .ok s) {d e : Nat} (hne : d ≠ e) {x y : Allotment
   runningUntypeds_disjoint h hne hx hy h₁ c₁ h₂ c₂ ha hb hu hv
 
 end GrantedUntypeds
+
+section Windows
+
+open Odo.Spec.Windows
+
+-- Every pixel is drawn by one: the bar, the first window that covers it, or the ground.
+example (windows : List Window) (x y : Nat) : ∃ o, Draws windows x y o ∧
+    ∀ other, Draws windows x y other → other = o :=
+  ⟨_, (pixel_has_one_owner windows x y _).mpr rfl, fun _ h => (pixel_has_one_owner _ _ _ _).mp h⟩
+example (windows : List Window) (x y machine column line : Nat) :
+    Draws windows x y (.picture machine column line) ↔ 24 ≤ y ∧ ∃ front w behind,
+      windows = front ++ w :: behind ∧
+      (∀ f ∈ front, ¬ ((f.place.x ≤ x + 4 ∧ x < f.place.x + f.place.width + 4) ∧
+        f.place.y ≤ y + 20 ∧ y < f.place.y + f.place.height + 4)) ∧
+      w.machine = machine ∧ ((w.place.x ≤ x ∧ x < w.place.x + w.place.width) ∧
+        w.place.y ≤ y ∧ y < w.place.y + w.place.height) ∧
+      x = w.place.x + column ∧ y = w.place.y + line := Iff.rfl
+-- No machine draws in the bar, a frame or a window in front of its own.
+example {windows : List Window} {x y machine column line : Nat}
+    (h : owner windows x y = .picture machine column line) :
+    24 ≤ y ∧ ∃ front w behind, windows = front ++ w :: behind ∧
+      (∀ f ∈ front, ¬ f.place.Covers x y) ∧ w.machine = machine ∧ w.place.Shows x y ∧
+      column < w.place.width ∧ line < w.place.height := frame_is_ours h
+-- A window that is opened, moved or raised is wholly on the screen, and the one in front is
+-- seen whole.
+example {d : Desk} (h : d.Kept) (machine x y width height : Nat) :
+    (d.open machine x y width height).Kept ∧ (d.move machine x y width height).Kept ∧
+      (d.raise machine).Kept ∧ (d.close machine).Kept :=
+  ⟨h.open .., h.move .., h.raise _, h.close _⟩
+example {s : Screen} {w : Window} (rest : List Window) (hf : w.place.Fits s) {x y : Nat}
+    (h : w.place.Covers x y) : x < s.width ∧ y < s.height ∧ owner (w :: rest) x y =
+      if w.place.Shows x y then .picture w.machine (x - w.place.x) (y - w.place.y)
+      else .frame w.machine := front_is_whole rest hf h
+-- The linked loop names the owner, and is right up to the column it gives.
+example {width x y : UInt64} (hw : width.toNat ≤ 4096) (hx : x.toNat < width.toNat)
+    (hy : y.toNat < 4096) {windows : List Window} {places : List UInt64}
+    (hp : places.map UInt64.toNat = windows.map (Refinement.Windows.number ·.place))
+    (hs : ∀ w ∈ windows, Refinement.Windows.Small w.place) :
+    let found := Refinement.Windows.ask width x y places
+    let last := found.1.toNat % 2 ^ 16
+    Refinement.Windows.named windows found = owner windows x.toNat y.toNat ∧ x.toNat < last ∧
+      last ≤ width.toNat ∧ (last = width.toNat ∨ last ∈ Refinement.Windows.ends windows) ∧
+      ∀ n, x.toNat + n < last → owner windows (x.toNat + n) y.toNat =
+        (owner windows x.toNat y.toNat).right n := Refinement.Windows.ask_correct hw hx hy hp hs
+
+end Windows

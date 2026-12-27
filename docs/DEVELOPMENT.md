@@ -136,6 +136,8 @@ boot bundle.
 `examples/two_guests.toml` shows the source form.  The tool finds mistakes in the
 source, and `odo_core_manifest::Manifest::new` decides whether the system is a
 well-formed one.  Programs that call each other must be in one domain.
+A region with `pictures = "red"` is where the window of machine `red` keeps its
+pictures; the tool gives the screen's program its share of it.
 
 ## 5. Bumping seLe4n
 

@@ -30,23 +30,25 @@ namespace Odo.Core.Manifest
 /-- The words of a row of each table. -/
 @[inline] def width (table : UInt64) : UInt64 :=
   if table == 0 then 2 else if table == 1 then 5 else if table == 2 then 6
-  else if table == 3 then 3 else if table == 4 then 5 else if table == 5 then 5 else 3
+  else if table == 3 then 3 else if table == 4 then 5 else if table == 5 then 5
+  else if table == 9 then 2 else if table == 10 then 9 else 3
 
 /-- The most rows of each table. -/
 @[inline] def limit (table : UInt64) : UInt64 :=
   if table == 0 then 32 else if table == 1 then 64 else if table == 2 then 64
-  else if table == 3 then 32 else if table == 4 then 128 else 256
+  else if table == 3 then 32 else if table == 4 then 128
+  else if table == 9 then 1 else if table == 10 then 32 else 256
 
 /-- The word the first table starts at. -/
 @[export odo_core_manifest_begin] def begin (magic length : UInt64) : UInt64 :=
-  need (magic == 0x3154464e4d4f444f && decide (10 ≤ length)) 1 10
+  need (magic == 0x3254464e4d4f444f && decide (12 ≤ length)) 1 12
 
 /-- The word after table `table`, which has `count` rows and starts at word
 `start` of `length`.  The last table must end the manifest. -/
 @[export odo_core_manifest_table] def table (table start count length : UInt64) : UInt64 :=
-  need (decide (table < 9) && decide (count ≤ limit table) && decide (length < 0x100000000) &&
+  need (decide (table < 11) && decide (count ≤ limit table) && decide (length < 0x100000000) &&
       decide (start ≤ length) && decide (width table * count ≤ length - start) &&
-      (table != 8 || width table * count == length - start)) 1
+      (table != 10 || width table * count == length - start)) 1
     (start + width table * count)
 
 /-- Whether information may flow from one label to another. -/
@@ -132,5 +134,52 @@ that owns the region, if one does. -/
   need (decide (lowest ≤ key)) 19 <|
   need (if signal == 1 then flowsTo sourceLabel targetLabel else sourceLabel == targetLabel) 25
     (key + 1)
+
+/-- The desktop. -/
+@[export odo_core_manifest_desktop] def desktop (programs screen input : UInt64) : UInt64 :=
+  need (decide (screen < programs) && decide (input < programs)) 8 <|
+  need (screen != input) 26 0
+
+/-- A letter, a digit or a hyphen. -/
+@[inline] def readable (c : UInt64) : Bool :=
+  (decide (48 ≤ c) && decide (c ≤ 57)) || (decide (65 ≤ c) && decide (c ≤ 90)) ||
+    (decide (97 ≤ c) && decide (c ≤ 122)) || c == 45
+
+/-- The character at bit `shift` of half a name is readable, or the name has ended:
+this half is zero from there on, and so is the half `after` it. -/
+@[inline] def character (half after shift : UInt64) : Bool :=
+  readable ((half >>> shift) &&& 0xff) || (half >>> shift == 0 && after == 0)
+
+/-- Every character of half a name. -/
+@[inline] def characters (half after : UInt64) : Bool :=
+  character half after 0 && character half after 8 && character half after 16 &&
+    character half after 24 && character half after 32 && character half after 40 &&
+    character half after 48 && character half after 56
+
+/-- One window, of a machine with this label. -/
+@[export odo_core_manifest_window] def window
+    (lowest machines desktops machine name0 name1 color hears label screenLabel
+      inputLabel : UInt64) : UInt64 :=
+  need (decide (machine < machines)) 9 <| need (decide (lowest ≤ machine)) 19 <|
+  need (desktops != 0) 27 <|
+  need (name0 != 0 && characters name0 name1 && characters name1 0) 28 <|
+  need (decide (color < 0x1000000) && decide (hears < 2)) 15 <|
+  need (flowsTo label screenLabel && (hears != 1 || flowsTo inputLabel label)) 29 (machine + 1)
+
+/-- The pictures of one window, in a region with this use, owner and length.
+`domain` is the domain of the region's owner, and `home` the machine's. -/
+@[export odo_core_manifest_pictures] def pictures
+    (regions region width height slots use guest length domain home : UInt64) : UInt64 :=
+  need (decide (region < regions)) 10 <|
+  need (use == 1 && guest == 0 && domain == home) 30 <|
+  need (decide (0 < width) && decide (width ≤ 4096) && decide (0 < height) &&
+    decide (height ≤ 4096) && decide (0 < slots) && decide (slots ≤ 16)) 31 <|
+  need (decide (((width * height * 4 + 0xfff) >>> 12 <<< 12) * slots ≤ length)) 32 0
+
+/-- One window against another. -/
+@[export odo_core_manifest_alike] def alike
+    (name0 name1 color region otherName0 otherName1 otherColor otherRegion : UInt64) : UInt64 :=
+  need (!((name0 == otherName0 && name1 == otherName1 && color == otherColor) ||
+    region == otherRegion)) 33 0
 
 end Odo.Core.Manifest

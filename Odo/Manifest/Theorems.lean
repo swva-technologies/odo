@@ -100,6 +100,19 @@ theorem sum_other {α : Type} {core : α → UInt64} (cost : α → Nat) {xs : L
   · intro x hx e
     exact hc (beq_iff_eq.mp e ▸ h x hx)
 
+/-- What holds of every row and every later one. -/
+theorem forall_laterPairs {α : Type} {P : α × α → Prop} (xs : List α) :
+    (∀ x ∈ laterPairs xs, P x) ↔ xs.Pairwise fun a b => P (a, b) := by
+  induction xs with
+  | nil => simp [laterPairs]
+  | cons x xs ih =>
+    simp only [laterPairs, List.mem_append, List.mem_map, List.pairwise_cons, ← ih]
+    constructor
+    · exact fun h => ⟨fun y hy => h _ (.inl ⟨y, hy, rfl⟩), fun y hy => h y (.inr hy)⟩
+    · rintro ⟨h1, h2⟩ y (⟨z, hz, rfl⟩ | hy)
+      · exact h1 z hz
+      · exact h2 y hy
+
 /-- What `owned` accepts. -/
 theorem owned_eq_ok {m : Manifest} {g o : UInt64} {rest : Except Refusal Nat} {n : Nat} :
     m.owned g o rest = .ok n ↔ m.Owned g o ∧ rest = .ok n := by
@@ -170,11 +183,40 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     (first := Channel.key) (last := fun c => c.key + 1)
     (by intro c x n; simp only [Manifest.channel, need_eq_ok, Except.ok.injEq]; grind)
     (by intros; exact Nat.le_succ _) m.channels 0
-  simp only [Nat.zero_le, and_true, Nat.succ_le_iff] at h3 h5 h7 h8 h9 h10
+  have h11 := pass_each (step := m.desktop)
+    (P := fun d => d.screen.toNat < m.programs.length ∧ d.input.toNat < m.programs.length ∧
+      d.screen ≠ d.input)
+    (by intro c x n; simp only [Manifest.desktop, need_eq_ok, Except.ok.injEq]; grind)
+    m.desktops 0
+  have h12 := pass_ordered (step := m.window)
+    (P := fun w => w.machine.toNat < m.machines.length ∧ m.desktops ≠ [] ∧ w.Named ∧
+      w.color.toNat < 2 ^ 24 ∧ w.hears.toNat < 2 ∧
+      w.Permitted (m.labelOf (m.keeper 1 w.machine)) (m.labelOf m.desk.screen.toNat)
+        (m.labelOf m.desk.input.toNat))
+    (first := fun w => w.machine.toNat) (last := fun w => w.machine.toNat + 1)
+    (by intro c x n; simp only [Manifest.window, need_eq_ok, Except.ok.injEq]; grind)
+    (by intros; exact Nat.le_succ _) m.windows 0
+  have h13 := pass_each (step := m.pictures)
+    (P := fun w => ∃ r, m.regions[w.pictures.toNat]? = some r ∧ m.Pictures w r ∧ w.Sized ∧
+      w.slotLength * w.slots.toNat ≤ r.length.toNat)
+    (by
+      intro c x n
+      cases h : m.regions[x.pictures.toNat]? with
+      | none => simp [Manifest.pictures, h]
+      | some r =>
+        simp only [Manifest.pictures, need_eq_ok, h, Except.ok.injEq, Option.some.injEq,
+          exists_eq_left']
+        grind) m.windows 0
+  have h14 := pass_each (step := alike) (P := fun x => ¬ Alike x.1 x.2)
+    (by intro c x n; simp only [alike, need_eq_ok, Except.ok.injEq]; grind)
+    (laterPairs m.windows) 0
+  rw [forall_laterPairs] at h14
+  simp only [Nat.zero_le, and_true, Nat.succ_le_iff] at h3 h5 h7 h8 h9 h10 h12
   unfold Manifest.check
   simp only [bind_eq_ok]
   constructor
-  · rintro ⟨n, _, c1, _, c2, _, c3, u, c4, _, c5, v, c6, _, c7, _, c8, _, c9, _, c10, _⟩
+  · rintro ⟨n, _, c1, _, c2, _, c3, u, c4, _, c5, v, c6, _, c7, _, c8, _, c9, _, c10, _, c11, _, c12, _,
+      c13, _, c14, _⟩
     obtain ⟨p1, p2, p3⟩ := h4.1 u c4
     obtain ⟨q1, q2, q3⟩ := (h6 u p2).1 v c6
     have fits : ∀ core : UInt64,
@@ -196,7 +238,9 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     obtain ⟨t1, t2⟩ := h9.mp ⟨_, c9⟩
     obtain ⟨e1, e2⟩ := h10.mp ⟨_, c10⟩
     exact ⟨h1.mp ⟨_, c1⟩, h2.mp ⟨_, c2⟩, i1, i2, p1, k1, k2, q1, fits,
-      fun r hr => (r1 r hr).1, fun r hr => (r1 r hr).2, r2, s1, s2, t1, t2, e1, e2⟩
+      fun r hr => (r1 r hr).1, fun r hr => (r1 r hr).2, r2, s1, s2, t1, t2, e1, e2,
+      h11.mp ⟨_, c11⟩, (h12.mp ⟨_, c12⟩).1, (h12.mp ⟨_, c12⟩).2, h13.mp ⟨_, c13⟩,
+      h14.mp ⟨_, c14⟩⟩
   · intro w
     obtain ⟨_, c1⟩ := h1.mpr w.labels
     obtain ⟨_, c2⟩ := h2.mpr w.flows
@@ -212,7 +256,12 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     obtain ⟨_, c8⟩ := h8.mpr ⟨w.shares, w.sharesOnce⟩
     obtain ⟨_, c9⟩ := h9.mpr ⟨w.interrupts, w.interruptsOnce⟩
     obtain ⟨_, c10⟩ := h10.mpr ⟨w.channels, w.channelsOnce⟩
-    exact ⟨_, _, c1, _, c2, _, c3, _, c4, _, c5, _, c6, _, c7, _, c8, _, c9, _, c10, rfl⟩
+    obtain ⟨_, c11⟩ := h11.mpr w.desktops
+    obtain ⟨_, c12⟩ := h12.mpr ⟨w.windows, w.windowsOnce⟩
+    obtain ⟨_, c13⟩ := h13.mpr w.pictures
+    obtain ⟨_, c14⟩ := h14.mpr w.windowsApart
+    exact ⟨_, _, c1, _, c2, _, c3, _, c4, _, c5, _, c6, _, c7, _, c8, _, c9, _, c10,
+      _, c11, _, c12, _, c13, _, c14, rfl⟩
 
 noncomputable instance (m : Manifest) : Decidable m.WellFormed :=
   match h : m.check with
@@ -285,6 +334,79 @@ theorem Manifest.WellFormed.monitor_unique {m : Manifest} (w : m.WellFormed) {i 
     (h : a.monitor = b.monitor) : i = j := by
   refine Decidable.byContradiction fun hne => ?_
   rcases pairwise_ne w.monitorsOnce ha hb hne with h' | h' <;> simp [h] at h'
+
+/-- A machine has at most one window. -/
+theorem Manifest.WellFormed.window_unique {m : Manifest} (w : m.WellFormed) {i j : Nat}
+    {a b : Window} (ha : m.windows[i]? = some a) (hb : m.windows[j]? = some b)
+    (h : a.machine = b.machine) : i = j := by
+  refine Decidable.byContradiction fun hne => ?_
+  rcases pairwise_ne w.windowsOnce ha hb hne with h' | h' <;> simp [h] at h'
+
+/-- Two numbers that show the same characters are the same, if each is zero from its
+first unreadable place on. -/
+theorem shown_inj (n x y : Nat) (hx : x < 256 ^ n) (hy : y < 256 ^ n)
+    (gx : ∀ k < n, Readable (x / 256 ^ k % 256) ∨ x / 256 ^ k = 0)
+    (gy : ∀ k < n, Readable (y / 256 ^ k % 256) ∨ y / 256 ^ k = 0)
+    (h : (bytesOf n x).takeWhile (· ≠ 0) = (bytesOf n y).takeWhile (· ≠ 0)) : x = y := by
+  induction n generalizing x y with
+  | zero => simp at hx hy; omega
+  | succ n ih =>
+    have start : ∀ z, (∀ k < n + 1, Readable (z / 256 ^ k % 256) ∨ z / 256 ^ k = 0) →
+        z % 256 = 0 → z = 0 := by
+      intro z hz h0
+      rcases hz 0 (by omega) with h1 | h1
+      · simp [h0, Readable] at h1
+      · simpa using h1
+    have tail : ∀ z, (∀ k < n + 1, Readable (z / 256 ^ k % 256) ∨ z / 256 ^ k = 0) →
+        ∀ k < n, Readable (z / 256 / 256 ^ k % 256) ∨ z / 256 / 256 ^ k = 0 := by
+      intro z hz k hk
+      rw [Nat.div_div_eq_div_mul, ← Nat.pow_succ']
+      exact hz (k + 1) (by omega)
+    rw [Nat.pow_succ] at hx hy
+    simp only [bytesOf, List.takeWhile_cons, ne_eq, decide_not, Bool.not_eq_true',
+      decide_eq_false_iff_not] at h
+    by_cases h0 : x % 256 = 0 <;> by_cases h1 : y % 256 = 0 <;> simp [h0, h1] at h
+    · rw [start x gx h0, start y gy h1]
+    · have := ih (x / 256) (y / 256) (by omega) (by omega) (tail x gx) (tail y gy)
+        (by simpa using h.2)
+      omega
+
+/-- **What is seen tells the windows apart**: two windows whose frames show the same
+characters in the same color are one. -/
+theorem Manifest.WellFormed.look_unique {m : Manifest} (w : m.WellFormed) {i j : Nat}
+    {a b : Window} (ha : m.windows[i]? = some a) (hb : m.windows[j]? = some b)
+    (hn : a.name = b.name) (hc : a.color = b.color) : i = j := by
+  have bound : ∀ v : Window, v.nameNumber < 256 ^ 16 := fun v => by
+    have h0 := v.name0.toNat_lt
+    have h1 := v.name1.toNat_lt
+    unfold Window.nameNumber
+    simp only [Nat.reducePow] at *; omega
+  have e := shown_inj 16 _ _ (bound a) (bound b)
+    (w.windows a (List.mem_of_getElem? ha)).2.2.1.2
+    (w.windows b (List.mem_of_getElem? hb)).2.2.1.2 hn
+  have e0 := a.name0.toNat_lt
+  have e1 := b.name0.toNat_lt
+  unfold Window.nameNumber at e
+  have same : a.name0 = b.name0 ∧ a.name1 = b.name1 := by
+    rw [← UInt64.toNat_inj, ← UInt64.toNat_inj]; omega
+  refine Decidable.byContradiction fun hne => ?_
+  rcases pairwise_ne w.windowsApart ha hb hne with h | h <;>
+    exact h (.inl (by simp [same, hc]))
+
+/-- **A window's pictures are its own**: they are in one region of whole slots, which a
+program of the machine's domain holds and no other window has. -/
+theorem Manifest.WellFormed.pictures_own {m : Manifest} (w : m.WellFormed) {i : Nat}
+    {a : Window} (ha : m.windows[i]? = some a) :
+    (∃ r, m.regions[a.pictures.toNat]? = some r ∧
+      m.domainOf (m.keeper r.guest r.owner) = m.domainOf (m.keeper 1 a.machine) ∧
+      a.slotLength * a.slots.toNat ≤ r.length.toNat) ∧
+    ∀ (j : Nat) (b : Window), m.windows[j]? = some b → a.pictures = b.pictures → i = j := by
+  refine ⟨?_, fun j b hb h => Decidable.byContradiction fun hne => ?_⟩
+  · obtain ⟨r, h1, ⟨_, h2, h3⟩, _, h4⟩ := w.pictures a (List.mem_of_getElem? ha)
+    exact ⟨r, h1, by simpa [Manifest.keeper, h2] using h3, h4⟩
+  · rcases pairwise_ne w.windowsApart ha hb hne with h' | h'
+    · exact h' (.inr h)
+    · exact h' (.inr h.symm)
 
 /-- How a program comes to hold a region: it keeps it, or it has a share. -/
 theorem region_mem_policyOf {m : Manifest} {p i : Nat} {write : Bool}

@@ -3,7 +3,8 @@
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
 //! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
-//! `WholeTimerVectors`, `WholeVirtioTransportVectors` and `WholeVirtqueueVectors`).
+//! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors` and
+//! `WholeWindowsVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -20,8 +21,9 @@ use odo_core_system_register::TimerRegister;
 use odo_core_timer::Timer;
 use odo_core_virtio_transport::{Device, Effect, Transport};
 use odo_core_virtqueue::{Chain, Rings, Virtqueue};
+use odo_core_windows::{Desk, Owner, Place};
 use odo_kernel_loader::{load, Beside, Work};
-use odo_types::{Ipa, Untrusted, VcpuId};
+use odo_types::{Ipa, Untrusted, VcpuId, VmId};
 
 use crate::replay::Failure;
 
@@ -35,7 +37,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 10] = [
+pub(crate) const FACES: [Face; 11] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -76,6 +78,10 @@ pub(crate) const FACES: [Face; 10] = [
         name: "whole virtqueue runs",
         replay: queues,
     },
+    Face {
+        name: "whole desks",
+        replay: desks,
+    },
 ];
 
 /// The numbers of a line.
@@ -109,6 +115,22 @@ impl Numbers<'_> {
     /// The next one, as a processor.
     fn processor(&mut self) -> Option<VcpuId> {
         u32::try_from(self.next()?).ok().map(VcpuId::new)
+    }
+
+    /// The next one, as a machine.
+    fn machine(&mut self) -> Option<VmId> {
+        u32::try_from(self.next()?).ok().map(VmId::new)
+    }
+
+    /// The next four, as where a picture is.
+    fn place(&mut self) -> Option<Place> {
+        let [x, y, width, height] = self.take()?;
+        Some(Place {
+            x,
+            y,
+            width,
+            height,
+        })
     }
 
     /// The next one, as the width of an access in bytes.
@@ -847,4 +869,96 @@ const fn refused(refusal: odo_core_virtqueue::Refusal) -> u64 {
         Refusal::TooLong => 5,
         Refusal::Overrun => 6,
     }
+}
+
+/// A part of a line of the screen that one draws.
+struct Part {
+    first: u64,
+    owner: Owner,
+}
+
+impl Part {
+    /// The next one of a line, if there is one.
+    fn next(line: &mut Numbers<'_>) -> Option<Self> {
+        let first = line.next()?;
+        let kind = line.next()?;
+        let machine = line.machine()?;
+        let [column, line] = line.take()?;
+        let owner = match kind {
+            0 => Owner::Ground,
+            1 => Owner::Frame(machine),
+            2 => Owner::Picture {
+                machine,
+                column,
+                line,
+            },
+            _ => Owner::Bar,
+        };
+        Some(Self { first, owner })
+    }
+
+    /// Who draws column `x` of it.
+    fn at(&self, x: u64) -> Owner {
+        match self.owner {
+            Owner::Picture {
+                machine,
+                column,
+                line,
+            } => Owner::Picture {
+                machine,
+                column: column.saturating_add(x.saturating_sub(self.first)),
+                line,
+            },
+            other => other,
+        }
+    }
+}
+
+/// Follows the windows of each screen, and draws lines of it.
+fn desks() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholewindows.vectors"));
+    let mut desk: Option<Desk<4>> = None;
+    let mut screen = 0;
+    each(VECTORS, 1606, |line| {
+        let step = line.next()?;
+        if step == 0 {
+            let [width, height, usable] = line.take()?;
+            desk = Desk::new(width, height);
+            screen = width;
+            return Some(desk.is_some() == (usable == 1));
+        }
+        let desk = desk.as_mut()?;
+        match step {
+            1 => desk.open(line.machine()?, line.place()?).ok()?,
+            2 => desk.close(line.machine()?),
+            3 => desk.move_to(line.machine()?, line.place()?),
+            4 => desk.raise(line.machine()?),
+            5 => {
+                let place = desk.place(line.machine()?);
+                let expected = line.place()?;
+                return Some(place == (expected.width != 0).then_some(expected));
+            }
+            6 => {
+                let y = line.next()?;
+                let mut part = Part::next(line)?;
+                let mut after = Part::next(line);
+                let mut x = 0;
+                // Each answer has the owner that is due, and ends before the next.
+                while let Some(stretch) = desk.at(x, y) {
+                    while let Some(next) = after.take_if(|next| next.first <= x) {
+                        part = next;
+                        after = Part::next(line);
+                    }
+                    let end = after.as_ref().map_or(screen, |next| next.first);
+                    if stretch.owner != part.at(x) || stretch.end <= x || stretch.end > end {
+                        return Some(false);
+                    }
+                    x = stretch.end;
+                }
+                return Some(x == screen && after.is_none());
+            }
+            _ => return None,
+        }
+        Some(true)
+    })
 }

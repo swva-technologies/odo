@@ -204,3 +204,29 @@ example : VirtioDevice.parseBlock [1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 
 example : (VirtioDevice.readConfiguration (VirtioDevice.blockConfiguration ⟨2048, 0, 0, 512⟩) 20
     .word) = 512 := by decide
 example : (VirtioDevice.networkConfiguration [2, 0, 0, 0, 0, 1] true 1500).length = 12 := by decide
+
+-- `RESOURCE_CREATE_2D` as Linux writes it: picture 1, 1024 by 768, blue first and no fourth byte.
+example : VirtioGpu.parse .control [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0] matches
+    .ok (.create 1 .opaque 1024 768) := by decide
+-- `GET_DISPLAY_INFO` is no command for the pointer's queue, nor is `CTX_CREATE` for any.
+example : VirtioGpu.parse .control (VirtioGpu.bytesOf [0x100, 0, 0, 0, 0, 0]) matches
+    .ok .screenSize := by decide
+example : VirtioGpu.parse .cursor (VirtioGpu.bytesOf [0x100, 0, 0, 0, 0, 0]) matches
+    .error .unknown := by decide
+example : VirtioGpu.parse .control (VirtioGpu.bytesOf [0x200, 0, 0, 0, 0, 0]) matches
+    .error .unknown := by decide
+-- An answer with the fence 7: `RESP_OK_NODATA`, the flag, the number.
+example : (VirtioGpu.Answer.done.bytes (some 7)) =
+    [0, 0x11, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] := by decide
+
+-- `KEY_A` goes down; the wheel turns one step towards the user; the two `EV_REL` codes.
+example : (VirtioInput.Event.key 30 true).bytes = [1, 0, 30, 0, 1, 0, 0, 0] := by decide
+example : (VirtioInput.Event.wheel false (-1)).bytes = [2, 0, 8, 0, 0xff, 0xff, 0xff, 0xff] := by
+  decide
+example : VirtioInput.Kind.pointer.answer 0x11 2 = [0x40, 1] := by decide
+-- A keyboard has no buttons, and a pointer no keys.
+example : VirtioInput.parse .keyboard [1, 0, 0x10, 1, 1, 0, 0, 0] matches .error .notItsOwn := by
+  decide
+example : VirtioInput.parse .pointer [1, 0, 30, 0, 1, 0, 0, 0] matches .error .notItsOwn := by
+  decide
