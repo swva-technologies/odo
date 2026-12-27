@@ -163,8 +163,9 @@ Each fact is stated once here and cited by its letter.
   runtime (`rust/sele4n-hal/src/lean_runtime/`). That path is D2's fallback.
 - **F9. rpi5_machine models what the kernel phases need.** `raspi5b` enters
   at EL2, has the GIC-400's virtual interface and maintenance PPI, and passes
-  a bare-metal suite at EL2. Its RP1 model (its milestone M5) is not done,
-  which bounds what VM16 and VM17 can test under emulation (§7, X4).
+  a bare-metal suite at EL2. Its RP1 model (its milestone M5) was not done at the baseline
+  and is since `0da91e0` (§7, X4). At `1d0ec36` it also models the later D0 silicon,
+  saves and restores a running machine, and replays a recorded run on one core.
 
 ## 4. Owner decisions
 
@@ -647,7 +648,7 @@ The milestones:
 | X1 | A slot in seLe4n's queue for the kernel phases, and their registration in seLe4n's `docs/REGISTERED_DEBT.md` and `WORKSTREAM_CONTEXT.md` under these row IDs | VM5 | not registered; seLe4n's queue after WS-SX is WS-KI, WS-PK, WS-CK, WS-CV's closure, WS-CB, WS-FZ, with WS-SM and WS-BP in flight |
 | X2 | A seLe4n root task that starts separately built user programs | VM10.4, VM10.8, VM10.9 | absent (F6); owned by seLe4n's SM10 |
 | X3 | seLe4n's SMP closure, for guests on more than one core | VM14 | in flight (WS-SM) |
-| X4 | rpi5_machine's RP1 model (its M5), USB included | VM17.5–VM17.11 under emulation | not done (F9) |
+| X4 | rpi5_machine's RP1 model (its M5), USB included | VM17.5–VM17.11 under emulation | met at `0da91e0`, with Ethernet and both USB controllers. M5 is done at `1d0ec36`, with RP1's own DMA controller deferred, which no row needs; some details are assumptions until they are compared with a real board |
 | X5 | A Raspberry Pi 5 with a serial console, for the rows marked *track H* | VM4.7, VM4.9, VM21 | owner's |
 | X6 | seLe4n's Rust Lean runtime as a crate a user program can link | VM2.3 | met by `sele4n-lean-runtime` (its v0.37.195), which is GPL-3.0-or-later |
 | X7 | Cada's proved block tree, slot pool and region heap (D19) | MM1.3, then VM10, VM11, VM15 | delivered; the memory plan's §6 lists each part |
@@ -661,8 +662,8 @@ The milestones:
 | X16 | A way for a program to clean its own pages to the point of coherency: `DC CVAC` allowed in user programs (`SCTLR_EL1.UCI`), or seL4's `ARMPageClean_Data`. A guest starts with its MMU off and reads past the cache, so without it a guest may run bytes other than those that were loaded and hashed. And a frame the kernel cleared stays cleaned to memory before a guest gets it, when clearing moves out of the carve (seLe4n's VZ3.20) | VM12.8's shell, VM12.12, VM18.4 | absent; the calls are planned in seLe4n as SX77.1, and a carve cleans what it clears today |
 | X17 | A call by which the holder of an untyped learns where its memory starts, how large it is and whether anything was carved from it, and which tells an empty slot from a full one. It changes nothing and tells the holder only of what it holds. seL4 says the first two only once, in its boot information | MM6.5 | absent; seLe4n plans `GetAddress` for pages alone (SX77.1) |
 | X18 | A way for a native driver to share RAM with a device that does not snoop the caches: uncached RAM under a right of its own, or X16's cleaning with an invalidate beside it. No device tree file for the Raspberry Pi 5, in Linux or in Raspberry Pi's kernel, says `dma-coherent` | VM16.5, VM17.4, VM17.7, VM17.8 | seLe4n registers uncached RAM as a workstream of its own, after WS-CB and after its v1.0.0. Cleaning with an invalidate would unblock the SD card and USB. Ethernet needs uncached RAM, because several descriptors of the GEM's rings share a cache line of 64 bytes and both sides write them; this follows from the descriptor layout and was not seen on a board |
-| X19 | rpi5_machine's model of the framebuffer that the firmware allocates (its WS8.1) | VM16.22, VM16.25 | planned there as a stretch row |
-| X20 | odo-drive's proved USB, Ethernet and SD card drivers (D30) | VM16.5, VM17.4, VM17.7, VM17.8, VM17.9 | the SD card driver is done at `204b285` (v0.1.2), run on two emulated machines and not on a real board; USB is being built; Ethernet has not started |
+| X19 | rpi5_machine's model of the framebuffer that the firmware allocates (its WS8.1) | VM16.22, VM16.25 | met at `1d0ec36`, and before it at `0da91e0`: a frame of up to 3 MiB, all of 1024 by 768 at 32 bits. Open of WS8.1 is only Linux's `simplefb`, which no row needs |
+| X20 | odo-drive's proved USB, Ethernet and SD card drivers (D30) | VM16.5, VM17.4, VM17.7, VM17.8, VM17.9 | at `cf50e0c` (v0.1.7) the SD card and Ethernet drivers are done, run on emulated machines and not on a real board; USB is merged, but not usable on a DWC3 until a fix, for which VM17.8 and VM17.9 wait |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -742,7 +743,7 @@ is a bare-metal test in rpi5_machine's suite, run at EL2 on one to four cores.
 | VM4.5 | Timers under a guest: the virtual timer with a counter offset; trapping of the physical timer and counter | VM4.2 | the payload observes the offset; a trapped access reaches EL2 with the right syndrome | S |
 | VM4.6 | Trap controls: each `HCR_EL2`, `MDCR_EL2` and `CPTR_EL2` bit the kernel will fix for guests, listed in this row, traps what the manual says and nothing the kernel relies on running free: `HCR_EL2` `VM`, `IMO`, `FMO`, `AMO`, `TSC`, `TWI`, `TIDCP`, `TID3`, `TACR`, `TSW`, `TLOR`; `MDCR_EL2` `TDE`, `TDA`, `TDOSA`, `TDRA`, `TPM`, `TPMCR`, `HPMN`; `CPTR_EL2` FP; `CNTHCTL_EL2`'s two (VM4.5). `SWIO`, `BSU`, `TTA` and `TAM` have no effect the Cortex-A76 shows, and `FB` needs a guest on two cores (VM14); a guest's `BRK` reaches its own EL1 with `MDCR_EL2.TDE` clear and `TDA` set (D22) | VM4.2 | one test per bit | M |
 | VM4.7 | Identification registers a guest will be shown, compared with a probe of a real board (*track H*, X5) | — | differences are fixed in the model or recorded as provisional values in rpi5_machine's plan | S |
-| VM4.8 | Fix whatever VM4.1–VM4.7 find; move seLe4n's pinned rpi5_machine commit | VM4.1–VM4.7 | seLe4n's QEMU lanes pass on the new pin | M |
+| VM4.8 | Fix whatever VM4.1–VM4.7 find; move seLe4n's pinned rpi5_machine commit, to `1d0ec36` or later, which corrects QEMU's GIC-400 virtual interface registers | VM4.1–VM4.7 | seLe4n's QEMU lanes pass on the new pin | M |
 | VM4.9 | **Decide F5** (*track H*, X5): on a real board, narrow a root complex's inbound window and attempt transfers from each RP1 master to addresses outside it; make the model behave as the board does | — | the result is recorded in the claim index and D12 takes one branch | M |
 
 ### VM5 — The kernel resident at EL2 (`seLe4n`)
@@ -1035,7 +1036,6 @@ the measurement that justifies it.
 | A guest step is hard to state in a model of deterministic transitions | T2 slips | VM8.7 states it as an adapter step under a named contract, the form seLe4n already uses for the platform boundary |
 | No SMMU (F5) | passthrough of mastering devices is unsafe or impossible | decided early by VM4.9; both branches of D12 are planned; nothing before VM17 depends on the answer |
 | The emulator differs from the board | gates pass and the board fails | VM4 tests the emulator against the architecture first; VM21 runs every gate on the board |
-| RP1 emulation arrives late (X4) | no emulated uplink or RP1 passthrough | **M4** does not need it; the rows that do are marked and may be registered as debt |
 | Composing T6 over shared backends proves harder than its parts | **M5** slips | T5 and T6's native form are closed early (VM11), backends are specified from VM15, and VM20.1 collects the assumptions before the composition starts |
 | The desktop makes the first release later | everything that waits for the release waits longer | the rows from VM16.17 are a group beside the others, and **M4** and **M5**'s earlier rows do not need it; the cores of VM16.17 to VM16.21 need no kernel and may be written early (§6) |
 | The display or USB needs memory that does not snoop the caches (X18) | the drivers cannot be written on seLe4n as it is | asked of seLe4n now; the scripted input of VM16.24 keeps the desktop's own rows moving |
