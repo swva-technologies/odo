@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Delivery
-import Odo.Spec.Distributor
+import Odo.Delivery.Spec
+import Odo.Distributor.Spec
 import tests.WordVectors
 
 /-!
@@ -20,7 +20,7 @@ Prints inputs of the core's twelve functions and the specification's answers, fo
 `put`, 6 is `risen`, 7 is `type`, 8 is `forwarded`, 9 is `urgent`, 10 is `sender` and
 11 is `stale`, each with its words in the core's order.
 
-A bank is described in `Odo/Core/Distributor.lean`.  Here `holding` makes the
+A bank is described in `Odo/Distributor/Impl.lean`.  Here `holding` makes the
 specification's distributor from one, and `wordOf` reads a word of one back.
 -/
 

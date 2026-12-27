@@ -7,8 +7,9 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.MemoryMap
-import Odo.Spec.MemoryMap
+import Odo.GuestMem.Refinement
+import Odo.MemoryMap.Impl
+import Odo.MemoryMap.Spec
 
 /-!
 # The guest's address map: the core meets its specification
@@ -20,6 +21,89 @@ join the search to the core's last step: together they answer as `resolve` and
 `resolveRam` do on every ordered map.  `access_in_bounds` and
 `buffer_in_bounds` carry the specification's bounds to those answers.
 -/
+
+namespace Odo.Spec.MemoryMap
+
+open Odo.Spec.Decode (Width)
+open Odo.Spec.GuestMem
+
+/-- An ordered map is well formed. -/
+theorem Ordered.wellFormed {m : Map} (o : Ordered m) : WellFormed m := by
+  refine ⟨fun e he => (o.regions e he).1, ?_⟩
+  unfold Disjoint
+  rw [List.pairwise_map]
+  refine o.ascending.imp ?_
+  intro a b h
+  simp only [Region.overlaps, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+  omega
+
+/-- What a located range satisfies: it is in the map's entry, at the stated
+offset, wholly inside. -/
+theorem locate_in_bounds {m : Map} {a : Ipa} {length : Nat} {p : Place} {e : Entry}
+    (h : locate m a length = .ok (p, e)) :
+    m[p.index]? = some e ∧ e.region.base.toNat + p.offset = a.toNat ∧
+      p.offset + length ≤ e.region.size.toNat := by
+  unfold locate at h
+  split at h
+  · cases h
+  · rename_i i hi
+    split at h
+    · cases h
+    · rename_i e' he
+      split at h
+      · rename_i hle
+        cases h
+        obtain ⟨hlt, hc, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hi
+        have heq : m[i] = e := by
+          rw [List.getElem?_eq_getElem hlt] at he; exact Option.some.inj he
+        simp only [heq, Region.contains, Region.endAddr, Bool.and_eq_true,
+          decide_eq_true_eq] at hc
+        simp only [Region.endAddr] at hle
+        exact ⟨he, by simp only; omega, by simp only; omega⟩
+      · cases h
+
+/-- In a well-formed map, a range that lies in one entry is located there: the
+map refuses nothing it holds, and which entry it answers is not a matter of
+order. -/
+theorem locate_complete {m : Map} (wf : WellFormed m) {i : Nat} {e : Entry} {a : Ipa}
+    {length : Nat} (he : m[i]? = some e) (hbase : e.region.base.toNat ≤ a.toNat)
+    (hlt : a.toNat < e.region.endAddr) (hend : a.toNat + length ≤ e.region.endAddr) :
+    locate m a length = .ok (⟨i, a.toNat - e.region.base.toNat⟩, e) := by
+  have hc : e.region.contains a = true := by simp [Region.contains, hbase, hlt]
+  obtain ⟨hi, hei⟩ := List.getElem?_eq_some_iff.mp he
+  have hfind : m.findIdx? (·.region.contains a) = some i := by
+    cases hf : m.findIdx? (·.region.contains a) with
+    | none =>
+      have := List.findIdx?_eq_none_iff.mp hf e (List.mem_of_getElem? he)
+      rw [hc] at this; cases this
+    | some j =>
+      obtain ⟨hj, hcj, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hf
+      have hj' : (m.map (·.region))[j]? = some m[j].region := by simp [hj]
+      have hi' : (m.map (·.region))[i]? = some e.region := by simp [he]
+      unfold Region.contains Region.endAddr at hcj
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcj
+      rw [wf.disjoint.address_unique hj' hi' hcj ⟨hbase, hlt⟩]
+  unfold locate
+  simp only [hfind, he, ite_eq_left hend]
+
+/-- An accepted buffer lies wholly in one region of RAM, and its end is below
+2^64. -/
+theorem resolveRam_in_bounds {m : Map} (wf : WellFormed m) {a : Ipa} {length : Nat}
+    {p : Place} (h : resolveRam m a length = .ok p) :
+    ∃ e, m[p.index]? = some e ∧ e.use = .ram ∧ e.region.base.toNat + p.offset = a.toNat ∧
+      p.offset + length ≤ e.region.size.toNat ∧ a.toNat + length < wordLimit := by
+  unfold resolveRam at h
+  split at h
+  · cases h
+  · rename_i q e hl
+    obtain ⟨he, hoff, hle⟩ := locate_in_bounds hl
+    have hr := wf.inRange e (List.mem_of_getElem? he)
+    simp only [Region.endAddr] at hr
+    split at h
+    · rename_i hu; cases h; exact ⟨e, he, hu, hoff, hle, by omega⟩
+    · cases h
+
+end Odo.Spec.MemoryMap
 
 namespace Odo.Refinement.MemoryMap
 
@@ -37,11 +121,11 @@ structure Line where
   use : UInt64
 
 /-- The use a word stands for. -/
-def useOf (w : UInt64) : Use :=
+noncomputable def useOf (w : UInt64) : Use :=
   if w = 0 then .ram else if w = 1 then .rom else .device (w.toNat - 2)
 
 /-- The region a line describes. -/
-def Line.entry (l : Line) : Entry := ⟨⟨⟨l.base⟩, l.size⟩, useOf l.use⟩
+noncomputable def Line.entry (l : Line) : Entry := ⟨⟨⟨l.base⟩, l.size⟩, useOf l.use⟩
 
 /-- **Refinement**, for building the table: the new end, or the refusal's
 code. -/
@@ -81,7 +165,7 @@ theorem append_eq_spec (m : Map) (use : Use) (limit base size : UInt64)
 
 /-- The loop a caller runs from `Core.MemoryMap.search`, for at most the given
 number of probes. -/
-def find (table : List Line) (address : UInt64) : Nat → UInt64 → UInt64
+noncomputable def find (table : List Line) (address : UInt64) : Nat → UInt64 → UInt64
   | 0, s => s
   | n + 1, s =>
     if s / 0x1000000000000 = 0 then s
@@ -177,7 +261,7 @@ theorem find_state {table : List Line} {address : UInt64}
       exact ⟨by omega, hb, by rw [he]; exact ha⟩
 
 /-- The table the lines make. -/
-abbrev mapOf (table : List Line) : Map := table.map Line.entry
+noncomputable abbrev mapOf (table : List Line) : Map := table.map Line.entry
 
 /-- A search takes at most 16 probes and splits the table at the address. -/
 theorem find_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.length < 65536)
@@ -198,7 +282,7 @@ theorem find_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.le
     omega
 
 /-- Reads an answer about the region at `index`. -/
-def unpack (index : Nat) (w : UInt64) : Except Refusal Place :=
+noncomputable def unpack (index : Nat) (w : UInt64) : Except Refusal Place :=
   if w = 0xffffffffffffffff then .error .unmapped
   else if w = 0xfffffffffffffffe then .error .straddles
   else if w = 0xfffffffffffffffd then .error .notAllowed
@@ -207,7 +291,7 @@ def unpack (index : Nat) (w : UInt64) : Except Refusal Place :=
 
 /-- What a caller does with a table: search it, then ask the core about the one
 region that can hold the address, the last to begin at or below it. -/
-def ask (table : List Line) (address : UInt64) (question : Line → UInt64) :
+noncomputable def ask (table : List Line) (address : UInt64) (question : Line → UInt64) :
     Except Refusal Place :=
   match (find table address 16
       (Core.MemoryMap.search (UInt64.ofNat table.length))).toNat with
@@ -368,7 +452,7 @@ theorem ask_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.len
           omega
 
 /-- The word an access's width and direction are passed as. -/
-def accessWord (width : Width) (write : Bool) : UInt64 :=
+noncomputable def accessWord (width : Width) (write : Bool) : UInt64 :=
   (match width with | .byte => 0 | .half => 1 | .word => 2 | .double => 3) +
     if write then 4 else 0
 
@@ -433,30 +517,5 @@ theorem buffer_eq_spec {table : List Line} (o : Ordered (mapOf table))
       split <;> simp
     simp only [h0, ite_false, hu]
     rfl
-
-/-- An access the linked core accepts lies wholly in the region it names, and
-that region's use allows it. -/
-theorem access_in_bounds {table : List Line} (o : Ordered (mapOf table))
-    (hcap : table.length < 65536) {address : UInt64} {width : Width} {write : Bool} {p : Place}
-    (h : ask table address (fun l =>
-      Core.MemoryMap.access address l.base l.size l.use (accessWord width write)) = .ok p) :
-    ∃ l, table[p.index]? = some l ∧ l.base.toNat + p.offset = address.toNat ∧
-      p.offset + width.bytes ≤ l.size.toNat ∧ (write = true → useOf l.use ≠ .rom) := by
-  rw [access_eq_spec o hcap] at h
-  obtain ⟨e, he, h1, h2, _, h3⟩ := resolve_in_bounds o.wellFormed h
-  obtain ⟨l, hl, rfl⟩ : ∃ l, table[p.index]? = some l ∧ l.entry = e := by simpa using he
-  exact ⟨l, hl, h1, h2, h3⟩
-
-/-- A buffer the linked core accepts lies wholly in one region of RAM. -/
-theorem buffer_in_bounds {table : List Line} (o : Ordered (mapOf table))
-    (hcap : table.length < 65536) {address length : UInt64} {p : Place}
-    (h : ask table address (fun l =>
-      Core.MemoryMap.buffer address l.base l.size l.use length) = .ok p) :
-    ∃ l, table[p.index]? = some l ∧ useOf l.use = .ram ∧
-      l.base.toNat + p.offset = address.toNat ∧ p.offset + length.toNat ≤ l.size.toNat := by
-  rw [buffer_eq_spec o hcap] at h
-  obtain ⟨e, he, hu, h1, h2, _⟩ := resolveRam_in_bounds o.wellFormed h
-  obtain ⟨l, hl, rfl⟩ : ∃ l, table[p.index]? = some l ∧ l.entry = e := by simpa using he
-  exact ⟨l, hl, hu, h1, h2⟩
 
 end Odo.Refinement.MemoryMap

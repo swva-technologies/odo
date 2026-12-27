@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Virtqueue
+import Odo.Virtqueue.Spec
 
 /-!
 # Whole virtqueue vectors

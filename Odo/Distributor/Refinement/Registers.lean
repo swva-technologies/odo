@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Refinement.DistributorBanks
+import Odo.Distributor.Refinement.Banks
 
 /-!
 # The interrupt distributor's registers: the core meets its specification
@@ -16,6 +16,30 @@ import Odo.Refinement.DistributorBanks
 is the specification's access to the distributor it stands for, for every offset
 and every value.
 -/
+
+namespace Odo.Spec.Distributor
+
+open Odo.Spec.Decode (Width)
+open Odo.Spec.Lanes
+
+/-! ## What holds -/
+
+/-- A processor receives an SGI exactly when the write named it: afterwards the
+sender is among its sources. -/
+theorem send_received (s : Distributor) {cpu n targets c : Nat} (hn : n < 16)
+    (ht : targets.testBit c = true) (hs : cpu < s.processors) :
+    ((s.send cpu n targets).get c n).pending n = true := by
+  have hb : bank c n = c := by simp only [bank]; rw [ite_eq_left (by omega)]
+  have he : 2 ^ cpu &&& s.everyone = 2 ^ cpu := by
+    rw [Distributor.everyone, Nat.and_two_pow_sub_one_eq_mod]
+    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hs)
+  simp only [Irq.pending, isSgi, hn, decide_true, ite_true, Distributor.send, Distributor.get, hb,
+    ht, and_self, he, bne_iff_ne, ne_eq]
+  intro h
+  have := congrArg (Nat.testBit · cpu) h
+  simp at this
+
+end Odo.Spec.Distributor
 
 namespace Odo.Refinement.Distributor
 
@@ -657,7 +681,7 @@ private theorem recipients_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < 
 
 /-- The memory after interrupt `n` is sent to those of the first `j` processors
 that `targets` names. -/
-private def sent (m : Banks) (cpu n : Nat) (targets : UInt64) (j : Nat) : Banks where
+private noncomputable def sent (m : Banks) (cpu n : Nat) (targets : UInt64) (j : Nat) : Banks where
   word b w :=
     if b < j ∧ w = 9 + n / 8 ∧ targets.toNat.testBit b = true then
       Core.Distributor.put (m.word b w) (.ofNat (8 * (n % 8) + cpu)) 1

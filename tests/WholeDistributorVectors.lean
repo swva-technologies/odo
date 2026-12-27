@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Delivery
-import Odo.Spec.Distributor
+import Odo.Delivery.Spec
+import Odo.Distributor.Spec
 
 /-!
 # Whole interrupt distributor vectors

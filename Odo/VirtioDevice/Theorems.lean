@@ -1,0 +1,89 @@
+-- SPDX-License-Identifier: MIT
+/-
+  Odo - a verified virtual machine monitor for the seLe4n microkernel.
+  Copyright (C) 2026  Adam Hall
+  This program comes with ABSOLUTELY NO WARRANTY.
+  This is free software, and you are welcome to redistribute it
+  under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
+-/
+
+import Odo.VirtioDevice.Spec
+
+/-!
+# Virtio device formats: theorems
+-/
+
+namespace Odo.Spec.VirtioDevice
+
+open Odo.Spec.Decode (Width)
+
+/-! ## What holds -/
+
+/-- A number of `count` bytes is below 256^count. -/
+theorem number_lt (bytes : List UInt8) : ∀ (count start : Nat),
+    number bytes start count < 256 ^ count
+  | 0, _ => Nat.one_pos
+  | count + 1, start => by
+    have ih := number_lt bytes count (start + 1)
+    have hb := (bytes[start]?.getD 0).toNat_lt
+    simp only [number, Nat.pow_succ]
+    omega
+
+/-- An encoded number has as many bytes as asked for. -/
+theorem encode_length : ∀ (count v : Nat), (encode count v).length = count
+  | 0, _ => rfl
+  | count + 1, v => by simp only [encode, List.length_cons, encode_length count]
+
+/-- A number put in a configuration space reads back, at whatever offset it was
+put and whatever surrounds it. -/
+theorem number_encode : ∀ (count v : Nat) (before after : List UInt8), v < 256 ^ count →
+    number (before ++ encode count v ++ after) before.length count = v
+  | 0, v, _, _, h => (Nat.lt_one_iff.mp h).symm
+  | count + 1, v, before, after, h => by
+    have ih := number_encode count (v / 256) (before ++ [UInt8.ofNat v]) after
+      (Nat.div_lt_of_lt_mul (by rw [Nat.pow_succ, Nat.mul_comm] at h; exact h))
+    simp only [List.length_append, List.length_cons, List.length_nil, Nat.zero_add,
+      List.append_assoc, List.cons_append, List.nil_append] at ih
+    simp only [number, encode, List.append_assoc, List.cons_append, ih]
+    rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    simp only [List.getElem?_cons_zero, Option.getD_some, UInt8.toNat_ofNat']
+    omega
+
+/-- A block header parses exactly when it is long enough: no request type is
+left without an answer. -/
+theorem parseBlock_total (bytes : List UInt8) :
+    (∃ r, parseBlock bytes = .ok r) ↔ blockHeader ≤ bytes.length := by
+  unfold parseBlock
+  split
+  · rename_i h
+    exact ⟨fun ⟨_, hr⟩ => (nomatch hr), fun hl => absurd h (Nat.not_lt.mpr hl)⟩
+  · rename_i h
+    refine ⟨fun _ => Nat.le_of_not_lt h, fun _ => ?_⟩
+    simp only
+    split <;> exact ⟨_, rfl⟩
+
+/-- An allowed transfer stays inside the device. -/
+theorem transfer_in_capacity {capacity sector length : Nat}
+    (h : transferOk capacity sector length = true) :
+    512 * sector + length ≤ 512 * capacity := by
+  simp only [transferOk, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  omega
+
+/-- An accepted packet comes from the guest that sent it, and its length is a
+32-bit number. -/
+theorem parseSocket_sound {guest : Nat} {bytes : List UInt8} {p : SocketHeader}
+    (h : parseSocket guest bytes = .ok p) : p.source = guest ∧ p.length < 2 ^ 32 := by
+  unfold parseSocket at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  rename_i hg
+  split at h
+  · cases h
+  · cases h
+    exact ⟨Decidable.not_not.mp hg, number_lt bytes 4 24⟩
+
+end Odo.Spec.VirtioDevice
