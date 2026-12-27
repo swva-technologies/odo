@@ -104,6 +104,8 @@ import Odo.VirtioDevice.Spec
 import Odo.VirtioDevice.Theorems
 import Odo.VirtioGpu.Spec
 import Odo.VirtioGpu.Theorems
+import Odo.VirtioInput.Impl
+import Odo.VirtioInput.Refinement
 import Odo.VirtioInput.Spec
 import Odo.VirtioInput.Theorems
 import Odo.VirtioTransport.Impl

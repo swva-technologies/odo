@@ -14,11 +14,17 @@
 #[cfg(target_os = "none")]
 mod bare_metal;
 #[cfg(target_os = "none")]
+mod desktop;
+#[cfg(target_os = "none")]
 mod disk;
 #[cfg(target_os = "none")]
 mod hardware;
 #[cfg(target_os = "none")]
 mod interrupts;
+#[cfg(target_os = "none")]
+mod queue;
+#[cfg(target_os = "none")]
+mod shown;
 
 #[cfg(not(target_os = "none"))]
 fn main() {

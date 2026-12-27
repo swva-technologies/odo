@@ -1,5 +1,18 @@
 {
-  "package": "https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/l/linux-signed/linux-image-6.8.0-151-generic_6.8.0-151.151_arm64.deb",
-  "sha256": "5a61cf403a471cde9ce39ea75f9ef919dd7fc069160c0cecb668620ed6aad712",
-  "kernel": "./boot/vmlinuz-6.8.0-151-generic"
+  "kernel": {
+    "package": "https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/l/linux-signed/linux-image-6.8.0-151-generic_6.8.0-151.151_arm64.deb",
+    "sha256": "5a61cf403a471cde9ce39ea75f9ef919dd7fc069160c0cecb668620ed6aad712",
+    "files": [
+      "./boot/vmlinuz-6.8.0-151-generic"
+    ]
+  },
+  "modules": {
+    "package": "https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/l/linux/linux-modules-6.8.0-151-generic_6.8.0-151.151_arm64.deb",
+    "sha256": "2db61f222c9b00c13fb32740e872cd59739e720cb82672628db63d4f3e5707a3",
+    "files": [
+      "./lib/modules/6.8.0-151-generic/kernel/drivers/virtio/virtio_dma_buf.ko.zst",
+      "./lib/modules/6.8.0-151-generic/kernel/drivers/gpu/drm/virtio/virtio-gpu.ko.zst",
+      "./lib/modules/6.8.0-151-generic/kernel/drivers/virtio/virtio_input.ko.zst"
+    ]
+  }
 }

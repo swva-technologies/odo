@@ -124,7 +124,7 @@ impl<const BANKS: usize> Distributor<BANKS> {
     /// [`OdoError::InvalidRange`] if there is no such processor.
     pub fn read(&self, cpu: VcpuId, offset: Untrusted<u64>, width: Width) -> Result<u64, OdoError> {
         let cpu = self.processor(cpu)?;
-        let code = linked::odo_core_distributor_register(open(offset), bytes(width));
+        let code = linked::odo_core_distributor_register(open(offset), width.bytes());
         let [kind, _, block, word, ..] = code.to_le_bytes();
         Ok(match kind {
             1 => self.enabled.into(),
@@ -164,7 +164,7 @@ impl<const BANKS: usize> Distributor<BANKS> {
     ) -> Result<(), OdoError> {
         let cpu = self.processor(cpu)?;
         let value = open(value);
-        let code = linked::odo_core_distributor_register(open(offset), bytes(width));
+        let code = linked::odo_core_distributor_register(open(offset), width.bytes());
         let [kind, _, block, word, ..] = code.to_le_bytes();
         match kind {
             0 => {}
@@ -437,17 +437,6 @@ impl<const BANKS: usize> Distributor<BANKS> {
             .bank_mut(cpu, u64::from(interrupt / TO_A_BANK))
             .ok_or(OdoError::InvalidRange)?;
         Ok((cpu, bank, u64::from(interrupt % TO_A_BANK)))
-    }
-}
-
-/// How many bytes an access moves.
-#[inline]
-fn bytes(width: Width) -> u64 {
-    match width {
-        Width::Byte => 1,
-        Width::Half => 2,
-        Width::Word => 4,
-        Width::Double => 8,
     }
 }
 

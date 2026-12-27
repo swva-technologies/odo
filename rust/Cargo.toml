@@ -22,6 +22,7 @@
 resolver = "2"
 members = [
     "odo-bench",
+    "odo-buffers",
     "odo-core-bundle",
     "odo-core-console",
     "odo-core-decode",
@@ -41,14 +42,17 @@ members = [
     "odo-core-system-register",
     "odo-core-timer",
     "odo-core-virtio-device",
+    "odo-core-virtio-input",
     "odo-core-virtio-transport",
     "odo-core-virtqueue",
     "odo-core-windows",
     "odo-disk",
+    "odo-input",
     "odo-kernel-loader",
     "odo-monitor",
     "odo-pool",
     "odo-rt",
+    "odo-screen",
     "odo-types",
     "odo-untrusted",
 ]
@@ -56,7 +60,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.2.18"
+version = "0.2.19"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/swva-technologies/odo"
@@ -65,6 +69,7 @@ repository = "https://github.com/swva-technologies/odo"
 rust-version = "1.94"
 
 [workspace.dependencies]
+odo-buffers = { path = "odo-buffers" }
 odo-core-bundle = { path = "odo-core-bundle" }
 odo-core-console = { path = "odo-core-console" }
 odo-core-decode = { path = "odo-core-decode" }
@@ -83,14 +88,17 @@ odo-core-sha256 = { path = "odo-core-sha256" }
 odo-core-system-register = { path = "odo-core-system-register" }
 odo-core-timer = { path = "odo-core-timer" }
 odo-core-virtio-device = { path = "odo-core-virtio-device" }
+odo-core-virtio-input = { path = "odo-core-virtio-input" }
 odo-core-virtio-transport = { path = "odo-core-virtio-transport" }
 odo-core-virtqueue = { path = "odo-core-virtqueue" }
 odo-core-windows = { path = "odo-core-windows" }
 odo-disk = { path = "odo-disk" }
+odo-input = { path = "odo-input" }
 odo-kernel-loader = { path = "odo-kernel-loader" }
 odo-monitor = { path = "odo-monitor" }
 odo-pool = { path = "odo-pool" }
 odo-rt = { path = "odo-rt" }
+odo-screen = { path = "odo-screen" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }
 # The commits `lakefile.toml` pins; the dependency gate fails if they differ.

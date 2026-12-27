@@ -32,6 +32,7 @@ mod linked {
     include!(env!("ODO_CORE_SHA256_EXTERN"));
     include!(env!("ODO_CORE_SYSTEM_REGISTER_EXTERN"));
     include!(env!("ODO_CORE_TIMER_EXTERN"));
+    include!(env!("ODO_CORE_VIRTIO_INPUT_EXTERN"));
     include!(env!("ODO_CORE_VIRTIO_TRANSPORT_EXTERN"));
     include!(env!("ODO_CORE_VIRTQUEUE_EXTERN"));
     include!(env!("ODO_CORE_WINDOWS_EXTERN"));
@@ -79,7 +80,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 21] = [
+pub(crate) const CORES: [Core; 22] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -287,16 +288,18 @@ pub(crate) const CORES: [Core; 21] = [
     Core {
         name: "device tree",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
-        fewest: 22568,
-        call: |function, [a, b, c, d, e, f, g, h, ..]| match function {
-            0 => Some(linked::odo_core_device_tree_length(a, b, c, d)),
-            1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f, g, h)),
-            2 => Some(linked::odo_core_device_tree_fits(a, b, c, d)),
+        fewest: 57866,
+        call: |function, [a, b, c, d, e, f, g, h, i, j, ..]| match function {
+            0 => Some(linked::odo_core_device_tree_length(a, b, c, d, e, f)),
+            1 => Some(linked::odo_core_device_tree_word(
+                a, b, c, d, e, f, g, h, i, j,
+            )),
+            2 => Some(linked::odo_core_device_tree_fits(a, b, c, d, e, f)),
             _ => None,
         },
         // A word of the strings, which the most comparisons come before.
         accepted: [
-            551,
+            689,
             8,
             61,
             0x1000_0000,
@@ -481,6 +484,19 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // Tells the listener that a key went down.
         accepted: [30, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "input devices",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/virtioinput.vectors")),
+        fewest: 7928,
+        call: |function, [a, b, c, d, ..]| match function {
+            0 => Some(linked::odo_core_input_configuration(a, b, c)),
+            1 => Some(linked::odo_core_input_event(a, b, c, d)),
+            2 => Some(linked::odo_core_input_question(a, b, c, d)),
+            _ => None,
+        },
+        // Writes that a key went down.
+        accepted: [0, 1, 30, 1, 0, 0, 0, 0, 0, 0, 0],
     },
 ];
 

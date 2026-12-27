@@ -2,8 +2,9 @@
 //! The first and only program of the Linux that the bench runs as a guest.
 //!
 //! It checks that Linux has what it needs of the machine: memory, a clock, four processors
-//! that go off and on and interrupt each other, a timer for each, and a disk that holds what
-//! was written before the machine restarted.  Each check writes a line in the kernel's log,
+//! that go off and on and interrupt each other, a timer for each, a disk that holds what
+//! was written before the machine restarted, a screen, and a keyboard and a pointer that say what
+//! the guest is to hear.  Each check writes a line in the kernel's log,
 //! which the development console shows.  Then it ends the machine as the command line asks.
 //! A failed check ends this program instead, and Linux panics when its first program ends.
 
@@ -15,6 +16,10 @@ fn main() {
 }
 
 #[cfg(target_os = "none")]
+#[path = "../shown.rs"]
+mod shown;
+
+#[cfg(target_os = "none")]
 mod init {
     #![allow(unsafe_code)]
 
@@ -23,6 +28,8 @@ mod init {
     use core::fmt::{self, Write};
     use core::panic::PanicInfo;
     use core::ptr::{with_exposed_provenance, with_exposed_provenance_mut};
+
+    use crate::shown::{pixel, CHANGED, HEIGHT, PICTURE, WIDTH};
 
     // Linux starts a program with its arguments on the stack.
     global_asm!(
@@ -56,6 +63,7 @@ mod init {
     const CLONE: usize = 220;
     const MMAP: usize = 222;
     const WAIT: usize = 260;
+    const LOAD: usize = 273;
 
     /// Relative to the working directory, which an absolute path ignores.
     const HERE: usize = (-100_isize).cast_unsigned();
@@ -487,6 +495,276 @@ mod init {
         call(CLOSE, [disk.file, 0, 0, 0, 0, 0]);
     }
 
+    /// Loads one of the distribution's drivers, which Linux unpacks by itself.
+    fn load(path: &CStr) -> bool {
+        const UNPACK: usize = 4;
+        let file = open(path, READ_ONLY);
+        let parameters = c"".as_ptr().expose_provenance();
+        let done = call(LOAD, [file, parameters, UNPACK, 0, 0, 0]);
+        call(CLOSE, [file, 0, 0, 0, 0, 0]);
+        done == 0
+    }
+
+    /// Asks a device for something, with a table that both read and write.
+    fn control<T>(file: usize, request: usize, table: &mut T) -> bool {
+        let at = (&raw mut *table).expose_provenance();
+        call(CONTROL, [file, request, at, 0, 0, 0]) == 0
+    }
+
+    /// The low half of an address or a size, and the high one, as Linux's tables have them.
+    fn halves(word: usize) -> [u32; 2] {
+        let [a, b, c, d, e, f, g, h] = word.to_le_bytes();
+        [[a, b, c, d], [e, f, g, h]].map(u32::from_le_bytes)
+    }
+
+    /// The two halves as one number.
+    fn whole(halves: [u32; 2]) -> usize {
+        let [low, high] = halves.map(|half| usize::try_from(half).unwrap_or(0));
+        low | high << 32
+    }
+
+    /// The bytes of one way to drive a screen, in Linux's table of them: 17 words.
+    const MODE: usize = 17;
+
+    /// The screen, and the picture that this program has Linux show there.
+    struct Picture {
+        file: usize,
+        /// Linux's number for the picture.
+        number: u32,
+        pixels: &'static mut [u32],
+    }
+
+    impl Picture {
+        /// Has Linux make a picture that fills the screen, and draws the first one in it.
+        fn new() -> Option<Self> {
+            const MAKE: usize = 0xc020_64b2;
+            const PLACE: usize = 0xc010_64b3;
+            const NAME: usize = 0xc01c_64ae;
+            const SHARED: usize = 1;
+            const READ_WRITE: usize = 3;
+            let file = open(c"/dev/dri/card0", READ_AND_WRITE);
+            let [width, height] = [WIDTH, HEIGHT].map(|size| u32::try_from(size).unwrap_or(0));
+            // Its height, its width, the bits of a pixel, no flags; then what Linux says: its
+            // handle, the bytes of a line, and its size.
+            let mut made = [height, width, 32, 0, 0, 0, 0, 0];
+            if !control(file, MAKE, &mut made) {
+                return None;
+            }
+            let [_, _, _, _, handle, line, size @ ..] = made;
+            let mut place = [handle, 0, 0, 0];
+            // Its number, the size, the bytes of a line, the bits and the colored bits of a
+            // pixel, and the handle.
+            let mut named = [0, width, height, line, 32, 24, handle];
+            if usize::try_from(line) != Ok(4 * WIDTH)
+                || whole(size) < PICTURE
+                || !control(file, PLACE, &mut place)
+                || !control(file, NAME, &mut named)
+            {
+                return None;
+            }
+            let [_, _, place @ ..] = place;
+            let at = call(MMAP, [0, PICTURE, READ_WRITE, SHARED, file, whole(place)]);
+            let at = usize::try_from(at).ok().filter(|at| *at != 0)?;
+            // SAFETY: Linux gave this program this memory, which holds a picture of that size.
+            // Nothing else in this program uses it.
+            let pixels = unsafe {
+                core::slice::from_raw_parts_mut(
+                    with_exposed_provenance_mut::<u32>(at),
+                    WIDTH * HEIGHT,
+                )
+            };
+            for (n, place) in pixels.iter_mut().enumerate() {
+                *place = pixel(n, false);
+            }
+            let [number, ..] = named;
+            Some(Self {
+                file,
+                number,
+                pixels,
+            })
+        }
+
+        /// Puts the picture on the screen, which must have its size.
+        fn show(&self) -> bool {
+            const PARTS: usize = 0xc040_64a0;
+            const CONNECTOR: usize = 0xc050_64a7;
+            const SHOW: usize = 0xc068_64a2;
+            let (mut screen, mut connector) = (0_u32, 0_u32);
+            let [screen_at, connector_at] =
+                [&raw mut screen, &raw mut connector].map(|at| halves(at.expose_provenance()));
+            // Where to put the numbers of the pictures, the screens, the connectors and the
+            // encoders; how many there is room for; and the sizes of a picture.
+            let mut parts = [[0; 2]; 8];
+            parts[1] = screen_at;
+            parts[2] = connector_at;
+            parts[4] = [0, 1];
+            parts[5] = [1, 0];
+            if !control(self.file, PARTS, &mut parts) {
+                return false;
+            }
+            let mut modes = [[0_u32; MODE]; 64];
+            // Asked with room for no mode, Linux looks what the screen can do.
+            for room in [0, 64] {
+                let mut about = [0_u32; 20];
+                [about[2], about[3]] = halves(modes.as_mut_ptr().expose_provenance());
+                about[8] = room;
+                about[12] = connector;
+                if !control(self.file, CONNECTOR, &mut about) {
+                    return false;
+                }
+            }
+            // The second word of a mode begins with its width, and the fourth, in its upper
+            // half, with its height.
+            let [width, height] = [WIDTH, HEIGHT].map(|size| u32::try_from(size).unwrap_or(0));
+            let Some(mode) = modes
+                .iter()
+                .find(|[_, across, _, down, ..]| across & 0xffff == width && down >> 16 == height)
+            else {
+                return false;
+            };
+            // One connector, the screen, the picture, from its corner on; then the mode.
+            let mut shown = [0_u32; 26];
+            let [low, high] = halves((&raw mut connector).expose_provenance());
+            let (start, rest) = shown.split_at_mut(9);
+            start.copy_from_slice(&[low, high, 1, screen, self.number, 0, 0, 0, 1]);
+            rest.copy_from_slice(mode);
+            control(self.file, SHOW, &mut shown)
+        }
+
+        /// Draws what the second picture changes, and tells Linux where that is.
+        fn change(&mut self) -> bool {
+            const CHANGE: usize = 0xc018_64b1;
+            let [left, top, right, bottom] = CHANGED;
+            for down in top..bottom {
+                for n in down * WIDTH + left..down * WIDTH + right {
+                    if let Some(place) = self.pixels.get_mut(n) {
+                        *place = pixel(n, true);
+                    }
+                }
+            }
+            let part = CHANGED.map(|edge| u16::try_from(edge).unwrap_or(0));
+            let [low, high] = halves(part.as_ptr().expose_provenance());
+            // The picture, no flags, no color, and one part.
+            control(self.file, CHANGE, &mut [self.number, 0, 0, 1, low, high])
+        }
+    }
+
+    /// Something that a keyboard or a pointer said: its type, its code and its value.
+    type Said = (u16, u16, i32);
+
+    const END: Said = (0, 0, 0);
+
+    /// What the guest is to hear of what the bench does with its keyboard: a key goes down and
+    /// up, then Control and Alt go down, and up because the guest loses the focus, and another
+    /// key when it has the focus again.
+    const TYPED: [Said; 15] = [
+        (1, 30, 1),
+        END,
+        (1, 30, 0),
+        END,
+        (1, 29, 1),
+        END,
+        (1, 56, 1),
+        END,
+        (1, 29, 0),
+        (1, 56, 0),
+        END,
+        (1, 32, 1),
+        END,
+        (1, 32, 0),
+        END,
+    ];
+
+    /// And of its pointer: a place, the left button, both wheels, and another place.
+    const POINTED: [Said; 13] = [
+        (3, 0, 1000),
+        (3, 1, 2000),
+        END,
+        (1, 0x110, 1),
+        END,
+        (1, 0x110, 0),
+        END,
+        (2, 8, -1),
+        END,
+        (2, 6, 2),
+        END,
+        (3, 0, 4000),
+        END,
+    ];
+
+    /// The device of this name among the first two, open to be read without waiting.
+    fn input_device(name: &[u8]) -> Option<usize> {
+        const NAME: usize = 0x8020_4506;
+        [c"/dev/input/event0", c"/dev/input/event1"]
+            .into_iter()
+            .map(|path| open(path, READ_WITHOUT_WAITING))
+            .find(|file| {
+                let mut room = [0_u8; 32];
+                let at = room.as_mut_ptr().expose_provenance();
+                call(CONTROL, [*file, NAME, at, 0, 0, 0]) > 0 && room.starts_with(name)
+            })
+    }
+
+    /// Whether a device says exactly this, in at most a few seconds.
+    fn hears(file: usize, expected: &[Said]) -> bool {
+        let mut expected = expected.iter();
+        let mut next = expected.next();
+        let begin = now();
+        while now() - begin < 5000 * MILLISECOND {
+            // The time in two words, and then what was said.
+            let mut event = [0_u64; 3];
+            let at = event.as_mut_ptr().expose_provenance();
+            if call(READ, [file, at, 24, 0, 0, 0]) != 24 {
+                if next.is_none() {
+                    return true;
+                }
+                sleep(MILLISECOND);
+                continue;
+            }
+            let [_, _, said] = event;
+            let [a, b, c, d, value @ ..] = said.to_le_bytes();
+            let said = (
+                u16::from_le_bytes([a, b]),
+                u16::from_le_bytes([c, d]),
+                i32::from_le_bytes(value),
+            );
+            if next != Some(&said) {
+                say(format_args!("init: heard {said:?} and not {next:?}"));
+                return false;
+            }
+            next = expected.next();
+        }
+        false
+    }
+
+    /// Checks the screen, the keyboard and the pointer.  The bench looks at the pictures, and it
+    /// uses the keyboard and the pointer when it saw the first.
+    fn check_desktop() {
+        let loaded = [
+            c"/virtio_dma_buf.ko.zst",
+            c"/virtio-gpu.ko.zst",
+            c"/virtio_input.ko.zst",
+        ]
+        .into_iter()
+        .all(load);
+        check("Linux loads its own drivers", loaded);
+        let keyboard = input_device(b"Odo keyboard\0");
+        let pointer = input_device(b"Odo pointer\0");
+        let (Some(keyboard), Some(pointer)) = (keyboard, pointer) else {
+            fail(format_args!("no keyboard or no pointer"));
+        };
+        let Some(mut picture) = Picture::new() else {
+            fail(format_args!("no picture"));
+        };
+        check("a picture is on the screen", picture.show());
+        check(
+            "the keyboard says what it is to say",
+            hears(keyboard, &TYPED),
+        );
+        check("so does the pointer", hears(pointer, &POINTED));
+        check("a part of the picture changes", picture.change());
+    }
+
     /// Whether this program gets the processor back from one that never gives it up.
     fn preempts() -> bool {
         let Some(child) = start(|| loop {
@@ -574,6 +852,7 @@ mod init {
 
         let first_run = told(stack, c"run=first");
         check_disk(first_run);
+        check_desktop();
         let end = if first_run {
             RESTART
         } else {

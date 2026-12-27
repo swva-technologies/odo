@@ -7,7 +7,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use odo_core_device_tree::{write, Guest, LONGEST};
+use odo_core_device_tree::{write, Devices, Guest, LONGEST, RAM_BASE};
 use odo_types::Ipa;
 
 #[test]
@@ -15,48 +15,54 @@ use odo_types::Ipa;
 fn trees_are_written() {
     let directory = PathBuf::from(env::var_os("ODO_DEVICE_TREES").unwrap());
     let longest = "a".repeat(2047);
-    for (name, processors, ram_size, start, end, command_line, console, disk) in [
-        (
-            "least",
-            1,
-            0x1000,
-            0x4000_0000,
-            0x4000_0000,
-            "",
-            false,
-            false,
-        ),
-        (
-            "most",
-            8,
-            0x7f_c000_0000,
-            0x4080_0000,
-            0x80_0000_0000,
-            longest.as_str(),
-            true,
-            true,
-        ),
-        (
-            "usual",
-            4,
-            0x1000_0000,
-            0x4200_0000,
-            0x4212_3456,
-            "console=hvc0 root=/dev/vda",
-            true,
-            true,
-        ),
-    ] {
-        let guest = Guest {
-            processors,
-            ram_size,
-            initramfs: Ipa::new(start)..Ipa::new(end),
-            command_line: command_line.as_bytes(),
-            console,
+    let usual = Guest {
+        processors: 4,
+        ram_size: 0x1000_0000,
+        initramfs: Ipa::new(0x4200_0000)..Ipa::new(0x4212_3456),
+        command_line: b"console=hvc0 root=/dev/vda",
+        console: true,
+        devices: Devices {
+            disk: true,
+            window: 0x100_0000,
+            hears: true,
+        },
+    };
+    let least = Guest {
+        processors: 1,
+        ram_size: 0x1000,
+        initramfs: RAM_BASE..RAM_BASE,
+        command_line: b"",
+        console: false,
+        devices: Devices::default(),
+    };
+    let most = Guest {
+        processors: 8,
+        ram_size: 0x7f_c000_0000,
+        initramfs: Ipa::new(0x8080_0000)..Ipa::new(0x80_0000_0000),
+        command_line: longest.as_bytes(),
+        devices: Devices {
+            window: 0x4000_0000,
+            ..usual.devices
+        },
+        ..usual
+    };
+    let with = |disk, window| Guest {
+        devices: Devices {
             disk,
-        };
+            window,
+            hears: false,
+        },
+        ..usual.clone()
+    };
+    for (name, guest) in [
+        ("least", &least),
+        ("most", &most),
+        ("usual", &usual),
+        ("disk", &with(true, 0)),
+        ("window", &with(false, 0x100_0000)),
+    ] {
         let mut buffer = [0; LONGEST];
-        let tree = write(&guest, &mut buffer).unwrap();
+        let tree = write(guest, &mut buffer).unwrap();
         fs::write(directory.join(name).with_extension("dtb"), tree).unwrap();
     }
 }

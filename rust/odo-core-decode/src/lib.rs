@@ -34,6 +34,20 @@ pub enum Width {
     Double,
 }
 
+impl Width {
+    /// How many bytes it is.
+    #[inline]
+    #[must_use]
+    pub const fn bytes(self) -> u64 {
+        match self {
+            Self::Byte => 1,
+            Self::Half => 2,
+            Self::Word => 4,
+            Self::Double => 8,
+        }
+    }
+}
+
 /// Why an access faulted.  A `u8` is the translation table level, 0 to 3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {

@@ -2,7 +2,7 @@
 //! One guest's machine, and the answer to each of its exits.
 
 use odo_core_decode::{exit, DataAbort, Kind};
-use odo_core_device_tree::RAM_BASE;
+use odo_core_device_tree::{Devices, RAM_BASE};
 use odo_core_exception::{deliver, Entry, Interrupted, Reason};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
@@ -10,8 +10,8 @@ use odo_core_system_register::{classify, Answer, IdRegister};
 use odo_core_timer::Timer;
 use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
 
-use crate::disk::{self, Disk};
 use crate::interrupts::{place, Interface, Interrupts};
+use crate::virtio::{self, Backends, Virtio};
 
 /// Where the distributor of the guest's interrupt controller is.
 pub const DISTRIBUTOR_BASE: Ipa = Ipa::new(0x0800_0000);
@@ -23,26 +23,21 @@ pub const INTERFACE_BASE: Ipa = Ipa::new(0x0801_0000);
 /// Where the development console is, if the guest has one.
 pub const CONSOLE_BASE: Ipa = Ipa::new(0x0900_0000);
 
-/// Where the registers of the guest's disk are, if it has one.
-pub const DISK_BASE: Ipa = Ipa::new(0x0a00_0000);
-
 /// The size of the distributor.
 const DISTRIBUTOR_SIZE: u64 = 0x1000;
 
 /// The slots of the devices on the bus.
 const CONSOLE: u32 = 0;
 const DISTRIBUTOR: u32 = 1;
-const DISK: u32 = 2;
+/// The first virtio device's.  The others follow in the order of [`Virtio::ALL`].
+const VIRTIO: u32 = 2;
 
-/// The regions a guest's address space can have: its RAM and the three devices.
-const REGIONS: usize = 4;
+/// The regions a guest's address space can have: its RAM, the two devices and those of virtio.
+const REGIONS: usize = 7;
 
 /// The interrupts of the virtual and the physical timer, which belong to the processor.
 const VIRTUAL_TIMER: u32 = 27;
 const PHYSICAL_TIMER: u32 = 30;
-
-/// The disk's interrupt, the second of those that no processor owns.
-const DISK_INTERRUPT: u32 = 33;
 
 /// The most processors a guest can have.
 pub const MOST_PROCESSORS: usize = 4;
@@ -141,28 +136,34 @@ pub struct Machine {
     start: u64,
     timers: [Timer; MOST_PROCESSORS],
     interrupts: Interrupts,
-    disk: Option<disk::Registers>,
+    virtio: [Option<virtio::Registers>; Virtio::ALL.len()],
     unclaimed: Unclaimed,
 }
 
 impl Machine {
     /// A machine with `ram` bytes of RAM and so many processors, of which the first is on,
-    /// before its first instruction.  `disk` is the size of its disk in sectors of 512 bytes, if
-    /// it has one.  `start` is the system's count, from which the guest counts.
+    /// before its first instruction.  Its disk, if it is to have one, has `sectors` sectors of 512
+    /// bytes.  `start` is the system's count, from which the guest counts.
     ///
     /// # Errors
     ///
     /// Why there is no such RAM, or [`OdoError::InvalidRange`] unless it has 1 to
-    /// [`MOST_PROCESSORS`] processors.
+    /// [`MOST_PROCESSORS`] processors, room for the devices' pools, and a window if it hears the
+    /// keyboard.
     pub fn new(
         ram: u64,
         processors: u32,
         console: bool,
-        disk: Option<u64>,
+        devices: Devices,
+        sectors: u64,
         unclaimed: Unclaimed,
         start: u64,
     ) -> Result<Self, OdoError> {
-        if usize::try_from(processors).is_ok_and(|count| count > MOST_PROCESSORS) {
+        let room = RAM_BASE.raw().saturating_add(ram);
+        if usize::try_from(processors).is_ok_and(|count| count > MOST_PROCESSORS)
+            || devices.pools_end().raw() > room
+            || (devices.hears && devices.window == 0)
+        {
             return Err(OdoError::InvalidRange);
         }
         let mut map = MemoryMap::new();
@@ -170,8 +171,12 @@ impl Machine {
         if console {
             map.add(Use::Device(CONSOLE), CONSOLE_BASE, odo_core_console::SIZE)?;
         }
-        if disk.is_some() {
-            map.add(Use::Device(DISK), DISK_BASE, disk::SIZE)?;
+        let mut virtio = [const { None }; Virtio::ALL.len()];
+        for ((slot, device), registers) in (VIRTIO..).zip(Virtio::ALL).zip(&mut virtio) {
+            if device.is_in(devices) {
+                map.add(Use::Device(slot), device.registers(), virtio::SIZE)?;
+                *registers = Some(virtio::Registers::new(device, devices, sectors)?);
+            }
         }
         map.add(Use::Ram, RAM_BASE, ram)?;
         Ok(Self {
@@ -180,7 +185,7 @@ impl Machine {
             start,
             timers: [Timer::new(start); MOST_PROCESSORS],
             interrupts: Interrupts::new(processors)?,
-            disk: disk.map(disk::Registers::new).transpose()?,
+            virtio,
             unclaimed,
         })
     }
@@ -192,7 +197,7 @@ impl Machine {
         cpu: VcpuId,
         from: &impl Exited,
         console: &mut impl Console,
-        disk: &mut impl Disk,
+        backends: &mut impl Backends,
     ) -> Reply {
         // The guest may ask what became of its interrupts, or change what is to become of them.
         if self.interrupts.observe(cpu, from).is_err() {
@@ -202,7 +207,7 @@ impl Machine {
         let exit = exit(from.syndrome(), false);
         match exit.kind {
             Kind::DataAbort(abort) => {
-                self.data_abort(cpu, abort, exit.advance, from, console, disk)
+                self.data_abort(cpu, abort, exit.advance, from, console, backends)
             }
             Kind::InstructionAbort => self.refuse(from),
             Kind::HypervisorCall => self.power_call(cpu, from.call()),
@@ -242,10 +247,12 @@ impl Machine {
                 .distributor
                 .set_line(cpu, interrupt, level)?;
         }
-        if let Some(disk) = &self.disk {
-            self.interrupts
-                .distributor
-                .set_line(cpu, DISK_INTERRUPT, disk.line())?;
+        for (device, registers) in Virtio::ALL.into_iter().zip(&self.virtio) {
+            if let Some(registers) = registers {
+                self.interrupts
+                    .distributor
+                    .set_line(cpu, device.interrupt(), registers.line())?;
+            }
         }
         self.interrupts.offer(cpu, interface)?;
         Ok(if physical { None } else { timer.delay(count) })
@@ -270,18 +277,18 @@ impl Machine {
         self.processors.woken(cpu);
     }
 
-    /// The disk gave requests back, and the guest's driver is to be told.
-    pub fn disk_answered(&mut self) {
-        if let Some(disk) = &mut self.disk {
-            disk.answered();
+    /// A device gave buffers back, and the guest's driver is to be told.
+    pub fn answered(&mut self, device: Virtio) {
+        if let Some(Some(registers)) = self.virtio.get_mut(device.place()) {
+            registers.answered();
         }
     }
 
-    /// The guest's driver broke the rules of the disk's queue.  The disk does nothing more
-    /// until the driver resets it.
-    pub fn disk_broken(&mut self) {
-        if let Some(disk) = &mut self.disk {
-            disk.broken();
+    /// The guest's driver broke the rules of one of the device's queues.  The device does
+    /// nothing more until the driver resets it.
+    pub fn broken(&mut self, device: Virtio) {
+        if let Some(Some(registers)) = self.virtio.get_mut(device.place()) {
+            registers.broken();
         }
     }
 
@@ -293,7 +300,7 @@ impl Machine {
         advance: u8,
         from: &impl Exited,
         console: &mut impl Console,
-        disk: &mut impl Disk,
+        backends: &mut impl Backends,
     ) -> Reply {
         // A walk of the guest's own tables, an instruction for the caches, or one that moves
         // more than a register: no device takes these.
@@ -331,20 +338,27 @@ impl Machine {
                     Err(_) => Reply::End(End::Unexpected),
                 }
             }
-            Ok(place) if place.used_for() == Use::Device(DISK) => {
-                let Some(registers) = &mut self.disk else {
+            Ok(place) => {
+                let Use::Device(slot) = place.used_for() else {
+                    return self.refuse(from);
+                };
+                let registers = slot
+                    .checked_sub(VIRTIO)
+                    .and_then(|slot| usize::try_from(slot).ok())
+                    .and_then(|slot| self.virtio.get_mut(slot)?.as_mut());
+                let Some(registers) = registers else {
                     return Reply::End(End::Unexpected);
                 };
                 let value = if abort.write {
                     let (offset, value) = (place.offset(), from.operand());
-                    registers.write(&self.map, offset, access.width, value, disk);
+                    registers.write(&self.map, offset, access.width, value, backends);
                     None
                 } else {
                     Some(access.loaded(registers.read(place.offset(), access.width)))
                 };
                 Reply::Resume { value, advance }
             }
-            Ok(_) | Err(_) => self.refuse(from),
+            Err(_) => self.refuse(from),
         }
     }
 

@@ -51,6 +51,13 @@ impl Configuration<3> {
             ],
         }
     }
+
+    /// The configuration of a guest's screen device: it has one screen, whose size does not
+    /// change (`Odo.Refinement.VirtioDevice.space_screenWords`).
+    #[must_use]
+    pub const fn screen() -> Self {
+        Self { words: [0, 1, 0] }
+    }
 }
 
 impl<const N: usize> Configuration<N> {
@@ -61,14 +68,15 @@ impl<const N: usize> Configuration<N> {
         let word = usize::try_from(offset / 8)
             .ok()
             .and_then(|place| self.words.get(place));
-        let size = match width {
-            Width::Byte => 1,
-            Width::Half => 2,
-            Width::Word => 4,
-            Width::Double => 8,
-        };
-        linked::odo_core_device_configuration(offset, size, word.copied().unwrap_or(0))
+        field(offset, width, word.copied().unwrap_or(0))
     }
+}
+
+/// What a guest reads at an offset, which is a multiple of the width, of a configuration
+/// space with this word there: the 8 bytes from the last multiple of 8 on.
+#[must_use]
+pub fn field(offset: u64, width: Width, word: u64) -> u64 {
+    linked::odo_core_device_configuration(offset, width.bytes(), word)
 }
 
 /// What a disk does with a request.

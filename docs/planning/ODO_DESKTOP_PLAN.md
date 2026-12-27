@@ -4,7 +4,8 @@ The design behind decisions D28 and D29.  The rows are in the
 [workstream plan](ODO_VMM_WORKSTREAM_PLAN.md): VM16.17 to VM16.25 and VM17.8 to VM17.10.
 The formats of the devices are specified (VM16.17), the manifest says who has a window (VM16.18), and
 proved cores say who draws each pixel (VM16.19), what a guest's screen device does (VM16.20) and who hears the keyboard
-(VM16.21); nothing else here is built.
+(VM16.21).  Of the services, what serves one guest's screen, keyboard and pointer is written and runs on the test bench
+(D31): `odo-screen`, `odo-input` and the monitor's registers for them.  Nothing else here is built.
 
 ## 1. What the user gets
 
@@ -36,8 +37,8 @@ have labels with no flow either way.  The screen service hears from both, so its
 lets it answer neither.  The input service tells both, so its label is below both and neither can answer it.  So
 the copy is made on the VM's side, which can answer the guest itself, and the screen service only reads.  If a guest
 draws while its picture is read, its own window may show half of each picture.  In the same way
-events that a VM does not collect in time are lost, and VM16.24 must keep a lost event from leaving a key
-held: it remembers what the VM was told, and `settle` (VM16.21) says what to tell it next.
+events that a VM does not collect in time are lost, but a lost event leaves no key held: `odo-input`
+remembers what the VM was told, and `settle` (VM16.21) says what to tell it next.
 
 **What is proved** (the cores of VM16.19 to VM16.21):
 
@@ -87,7 +88,8 @@ and each VM's domain pays for its own.
 * A window of ordinary memory (D27) uses the same bounce buffer, so the same holds for it.  That is read from the
   code, not measured.
 
-So the pool of a machine with a window needs room for as many pictures as it has slots, beside what its other devices need.  The
+So a machine with a window has a pool for it beside the disk's, with room for as many pictures as it has slots.  The board takes its
+size, and the test bench gives 16 MiB for 1024 by 768.  The
 validator does not check that; the size of the pool is not in the manifest yet.
 
 ## 4. Who drives USB and Ethernet
@@ -134,6 +136,6 @@ tell the devices behind it apart.  So it does not confine a guest.  Guests there
 
 The specifications and cores (VM16.17 to VM16.21) need no kernel and can be written now.  The services wait for
 the runtime on seLe4n and for guests.  Until the USB driver exists, input comes from a script in
-development builds.  rpi5_machine emulates RP1's USB controllers (X4), but the USB driver
+development builds, as it does on the test bench now.  rpi5_machine emulates RP1's USB controllers (X4), but the USB driver
 is not usable on them until a fix (X20).  rpi5_machine emulates the firmware's
 framebuffer too (X19), up to 1024 by 768 at 32 bits.

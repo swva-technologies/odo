@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.18`
+**Version:** `0.2.19`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -57,7 +57,9 @@ subvert its own monitor into misusing the authority it holds.
 | A guest's screen device | `odo-core-display` | `Odo.Spec.Display`, `Odo.Core.Display`, `Odo.Refinement.Display` | proved, linked and measured |
 | Windows on the screen | `odo-core-windows` | `Odo.Spec.Windows`, `Odo.Core.Windows`, `Odo.Refinement.Windows` | proved, linked and measured |
 | Who hears the keyboard | `odo-core-focus` | `Odo.Spec.Focus`, `Odo.Core.Focus`, `Odo.Refinement.Focus` | proved, linked and measured |
-| Screen, keyboard and pointer formats | — | `Odo.Spec.VirtioGpu`, `Odo.Spec.VirtioInput` | specified; no code yet |
+| A guest's keyboard and pointer | `odo-core-virtio-input` | `Odo.Spec.VirtioInput`, `Odo.Core.VirtioInput`, `Odo.Refinement.VirtioInput` | proved, linked and measured |
+| Screen commands | — | `Odo.Spec.VirtioGpu` | specified; `odo-core-display` reads them |
+| What serves a guest's devices | `odo-disk`, `odo-screen`, `odo-input` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
@@ -68,7 +70,7 @@ subvert its own monitor into misusing the authority it holds.
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Development console | `odo-core-console` | `Odo.Spec.Console`, `Odo.Core.Console`, `Odo.Refinement.Console` | proved, linked and measured |
-| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one to four processors and one disk, and interrupts from its timers, its disk and its processors, on the test bench (D31); not on seLe4n |
+| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one to four processors, a disk, a screen, a keyboard and a pointer, and interrupts from its timers, its devices and its processors, on the test bench (D31); not on seLe4n |
 
 Every component that decides on guest-controlled input is a **proved core**,
 written in Lean and linked into the Rust components: a specification, the core
@@ -171,7 +173,7 @@ It decodes the exit, finds the device, and asks the core whose matter it is.  It
 trait that offers what decision D8's message will carry, so it knows no kernel.  Where nothing
 is, the guest takes an external abort or stops, by its configuration.  A guest that uses `SMC` finds it undefined.  Until
 seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too, with
-four processors, and reads and writes a disk.
+four processors, reads and writes a disk, draws on a screen and hears a keyboard and a pointer.
 
 A guest has one to four processors, and each may run while the monitor works for another.  The monitor takes one call at
 a time, about the processor that the call names.  Turning a processor on or off is a power call: the monitor says where it is to
@@ -230,18 +232,20 @@ it does not do for any guest, and nothing Odo proves rests on it.
 
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors, power calls, a GICv2 at `0x08000000` with
-the processor's own half at `0x08010000`, the generic timer and, if the guest is to have them, the development console and a disk.  The guest learns of it
+the processor's own half at `0x08010000`, the generic timer and, if the guest is to have them, the development console, a disk, a screen, and a keyboard and a pointer.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written.  The core gives the tree one word at a time and keeps nothing between
 two, at 54 instructions for a word of the strings; `words_eq` proves the words to
-be the specification's for every guest.  A tree has at most 4232 bytes.  Whether
+be the specification's for every guest.  A tree has at most 4744 bytes.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
-three trees in Tier 3.  They do not know that a virtio device can name a pool, though Linux reads it on any
-device, and the check allows that one message.  The other virtio devices join the tree with the code that emulates them.
+five trees in Tier 3.  They do not know that a virtio device can name a pool, though Linux reads it on any
+device, and the check allows that one message.  Network and other virtio devices join the tree with the code that emulates them.
 
-A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel keep it for the disk's driver.  No
-initial file system lies in it (`Guest.Valid`), and the monitor places the kernel and the tree past it too.
+A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel keep it for the disk's driver.  A guest with a
+window has a second pool from `0x40800000` on, which its screen, its keyboard and its pointer share.  Its size is
+the board's to give, a multiple of 2 MiB up to 1 GiB, because it must hold every picture whole.  No
+initial file system lies in a pool (`Guest.Valid`), and the monitor places the kernel and the tree past them too.
 
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
 machine.  The code keeps 32 interrupts to a bank of 13 words, because a guest
@@ -324,12 +328,13 @@ that the disk does not have fails, and one with no room for a header or a status
 (`block_eq_spec`, `action_in_capacity`).  `odo-disk` takes requests from the queue and does them on a
 store.  It reads each byte once, allocates nothing, and does a limited number at a time.
 
-The monitor answers the disk's registers at `0x0a000000` from the proved transport, confined to the pool,
-and its configuration from the device's core.  The trait `odo_monitor::Disk` is what it tells the disk: here
-is a queue, there are requests, let go.  A write that resets the device returns only when the disk has let go.  On the test bench the disk
-is 4 MiB of memory; on Odo a component will serve it.
+The monitor answers the registers of the disk, the screen, the keyboard and the pointer, from `0x0a000000` on and 4 KiB apart,
+from the proved transport, each confined to its pool,
+and their configurations from the devices' cores.  The trait `odo_monitor::Backends` is what it tells the one that serves a device: here
+are its queues, there are requests, let go.  A write that resets a device returns only when it has let go.  On the test bench the disk
+is 4 MiB of memory; on Odo components will serve the devices.
 
-**A screen, a keyboard and a pointer** are specified, and nothing serves them yet.  `Odo.Spec.VirtioGpu` has the commands of
+**A screen, a keyboard and a pointer** are served on the test bench only.  `Odo.Spec.VirtioGpu` has the commands of
 `virtio-gpu` without 3D, for one screen and pictures of four bytes a pixel.  `parse` gives the one command that some bytes
 stand for, or one of the standard's errors (`parse_bytes`, `parse_valid`, `refusal_is_an_error`).
 
@@ -341,11 +346,15 @@ shown.  Whatever the guest asks for, each byte that is copied comes from a piece
 to that picture's bytes in the picture's own slot (`copy_in_bounds`), and all of a part is copied or none
 (`length_moves`).  The core finds the bytes run by run, with at most one round for each line of the part and each piece
 (`copy_correct`, `copy_rounds`), and whole lines are one run.  Only a machine's own pictures keep it from making another
-that fits (`create_iff`).  No program serves the device yet.
+that fits (`create_iff`).  `odo-screen` takes the requests from the device's two queues, reads each byte of them once, resolves
+each piece of memory with the map's core, and does a limited number at a time.
 
 `Odo.Spec.VirtioInput` has the two input devices.  A
 pointer says where it is, not how far it moved, because the desktop knows which window it is in.  A device says only
-what it told its driver that it has (`said_is_announced`).  Neither has lights, so what a guest sends to its keyboard means nothing.
+what it told its driver that it has (`said_is_announced`).  Neither has lights, so what a guest sends to its keyboard means nothing.  The linked core
+gives a device's configuration for whatever the driver asks, and writes no event that the device may not say (`space_words`,
+`question_correct`, `event_correct`).  `odo-input` keeps a limited number of events for a guest that does not take them, and
+drops what comes after; when there is room it says where the pointer is and which keys went down or up in the meantime.
 
 `Odo.Spec.Focus` says who hears them.  One listener has the focus, a machine or Odo itself, and is told every event; nobody else
 is told anything (`event_reaches_focus_only`).  Control, Alt and Escape, with Escape last, give the focus back to Odo.  No
@@ -354,8 +363,8 @@ before Escape comes.  A listener that loses the focus is told that every key wen
 gains it is told of none.  So after any run a listener takes a key to be held only if it has the focus, was told of the key,
 and the key is held (`believed`, `focus_change_releases`).  The program that hears the keyboard cannot wait for a machine, so a
 machine may lose events; `settle` is what to tell it then, to have it believe what holds (`settle_settles`).  The core looks at
-one word of 64 keys at a time, and `settle` takes a round for each key that changed (`key_correct`, `say_correct`).  No program
-serves the keyboard yet.
+one word of 64 keys at a time, and `settle` takes a round for each key that changed (`key_correct`, `say_correct`).  On the
+test bench the events come from a script; no program reads a real keyboard yet.
 
 ## 6. The manifest
 
@@ -401,7 +410,7 @@ picture or the ground, by the window in front that covers it.  Every pixel has o
 the bar, in a frame or over a window in front of it (`frame_is_ours`).  Every window is
 wholly on the screen, whatever place was wanted.  The core answers for a pixel and as much
 of the line to its right as the same one draws (`ask_correct`), so a line takes at most four
-answers for each window and one more (`goes_bounded`).  Nothing draws or hears yet.
+answers for each window and one more (`goes_bounded`).  No program draws the windows yet.
 
 **Validation.**  The core checks one row at a time and the Rust face loops over
 the tables.  `validate_iff_wellFormed` covers the loops as they are written in

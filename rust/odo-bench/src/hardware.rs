@@ -428,6 +428,11 @@ impl Window {
         Self { address, size }
     }
 
+    /// How many bytes it has.
+    pub(crate) const fn size(self) -> u64 {
+        self.size
+    }
+
     /// Copies bytes from an offset.  Eight at a time are one access, and so are the last two.
     pub(crate) fn read(self, offset: u64, into: &mut [u8]) {
         let mut from = self.place(offset, into.len());

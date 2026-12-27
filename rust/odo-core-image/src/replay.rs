@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Replays the specification's vectors (`tests/DecodeVectors.lean`).
 
-use odo_core_decode::{DataAbort, Status, Width};
+use odo_core_decode::{DataAbort, Status};
 
 /// The vectors this build's specification printed.
 pub(crate) const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/decode.vectors"));
@@ -62,12 +62,7 @@ fn columns(decoded: Option<DataAbort>) -> Answer {
         Status::Other => (7, 0),
     };
     let access = d.access.map_or([0; 6], |a| {
-        let bytes = match a.width {
-            Width::Byte => 1,
-            Width::Half => 2,
-            Width::Word => 4,
-            Width::Double => 8,
-        };
+        let bytes = a.width.bytes();
         [
             1,
             bytes,

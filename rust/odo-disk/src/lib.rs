@@ -16,9 +16,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use odo_core_memory_map::{Buffer, MemoryMap};
+use odo_buffers::{Bytes, Memory, Served};
+use odo_core_memory_map::MemoryMap;
 use odo_core_virtio_device::{block, Block, BLOCK_HEADER};
-use odo_core_virtqueue::{Chain, Element, Refusal, Rings, Virtqueue};
+use odo_core_virtqueue::{Chain, Refusal, Rings, Virtqueue};
 use odo_types::Untrusted;
 
 /// The bytes in a sector.
@@ -26,18 +27,6 @@ pub const SECTOR: usize = 512;
 
 /// The bytes in a disk's name.
 pub const NAME: usize = 20;
-
-/// The memory that the disk shares with its guest.
-///
-/// The buffer lies in one region of the map that [`Disk::serve`] was given, and the bytes
-/// asked for lie in the buffer.
-pub trait Memory {
-    /// Copies bytes from `at` in a buffer, reading each once.
-    fn read(&mut self, buffer: &Buffer, at: u64, into: &mut [u8]);
-
-    /// Copies bytes to `at` in a buffer.
-    fn write(&mut self, buffer: &Buffer, at: u64, from: &[u8]);
-}
 
 /// The store could not do what it was asked to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,16 +60,6 @@ pub trait Store {
     ///
     /// If it cannot.
     fn flush(&mut self) -> Result<(), Failed>;
-}
-
-/// What [`Disk::serve`] leaves to do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[must_use]
-pub struct Served {
-    /// The driver must be interrupted.
-    pub signal: bool,
-    /// There may be more requests, and nobody will say so: call again.
-    pub more: bool,
 }
 
 /// A disk whose queue has at most `N` entries, for which a walk needs `W` words.
@@ -144,13 +123,7 @@ fn answer<const N: usize>(
     const DONE: u8 = 0;
     const FAILED: u8 = 1;
     const UNSUPPORTED: u8 = 2;
-    let [readable, writable] = [false, true].map(|side| {
-        let lengths = chain.elements().filter(|element| element.writable == side);
-        // The queue's core refuses a chain of more than 2^32 bytes.
-        lengths.fold(0_u64, |sum, element| {
-            sum.saturating_add(element.buffer.length())
-        })
-    });
+    let [readable, writable] = [false, true].map(|side| odo_buffers::length(chain, side));
     let mut from = Bytes::new(chain, false);
     let mut header = [0; 16];
     from.read(memory, &mut header);
@@ -189,109 +162,12 @@ fn answer<const N: usize>(
         Err(Failed) => FAILED,
     };
     // The driver may trust only as many bytes as were written without a gap.
-    let whole = to.passed == room;
-    to.skip(room.saturating_sub(to.passed));
+    let whole = to.passed() == room;
+    to.skip(room.saturating_sub(to.passed()));
     to.write(memory, &[status]);
     Some(if whole {
         u32::try_from(writable).unwrap_or(u32::MAX)
     } else {
         0
     })
-}
-
-/// The buffers of a chain that the device reads, or those that it writes, as one run of bytes
-/// that is passed over once.
-struct Bytes<'a, I> {
-    rest: I,
-    current: Option<&'a Element>,
-    /// How far it is in the current buffer.
-    at: u64,
-    /// How many bytes it has passed in all.
-    passed: u64,
-}
-
-impl<'a> Bytes<'a, core::iter::Empty<&'a Element>> {
-    /// The start of one side of a chain.
-    fn new<const N: usize>(
-        chain: &'a Chain<N>,
-        writable: bool,
-    ) -> Bytes<'a, impl Iterator<Item = &'a Element>> {
-        Bytes {
-            rest: chain
-                .elements()
-                .filter(move |element| element.writable == writable),
-            current: None,
-            at: 0,
-            passed: 0,
-        }
-    }
-}
-
-impl<'a, I: Iterator<Item = &'a Element>> Bytes<'a, I> {
-    /// Passes the next bytes, at most `most` and all in one buffer: the buffer, where they
-    /// begin and how many they are.  There are none only at the end.
-    fn next(&mut self, most: u64) -> Option<(&'a Buffer, u64, u64)> {
-        loop {
-            if let Some(element) = self.current {
-                let left = element.buffer.length().saturating_sub(self.at);
-                let count = left.min(most);
-                if count > 0 {
-                    let at = self.at;
-                    self.at = at.saturating_add(count);
-                    self.passed = self.passed.saturating_add(count);
-                    return Some((&element.buffer, at, count));
-                }
-            }
-            self.current = Some(self.rest.next()?);
-            self.at = 0;
-        }
-    }
-
-    /// Passes bytes without a look at them.
-    fn skip(&mut self, mut count: u64) {
-        while count > 0 {
-            let Some((_, _, passed)) = self.next(count) else {
-                return;
-            };
-            count = count.saturating_sub(passed);
-        }
-    }
-
-    /// Reads the next bytes.  What is past the end is left as it was.
-    fn read(&mut self, memory: &mut impl Memory, mut into: &mut [u8]) {
-        while !into.is_empty() {
-            let Some((buffer, at, count)) = self.next(length(into)) else {
-                return;
-            };
-            let Some((now, rest)) = into.split_at_mut_checked(position(count)) else {
-                return;
-            };
-            memory.read(buffer, at, now);
-            into = rest;
-        }
-    }
-
-    /// Writes the next bytes, as far as there is room.
-    fn write(&mut self, memory: &mut impl Memory, mut from: &[u8]) {
-        while !from.is_empty() {
-            let Some((buffer, at, count)) = self.next(length(from)) else {
-                return;
-            };
-            let Some((now, rest)) = from.split_at_checked(position(count)) else {
-                return;
-            };
-            memory.write(buffer, at, now);
-            from = rest;
-        }
-    }
-}
-
-/// A slice's length.
-fn length(bytes: &[u8]) -> u64 {
-    u64::try_from(bytes.len()).unwrap_or(u64::MAX)
-}
-
-/// A count of bytes that is no more than a slice's length.
-fn position(count: u64) -> usize {
-    usize::try_from(count).unwrap_or(usize::MAX)
 }

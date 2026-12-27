@@ -21,7 +21,7 @@ mod linked {
 }
 
 /// No tree is longer than this, in bytes (`length_eq`).
-pub const LONGEST: usize = 4232;
+pub const LONGEST: usize = 4744;
 
 /// Where a guest's RAM begins.
 pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
@@ -29,6 +29,9 @@ pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
 /// The size of the disk's pool, the RAM that the guest's driver shares with what serves the
 /// disk.  It begins at [`RAM_BASE`].
 pub const POOL_SIZE: u64 = 0x80_0000;
+
+/// Where the pool of the guest's window begins, also in a guest without a disk.
+pub const WINDOW_POOL: Ipa = Ipa::new(0x4080_0000);
 
 /// Why a guest's tree is not written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +42,8 @@ pub enum Refusal {
     /// The command line has a zero, which would end it early.
     ZeroInCommandLine,
     /// The RAM is not whole pages below 2^39, or does not hold the initial file
-    /// system beyond the disk's pool.
+    /// system beyond the pools; or the window's pool is not whole blocks of 2 MiB up to
+    /// 1 GiB; or a guest without a window is to hear.
     Memory,
     /// The buffer is shorter than the tree.
     NoRoom,
@@ -59,12 +63,36 @@ pub struct Guest<'a> {
     pub command_line: &'a [u8],
     /// Whether it has the development console.
     pub console: bool,
+    /// The devices it has.
+    pub devices: Devices,
+}
+
+/// The virtio devices of a guest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Devices {
     /// Whether it has a disk.
     pub disk: bool,
+    /// The size of its window's pool in bytes, or 0 if it has no window.
+    pub window: u64,
+    /// Whether it hears the keyboard and the pointer.
+    pub hears: bool,
+}
+
+impl Devices {
+    /// Where the pools of these devices end in the guest's RAM.  Without any, that is where
+    /// the RAM begins.  For a window that no guest can have, the answer means nothing.
+    #[must_use]
+    pub const fn pools_end(self) -> Ipa {
+        if self.disk || self.window != 0 {
+            Ipa::new(WINDOW_POOL.raw().saturating_add(self.window))
+        } else {
+            RAM_BASE
+        }
+    }
 }
 
 /// How long the tree is, in bytes, for a guest with this many processors, this
-/// command line, and a console and a disk or none.  It does not depend on where anything is, so
+/// command line, and a console or none, and these devices.  It does not depend on where anything is, so
 /// the tree can be given its place before it is written.
 ///
 /// # Errors
@@ -74,10 +102,22 @@ pub fn length(
     processors: u64,
     command_line: &[u8],
     console: bool,
-    disk: bool,
+    devices: Devices,
 ) -> Result<usize, Refusal> {
     let text = u64::try_from(command_line.len()).map_err(|_| Refusal::TooMany)?;
-    match linked::odo_core_device_tree_length(processors, text, console.into(), disk.into()) {
+    let Devices {
+        disk,
+        window,
+        hears,
+    } = devices;
+    match linked::odo_core_device_tree_length(
+        processors,
+        text,
+        console.into(),
+        disk.into(),
+        window,
+        hears.into(),
+    ) {
         0 => Err(Refusal::TooMany),
         length => usize::try_from(length).map_err(|_| Refusal::TooMany),
     }
@@ -96,14 +136,21 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
         ref initramfs,
         command_line,
         console,
-        disk,
+        devices,
     } = *guest;
+    let Devices {
+        disk,
+        window,
+        hears,
+    } = devices;
     let (start, end) = (initramfs.start.raw(), initramfs.end.raw());
-    let length = length(processors, command_line, console, disk)?;
+    let length = length(processors, command_line, console, devices)?;
     if command_line.contains(&0) {
         return Err(Refusal::ZeroInCommandLine);
     }
-    if linked::odo_core_device_tree_fits(ram_size, start, end, disk.into()) != 1 {
+    if linked::odo_core_device_tree_fits(ram_size, start, end, disk.into(), window, hears.into())
+        != 1
+    {
         return Err(Refusal::Memory);
     }
     let tree = buffer.get_mut(..length).ok_or(Refusal::NoRoom)?;
@@ -119,6 +166,8 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
             end,
             console.into(),
             disk.into(),
+            window,
+            hears.into(),
         );
         *bytes = match u32::try_from(word) {
             Ok(word) => word.to_be_bytes(),
@@ -153,14 +202,21 @@ mod tests {
         initramfs: Ipa::new(0x4200_0000)..Ipa::new(0x4212_3456),
         command_line: b"console=hvc0",
         console: true,
-        disk: true,
+        devices: Devices {
+            disk: true,
+            window: 0x100_0000,
+            hears: true,
+        },
     };
 
     #[test]
     fn a_tree_has_its_header_and_its_length() {
         let mut buffer = [0x55; LONGEST];
         let tree = write(&GUEST, &mut buffer).unwrap();
-        assert_eq!(Ok(tree.len()), length(2, GUEST.command_line, true, true));
+        assert_eq!(
+            Ok(tree.len()),
+            length(2, GUEST.command_line, true, GUEST.devices)
+        );
         assert_eq!(tree[..4], [0xd0, 0x0d, 0xfe, 0xed]);
         assert_eq!(tree[4..8], u32::try_from(tree.len()).unwrap().to_be_bytes());
         assert!(tree.windows(13).any(|part| part == b"console=hvc0\0"));
@@ -217,7 +273,16 @@ mod tests {
         let initramfs = Ipa::new(0x407f_ffff)..Ipa::new(0x4080_0000);
         let mut guest = Guest { initramfs, ..GUEST };
         assert_eq!(refusal(guest.clone()), Some(Refusal::Memory));
-        guest.disk = false;
-        assert_eq!(refusal(guest), None);
+        guest.devices = Devices::default();
+        assert_eq!(refusal(guest.clone()), None);
+        // A window's pool of no whole blocks, and a guest that would hear without a window.
+        for (window, hears) in [(0x10_0000, false), (0x4020_0000, false), (0, true)] {
+            guest.devices = Devices {
+                disk: false,
+                window,
+                hears,
+            };
+            assert_eq!(refusal(guest.clone()), Some(Refusal::Memory));
+        }
     }
 }

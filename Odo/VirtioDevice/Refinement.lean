@@ -10,6 +10,7 @@
 import Odo.Decode.Refinement
 import Odo.VirtioDevice.Impl
 import Odo.VirtioDevice.Spec
+import Odo.VirtioGpu.Spec
 
 /-!
 # Virtio device formats: the core meets its specification
@@ -193,6 +194,14 @@ theorem space_blockWords (capacity : UInt64) (bufferLimit bufferCount blockSize 
   rw [← encode_append 4 4 _ _ bufferLimit.toNat_lt, ← encode_append 4 4 _ _ (by decide)]
   simp only [List.append_assoc]
   rfl
+
+/-- The words that the monitor keeps for a guest's screen device: it has one screen, whose size
+does not change. -/
+noncomputable def screenWords : List UInt64 := [0, 1]
+
+/-- Those words are the configuration that the specification gives. -/
+theorem space_screenWords : space screenWords = Odo.Spec.VirtioGpu.configuration false := by
+  decide +kernel
 
 /-! ## Block requests -/
 
