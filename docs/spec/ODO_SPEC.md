@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.20`
+**Version:** `0.3.0`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -53,14 +53,16 @@ subvert its own monitor into misusing the authority it holds.
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
-| Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's are proved, linked and measured; the others are specified |
+| The switch between guests | `odo-core-switch` | `Odo.Spec.Switch`, `Odo.Core.Switch`, `Odo.Refinement.Switch` | proved, linked and measured |
+| Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's and the network device's are proved, linked and measured; the others are specified |
 | A guest's screen device | `odo-core-display` | `Odo.Spec.Display`, `Odo.Core.Display`, `Odo.Refinement.Display` | proved, linked and measured |
 | Windows on the screen | `odo-core-windows` | `Odo.Spec.Windows`, `Odo.Core.Windows`, `Odo.Refinement.Windows` | proved, linked and measured |
 | Who hears the keyboard | `odo-core-focus` | `Odo.Spec.Focus`, `Odo.Core.Focus`, `Odo.Refinement.Focus` | proved, linked and measured |
 | A guest's keyboard and pointer | `odo-core-virtio-input` | `Odo.Spec.VirtioInput`, `Odo.Core.VirtioInput`, `Odo.Refinement.VirtioInput` | proved, linked and measured |
 | Screen commands | — | `Odo.Spec.VirtioGpu` | specified; `odo-core-display` reads them |
-| What serves a guest's devices | `odo-disk`, `odo-screen`, `odo-input` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
+| What serves a guest's devices | `odo-disk`, `odo-network`, `odo-screen`, `odo-input` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
 | What draws the windows and the bar, and what chooses the window that hears | `odo-compositor`, `odo-seat` | none; they ask the cores of the windows and the focus | on the test bench (D31); not on seLe4n |
+| What keeps the frames that wait for a guest | `odo-switch` | none; it asks the core of the switch | on the test bench (D31); not on seLe4n |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
@@ -71,7 +73,7 @@ subvert its own monitor into misusing the authority it holds.
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Development console | `odo-core-console` | `Odo.Spec.Console`, `Odo.Core.Console`, `Odo.Refinement.Console` | proved, linked and measured |
-| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one to four processors, a disk, a screen, a keyboard and a pointer, and interrupts from its timers, its devices and its processors, on the test bench (D31); not on seLe4n |
+| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one to four processors, a disk, a network device, a screen, a keyboard and a pointer, and interrupts from its timers, its devices and its processors, on the test bench (D31); not on seLe4n |
 
 Every component that decides on guest-controlled input is a **proved core**,
 written in Lean and linked into the Rust components: a specification, the core
@@ -241,11 +243,12 @@ written.  The core gives the tree one word at a time and keeps nothing between
 two, at 107 instructions for a word of the strings; `words_eq` proves the words to
 be the specification's for every guest.  A tree has at most 4992 bytes.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
-five trees in Tier 3.  They do not know that a virtio device can name a pool, though Linux reads it on any
-device, and the check allows that one message.  Network and other virtio devices join the tree with the code that emulates them.
+six trees in Tier 3.  They do not know that a virtio device can name a pool, though Linux reads it on any
+device, and the check allows that one message.  Other virtio devices join the tree with the code that emulates them.
 
-A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel keep it for the disk's driver.  A guest with a
-window has a second pool from `0x40800000` on, which its screen, its keyboard and its pointer share.  Its size is
+A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel keep it for the disk's driver.  The 2 MiB from
+`0x40800000` on are the network device's.  A guest with a
+window has a pool from `0x40a00000` on, which its screen, its keyboard and its pointer share.  Its size is
 the board's to give, a multiple of 2 MiB up to 1 GiB, because it must hold every picture whole.  No
 initial file system lies in a pool (`Guest.Valid`), and the monitor places the kernel and the tree past them too.
 
@@ -330,11 +333,28 @@ that the disk does not have fails, and one with no room for a header or a status
 (`block_eq_spec`, `action_in_capacity`).  `odo-disk` takes requests from the queue and does them on a
 store.  It reads each byte once, allocates nothing, and does a limited number at a time.
 
-The monitor answers the registers of the disk, the screen, the keyboard and the pointer, from `0x0a000000` on and 4 KiB apart,
+The monitor answers the registers of the disk, the screen, the keyboard, the pointer and the network device, from `0x0a000000` on and 4 KiB apart,
 from the proved transport, each confined to its pool,
 and their configurations from the devices' cores.  The trait `odo_monitor::Backends` is what it tells the one that serves a device: here
 are its queues, there are requests, let go.  A write that resets a device returns only when it has let go.  On the test bench the disk
 is 4 MiB of memory; on Odo components will serve the devices.
+
+**A network.**  `Odo.Spec.Switch` is the switch between the machines.  Each has a port, with one address that Odo chose, and
+the ports from which frames may flow to which are fixed too: `ofDomains` takes them from the flows that the manifest declares.
+The switch learns nothing from what it carries, so it has no table that a machine could fill, and what one machine sends never
+changes where another's frames go.  A frame goes out only at ports that frames may flow to from where it came in, and never back
+(`forward_respects_flows`, `forward_respects_labels`); only if it gives the sending port's address as its own
+(`source_is_the_senders`); and to the one port that has its destination, or to all of them if that is a group
+(`only_the_addressee`, `reaches`).  A frame that finds no room at a port is lost, and **the sender is not told**, because an answer
+would be a way back where only one direction is permitted.  So what waits at a port after any run is what would wait there had nobody sent
+but those who may (`heard_from_flows_only`), and it is never more than its room (`waiting_bounded`).  The core
+answers for one port at a time (`delivers_correct`).
+
+The network device offers its address, that the link is up, and packets of up to 1500 bytes, and no work done for the driver.  A chain
+that leaves work to do, has room to write or no whole header shows a broken driver, and what is no frame by its length is dropped
+(`network_eq_spec`, `sent_in_buffers`).  `odo-network` copies a frame out of the guest's memory once, and the switch decides about that
+copy.  `odo-switch` keeps a limited number of frames for each machine.  Neither allocates.  There is no way to the outside yet
+(VM17.7), and the manifest does not name a machine's address yet.
 
 **A screen, a keyboard and a pointer** are served on the test bench only.  `Odo.Spec.VirtioGpu` has the commands of
 `virtio-gpu` without 3D, for one screen and pictures of four bytes a pixel.  `parse` gives the one command that some bytes

@@ -29,7 +29,7 @@ struct Between {
     processors: [u32; MOST_GUESTS],
 }
 
-/// Whoever takes this has a guest already, and takes no other lock before it lets go of it.
+/// Whoever takes this may have a guest already, and takes no other lock before it lets go of it.
 static BETWEEN: Lock<Option<Between>> = Lock::new(between());
 
 /// The first may send to the second, and the second to the first.

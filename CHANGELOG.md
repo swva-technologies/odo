@@ -3,6 +3,27 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.3.0 — Two Linux guests talk with each other on the test bench (WS-VM, VM16.8 and VM16.9 ahead of the kernel)
+
+- New proved core `odo-core-switch`: where a frame between machines goes.  Each machine has one address, which Odo chose, and the
+  switch learns none.  A frame goes only where frames may flow from its sender (`forward_respects_flows`), which a manifest's
+  labels then permit (`forward_respects_labels`), and only under the sender's own address (`source_is_the_senders`).  What a
+  machine receives does not depend on anyone who may not send to it (`heard_from_flows_only`).
+- New crate `odo-switch`: keeps up to a fixed number of frames for each machine.  One that finds no room is lost, and its sender
+  is not told, because that would be a way back where only one direction is permitted.
+- New crate `odo-network`: serves a virtio network device, without offloads.  It copies a frame out of the guest's memory once,
+  before the switch looks at it.  The proved core of `odo-core-virtio-device` says whether a packet is one and whether it fits
+  (`network_eq_spec`, `networkFits_eq_spec`).
+- Neither crate has `unsafe` code or allocates.
+- The board, its proved device tree and the monitor have a network device with 2 MiB of the guest's RAM for itself, from
+  `0x40800000` on.  The window's memory now begins at `0x40a00000`.  The longest tree is 4992 bytes.
+- The two Linux guests that run side by side send each other a mebibyte each way over TCP.  Each also sends frames as somebody
+  else, and neither receives one.
+- A guest cannot reach the outside yet (VM17.7), and the manifest does not name a machine's address yet; `docs/REGISTERED_DEBT.md`
+  has a row for that.
+- `odo_monitor::Machine::new` takes the disk's size and the network address together, as `Particulars`.
+- Eleven new planted faults.
+
 ## v0.2.20 — Two Linux guests, each in a window, on the test bench (WS-VM, parts of VM16.23 to VM16.25)
 
 - `odo-bench` runs two guests side by side, each on processors, in memory and with a disk of its own.  Both are Ubuntu's unmodified
