@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Sha256
+import Odo.Sha256.Spec
 
 /-!
 # Whole hashes

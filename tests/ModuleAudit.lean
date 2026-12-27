@@ -27,6 +27,9 @@ the compiled modules:
   `Impl` and `Refinement`; only `Theorems` and the roots import `Theorems`.  Every
   file may import the prelude.  A unit imports no module that has not moved yet, and
   those keep the order of their old layers among themselves.
+* **Specifications.**  No specification reaches a core, directly or through other modules,
+  so none is written in terms of the code it specifies, and the vectors a specification
+  prints do not depend on the core they are replayed against.
 * **Libraries.**  A module imports only Odo, Lean's `Init` and `Std`, Cada's
   proved allocators (the library `Cada`, not the others in its package),
   Lean-gz's proved decoder (the library `LeanGz`, likewise) and seLe4n.  A `Spec`
@@ -83,12 +86,16 @@ run_cmd do
   -- Modules are listed after everything they import, so one pass computes
   -- which of them reach the kernel.
   let mut reachesKernel : NameSet := {}
+  let mut reachesCore : NameSet := {}
   let mut audited : Nat := 0
   for i in [0:names.size] do
     let name := names[i]!
     let imports := env.header.moduleData[i]!.imports.map (·.module)
     if name.getRoot == `SeLe4n || imports.any reachesKernel.contains then
       reachesKernel := reachesKernel.insert name
+    if imports.any reachesCore.contains ||
+        (place? name matches some (.unit .impl _) | some (.unmoved .impl)) then
+      reachesCore := reachesCore.insert name
     unless name.getRoot == `Odo do continue
     audited := audited + 1
     let some place := place? name
@@ -102,6 +109,8 @@ run_cmd do
     let isSpec := match place with
       | .prelude | .unit .spec _ | .unmoved .spec => true
       | _ => false
+    if isSpec && reachesCore.contains name then
+      violations := violations.push s!"{name}: a specification that reaches a core"
     let isUnitSpec := match place with
       | .unit .spec _ => true
       | _ => false

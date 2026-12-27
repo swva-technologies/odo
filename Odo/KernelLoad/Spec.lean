@@ -8,8 +8,8 @@
 -/
 
 import LeanGz.Spec.Gzip
-import Odo.KernelImage.Theorems
-import Odo.Spec.Sha256
+import Odo.KernelImage.Spec
+import Odo.Sha256.Spec
 
 /-!
 # How a guest kernel is loaded: specification
@@ -146,58 +146,5 @@ def load (ram : Region) (hash : List UInt64) (file : List UInt8) (initramfs tree
 def IsKernelOf (kernel file : List UInt8) (room : Nat) : Prop :=
   if isGzip file then LeanGz.gunzip room file = ⟨kernel.toArray, .ok file.length⟩
   else kernel = file
-
-theorem unpack_ok {room : Nat} {file kernel : List UInt8} (h : unpack room file = .ok kernel) :
-    IsKernelOf kernel file room := by
-  unfold unpack at h
-  unfold IsKernelOf
-  split at h
-  · next hz =>
-    simp only [hz, ite_true]
-    generalize LeanGz.gunzip room file = r at h ⊢
-    obtain ⟨bytes, ending⟩ := r
-    dsimp only at h
-    cases ending with
-    | error why => cases h
-    | ok used =>
-      dsimp only at h
-      split at h
-      · next hu => cases h; subst hu; rfl
-      · cases h
-  · next hz =>
-    split at h
-    · cases h
-    · cases h; rw [ite_eq_right hz]
-
-/-- **What `load` accepts.**  The file has the manifest's hash.  The kernel is what the
-file holds.  It is unpacked to the address the layout gives it, and the layout is what
-Linux's boot protocol asks for a kernel with that header and that length. -/
-theorem load_sound {ram : Region} (hbase : ram.base.toNat % 4096 = 0) {hash : List UInt64}
-    {file : List UInt8} {initramfs tree : Nat} {l : Loaded}
-    (h : load ram hash file initramfs tree = .ok l) :
-    HasHash file hash ∧ IsKernelOf l.kernel file (ram.size.toNat - l.layout.kernel) ∧
-      l.layout.Good ram (headerOf l.kernel) l.kernel.length initramfs tree := by
-  unfold load at h
-  split at h
-  · cases h
-  next hh =>
-  split at h
-  · cases h
-  split at h
-  · cases h
-  next e _ kernel hu =>
-  unfold settle placeFor at h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  next p hp =>
-  split at hp <;> cases hp
-  next hp =>
-  split at h
-  · next he =>
-    cases h
-    exact ⟨Decidable.not_not.mp hh, he ▸ unpack_ok hu, KernelImage.place_good hbase hp⟩
-  · cases h
 
 end Odo.Spec.KernelLoad

@@ -88,25 +88,6 @@ def initial : State :=
 def primesBelow (n : Nat) : List Nat :=
   (List.range n).filter fun p => 2 ≤ p && (List.range p).all fun d => d < 2 || p % d != 0
 
-/-- The round constants are the first 32 bits of the fractional parts of the
-cube roots of the first 64 primes: `n` is `2 ^ 32` times the root of `p`,
-rounded down, for the whole part `n / 2 ^ 32`. -/
-theorem constants_eq_cubeRoots :
-    (primesBelow 312).length = 64 ∧ constants.length = 64 ∧
-      ((primesBelow 312).zip constants).all (fun (p, k) => (List.range 7).any fun whole =>
-        let n := whole * 2 ^ 32 + k.toNat
-        n ^ 3 ≤ p * 2 ^ 96 ∧ p * 2 ^ 96 < (n + 1) ^ 3) = true := by
-  decide +kernel
-
-/-- The initial hash value is the first 32 bits of the fractional parts of the
-square roots of the first 8 primes. -/
-theorem initial_eq_squareRoots :
-    (primesBelow 20).length = 8 ∧
-      ((primesBelow 20).zip initial.words).all (fun (p, k) => (List.range 5).any fun whole =>
-        let n := whole * 2 ^ 32 + k.toNat
-        n ^ 2 ≤ p * 2 ^ 64 ∧ p * 2 ^ 64 < (n + 1) ^ 2) = true := by
-  decide +kernel
-
 /-! ## Padding (sections 5.1.1 and 5.2.1) -/
 
 /-- Byte `i` of the 8 that hold `n`, the highest first. -/
@@ -163,83 +144,5 @@ def State.bytes (s : State) : List UInt8 :=
 lowest first, as every word of the manifest is. -/
 def State.manifestWord (s : State) (i : Nat) : UInt64 :=
   UInt64.ofNat (((s.bytes.drop (8 * i)).take 8).foldr (fun b n => b.toNat + 256 * n) 0)
-
-/-! ## What the definitions give -/
-
-/-- A schedule has as many words as were asked for. -/
-theorem schedule_size (block : Nat → UInt32) (n : Nat) : (schedule block n).size = n := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp [schedule, ih]
-
-/-- Word `t` of a schedule does not depend on how many words follow it. -/
-theorem schedule_getD (block : Nat → UInt32) {t n : Nat} (h : t < n) :
-    (schedule block n).getD t 0 = (schedule block (t + 1)).getD t 0 := by
-  induction n with
-  | zero => omega
-  | succ n ih =>
-    by_cases e : t = n
-    · rw [e]
-    · have hs := schedule_size block n
-      rw [← ih (by omega)]
-      conv => lhs; unfold schedule
-      simp [Array.getElem?_push, hs, e]
-
-/-- The schedule's words, as the standard gives them. -/
-theorem schedule_word (block : Nat → UInt32) {t n : Nat} (h : t < n) :
-    (schedule block n).getD t 0 =
-      let w := fun t => (schedule block n).getD t 0
-      if t < 16 then block t else
-        smallSigma1 (w (t - 2)) + w (t - 7) + smallSigma0 (w (t - 15)) + w (t - 16) := by
-  have hs := schedule_size block t
-  rw [schedule_getD block h]
-  conv => lhs; unfold schedule
-  have he : ∀ i, 0 < i → 16 ≤ t → (schedule block n).getD (t - i) 0 =
-      (schedule block t).getD (t - i) 0 := fun i hi ht => by
-    rw [schedule_getD block (show t - i < n by omega),
-      schedule_getD block (show t - i < t by omega)]
-  by_cases h16 : t < 16
-  · simp [h16, hs, Array.getElem_push]
-  · simp only [h16, ite_false]
-    rw [he 2 (by omega) (by omega), he 7 (by omega) (by omega), he 15 (by omega) (by omega),
-      he 16 (by omega) (by omega)]
-    simp [hs, Array.getElem_push]
-
-/-- A padded message is whole blocks: one more than the message fills, or two
-if the length does not fit after it. -/
-theorem pad_length (m : List UInt8) :
-    (pad m).length = 64 * (m.length / 64 + if m.length % 64 < 56 then 1 else 2) := by
-  simp only [pad, List.length_append, List.length_replicate, List.length_map, List.length_range,
-    List.length_cons, List.length_nil]
-  split <;> omega
-
-/-- Byte `k` of a padded message. -/
-theorem pad_getD (m : List UInt8) (k : Nat) :
-    (pad m).getD k 0 =
-      if h : k < m.length then m[k]
-      else if k = m.length then 0x80
-      else if k < (pad m).length - 8 then 0
-      else if k < (pad m).length then lengthByte (8 * m.length) (k + 8 - (pad m).length)
-      else 0 := by
-  have hl : (pad m).length = m.length + 1 + (119 - m.length % 64) % 64 + 8 := by
-    simp only [pad, List.length_append, List.length_replicate, List.length_map, List.length_range,
-      List.length_cons, List.length_nil]
-  rw [hl]
-  generalize hz : (119 - m.length % 64) % 64 = z
-  unfold pad
-  rw [hz]
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_append, List.length_append,
-    List.length_replicate, List.length_cons, List.length_nil]
-  by_cases h1 : k < m.length
-  · simp [h1, show k < m.length + 1 + z by omega, show k < m.length + 1 by omega]
-  by_cases h2 : k = m.length
-  · simp [h2, show m.length < m.length + 1 + z by omega]
-  by_cases h3 : k < m.length + 1 + z
-  · simp [h1, h2, h3, show ¬ k < m.length + 1 by omega,
-      show k - (m.length + 1) < z by omega]
-  · by_cases h4 : k < m.length + 1 + z + 8
-    · simp [h1, h2, h3, h4, List.getElem?_range (show k - (m.length + 1 + z) < 8 by omega),
-        show k + 8 - (m.length + 1 + z + 8) = k - (m.length + 1 + z) by omega]
-    · simp [h1, h2, h3, h4, show 8 ≤ k - (m.length + 1 + z) by omega]
 
 end Odo.Spec.Sha256

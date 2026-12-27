@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Sha256
-import Odo.Spec.Sha256
+import Odo.Sha256.Impl
+import Odo.Sha256.Spec
 
 /-!
 # SHA-256: the core meets its specification
@@ -17,6 +17,88 @@ import Odo.Spec.Sha256
 them.  `sha256_eq_spec` says that they compute the specification's hash of every
 message shorter than `2 ^ 61` bytes, which is as long as the standard allows.
 -/
+
+namespace Odo.Spec.Sha256
+
+/-! ## What the definitions give -/
+
+/-- A schedule has as many words as were asked for. -/
+theorem schedule_size (block : Nat → UInt32) (n : Nat) : (schedule block n).size = n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [schedule, ih]
+
+/-- Word `t` of a schedule does not depend on how many words follow it. -/
+theorem schedule_getD (block : Nat → UInt32) {t n : Nat} (h : t < n) :
+    (schedule block n).getD t 0 = (schedule block (t + 1)).getD t 0 := by
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    by_cases e : t = n
+    · rw [e]
+    · have hs := schedule_size block n
+      rw [← ih (by omega)]
+      conv => lhs; unfold schedule
+      simp [Array.getElem?_push, hs, e]
+
+/-- The schedule's words, as the standard gives them. -/
+theorem schedule_word (block : Nat → UInt32) {t n : Nat} (h : t < n) :
+    (schedule block n).getD t 0 =
+      let w := fun t => (schedule block n).getD t 0
+      if t < 16 then block t else
+        smallSigma1 (w (t - 2)) + w (t - 7) + smallSigma0 (w (t - 15)) + w (t - 16) := by
+  have hs := schedule_size block t
+  rw [schedule_getD block h]
+  conv => lhs; unfold schedule
+  have he : ∀ i, 0 < i → 16 ≤ t → (schedule block n).getD (t - i) 0 =
+      (schedule block t).getD (t - i) 0 := fun i hi ht => by
+    rw [schedule_getD block (show t - i < n by omega),
+      schedule_getD block (show t - i < t by omega)]
+  by_cases h16 : t < 16
+  · simp [h16, hs, Array.getElem_push]
+  · simp only [h16, ite_false]
+    rw [he 2 (by omega) (by omega), he 7 (by omega) (by omega), he 15 (by omega) (by omega),
+      he 16 (by omega) (by omega)]
+    simp [hs, Array.getElem_push]
+
+/-- A padded message is whole blocks: one more than the message fills, or two
+if the length does not fit after it. -/
+theorem pad_length (m : List UInt8) :
+    (pad m).length = 64 * (m.length / 64 + if m.length % 64 < 56 then 1 else 2) := by
+  simp only [pad, List.length_append, List.length_replicate, List.length_map, List.length_range,
+    List.length_cons, List.length_nil]
+  split <;> omega
+
+/-- Byte `k` of a padded message. -/
+theorem pad_getD (m : List UInt8) (k : Nat) :
+    (pad m).getD k 0 =
+      if h : k < m.length then m[k]
+      else if k = m.length then 0x80
+      else if k < (pad m).length - 8 then 0
+      else if k < (pad m).length then lengthByte (8 * m.length) (k + 8 - (pad m).length)
+      else 0 := by
+  have hl : (pad m).length = m.length + 1 + (119 - m.length % 64) % 64 + 8 := by
+    simp only [pad, List.length_append, List.length_replicate, List.length_map, List.length_range,
+      List.length_cons, List.length_nil]
+  rw [hl]
+  generalize hz : (119 - m.length % 64) % 64 = z
+  unfold pad
+  rw [hz]
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_append, List.length_append,
+    List.length_replicate, List.length_cons, List.length_nil]
+  by_cases h1 : k < m.length
+  · simp [h1, show k < m.length + 1 + z by omega, show k < m.length + 1 by omega]
+  by_cases h2 : k = m.length
+  · simp [h2, show m.length < m.length + 1 + z by omega]
+  by_cases h3 : k < m.length + 1 + z
+  · simp [h1, h2, h3, show ¬ k < m.length + 1 by omega,
+      show k - (m.length + 1) < z by omega]
+  · by_cases h4 : k < m.length + 1 + z + 8
+    · simp [h1, h2, h3, h4, List.getElem?_range (show k - (m.length + 1 + z) < 8 by omega),
+        show k + 8 - (m.length + 1 + z + 8) = k - (m.length + 1 + z) by omega]
+    · simp [h1, h2, h3, h4, show 8 ≤ k - (m.length + 1 + z) by omega]
+
+end Odo.Spec.Sha256
 
 namespace Odo.Refinement.Sha256
 
@@ -56,12 +138,12 @@ structure Window where
   p7 : UInt64
 
 /-- Round `t`. -/
-def round (s : Pairs) (t : Nat) (p : UInt64) : Pairs :=
+noncomputable def round (s : Pairs) (t : Nat) (p : UInt64) : Pairs :=
   ⟨Core.Sha256.round s.ae s.bf s.cg s.dh (.ofNat t) p, s.ae, s.bf, s.cg⟩
 
 /-- Step `k`: two rounds, and the schedule moves on by a pair.  The last eight
 steps need no new pair. -/
-def step (x : Pairs × Window) (k : Nat) : Pairs × Window :=
+noncomputable def step (x : Pairs × Window) (k : Nat) : Pairs × Window :=
   let ⟨s, w⟩ := x
   (round (round s (2 * k) w.p0) (2 * k + 1) w.p0,
     ⟨w.p1, w.p2, w.p3, w.p4, w.p5, w.p6, w.p7,
@@ -70,7 +152,7 @@ def step (x : Pairs × Window) (k : Nat) : Pairs × Window :=
 /-- Block `b` of a message of `length` bytes.  `load i` is the message's bytes
 `8 i` to `8 i + 7`, the first in the highest place; those past the end may be
 anything. -/
-def block (load : Nat → UInt64) (length : UInt64) (s : Pairs) (b : Nat) : Pairs :=
+noncomputable def block (load : Nat → UInt64) (length : UInt64) (s : Pairs) (b : Nat) : Pairs :=
   let input := fun j => Core.Sha256.input (load (8 * b + j)) (.ofNat (8 * b + j)) length
   let window := ⟨input 0, input 1, input 2, input 3, input 4, input 5, input 6, input 7⟩
   let after := ((List.range 32).foldl step (s, window)).1
@@ -78,7 +160,7 @@ def block (load : Nat → UInt64) (length : UInt64) (s : Pairs) (b : Nat) : Pair
     Core.Sha256.add after.dh s.dh⟩
 
 /-- The hash of a message of `length` bytes, as the manifest holds it. -/
-def hash (load : Nat → UInt64) (length : UInt64) : List UInt64 :=
+noncomputable def hash (load : Nat → UInt64) (length : UInt64) : List UInt64 :=
   let start := ⟨Core.Sha256.initial 0, Core.Sha256.initial 1, Core.Sha256.initial 2,
     Core.Sha256.initial 3⟩
   let s := (List.range (Core.Sha256.blocks length).toNat).foldl (block load length) start
@@ -149,7 +231,7 @@ theorem maj_eq (x y z : UInt32) : (x &&& y) ||| (z &&& (x ||| y)) = maj x y z :=
   cases x.toBitVec[i] <;> cases y.toBitVec[i] <;> cases z.toBitVec[i] <;> rfl
 
 /-- The specification's working variables as the core holds them. -/
-def pairs (s : State) : Pairs := ⟨pair s.a s.e, pair s.b s.f, pair s.c s.g, pair s.d s.h⟩
+noncomputable def pairs (s : State) : Pairs := ⟨pair s.a s.e, pair s.b s.f, pair s.c s.g, pair s.d s.h⟩
 
 /-- A round of the core is a round of the specification. -/
 theorem round_eq_spec (s : State) {t : Nat} (ht : t < 64) (x y : UInt32) :
@@ -185,7 +267,7 @@ theorem expand_eq_spec (blk : Nat → UInt32) {k : Nat} (hk : k + 8 < 32) :
   rfl
 
 /-- The working variables after `n` rounds. -/
-def after (blk : Nat → UInt32) (s : State) (n : Nat) : State :=
+noncomputable def after (blk : Nat → UInt32) (s : State) (n : Nat) : State :=
   (List.range n).foldl
     (fun s t => Spec.Sha256.round s (constants.getD t 0) ((schedule blk 64).getD t 0)) s
 
