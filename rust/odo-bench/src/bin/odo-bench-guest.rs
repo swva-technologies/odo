@@ -380,8 +380,8 @@ mod guest {
             let expected = (DATA_ABORT, LONG | 0x10, CONSOLE);
             self.same("a device refuses a pair", taken(), expected);
             forget();
-            run!("ldr {}, [{}]", out(reg) _, in(reg) 0x4400_0000_u64);
-            let expected = (DATA_ABORT, LONG | 0x10, 0x4400_0000);
+            run!("ldr {}, [{}]", out(reg) _, in(reg) 0x5000_0000_u64);
+            let expected = (DATA_ABORT, LONG | 0x10, 0x5000_0000);
             self.same("RAM ends where the tree says", taken(), expected);
             forget();
             run!("blr {}", in(reg) NOTHING, out("x30") _);

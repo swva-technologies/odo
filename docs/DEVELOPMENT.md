@@ -75,11 +75,17 @@ and used again while it has the pinned hash.
 ```bash
 (cd rust && cargo build --release --target aarch64-unknown-none-softfloat -p odo-bench)
 ./scripts/run_test_bench.sh
+./scripts/run_linux_guest.py
 ```
 
 `odo-bench` stands in for the kernel at EL2 (decision D31), `odo-monitor` answers the guest's exits, and
 `odo-bench-guest` checks what it finds.  A change to how the monitor answers an exit comes with a check in the
 guest, and the check is shown to fail in `scripts/test_gates.py`.
+
+The second script boots Linux twice in the same place.  The kernel is Ubuntu 24.04's own package, pinned by its
+hash in `guests/linux.json`, and `dpkg-deb` unpacks it.  `odo-bench-init` is the only program in that Linux.  It
+checks memory, the clock and the timer, and ends the machine.  What Linux printed is in
+`rust/target/linux-guest/log`.
 
 ## 4. Writing a component
 
