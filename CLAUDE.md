@@ -8,7 +8,7 @@
 Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
 and formalized in Lean 4, focused on security and performance.  It runs as a
 seLe4n userspace component.  First hardware target: Raspberry Pi 5.
-Lean 4.37.1 toolchain, Lake build system, version 0.2.9.
+Lean 4.37.1 toolchain, Lake build system, version 0.2.10.
 
 > The line above is a version site (`scripts/version_sync.py`); keep the
 > phrase `Lake build system, version <x.y.z>` intact on one line.
@@ -75,13 +75,18 @@ source ~/.elan/env && lake build                  # Lean default targets
   `sorry`; `tests/AxiomAudit.lean` fails the build if any `Odo` declaration
   depends on anything beyond `propext`, `Classical.choice`, `Quot.sound`.
 - **Every proved core is written in Lean and linked into Rust** (decision
-  D2).  `Odo/<X>/Spec.lean` states what it must do, `Odo/<X>/Impl.lean` is
-  the code that runs, `Odo/<X>/Refinement.lean` proves the core meets the
-  specification, `Odo/<X>/Theorems.lean` holds what else is proved, and
-  `rust/odo-core-<x>` is only its safe Rust face.  A new module goes in such a
-  unit; `tests/Layout.lean` lists the modules that have not moved into one yet,
-  and that list only shrinks.  Never write a second implementation of a core in
-  Rust, or a hand-written Lean model of Rust code.
+  D2).  The core is its unit's `Impl`, and `rust/odo-core-<x>` is only its safe
+  Rust face.  Never write a second implementation of a core in Rust, or a
+  hand-written Lean model of Rust code.
+- **One directory per thing specified, a unit** (`Odo/<X>/`, or `Odo/System/<X>/`
+  if it needs seLe4n), with up to four files: `Spec` (types, definitions,
+  statements), `Impl` (the code that runs), `Refinement` (the proof that `Impl` is
+  `Spec`, with its lemmas) and `Theorems` (all else that is proved).  Leave out an
+  empty one.  `Spec` imports only `Spec`; `Impl` and `Refinement` import those three;
+  **only `Theorems` imports `Theorems`**.  What ships is in `Impl`, and a definition in
+  `Refinement` or `Theorems` is `noncomputable`.  Past about 2,000 lines a file becomes
+  a directory of its name, and the plain file only imports.
+  `tests/ModuleAudit.lean` and `tests/CompiledCode.lean` check this.
 - **A core stands alone.**  It takes and returns machine words, is total on
   every input and allocates nothing.  `rust/core-build` links it by
   itself and fails if it refers to any other symbol or reads a constant that

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Write a manifest from its source form, by the layout `Odo/Spec/Manifest.lean`
+"""Write a manifest from its source form, by the layout `Odo/Manifest/Spec.lean`
 states.
 
     scripts/make_manifest.py SOURCE OUTPUT IMAGES

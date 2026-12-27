@@ -11,7 +11,7 @@
 //!
 //! `Odo.Refinement.Distributor` states the calls each function here makes, as
 //! `readAt`, `writeAt`, `lineTo`, `acknowledge` and `deactivate`, and proves that
-//! they do what `Odo.Spec.Distributor` says.  `Odo.Refinement.Delivery` does the same
+//! they do what `Odo.Spec.Distributor` says.  `Odo/Delivery/Refinement.lean` does the same
 //! for offers, as `offerNext` and `staleAt`, and `Odo.Spec.Delivery`.
 //! `odo-core-image` replays whole runs of accesses, events and offers through this
 //! face.

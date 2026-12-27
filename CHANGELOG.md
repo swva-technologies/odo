@@ -3,6 +3,15 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.10 — A directory for each component's Lean: the last ones, and the rule (WS-VM)
+
+- `Manifest`, `Grant` and what was in `Odo.System` move into the layout of v0.2.5, so every module is in a unit.  Those that need
+  seLe4n's model are `Authority`, `Delivery`, `Grant` and `Manifest` of `Odo/System/`.  Every declaration keeps its name, statement
+  and proof, and the C of the manifest's core is the same.
+- The list of modules that had not moved is gone, with the two rules of the module audit that were about it and their planted faults.
+- `CLAUDE.md` states the layout, and the development guide describes it.
+- `tests/CompiledCode.lean` no longer counts the syntax that a `macro` declares.
+
 ## v0.2.9 — A directory for each component's Lean: program files, bundles and messages (WS-VM)
 
 - `Elf`, `Bundle` and `Message` move into the layout of v0.2.5.  Every declaration keeps its name, statement and proof, and

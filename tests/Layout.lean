@@ -68,32 +68,7 @@ inductive Place where
   | prelude
   /-- A unit's file, or a part of one. -/
   | unit (role : Role) (isPart : Bool)
-  /-- A module in the layout by role, which has not moved into a unit yet. -/
-  | unmoved (role : Role)
   deriving BEq, Repr
-
-/-- The modules that have not moved into a unit yet.  This list only shrinks: the audit
-refuses a name that is no longer a module, and a new module belongs in a unit. -/
-def unmovedModules : List Name := [
-  `Odo.System,
-  `Odo.Core.Manifest,
-  `Odo.Refinement.Grant,
-  `Odo.Refinement.Manifest,
-  `Odo.Spec.Grant,
-  `Odo.Spec.GrantReturn,
-  `Odo.Spec.GrantSafety,
-  `Odo.Spec.Manifest,
-  `Odo.System.Delivery,
-  `Odo.System.Grant,
-  `Odo.System.Manifest]
-
-/-- The role that a directory of the layout by role stands for.  Those of `Odo.System`
-hold definitions and theorems together. -/
-def unmovedRole : Name → Role
-  | .str (.str _ "Spec") _ => .spec
-  | .str (.str _ "Core") _ => .impl
-  | .str (.str _ "Refinement") _ => .refinement
-  | _ => .theorems
 
 /-- A unit's file from the names below the directory that holds units. -/
 def unitFile? : List String → Option Place
@@ -105,7 +80,6 @@ def unitFile? : List String → Option Place
 
 /-- Where a module of Odo stands, or `none` if it is outside the layout. -/
 def place? (module : Name) : Option Place :=
-  if unmovedModules.contains module then some (.unmoved (unmovedRole module)) else
   match module.components.map (·.toString) with
   | ["Odo"] | ["Odo", "System"] => some .root
   | ["Odo", "Prelude"] => some .prelude

@@ -7,8 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Prelude
-import Cada.Theorems.Division
+import Cada.Spec.BlockTree
 
 /-!
 # Grants: specification
@@ -397,5 +396,61 @@ def run (s : State) (reqs : List (Nat × Request)) : State :=
 def held (s : State) (d : Nat) : List Grant := match s[d]? with
   | some r => r.grants
   | none => []
+
+end Odo.Spec.Grant
+
+namespace Odo.Spec.Grant
+
+open Cada (Block)
+
+/-! ## Every domain -/
+
+/-- What every state that can be reached satisfies. -/
+structure Invariant (s : State) : Prop where
+  /-- Each domain's reserve is sound. -/
+  each : ∀ r ∈ s, r.Invariant
+  /-- No two roots, of one domain or of two, share a byte. -/
+  apart : (roots (s.map (·.allotment))).Pairwise Block.Disjoint
+
+end Odo.Spec.Grant
+
+namespace Odo.Spec.Grant
+
+open Cada (Block)
+
+/-! ## A block is held until its reset -/
+
+namespace Reserve
+
+/-- Somebody holds block `b`. -/
+def Holds (r : Reserve) (b : Block) : Prop := ∃ g ∈ r.grants, g.block = b
+
+/-- Somebody holds block `b`, and the kernel has revoked it. -/
+def Revoked (r : Reserve) (b : Block) : Prop := ∃ g ∈ r.grants, g.block = b ∧ g.revoked = true
+
+end Reserve
+
+/-! ## Returning everything -/
+
+namespace Reserve
+
+/-- The calls that return every block a domain holds, each after the kernel has accepted
+its step.  A block the kernel has revoked before is not revoked again. -/
+def returns (r : Reserve) : List Request :=
+  .giveUp :: r.grants.flatMap fun g => [.commit (.revoke g.block), .commit (.reset g.block)]
+
+/-- The merges that `tidy` names, one after the other, at most `n` of them. -/
+def merges : Nat → Reserve → List Request
+  | 0, _ => []
+  | n + 1, r => match r.tidy with
+    | .ok step => .commit step :: merges n (r.exec (.commit step)).1
+    | .error _ => []
+
+/-- The calls that return everything a domain holds, and then join what was divided. -/
+def returnAll (r : Reserve) : List Request :=
+  let r' := r.returns.foldl (fun r req => (r.exec req).1) r
+  r.returns ++ merges r'.tree.nodes r'
+
+end Reserve
 
 end Odo.Spec.Grant

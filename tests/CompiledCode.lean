@@ -28,9 +28,6 @@ specification; the second rule keeps them out of what is linked.  What Lean gene
 for a type or for a `match`, and what a `deriving` clause or a `macro` makes, is not
 counted by the third rule: Lean compiles most of it whatever the source says.  Nothing
 that ships can reach it, by the second.
-
-Modules that have not moved into a unit are held to the first two rules, by the role of
-their old directory.
 -/
 
 open Lean Elab Command IR Layout
@@ -53,12 +50,17 @@ def compiledDecls (env : Environment) (idx : Nat) : Array Decl :=
   let ir := declMapExt.getModuleIREntries env idx
   if ir.isEmpty then declMapExt.getModuleEntries env idx else ir
 
+/-- Whether a definition is the syntax that a `macro` declares. -/
+def isSyntax (env : Environment) (name : Name) : Bool :=
+  (env.find? name).any fun c =>
+    c.type.isConstOf ``Lean.ParserDescr || c.type.isConstOf ``Lean.TrailingParserDescr
+
 /-- Whether somebody wrote this definition: it has a place of its own in the source, and
 is neither inside a type's declaration nor what a macro made. -/
 def isWritten (env : Environment) (types : Array DeclarationRange) (name : Name) : Bool :=
   match declRangeExt.find? env name with
   | none => false
-  | some r => !(privateToUserName name).isInternalDetail && !types.any fun t =>
+  | some r => !(privateToUserName name).isInternalDetail && !isSyntax env name && !types.any fun t =>
       t.pos.line ≤ r.range.pos.line && r.range.endPos.line ≤ t.endPos.line
 
 run_cmd do
@@ -97,7 +99,7 @@ run_cmd do
     if reached.contains f then continue
     let some module := placeOf.find? f | continue
     reached := reached.insert f
-    unless place? module matches some (.unit .impl _) | some (.unmoved .impl) do
+    unless place? module matches some (.unit .impl _) do
       violations := violations.push s!"{f}: ships from {module}, which is not an Impl file"
     waiting := (bodies.find? f).getD [] ++ waiting
   if exported.isEmpty then
