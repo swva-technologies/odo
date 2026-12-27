@@ -48,7 +48,7 @@ subvert its own monitor into misusing the authority it holds.
 | Loading a guest's kernel, plain or gzip | `odo-kernel-loader`, over Lean-gz's decoder | `Odo.Spec.KernelLoad`, `Odo.Refinement.KernelLoad`, `Odo.Refinement.KernelPeek` | its steps are proved in a Lean form, and replayed; no component calls it yet |
 | The guest's board and its device tree | `odo-core-device-tree` | `Odo.Spec.DeviceTree`, `Odo.Spec.Board`, `Odo.Core.DeviceTree`, `Odo.Refinement.DeviceTree` | proved, linked and measured |
 | Interrupt distributor (GICv2) | `odo-core-distributor` | `Odo.Spec.Distributor`, `Odo.Core.Distributor`, `Odo.Refinement.Distributor` | proved, linked and measured |
-| Interrupt delivery (GICv2) | `odo-core-distributor` | `Odo.Spec.Delivery`, `Odo.Core.Distributor`, `Odo.Refinement.Delivery` | proved, linked and measured |
+| Interrupt delivery (GICv2) | `odo-core-distributor` | `Odo.Spec.Delivery`, `Odo.Core.Distributor`, `Odo/Delivery/Refinement.lean` | proved, linked and measured |
 | Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
@@ -57,9 +57,9 @@ subvert its own monitor into misusing the authority it holds.
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
-| Messages between Odo's programs | `odo-core-message` | `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message`, `Odo.System.Delivery` | proved and linked |
-| Manifest validator | `odo-core-manifest`; written by `scripts/make_manifest.py` | `Odo.Spec.Manifest`, `Odo.Core.Manifest`, `Odo.Refinement.Manifest`, `Odo.System.Manifest` | proved and linked |
-| Memory grants | — | `Odo.Spec.Grant`, `Odo.Spec.GrantSafety`, `Odo.Spec.GrantReturn`, `Odo.Refinement.Grant`, `Odo.System.Grant` | specified and proved, over Cada's block tree; no code yet |
+| Messages between Odo's programs | `odo-core-message` | `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message`, `Odo/System/Delivery/` | proved and linked |
+| Manifest validator | `odo-core-manifest`; written by `scripts/make_manifest.py` | `Odo.Spec.Manifest`, `Odo.Core.Manifest`, `Odo.Refinement.Manifest`, `Odo/System/Manifest/` | proved and linked |
+| Memory grants | — | `Odo.Spec.Grant`, `Odo.Refinement.Grant`, `Odo/System/Grant/` | specified and proved, over Cada's block tree; no code yet |
 | SHA-256 | `odo-core-sha256` | `Odo.Spec.Sha256`, `Odo.Core.Sha256`, `Odo.Refinement.Sha256` | proved and linked |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
@@ -70,10 +70,10 @@ Every component that decides on guest-controlled input is a **proved core**,
 written in Lean and linked into the Rust components: a specification, the core
 itself, a proof that it meets the specification and a thin safe Rust face
 (`rust/odo-core-*`).  A component's Lean is a directory under `Odo/` with the files
-`Spec`, `Impl`, `Refinement` and `Theorems`.  The modules that have not moved into this
-layout yet are in `Odo/Spec/`, `Odo/Core/` and `Odo/Refinement/`, and `tests/Layout.lean`
-lists them.  The table names Lean namespaces, which the move does not change: what
-`Odo/Timer/Impl.lean` declares is in `Odo.Core.Timer`.
+`Spec`, `Impl`, `Refinement` and `Theorems`.  What needs seLe4n's model is under
+`Odo/System/`.  The table names Lean namespaces, and a file or directory where the
+namespace does not tell.  Namespaces are split by role: what `Odo/Timer/Impl.lean`
+declares is in `Odo.Core.Timer`.
 
 The virtual GIC's list registers and the device backends are planned as further
 proved cores; the schedule is the WS-VM plan in `docs/planning/`.

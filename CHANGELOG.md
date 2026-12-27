@@ -15,6 +15,15 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   Ubuntu's archive of past days, which keeps it.
 - Four planted faults.  One more, tried by hand: a Linux that is not told of the pool gets nothing from the disk.
 
+## v0.2.11 — A directory for each component's Lean: the last ones, and the rule (WS-VM)
+
+- `Manifest`, `Grant` and what was in `Odo.System` move into the layout of v0.2.5, so every module is in a unit.  Those that need
+  seLe4n's model are `Authority`, `Delivery`, `Grant` and `Manifest` of `Odo/System/`.  Every declaration keeps its name, statement
+  and proof, and the C of the manifest's core is the same.
+- The list of modules that had not moved is gone, with the two rules of the module audit that were about it and their planted faults.
+- `CLAUDE.md` states the layout, and the development guide describes it.
+- `tests/CompiledCode.lean` no longer counts the syntax that a `macro` declares.
+
 ## v0.2.10 — A disk's requests, proved and served (WS-VM, D31)
 
 - New proved core `Odo.Core.VirtioDevice` with its face `odo-core-virtio-device`: what a disk does with a request, and

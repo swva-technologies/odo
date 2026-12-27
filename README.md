@@ -37,9 +37,6 @@ its kernel.  Each has a directory under `Odo/`, such as `Odo/Decode/`:
 4. the **theorems** (`Theorems.lean`) are what else is proved, such as the
    invariants the specification keeps.
 
-The modules are moving into this layout, one group at a time.  Those that have
-not moved yet are in `Odo/Spec/`, `Odo/Core/` and `Odo/Refinement/`.
-
 Rust carries everything else: the runtime, the drivers and the run loops.
 The first core decodes the syndrome of a guest's data abort
 (`Odo/Decode/Impl.lean`).  It links against nothing, not even Lean's runtime,

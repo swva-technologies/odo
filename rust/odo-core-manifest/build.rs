@@ -77,7 +77,7 @@ const FUNCTIONS: [(&str, &[&str]); 12] = [
 
 fn main() {
     link(
-        "Odo/Core/Manifest",
+        "Odo/Manifest/Impl",
         &FUNCTIONS.map(|(symbol, parameters)| Function { symbol, parameters }),
     );
 }

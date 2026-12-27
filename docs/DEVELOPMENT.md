@@ -38,11 +38,34 @@ the tree and requires the gate to report it.  A new gate gets a case in its
 
 ## 3. Adding a component
 
+Each thing that is specified has a directory, a unit, under `Odo/`.  A unit that needs
+seLe4n's model is under `Odo/System/`.
+
+| File | Holds | May import, of Odo |
+|---|---|---|
+| `Spec.lean` | types, readable definitions, statements | `Spec` |
+| `Impl.lean` | the core: the code that runs | `Spec`, `Impl`, `Refinement` |
+| `Refinement.lean` | the proof that the core is the specification, and its lemmas | `Spec`, `Impl`, `Refinement` |
+| `Theorems.lean` | everything else that is proved | anything |
+
+- Every file may import `Odo.Prelude`.  Of Cada and Lean-gz, a `Spec` may import only
+  their specifications.
+- Write only the files that have something in them.  `Odo/Lanes/` has no core.
+- A specification stays runnable, because it prints the test vectors.  A definition in
+  `Refinement` or `Theorems` is `noncomputable`, so that nothing there is compiled.
+- A lemma that both a refinement and a theorem need goes in `Refinement`, and is not
+  `private`.
+- A file past about 2,000 lines becomes a directory of the same name, and the plain file
+  only imports its parts.  `Odo/Distributor/Refinement/` is one.
+- Namespaces are split by role, not by unit: `Odo/Timer/Impl.lean` declares
+  `Odo.Core.Timer`.
+
+`tests/ModuleAudit.lean` checks where a file stands and what it imports, and
+`tests/CompiledCode.lean` that all that ships is in `Impl.lean`.  To add a component:
+
 1. `Odo/Foo/Spec.lean`: the types and definitions that say what the component
    does.  `Odo/Foo/Theorems.lean`: its invariants, with proofs.  Import both
-   from `Odo.lean`, as every module.  `tests/Layout.lean` describes the layout,
-   `tests/ModuleAudit.lean` says which file may import which, and
-   `tests/CompiledCode.lean` that what ships is in `Impl.lean`.
+   from `Odo.lean`, as every module.
 2. Add the claim to `docs/CLAIM_EVIDENCE_INDEX.md`, restate the theorems it
    cites in `tests/TheoremSurface.lean`, and add the component to
    `docs/spec/ODO_SPEC.md` §2.

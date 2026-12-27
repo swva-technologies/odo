@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Manifest
-import Odo.Spec.Manifest
+import Odo.Manifest.Impl
+import Odo.Manifest.Spec
 
 /-!
 # The manifest: the validator meets its specification
@@ -18,6 +18,68 @@ specification's step does.  `validate` is the loop that `rust/odo-core-manifest`
 runs over them, and `validate_eq_spec` says that it answers as
 `Odo.Spec.Manifest.read` does on every sequence of words.
 -/
+
+namespace Odo.Spec.Manifest
+
+/-! ## The checks accept exactly the well-formed manifests -/
+
+/-- `need` accepts what satisfies the condition and the rest. -/
+theorem need_eq_ok {p : Prop} [Decidable p] {r : Refusal} {rest : Except Refusal Nat} {n : Nat} :
+    need p r rest = .ok n ↔ p ∧ rest = .ok n := by
+  unfold need; split <;> simp_all
+
+/-- A sequence of checks passes when each does. -/
+theorem bind_eq_ok {α β : Type} {x : Except Refusal α} {f : α → Except Refusal β} {b : β} :
+    (x >>= f) = .ok b ↔ ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x <;> simp [bind, Except.bind]
+
+/-- Nothing is given out at first. -/
+theorem kept_zero : Kept 0 := ⟨by decide, fun c _ => by simp [usedOn]⟩
+
+/-- What one core is given is added to that core alone. -/
+theorem Kept.add {used core share : Nat} (h : Kept used) (hc : core < 4)
+    (hs : usedOn used core + share ≤ 1000) :
+    Kept (used + share * 65536 ^ core) ∧ ∀ c < 4,
+      usedOn (used + share * 65536 ^ core) c = usedOn used c + if core = c then share else 0 := by
+  obtain ⟨h64, hk⟩ := h
+  have k0 := hk 0 (by decide)
+  have k1 := hk 1 (by decide)
+  have k2 := hk 2 (by decide)
+  have k3 := hk 3 (by decide)
+  unfold usedOn at *
+  have key : ∀ c < 4, (used + share * 65536 ^ core) / 65536 ^ c % 65536 =
+      used / 65536 ^ c % 65536 + if core = c then share else 0 := by
+    intro c hc'
+    have h1 : core = 0 ∨ core = 1 ∨ core = 2 ∨ core = 3 := by omega
+    have h2 : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 := by omega
+    rcases h1 with rfl | rfl | rfl | rfl <;> rcases h2 with rfl | rfl | rfl | rfl <;>
+      simp only [Nat.reducePow, Nat.reduceEqDiff, ite_true, ite_false] at * <;> omega
+  refine ⟨⟨?_, fun c hc' => ?_⟩, key⟩
+  · have h1 : core = 0 ∨ core = 1 ∨ core = 2 ∨ core = 3 := by omega
+    rcases h1 with rfl | rfl | rfl | rfl <;> simp only [Nat.reducePow] at * <;> omega
+  · show (used + share * 65536 ^ core) / 65536 ^ c % 65536 ≤ 1000
+    rw [key c hc']
+    split
+    · next e => subst e; exact hs
+    · exact hk c hc'
+
+/-- What `run` accepts. -/
+theorem run_eq_ok {used n : Nat} {r : Run} :
+    run used r = .ok n ↔ (r.Placed ∧ r.Budgeted) ∧ usedOn used r.core.toNat + r.share ≤ 1000 ∧
+      n = used + r.share * 65536 ^ r.core.toNat := by
+  simp only [run, need_eq_ok, Except.ok.injEq]; grind
+
+/-- The pairs are every domain with every domain at its position. -/
+theorem forall_pairs {m : Manifest} {P : Domain × Domain × Nat → Prop} :
+    (∀ x ∈ m.pairs, P x) ↔
+      ∀ a ∈ m.domains, ∀ (j : Nat) (b : Domain), m.domains[j]? = some b → P (a, b, j) := by
+  simp only [Manifest.pairs, List.mem_flatMap, List.mem_map, Prod.exists,
+    List.mem_zipIdx_iff_getElem?]
+  constructor
+  · intro h a ha j b hb; exact h _ ⟨a, ha, b, j, hb, rfl⟩
+  · rintro h _ ⟨a, ha, b, j, hb, rfl⟩; exact h a ha j b hb
+
+end Odo.Spec.Manifest
 
 namespace Odo.Refinement.Manifest
 
@@ -218,7 +280,7 @@ theorem region_agrees (m : Manifest) (c np nk : UInt64) (r : Region)
       ⟨by rw [UInt64.toNat_add]; unfold Region.endOffset; omega, by unfold Region.endOffset; omega⟩
 
 /-- The flags of the machine that owns a region, or 0. -/
-def flagsOf (m : Manifest) (r : Region) : UInt64 :=
+noncomputable def flagsOf (m : Manifest) (r : Region) : UInt64 :=
   if r.guest = 1 then ((m.machines[r.owner.toNat]?).map (·.flags)).getD 0 else 0
 
 /-- The core's test of whether a region may be shared is the specification's. -/
@@ -286,17 +348,17 @@ theorem channel_agrees (m : Manifest) (c np : UInt64) (x : Channel)
 /-! ## The loops -/
 
 /-- Goes on unless the answer so far is a refusal. -/
-def andThen (w : UInt64) (next : UInt64 → UInt64) : UInt64 :=
+noncomputable def andThen (w : UInt64) (next : UInt64 → UInt64) : UInt64 :=
   if w < 0x8000000000000000 then next w else w
 
 /-- Runs a step over rows, each starting from what the one before it left. -/
-def pass {α : Type} (step : UInt64 → α → UInt64) : UInt64 → List α → UInt64
+noncomputable def pass {α : Type} (step : UInt64 → α → UInt64) : UInt64 → List α → UInt64
   | c, [] => c
   | c, x :: xs => andThen (step c x) fun n => pass step n xs
 
 /-- The validator.  `rust/odo-core-manifest` runs the same loops, and reads each
 row's words as `Odo.Spec.Manifest.table` does. -/
-def validate (words : List UInt64) : UInt64 :=
+noncomputable def validate (words : List UInt64) : UInt64 :=
   let length := UInt64.ofNat words.length
   let count := fun t => wordAt words (t + 1)
   let m := tables words
@@ -614,22 +676,5 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
         exact hb
       simp only [this]
       exact fail _
-
-/-- **The validator accepts exactly the well-formed manifests.** -/
-theorem validate_iff_wellFormed (words : List UInt64) (hw : words.length < 2 ^ 64) :
-    (validate words).toNat < 2 ^ 63 ↔ LaidOut words ∧ (tables words).WellFormed := by
-  have h := validate_eq_spec words hw
-  split at h
-  · rename_i hl
-    rw [← check_iff]
-    cases hc : (tables words).check with
-    | ok n => rw [hc] at h; obtain ⟨h1, h2⟩ := h; simp [hl, h1, h2]
-    | error r =>
-      rw [hc] at h
-      have h' : (validate words).toNat = 2 ^ 63 + r.code := h
-      simp [h']
-  · rename_i hl
-    have h' : (validate words).toNat = 2 ^ 63 + Refusal.layout.code := h
-    simp [h', hl]
 
 end Odo.Refinement.Manifest

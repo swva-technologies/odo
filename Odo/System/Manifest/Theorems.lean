@@ -7,10 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Manifest
-import SeLe4n.Kernel.InformationFlow.Policy
-import SeLe4n.Kernel.SchedContext.Operations
-import SeLe4n.Kernel.Concurrency.Types
+import Odo.Manifest.Spec
+import Odo.System.Manifest.Spec
 
 /-!
 # The manifest's limits are the kernel's
@@ -23,12 +21,6 @@ priorities.  These theorems say that they are seLe4n's own.
 namespace Odo.System
 
 open Odo.Spec.Manifest
-
-/-- The kernel's label for a domain's: bit 0 is confidentiality, bit 1 is
-integrity. -/
-def securityLabel (label : UInt64) : SeLe4n.Kernel.SecurityLabel where
-  confidentiality := if label &&& 1 = 1 then .high else .low
-  integrity := if label &&& 2 = 2 then .trusted else .untrusted
 
 /-- A manifest's flows are the kernel's. -/
 theorem flowsTo_eq_kernel (a b : UInt64) (ha : a.toNat < 4) (hb : b.toNat < 4) :
