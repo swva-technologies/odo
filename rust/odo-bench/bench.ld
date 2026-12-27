@@ -10,6 +10,6 @@ SECTIONS
   .data : { *(.data .data.*) }
   .bss (NOLOAD) : { *(.bss .bss.*) }
   .stack (NOLOAD) : ALIGN(16) { . += 0x100000; __stack_top = .; } /* 256 KiB a processor */
-  ASSERT(. < 0x47fff000, "the program reaches the guest's files")
+  ASSERT(. < 0x44000000, "the program reaches the guests' disks")
   /DISCARD/ : { *(.eh_frame .eh_frame_hdr) }
 }

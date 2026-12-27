@@ -41,6 +41,8 @@ MONITOR = ["cargo", "test", "--locked", "-p", "odo-monitor"]
 DISK = ["cargo", "test", "--locked", "-p", "odo-disk"]
 SCREEN = ["cargo", "test", "--locked", "-p", "odo-screen"]
 INPUT = ["cargo", "test", "--locked", "-p", "odo-input"]
+COMPOSITOR = ["cargo", "test", "--locked", "-p", "odo-compositor"]
+SEAT = ["cargo", "test", "--locked", "-p", "odo-seat"]
 LOADER = ["cargo", "test", "--locked", "-p", "odo-kernel-loader"]
 REPLAY = ["cargo", "test", "--locked", "-p", "odo-core-image"]
 ALLOCATION = ["python3", "scripts/check_no_allocation.py"]
@@ -774,7 +776,7 @@ CASES = [
     ("rust", "a Linux that restarts because it panicked and not because it was done", LINUX,
      edit("rust/odo-bench/src/bin/odo-bench-init.rs", "        let end = if first_run {",
           "        check(\"planted\", !first_run);\n        let end = if first_run {"),
-     "ended with 0, and 1 of 2 runs passed their checks"),
+     "ended with 0, and 3 of 4 runs passed their checks"),
     ("rust", "a disk that forgets what a guest wrote", LINUX,
      edit("rust/odo-bench/src/disk.rs", "*self.sector(sector)? = *from;", "let _ = from;\n        self.sector(sector)?;"),
      "init: FAILED: the disk holds what was written"),
@@ -814,10 +816,33 @@ CASES = [
      "a_guest_that_does_not_listen_is_told_what_is_so_in_the_end ... FAILED"),
     ("rust", "a screen that shows each piece from its beginning", LINUX,
      edit("rust/odo-bench/src/desktop.rs", "run.piece.offset() + run.from", "run.piece.offset()"),
-     "the guest's screen did not show both pictures"),
+     "a guest's window did not show both pictures"),
     ("rust", "a pointer that is told nothing", LINUX,
-     edit("rust/odo-bench/src/desktop.rs", "for device in heard {", "for device in heard.iter_mut().take(1) {"),
+     edit("rust/odo-bench/src/desktop.rs", "for device in &mut self.heard {", "for device in self.heard.iter_mut().take(1) {"),
      "init: FAILED: so does the pointer"),
+    ("rust", "a guest that hears what is typed for the one beside it", LINUX,
+     edit("rust/odo-bench/src/workplace.rs", "said.to == Some(name(*n))", "said.to.is_some_and(|to| to >= name(*n))"),
+     "init: FAILED: the keyboard says what it is to say"),
+    ("rust", "a window that shows another guest's picture", LINUX,
+     edit("rust/odo-bench/src/workplace.rs", "find(|(n, _)| name(*n) == machine)", "find(|(n, _)| name(*n) <= machine)"),
+     "bench: the screen is wrong at"),
+    ("rust", "two guests with one disk", LINUX,
+     edit("rust/odo-bench/src/bare_metal.rs", "STORAGE + guest_number * STORAGE_SIZE;",
+          "STORAGE + guest_number / 2 * STORAGE_SIZE;"),
+     "init: FAILED: the disk holds what"),
+    ("rust", "a bar in a guest's color while Odo hears the keyboard", COMPOSITOR,
+     edit("rust/odo-compositor/src/lib.rs", "line.fill(BAR);", "line.fill(self.looks.first().map_or(BAR, |look| look.color));"),
+     "FAILED"),
+    ("rust", "a frame without its machine's name", COMPOSITOR,
+     edit("rust/odo-compositor/src/lib.rs", "write(&look.name, down, left, x,", "write(&[0; 16], down, left, x,"),
+     "FAILED"),
+    ("rust", "a machine told of a pointer that is not on its picture", SEAT,
+     edit("rust/odo-seat/src/lib.rs", "if is_pointers && !inside {", "if is_pointers && !inside && self.focus().is_none() {"),
+     "FAILED"),
+    ("rust", "a click that chooses the window behind", SEAT,
+     edit("rust/odo-seat/src/lib.rs", "            self.choose(machine, say);\n        }\n    }\n",
+          "            self.choose(VmId::new(1), say);\n            let _ = machine;\n        }\n    }\n"),
+     "FAILED"),
     ("rust", "a Linux package that is not the pinned one", LINUX_FETCH,
      edit(LINUX_PIN, "5a61cf403a471cde", "0" * 16), "and not the pinned one"),
     ("rust", "a Linux package from elsewhere", LINUX_FETCH,

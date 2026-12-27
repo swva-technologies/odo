@@ -4,7 +4,8 @@
 //! It checks that Linux has what it needs of the machine: memory, a clock, four processors
 //! that go off and on and interrupt each other, a timer for each, a disk that holds what
 //! was written before the machine restarted, a screen, and a keyboard and a pointer that say what
-//! the guest is to hear.  Each check writes a line in the kernel's log,
+//! the guest is to hear.  Of two that run side by side each checks its disk, its screen and what it
+//! hears.  Each check writes a line in the kernel's log,
 //! which the development console shows.  Then it ends the machine as the command line asks.
 //! A failed check ends this program instead, and Linux panics when its first program ends.
 
@@ -29,7 +30,7 @@ mod init {
     use core::panic::PanicInfo;
     use core::ptr::{with_exposed_provenance, with_exposed_provenance_mut};
 
-    use crate::shown::{pixel, CHANGED, HEIGHT, PICTURE, WIDTH};
+    use crate::shown::{place, Drawing, ALONE, BESIDE, CHANGED, POINTED};
 
     // Linux starts a program with its arguments on the stack.
     global_asm!(
@@ -409,6 +410,8 @@ mod init {
     /// The disk, and room for a piece of it.
     struct Disk<'a> {
         file: usize,
+        /// How many processors take its interrupts in turn.
+        processors: usize,
         piece: &'a mut [u8; PIECE],
     }
 
@@ -427,7 +430,7 @@ mod init {
                 return false;
             }
             (0..DISK_SIZE).step_by(PIECE).all(|at| {
-                direct_disk(at / PIECE % PROCESSORS)
+                direct_disk(at / PIECE % self.processors)
                     && self.pass(READ_AT, at) == PIECE.cast_signed()
                     && (at / 8..)
                         .zip(self.piece.as_chunks().0)
@@ -471,8 +474,9 @@ mod init {
         written.is_ok() && write(path, &[digit])
     }
 
-    /// Checks the disk.  The first run writes it, and the second finds that.
-    fn check_disk(first_run: bool) {
+    /// Checks the disk, from this many processors.  The first run writes these words, and the second
+    /// finds them.
+    fn check_disk(first_run: bool, processors: usize, written: fn(usize) -> usize) {
         let mut room = [0; 64];
         let name = read(c"/sys/block/vda/serial", &mut room);
         check("the disk says its name", name == b"odo-bench-disk");
@@ -481,17 +485,15 @@ mod init {
         check("Linux reads no further than it is asked", alone);
         let mut disk = Disk {
             file: open(c"/dev/vda", READ_AND_WRITE),
+            processors,
             piece: &mut [0; PIECE],
         };
         check("the disk has its size", disk.size() == DISK_SIZE);
-        let second_word = |n| !first_word(n);
         if first_run {
             check("the disk holds what it came with", disk.holds(first_word));
-            check("it takes what is written", disk.fill(second_word));
+            check("it takes what is written", disk.fill(written));
         }
-        let before = interrupts(DISK);
-        check("the disk holds what was written", disk.holds(second_word));
-        check("each processor took its interrupts", took(DISK, before, 1));
+        check("the disk holds what was written", disk.holds(written));
         call(CLOSE, [disk.file, 0, 0, 0, 0, 0]);
     }
 
@@ -528,6 +530,7 @@ mod init {
     /// The screen, and the picture that this program has Linux show there.
     struct Picture {
         file: usize,
+        drawing: Drawing,
         /// Linux's name for the memory that the picture is in.
         handle: u32,
         /// Its number for the picture.
@@ -536,15 +539,20 @@ mod init {
     }
 
     impl Picture {
+        /// Its width and its height, as Linux's tables have them.
+        fn size(drawing: Drawing) -> [u32; 2] {
+            [drawing.width, drawing.height].map(|size| u32::try_from(size).unwrap_or(0))
+        }
+
         /// Has Linux make a picture that fills the screen, and draws the first one in it.
-        fn new() -> Option<Self> {
+        fn new(drawing: Drawing) -> Option<Self> {
             const MAKE: usize = 0xc020_64b2;
             const PLACE: usize = 0xc010_64b3;
             const NAME: usize = 0xc01c_64ae;
             const SHARED: usize = 1;
             const READ_WRITE: usize = 3;
             let file = open(c"/dev/dri/card0", READ_AND_WRITE);
-            let [width, height] = [WIDTH, HEIGHT].map(|size| u32::try_from(size).unwrap_or(0));
+            let [width, height] = Self::size(drawing);
             // Its height, its width, the bits of a pixel, no flags; then what Linux says: its
             // handle, the bytes of a line, and its size.
             let mut made = [height, width, 32, 0, 0, 0, 0, 0];
@@ -556,30 +564,34 @@ mod init {
             // Its number, the size, the bytes of a line, the bits and the colored bits of a
             // pixel, and the handle.
             let mut named = [0, width, height, line, 32, 24, handle];
-            if usize::try_from(line) != Ok(4 * WIDTH)
-                || whole(size) < PICTURE
+            if usize::try_from(line) != Ok(4 * drawing.width)
+                || whole(size) < drawing.size()
                 || !control(file, PLACE, &mut place)
                 || !control(file, NAME, &mut named)
             {
                 return None;
             }
             let [_, _, place @ ..] = place;
-            let at = call(MMAP, [0, PICTURE, READ_WRITE, SHARED, file, whole(place)]);
+            let at = call(
+                MMAP,
+                [0, drawing.size(), READ_WRITE, SHARED, file, whole(place)],
+            );
             let at = usize::try_from(at).ok().filter(|at| *at != 0)?;
             // SAFETY: Linux gave this program this memory, which holds a picture of that size.
             // Nothing else in this program uses it.
             let pixels = unsafe {
                 core::slice::from_raw_parts_mut(
                     with_exposed_provenance_mut::<u32>(at),
-                    WIDTH * HEIGHT,
+                    drawing.width * drawing.height,
                 )
             };
             for (n, place) in pixels.iter_mut().enumerate() {
-                *place = pixel(n, false);
+                *place = drawing.pixel(n, false);
             }
             let [number, ..] = named;
             Some(Self {
                 file,
+                drawing,
                 handle,
                 number,
                 pixels,
@@ -617,7 +629,7 @@ mod init {
             }
             // The second word of a mode begins with its width, and the fourth, in its upper
             // half, with its height.
-            let [width, height] = [WIDTH, HEIGHT].map(|size| u32::try_from(size).unwrap_or(0));
+            let [width, height] = Self::size(self.drawing);
             let Some(mode) = modes
                 .iter()
                 .find(|[_, across, _, down, ..]| across & 0xffff == width && down >> 16 == height)
@@ -638,10 +650,11 @@ mod init {
         fn change(&mut self) -> bool {
             const COPY: usize = 0xc02c_6447;
             let [left, top, right, bottom] = CHANGED;
+            let width = self.drawing.width;
             for down in top..bottom {
-                for n in down * WIDTH + left..down * WIDTH + right {
+                for n in down * width + left..down * width + right {
                     if let Some(place) = self.pixels.get_mut(n) {
-                        *place = pixel(n, true);
+                        *place = self.drawing.pixel(n, true);
                     }
                 }
             }
@@ -650,7 +663,7 @@ mod init {
                 top,
                 right - left,
                 bottom - top,
-                4 * (top * WIDTH + left),
+                4 * (top * width + left),
             ];
             let [left, top, width, height, from] =
                 part.map(|number| u32::try_from(number).unwrap_or(0));
@@ -665,43 +678,52 @@ mod init {
 
     const END: Said = (0, 0, 0);
 
-    /// What the guest is to hear of what the bench does with its keyboard: a key goes down and
-    /// up, then Control and Alt go down, and up because the guest loses the focus, and another
-    /// key when it has the focus again.
-    const TYPED: [Said; 15] = [
-        (1, 30, 1),
-        END,
-        (1, 30, 0),
-        END,
-        (1, 29, 1),
-        END,
-        (1, 56, 1),
-        END,
-        (1, 29, 0),
-        (1, 56, 0),
-        END,
-        (1, 32, 1),
-        END,
-        (1, 32, 0),
-        END,
-    ];
+    /// What the guest is to hear of what somebody types: a key goes down and up, then Control and
+    /// Alt go down, and up because the guest loses the focus.  Then it has the focus again, and
+    /// hears another key and the same end.  It hears neither the digits that choose its window nor
+    /// what is typed for anybody else.
+    fn typed(drawing: Drawing) -> [Said; 22] {
+        let [first, second] = drawing.letters();
+        let mut typed = [END; 22];
+        for (letter, visit) in [first, second].into_iter().zip(typed.chunks_mut(11)) {
+            visit.copy_from_slice(&[
+                (1, letter, 1),
+                END,
+                (1, letter, 0),
+                END,
+                (1, 29, 1),
+                END,
+                (1, 56, 1),
+                END,
+                (1, 29, 0),
+                (1, 56, 0),
+                END,
+            ]);
+        }
+        typed
+    }
 
-    /// And of its pointer: a place, the left button, both wheels, and another place.
-    const POINTED: [Said; 13] = [
-        (3, 0, 1000),
-        (3, 1, 2000),
-        END,
-        (1, 0x110, 1),
-        END,
-        (1, 0x110, 0),
-        END,
-        (2, 8, -1),
-        END,
-        (2, 6, 2),
-        END,
-        (3, 0, 4000),
-        END,
-    ];
+    /// And of the pointer: a place, the left button, both wheels, and another place in the same
+    /// line.
+    fn pointed(drawing: Drawing) -> [Said; 13] {
+        let [first, second] = POINTED;
+        let across = |(column, _)| place(column, drawing.width).into();
+        [
+            (3, 0, across(first)),
+            (3, 1, place(first.1, drawing.height).into()),
+            END,
+            (1, 0x110, 1),
+            END,
+            (1, 0x110, 0),
+            END,
+            (2, 8, -1),
+            END,
+            (2, 6, 2),
+            END,
+            (3, 0, across(second)),
+            END,
+        ]
+    }
 
     /// The device of this name among the first two, open to be read without waiting.
     fn input_device(name: &[u8]) -> Option<usize> {
@@ -716,12 +738,13 @@ mod init {
             })
     }
 
-    /// Whether a device says exactly this, in at most a few seconds.
+    /// Whether a device says exactly this.  A guest beside this one may take a while to start, and
+    /// nobody types before both have.
     fn hears(file: usize, expected: &[Said]) -> bool {
         let mut expected = expected.iter();
         let mut next = expected.next();
         let begin = now();
-        while now() - begin < 5000 * MILLISECOND {
+        while now() - begin < 60_000 * MILLISECOND {
             // The time in two words, and then what was said.
             let mut event = [0_u64; 3];
             let at = event.as_mut_ptr().expose_provenance();
@@ -750,7 +773,7 @@ mod init {
 
     /// Checks the screen, the keyboard and the pointer.  The bench looks at the pictures, and it
     /// uses the keyboard and the pointer when it saw the first.
-    fn check_desktop() {
+    fn check_desktop(drawing: Drawing) {
         let loaded = [
             c"/virtio_dma_buf.ko.zst",
             c"/virtio-gpu.ko.zst",
@@ -764,15 +787,15 @@ mod init {
         let (Some(keyboard), Some(pointer)) = (keyboard, pointer) else {
             fail(format_args!("no keyboard or no pointer"));
         };
-        let Some(mut picture) = Picture::new() else {
+        let Some(mut picture) = Picture::new(drawing) else {
             fail(format_args!("no picture"));
         };
         check("a picture is on the screen", picture.show());
         check(
             "the keyboard says what it is to say",
-            hears(keyboard, &TYPED),
+            hears(keyboard, &typed(drawing)),
         );
-        check("so does the pointer", hears(pointer, &POINTED));
+        check("so does the pointer", hears(pointer, &pointed(drawing)));
         check("a part of the picture changes", picture.change());
     }
 
@@ -823,11 +846,8 @@ mod init {
     /// How often a byte goes around.
     const ROUNDS: usize = 1000;
 
-    extern "C" fn main(stack: *const usize) -> ! {
-        let devices = mount(c"devtmpfs", c"/dev");
-        check("Linux made its devices", devices);
-        check("this is its first program", call(GETPID, [0; 6]) == 1);
-        check("it shows its processes", mount(c"proc", c"/proc"));
+    /// Checks memory, the clock and four processors with their timers.
+    fn check_processors() {
         let mut room = [0; 4096];
         let processors = read(c"/proc/cpuinfo", &mut room)
             .split(|byte| *byte == b'\n')
@@ -836,8 +856,6 @@ mod init {
         check("it has four processors", processors == PROCESSORS);
         check("each has its own number", numbers_are_their_own());
         check("64 MiB of memory hold what is written", memory_holds());
-
-        check("it shows its devices", mount(c"sysfs", c"/sys"));
         check("a processor goes off and on again", go_off_and_on());
         let before = interrupts(WAKE);
         check("a byte goes around the processors", pass_around(ROUNDS));
@@ -860,16 +878,41 @@ mod init {
             took(TIMER, before, 5),
         );
         check("the timer ends a busy program's turn", preempts());
+    }
 
+    extern "C" fn main(stack: *const usize) -> ! {
+        let devices = mount(c"devtmpfs", c"/dev");
+        check("Linux made its devices", devices);
+        check("this is its first program", call(GETPID, [0; 6]) == 1);
+        check("it shows its processes", mount(c"proc", c"/proc"));
+        check("it shows its devices", mount(c"sysfs", c"/sys"));
+        let beside = [c"run=left", c"run=right"]
+            .into_iter()
+            .zip(BESIDE)
+            .find(|(word, _)| told(stack, word));
         let first_run = told(stack, c"run=first");
-        check_disk(first_run);
-        check_desktop();
+        if let Some((_, drawing)) = beside {
+            // Each writes other words, so that either would find what the other wrote.
+            let written = if drawing.other {
+                |n| first_word(n).swap_bytes()
+            } else {
+                |n| !first_word(n)
+            };
+            check_disk(true, 2, written);
+            check_desktop(drawing);
+        } else {
+            check_processors();
+            let before = interrupts(DISK);
+            check_disk(first_run, PROCESSORS, |n| !first_word(n));
+            check("each processor took its interrupts", took(DISK, before, 1));
+            check_desktop(ALONE);
+        }
         let end = if first_run {
             RESTART
         } else {
             check(
                 "the command line says how to end",
-                told(stack, c"run=second"),
+                told(stack, c"run=second") || beside.is_some(),
             );
             POWER_OFF
         };

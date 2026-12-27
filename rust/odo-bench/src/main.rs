@@ -2,7 +2,7 @@
 //! Runs a guest under Odo's monitor on an emulated board, before seLe4n can.
 //!
 //! seLe4n does not run guests yet.  This program stands in for it: alone at EL2 on QEMU's
-//! `virt` machine, it gives one guest its memory and its processor, takes the guest's
+//! `virt` machine, it gives one guest or two their memory and their processors, takes their
 //! exits, hands them to `odo-monitor` and does what the monitor replies.  It is a test
 //! program and never part of Odo, nothing it does is proved, and it isolates nothing.
 //!
@@ -25,6 +25,8 @@ mod interrupts;
 mod queue;
 #[cfg(target_os = "none")]
 mod shown;
+#[cfg(target_os = "none")]
+mod workplace;
 
 #[cfg(not(target_os = "none"))]
 fn main() {

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.19`
+**Version:** `0.2.20`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -60,6 +60,7 @@ subvert its own monitor into misusing the authority it holds.
 | A guest's keyboard and pointer | `odo-core-virtio-input` | `Odo.Spec.VirtioInput`, `Odo.Core.VirtioInput`, `Odo.Refinement.VirtioInput` | proved, linked and measured |
 | Screen commands | — | `Odo.Spec.VirtioGpu` | specified; `odo-core-display` reads them |
 | What serves a guest's devices | `odo-disk`, `odo-screen`, `odo-input` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
+| What draws the windows and the bar, and what chooses the window that hears | `odo-compositor`, `odo-seat` | none; they ask the cores of the windows and the focus | on the test bench (D31); not on seLe4n |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
@@ -173,7 +174,8 @@ It decodes the exit, finds the device, and asks the core whose matter it is.  It
 trait that offers what decision D8's message will carry, so it knows no kernel.  Where nothing
 is, the guest takes an external abort or stops, by its configuration.  A guest that uses `SMC` finds it undefined.  Until
 seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too, with
-four processors, reads and writes a disk, draws on a screen and hears a keyboard and a pointer.
+four processors, reads and writes a disk, draws on a screen and hears a keyboard and a pointer.  Two of them also run side by side,
+each with two processors, a disk and a window of its own.
 
 A guest has one to four processors, and each may run while the monitor works for another.  The monitor takes one call at
 a time, about the processor that the call names.  Turning a processor on or off is a power call: the monitor says where it is to
@@ -366,6 +368,10 @@ machine may lose events; `settle` is what to tell it then, to have it believe wh
 one word of 64 keys at a time, and `settle` takes a round for each key that changed (`key_correct`, `say_correct`).  On the
 test bench the events come from a script; no program reads a real keyboard yet.
 
+`odo-seat` decides who gets the focus.  Only while Odo hears, a digit chooses the window with that number, and so does a click on a
+window; the window comes to the front.  A machine is told where the pointer is in its own picture, and of a wheel or a button that
+goes down only while the pointer is on that picture.  It is still told that a button went up elsewhere.
+
 ## 6. The manifest
 
 The manifest describes a whole system: programs, virtual machines and their
@@ -410,7 +416,12 @@ picture or the ground, by the window in front that covers it.  Every pixel has o
 the bar, in a frame or over a window in front of it (`frame_is_ours`).  Every window is
 wholly on the screen, whatever place was wanted.  The core answers for a pixel and as much
 of the line to its right as the same one draws (`ask_correct`), so a line takes at most four
-answers for each window and one more (`goes_bounded`).  No program draws the windows yet.
+answers for each window and one more (`goes_bounded`).
+
+`odo-compositor` draws what the core says.  A frame has its window's color and name.  While a machine hears the keyboard, all of
+the bar has the color of its window and shows its name.  While Odo does, the bar is dark and lists the windows, each in its color with
+the digit that chooses it.  The letters are Odo's own, and any two of them differ in at least three pixels.  So far it draws on the test
+bench only, into memory that no screen shows.
 
 **Validation.**  The core checks one row at a time and the Rust face loops over
 the tables.  `validate_iff_wellFormed` covers the loops as they are written in

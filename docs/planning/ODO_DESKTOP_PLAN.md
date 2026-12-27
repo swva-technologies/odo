@@ -4,8 +4,9 @@ The design behind decisions D28 and D29.  The rows are in the
 [workstream plan](ODO_VMM_WORKSTREAM_PLAN.md): VM16.17 to VM16.25 and VM17.8 to VM17.10.
 The formats of the devices are specified (VM16.17), the manifest says who has a window (VM16.18), and
 proved cores say who draws each pixel (VM16.19), what a guest's screen device does (VM16.20) and who hears the keyboard
-(VM16.21).  Of the services, what serves one guest's screen, keyboard and pointer is written and runs on the test bench
-(D31): `odo-screen`, `odo-input` and the monitor's registers for them.  Nothing else here is built.
+(VM16.21).  Of the services, these parts are written and run on the test bench (D31): what serves a guest's screen, keyboard and pointer
+(`odo-screen`, `odo-input` and the monitor's registers for them), what draws the windows and the bar (`odo-compositor`), and what
+chooses the window that hears (`odo-seat`).  Two Linux guests run there side by side, each in a window.  Nothing else here is built.
 
 ## 1. What the user gets
 

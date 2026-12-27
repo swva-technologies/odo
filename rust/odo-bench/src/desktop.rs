@@ -2,30 +2,30 @@
 //! The screen, the keyboard and the pointer of a guest on the bench.
 //!
 //! On Odo the guest's own monitor serves them, the screen service draws the pictures, and the
-//! input service says who hears.  Here the bench does all of it.  It draws nothing: it looks
-//! whether the picture that Linux is to draw is on the guest's screen.  It has no keyboard
-//! either: once it saw the first picture, somebody types, points and presses the chord that
-//! takes the focus away.
+//! input service says who hears.  The bench does the last two in `workplace.rs`, which this
+//! tells what is on the guest's screen, and which says what the guest hears.
 
 use odo_core_device_tree::WINDOW_POOL;
 use odo_core_display::{Display, Queue as From};
-use odo_core_focus::Seat;
 use odo_core_memory_map::{MemoryMap, Use};
-use odo_core_virtio_input::{Event, Kind};
+use odo_core_virtio_input::Kind;
 use odo_input::{Input, Queues};
 use odo_monitor::{Machine, Queue, Virtio, QUEUE, QUEUES};
 use odo_screen::{Pictures, Run, Screen};
-use odo_types::VmId;
 
 use crate::hardware::{number, stop, Window};
 use crate::queue::{Areas, Pool, SharedRings};
-use crate::shown::{pixel, HEIGHT, PICTURE, WIDTH};
+use crate::shown::{Drawing, ALONE};
+use crate::workplace::{Picture, WORKPLACE};
 
 /// The slots for pictures, each of which holds one that fills the screen: Linux's own console
 /// has one, and the program in Linux makes another.
 const SLOTS: usize = 4;
+/// The bytes of one.
+const SLOT: u64 = 0x30_0000;
 /// The bytes of all of them.
 pub(crate) const SLOTS_SIZE: u64 = 0xc0_0000;
+const _: () = assert!(ALONE.size() == 0x30_0000 && 4 * SLOT == SLOTS_SIZE && SLOTS == 4);
 /// The most pieces of memory that a picture is in.
 const PIECES: usize = 256;
 /// The events that a device keeps for a guest that does not take them.
@@ -34,66 +34,6 @@ const EVENTS: usize = 64;
 const AT_ONCE: usize = 4;
 /// The words that a walk of a queue needs.
 const WORDS: usize = QUEUE.div_ceil(64);
-/// The guest, to the seat.
-const GUEST: VmId = VmId::new(1);
-
-const fn key(code: u16, down: bool) -> Event {
-    Event::Key { code, down }
-}
-
-/// What somebody does before and after the guest is given the focus again.
-/// `odo-bench-init` says what of it the guest is to hear.
-const BEFORE: [Event; 31] = [
-    key(30, true),
-    Event::Report,
-    key(30, false),
-    Event::Report,
-    Event::Across(1000),
-    Event::Downwards(2000),
-    Event::Report,
-    key(0x110, true),
-    Event::Report,
-    key(0x110, false),
-    Event::Report,
-    Event::Wheel {
-        sideways: false,
-        steps: -1,
-    },
-    Event::Report,
-    Event::Wheel {
-        sideways: true,
-        steps: 2,
-    },
-    Event::Report,
-    // Control, Alt and Escape: the last of them reaches nobody, and the others go up for the
-    // guest.
-    key(29, true),
-    Event::Report,
-    key(56, true),
-    Event::Report,
-    key(1, true),
-    Event::Report,
-    // The guest hears nothing of these.
-    key(1, false),
-    Event::Report,
-    key(56, false),
-    key(29, false),
-    Event::Report,
-    key(31, true),
-    key(31, false),
-    Event::Report,
-    Event::Across(3),
-    Event::Report,
-];
-const AFTER: [Event; 6] = [
-    key(32, true),
-    Event::Report,
-    key(32, false),
-    Event::Report,
-    Event::Across(4000),
-    Event::Report,
-];
-
 /// A device's queues, as its driver gave them.
 type Places = [Option<Areas>; QUEUES];
 
@@ -101,38 +41,37 @@ type Places = [Option<Areas>; QUEUES];
 struct Shown {
     slots: Slots,
     serving: Option<(Screen<SLOTS, PIECES, QUEUE, WORDS>, Places)>,
-    /// How many of the two pictures were seen.
-    seen: usize,
     /// Whether its queues may have something for it to do.
     waiting: bool,
 }
 
 /// The pictures' own memory.
 struct Slots {
-    bytes: &'static mut [u8],
+    memory: Window,
     pool: Window,
 }
 
 impl Slots {
     /// One slot.
-    fn slot(&mut self, slot: usize) -> &mut [u8] {
-        let from = slot * PICTURE;
-        self.bytes.get_mut(from..from + PICTURE).unwrap_or_default()
+    fn slot(&self, slot: usize) -> Window {
+        self.memory.part(number(slot) * SLOT, SLOT)
     }
 }
 
 impl Pictures for Slots {
     fn copy(&mut self, run: Run<'_>) {
         let from = run.piece.offset() + run.from;
-        let pool = self.pool;
-        let range = usize::try_from(run.to)
-            .ok()
-            .zip(usize::try_from(run.length).ok());
         let slot = self.slot(run.slot);
-        let Some(to) = range.and_then(|(to, length)| slot.get_mut(to..)?.get_mut(..length)) else {
-            stop(format_args!("bench: a copy outside of its slot: {run:?}"));
-        };
-        pool.read(from, to);
+        let mut done = 0;
+        let mut room = [0; 4096];
+        while done < run.length {
+            let rest = usize::try_from(run.length - done).unwrap_or(usize::MAX);
+            let size = rest.min(room.len());
+            let bytes = room.get_mut(..size).unwrap_or_default();
+            self.pool.read(from + done, bytes);
+            slot.write(run.to + done, bytes);
+            done += number(size);
+        }
     }
 }
 
@@ -187,6 +126,9 @@ impl Heard {
 
 /// The three devices.
 pub(crate) struct Desktop {
+    /// Whose they are.
+    guest: usize,
+    drawing: Drawing,
     pool: Window,
     map: MemoryMap<1>,
     screen: Shown,
@@ -196,18 +138,22 @@ pub(crate) struct Desktop {
 
 impl Desktop {
     /// The devices of a guest that has this pool, with this memory for its pictures.
-    pub(crate) fn new(slots: &'static mut [u8], pool: Window) -> Self {
+    pub(crate) fn new(guest: usize, slots: Window, pool: Window) -> Self {
         let mut map = MemoryMap::new();
         if map.add(Use::Ram, WINDOW_POOL, pool.size()).is_err() {
             stop(format_args!("bench: no pool for the window"));
         }
         Self {
+            guest,
+            drawing: ALONE,
             pool,
             map,
             screen: Shown {
-                slots: Slots { bytes: slots, pool },
+                slots: Slots {
+                    memory: slots,
+                    pool,
+                },
                 serving: None,
-                seen: 0,
                 waiting: false,
             },
             heard: [Heard::new(Kind::Keyboard), Heard::new(Kind::Pointer)],
@@ -224,27 +170,24 @@ impl Desktop {
         }
     }
 
-    /// Before a run: nothing is on the screen, and nothing was typed.
-    pub(crate) fn clear(&mut self) {
+    /// Before a run, in which the guest draws this: nothing is on the screen, and nothing was
+    /// typed.
+    pub(crate) fn clear(&mut self, drawing: Drawing) {
+        self.drawing = drawing;
         for device in [Virtio::Screen, Virtio::Keyboard, Virtio::Pointer] {
             self.release(device);
         }
-        self.screen.slots.bytes.fill(0);
-        self.screen.seen = 0;
+        for page in 0..SLOTS_SIZE / 4096 {
+            self.screen.slots.memory.write(page * 4096, &[0; 4096]);
+        }
         self.heard = [Heard::new(Kind::Keyboard), Heard::new(Kind::Pointer)];
-    }
-
-    /// Whether both pictures were on the screen.
-    pub(crate) const fn has_seen_all(&self) -> bool {
-        self.screen.seen == 2
     }
 
     /// Does some of what waits, and tells the machine what came of it.  Whether more may wait.
     pub(crate) fn serve(&mut self, machine: &mut Machine) -> bool {
-        if self.screen.waiting {
-            self.screen.waiting = self.serve_screen(machine);
-            self.look();
-        }
+        let served = self.screen.waiting;
+        self.screen.waiting = served && self.serve_screen(machine);
+        self.meet(served);
         let mut more = self.screen.waiting;
         let pool = self.pool;
         let devices = [Virtio::Keyboard, Virtio::Pointer];
@@ -280,58 +223,30 @@ impl Desktop {
         more
     }
 
-    /// Looks for the picture that Linux is to draw next.  When the first is there, somebody uses
-    /// the keyboard and the pointer.
-    fn look(&mut self) {
-        let Shown {
-            slots,
-            serving: Some((screen, _)),
-            seen,
-            ..
-        } = &mut self.screen
-        else {
+    /// Says what is on the guest's screen now, and takes what the guest is to hear.  `served` says
+    /// that its driver may have drawn.
+    fn meet(&mut self, served: bool) {
+        let mut taken = WORKPLACE.take();
+        let Some(workplace) = taken.as_mut() else {
             return;
         };
-        let Some(shown) = screen.display().shown() else {
-            return;
-        };
-        let part = shown.part;
-        let whole = [0, 0, number(WIDTH), number(HEIGHT)];
-        if *seen == 2 || [part.x, part.y, part.width, part.height] != whole {
-            return;
-        }
-        let picture = slots.slot(shown.slot).as_chunks().0;
-        let same = (0..)
-            .zip(picture)
-            .all(|(n, bytes)| u32::from_le_bytes(*bytes) == pixel(n, *seen == 1));
-        if same {
-            *seen += 1;
-            if *seen == 1 {
-                self.use_seat();
+        let Shown { slots, serving, .. } = &self.screen;
+        let picture = serving.as_ref().and_then(|(screen, _)| {
+            let shown = screen.display().shown()?;
+            let (_, line) = screen.display().picture(shown.slot)?;
+            Some(Picture {
+                memory: slots.slot(shown.slot),
+                line,
+                part: shown.part,
+            })
+        });
+        workplace.show(self.guest, picture, served);
+        workplace.hear(self.guest, |event| {
+            for device in &mut self.heard {
+                device.input.hear(event);
+                device.waiting = true;
             }
-        }
-    }
-
-    /// Somebody types and points, and the seat says what the guest hears.
-    fn use_seat(&mut self) {
-        let mut seat = Seat::new();
-        let heard = &mut self.heard;
-        let mut say = |said: odo_core_focus::Said| {
-            if said.to == Some(GUEST) {
-                for device in &mut *heard {
-                    device.input.hear(said.event);
-                }
-            }
-        };
-        for events in [&BEFORE[..], &AFTER] {
-            seat.turn_to(Some(GUEST), &mut say);
-            for event in events {
-                seat.take(*event, &mut say);
-            }
-        }
-        for device in heard {
-            device.waiting = true;
-        }
+        });
     }
 
     /// The guest's driver starts a device.
@@ -344,8 +259,9 @@ impl Desktop {
             heard.serving = queues.map(|queues| (queues, places));
             heard.waiting = true;
         } else {
-            let [width, height] = [WIDTH, HEIGHT].map(|size| u32::try_from(size).unwrap_or(0));
-            let display = Display::new(number(PICTURE), width, height);
+            let [width, height] = [self.drawing.width, self.drawing.height]
+                .map(|size| u32::try_from(size).unwrap_or(0));
+            let display = Display::new(SLOT, width, height);
             let screen = Screen::start(display, sizes, features);
             self.screen.serving = screen.map(|screen| (screen, places));
             self.screen.waiting = true;

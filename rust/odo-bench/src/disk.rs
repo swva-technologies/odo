@@ -42,6 +42,13 @@ impl Disk {
         }
     }
 
+    /// Makes it what it was before it was ever used.
+    pub(crate) fn renew(&mut self) {
+        for (n, word) in (0..).zip(self.sectors.0.as_chunks_mut().0) {
+            *word = first_word(n).to_le_bytes();
+        }
+    }
+
     /// How many sectors it has.
     pub(crate) fn capacity(&self) -> u64 {
         self.sectors.capacity()
@@ -131,7 +138,7 @@ impl Store for Sectors {
     }
 }
 
-/// Word `n` of the disk before the first run.  `odo-bench-init` expects it.
-pub(crate) const fn first_word(n: u64) -> u64 {
+/// Word `n` of a new disk.  `odo-bench-init` expects it.
+const fn first_word(n: u64) -> u64 {
     n.wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }

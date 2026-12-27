@@ -10,21 +10,23 @@ publish = false
 
 [dependencies]
 odo-buffers = { workspace = true }
+odo-compositor = { workspace = true }
 odo-core-power = { workspace = true }
 odo-core-exception = { workspace = true }
 odo-core-sha256 = { workspace = true }
 odo-core-system-register = { workspace = true }
 odo-core-device-tree = { workspace = true }
 odo-core-display = { workspace = true }
-odo-core-focus = { workspace = true }
 odo-core-memory-map = { workspace = true }
 odo-core-virtio-input = { workspace = true }
 odo-core-virtqueue = { workspace = true }
+odo-core-windows = { workspace = true }
 odo-disk = { workspace = true }
 odo-input = { workspace = true }
 odo-kernel-loader = { workspace = true }
 odo-monitor = { workspace = true }
 odo-screen = { workspace = true }
+odo-seat = { workspace = true }
 odo-types = { workspace = true }
 odo-untrusted = { workspace = true }
 
