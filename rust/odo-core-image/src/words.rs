@@ -164,7 +164,7 @@ pub(crate) const CORES: [Core; 18] = [
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 55841,
+        fewest: 82702,
         call: |function, [a, b, c, d, e, f, g, h, i, j, k]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(
@@ -178,6 +178,14 @@ pub(crate) const CORES: [Core; 18] = [
             7 => Some(linked::odo_core_manifest_region(a, b, c, d, e, f, g, h)),
             8 => Some(linked::odo_core_manifest_interrupt(a, b, c, d, e, f)),
             9 => Some(linked::odo_core_manifest_channel(a, b, c, d, e, f, g)),
+            10 => Some(linked::odo_core_manifest_desktop(a, b, c)),
+            11 => Some(linked::odo_core_manifest_window(
+                a, b, c, d, e, f, g, h, i, j, k,
+            )),
+            12 => Some(linked::odo_core_manifest_pictures(
+                a, b, c, d, e, f, g, h, i, j,
+            )),
+            13 => Some(linked::odo_core_manifest_alike(a, b, c, d, e, f, g, h)),
             _ => None,
         },
         accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1],

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.15`
+**Version:** `0.2.16`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -336,8 +336,8 @@ what it told its driver that it has (`said_is_announced`).  Neither has lights, 
 ## 6. The manifest
 
 The manifest describes a whole system: programs, virtual machines and their
-virtual CPUs, memory, devices, interrupts and channels, and the hash of every
-image.  `Odo.Spec.Manifest` states its binary layout, the 25 reasons to refuse
+virtual CPUs, memory, devices, interrupts and channels, the windows on the screen,
+and the hash of every image.  `Odo.Spec.Manifest` states its binary layout, the 33 reasons to refuse
 one, and `policyOf`, the authority each program is meant to have.
 
 **Flows.**  Programs belong to domains, and a domain has one of the kernel's
@@ -360,9 +360,20 @@ each budget the manifest accepts (`Odo.System.budgeted_admitted`) and does not a
 them up.  The validator carries one word through the programs and the virtual CPUs,
 with 16 bits for what each core has given out.
 
+**The desktop.**  A manifest may have one screen and one seat, which are the work of
+two programs: the one that draws sees no key, and the one that hears sees no picture.
+A machine may have one window, with a name of up to 16 letters, digits and hyphens, a
+color, a largest size and a number of picture slots, and it may be allowed to hear the
+keyboard.  No two windows show the same name in the same color
+(`WellFormed.look_unique`).  A window's pictures are in a region that a program of the
+machine's own domain holds and that no other window names (`WellFormed.pictures_own`);
+the screen's program is given a share of it to read.  A window is refused where its
+machine's label does not let information flow to the screen, and hearing where the
+seat's label does not let it flow to the machine.  Nothing draws or hears yet.
+
 **Validation.**  The core checks one row at a time and the Rust face loops over
 the tables.  `validate_iff_wellFormed` covers the loops as they are written in
-Lean; the Rust loops are the same by review, and by 4,205 manifests replayed on
+Lean; the Rust loops are the same by review, and by 5,292 manifests replayed on
 the host and on the target, among them one for every reason to refuse.
 
 **Images.**  The manifest names each image by its SHA-256 hash, the only

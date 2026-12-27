@@ -36,12 +36,26 @@ def encode (m : Manifest) : List UInt64 :=
     m.regions.map fun r => [r.base, r.length, r.use, r.guest, r.owner],
     m.shares.map fun s => [s.region, s.program, s.write],
     m.interrupts.map fun i => [i.number, i.guest, i.owner],
-    m.channels.map fun c => [c.source, c.target, c.signal]]
+    m.channels.map fun c => [c.source, c.target, c.signal],
+    m.desktops.map fun d => [d.screen, d.input],
+    m.windows.map fun w =>
+      [w.machine, w.pictures, w.name0, w.name1, w.color, w.width, w.height, w.slots, w.hears]]
   magic :: (tables.map fun t => .ofNat t.length) ++ (tables.flatMap List.flatten)
+
+/-- Half a name, from its characters. -/
+def half (characters : String) : UInt64 :=
+  characters.foldr (fun c rest => rest * 256 + .ofNat c.toNat) 0
+
+/-- Red's window: two pictures of 64 by 16, a page each, and the keyboard. -/
+def red : Window := ⟨0, 7, half "red", 0, 0xff0000, 64, 16, 2, 1⟩
+
+/-- Blue's, whose name has every character it can. -/
+def blue : Window := ⟨1, 8, half "blue-wor", half "kstation", 0xff, 32, 32, 2, 0⟩
 
 /-- Two machines with no flow between them, red (domain 1) and blue (domain 2).
 A clock every program may read is below both and a console is above both.  Red
-has a disk service of its own, which sees only the pool red shares with it. -/
+has a disk service of its own, which sees only the pool red shares with it.  The
+console draws the screen and the clock hears the keyboard, for red alone. -/
 def base : Manifest where
   domains := [⟨0, 0b1111⟩, ⟨1, 0b1010⟩, ⟨2, 0b1100⟩, ⟨3, 0b1000⟩]
   images := [⟨1, 11, 12, 13, 14⟩, ⟨2, 21, 22, 23, 24⟩, ⟨4, 41, 42, 43, 44⟩]
@@ -51,10 +65,15 @@ def base : Manifest where
   vcpus := [⟨0, ⟨1, 90, 2, 10⟩⟩, ⟨0, ⟨3, 90, 10, 10⟩⟩, ⟨1, ⟨2, 90, 1, 3⟩⟩]
   regions := [⟨0x1000, 0x1000, 1, 0, 0⟩, ⟨0x2000, 0x3000, 0, 1, 0⟩, ⟨0x5000, 0x1000, 1, 1, 0⟩,
     ⟨0x8000, 0x4000, 0, 1, 1⟩, ⟨0x10000, 0x1000, 2, 0, 3⟩, ⟨0x11000, 0x1000, 3, 0, 4⟩,
-    ⟨0x12000, 0x1000, 2, 1, 1⟩]
-  shares := [⟨0, 1, 0⟩, ⟨0, 2, 0⟩, ⟨2, 4, 1⟩]
+    ⟨0x12000, 0x1000, 2, 1, 1⟩, ⟨0x13000, 0x2000, 1, 0, 1⟩, ⟨0x15000, 0x2000, 1, 0, 2⟩]
+  shares := [⟨0, 1, 0⟩, ⟨0, 2, 0⟩, ⟨2, 4, 1⟩, ⟨7, 3, 0⟩, ⟨8, 3, 0⟩]
   interrupts := [⟨33, 0, 3⟩, ⟨40, 0, 4⟩, ⟨41, 1, 1⟩]
   channels := [⟨0, 1, 1⟩, ⟨1, 3, 1⟩, ⟨1, 4, 0⟩, ⟨2, 3, 1⟩]
+  desktops := [⟨3, 0⟩]
+  windows := [red, blue]
+
+/-- `base` with another window for red. -/
+def redder (w : Window) : Manifest := { base with windows := base.windows.set 0 w }
 
 /-- For each refusal, `base` with one relation broken. -/
 def refused : List (Refusal × Manifest) := [
@@ -75,7 +94,7 @@ def refused : List (Refusal × Manifest) := [
   (.noSuchImage, { base with machines := base.machines.set 1 ⟨2, 3, 3⟩ }),
   (.noSuchProgram, { base with interrupts := base.interrupts.set 0 ⟨33, 0, 5⟩ }),
   (.noSuchMachine, { base with vcpus := base.vcpus.set 2 ⟨2, ⟨2, 90, 1, 3⟩⟩ }),
-  (.noSuchRegion, { base with shares := base.shares.set 2 ⟨7, 4, 1⟩ }),
+  (.noSuchRegion, { base with shares := base.shares.set 4 ⟨9, 3, 0⟩ }),
   -- A fifth core.
   (.placement, { base with vcpus := base.vcpus.set 2 ⟨1, ⟨4, 90, 1, 3⟩⟩ }),
   -- A budget longer than its period.
@@ -108,7 +127,44 @@ def refused : List (Refusal × Manifest) := [
   -- Red signals blue.
   (.channelAgainstFlow, { base with channels := base.channels.set 1 ⟨1, 2, 1⟩ }),
   -- Red calls the console, whose answer would come back.
-  (.channelAgainstFlow, { base with channels := base.channels.set 1 ⟨1, 3, 0⟩ })]
+  (.channelAgainstFlow, { base with channels := base.channels.set 1 ⟨1, 3, 0⟩ }),
+  -- The console sees every picture and hears every key.
+  (.oneService, { base with desktops := [⟨3, 3⟩] }),
+  (.noSuchProgram, { base with desktops := [⟨5, 0⟩] }),
+  (.noDesktop, { base with desktops := [] }),
+  -- Two screens.
+  (.layout, { base with desktops := [⟨3, 0⟩, ⟨3, 0⟩] }),
+  -- No name, a space, and a character after the end.
+  (.windowName, redder { red with name0 := 0 }),
+  (.windowName, redder { red with name0 := half "red " }),
+  (.windowName, redder { red with name1 := half "x" }),
+  -- Red's monitor is to draw the screen, blue's window on it.
+  (.windowAgainstFlow, { base with desktops := [⟨1, 0⟩] }),
+  -- The console hears the keyboard and may not tell red.
+  (.windowAgainstFlow, { base with desktops := [⟨4, 3⟩], windows := [red] }),
+  -- Red's private memory, then the pool red itself holds, then blue's pictures.
+  (.pictureRegion, redder { red with pictures := 1 }),
+  (.pictureRegion, redder { red with pictures := 2 }),
+  (.pictureRegion, redder { red with pictures := 8 }),
+  (.noSuchRegion, redder { red with pictures := 9 }),
+  (.windowSize, redder { red with height := 0 }),
+  (.windowSize, redder { red with slots := 17 }),
+  -- A third slot, then a line that starts a second page.
+  (.pictureRoom, redder { red with slots := 3 }),
+  (.pictureRoom, redder { red with height := 17 }),
+  -- Two windows for blue.
+  (.repeated, redder { red with machine := 1, pictures := 8 }),
+  -- A color of more than three bytes, and a machine that hears twice.
+  (.field, redder { red with color := 0x1ff0000 }),
+  (.field, redder { red with hears := 2 }),
+  (.noSuchMachine, { base with windows := [red, { blue with machine := 2 }] }),
+  -- Blue's window under red's name and color.
+  (.windowsAlike, redder { red with name0 := blue.name0, name1 := blue.name1,
+                                    color := blue.color }),
+  -- Two machines of one domain, one region for both pictures.
+  (.windowsAlike, { base with
+    machines := [⟨1, 1, 0⟩, ⟨4, 2, 3⟩]
+    windows := [red, { blue with pictures := 7 }] })]
 
 /-- The refusal, if the words are refused. -/
 def refusal? (words : List UInt64) : Option Refusal :=
@@ -121,7 +177,7 @@ def refusal? (words : List UInt64) : Option Refusal :=
 -- Each manifest is refused for the reason it was made for.
 #guard refused.all fun (r, m) => refusal? (encode m) = some r
 -- There is one for every reason.
-#guard (List.range 25).all fun i => refused.any fun (r, _) => r.code = i + 1
+#guard (List.range 33).all fun i => refused.any fun (r, _) => r.code = i + 1
 
 /-- Prints a manifest: its refusal by name and by code, or `ok 0`, then its
 words. -/

@@ -687,6 +687,32 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {p q : Nat} {a b : Spec.
       .signal q ∉ Spec.Manifest.policyOf m p ∧ .call q ∉ Spec.Manifest.policyOf m p ∧
       .call p ∉ Spec.Manifest.policyOf m q := w.undeclared ha hb hd h
 
+-- Of a well-formed manifest's windows no two show the same name in the same color, and
+-- each has pictures of its own, which its machine's side holds.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} {a b : Spec.Manifest.Window}
+    (ha : m.windows[i]? = some a) (hb : m.windows[j]? = some b) (hn : a.name = b.name)
+    (hc : a.color = b.color) : i = j := w.look_unique ha hb hn hc
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} {a b : Spec.Manifest.Window}
+    (ha : m.windows[i]? = some a) (hb : m.windows[j]? = some b) (h : a.machine = b.machine) :
+    i = j := w.window_unique ha hb h
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {a : Spec.Manifest.Window}
+    (ha : m.windows[i]? = some a) :
+    (∃ r, m.regions[a.pictures.toNat]? = some r ∧
+      m.domainOf (m.keeper r.guest r.owner) = m.domainOf (m.keeper 1 a.machine) ∧
+      a.slotLength * a.slots.toNat ≤ r.length.toNat) ∧
+    ∀ (j : Nat) (b : Spec.Manifest.Window), m.windows[j]? = some b →
+      a.pictures = b.pictures → i = j := w.pictures_own ha
+-- What a window shows may reach the screen's program, and keys may reach a machine that hears
+-- them.  The programs that see the pictures and the keys are two.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (a : Spec.Manifest.Window)
+    (ha : a ∈ m.windows) :
+    Spec.Manifest.flowsTo (m.labelOf (m.keeper 1 a.machine)) (m.labelOf m.desk.screen.toNat) =
+        true ∧
+      (a.hears = 1 → Spec.Manifest.flowsTo (m.labelOf m.desk.input.toNat)
+        (m.labelOf (m.keeper 1 a.machine)) = true) := (w.windows a ha).2.2.2.2.2
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (d : Spec.Manifest.Desktop)
+    (hd : d ∈ m.desktops) : d.screen ≠ d.input := (w.desktops d hd).2.2
+
 -- The core's loops compute the hash the standard defines, its tables included.
 example {load : Nat → UInt64} {m : List UInt8} (hm : m.length < 2 ^ 61)
     (hload : ∀ i j, j < 8 → ∀ h : 8 * i + j < m.length,

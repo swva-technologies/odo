@@ -21,6 +21,7 @@ import tomllib
 
 USES = {"memory": 0, "shareable": 1, "device": 2, "bus-master": 3}
 KINDS = {"call": 0, "signal": 1}
+WINDOW = ("color", "width", "height", "slots")
 RUN = ("core", "priority", "budget", "period")
 
 
@@ -56,6 +57,13 @@ class Row:
             raise Mistake(f"{self.where}: there is no {name}")
         return names[name]
 
+    def characters(self, key: str) -> tuple[int, int]:
+        """Up to 16 characters, as two words."""
+        value = self.take(key, str).encode()
+        if len(value) > 16:
+            raise Mistake(f"{self.where}: {key} has more than 16 characters")
+        return struct.unpack("<2Q", value.ljust(16, b"\0"))
+
     def order(self, key: str) -> int:
         """The number a row is sorted by; `take` refuses one that is not."""
         value = self.entry.get(key)
@@ -69,6 +77,7 @@ class Row:
 def manifest(source: dict, images: pathlib.Path) -> bytes:
     top = Row("the source", source)
     named = {k: top.take(k, dict, {}) for k in ("domains", "images", "programs", "machines")}
+    desktop = top.take("desktop", dict, {})
     listed = {k: top.take(k, list, []) for k in ("regions", "interrupts", "channels")}
     top.end()
     rows = {kind: [Row(name, entry) for name, entry in named[kind].items()] for kind in named}
@@ -88,7 +97,7 @@ def manifest(source: dict, images: pathlib.Path) -> bytes:
             raise Mistake(f"{row.where} is both a program and a machine")
         owners[row.where] = (1, i)
 
-    tables: list[list[tuple[int, ...]]] = [[] for _ in range(9)]
+    tables: list[list[tuple[int, ...]]] = [[] for _ in range(11)]
     shares, vcpus = tables[6], tables[4]
     for i, row in enumerate(rows["domains"]):
         label = row.take("confidential", bool, False) | row.take("trusted", bool, False) << 1
@@ -101,6 +110,11 @@ def manifest(source: dict, images: pathlib.Path) -> bytes:
     for row in rows["programs"]:
         place = (row.find("domain", domains), row.find("image", files))
         tables[2].append((*place, *(row.take(key, int) for key in RUN)))
+    seat = Row("desktop", desktop)
+    if desktop:
+        tables[9].append((seat.find("screen", programs), seat.find("input", programs)))
+    seat.end()
+    windows = {}
     for i, row in enumerate(rows["machines"]):
         flags = row.take("debugged", bool, False) | row.take("exposed", bool, False) << 1
         tables[3].append((row.find("monitor", programs), row.find("image", files), flags))
@@ -108,25 +122,38 @@ def manifest(source: dict, images: pathlib.Path) -> bytes:
             vcpu = Row(f"{row.where}: vcpus[{j}]", entry)
             vcpus.append((i, *(vcpu.take(key, int) for key in RUN)))
             vcpu.end()
+        if "window" in row.entry:
+            windows[row.where] = (i, Row(f"{row.where}: window", row.take("window", dict)))
     rows["regions"].sort(key=lambda row: row.order("base"))
     for i, row in enumerate(rows["regions"]):
         shape = (row.take("base", int), row.take("length", int))
         tables[5].append((*shape, row.find("use", USES), *row.find("owner", owners)))
         for write, key in enumerate(("readers", "writers")):
             shares.extend((i, program, write) for program in row.find_all(key, programs))
+        # A region that is for a window's pictures is shared with the screen.
+        for name in [row.take("pictures", str)] if "pictures" in row.entry else []:
+            if name not in windows or not desktop:
+                raise Mistake(f"{row.where}: {name} has no window")
+            machine, window = windows.pop(name)
+            shares.append((i, tables[9][0][0], 0))
+            look = (*window.characters("name"), *(window.take(key, int) for key in WINDOW))
+            tables[10].append((machine, i, *look, window.take("hears", bool, False)))
+            window.end()
+    if windows:
+        raise Mistake(f"{', '.join(windows)}: no region is for the window's pictures")
     for row in rows["interrupts"]:
         tables[7].append((row.take("number", int), *row.find("owner", owners)))
     for row in rows["channels"]:
         ends = (row.find("from", programs), row.find("to", programs))
         tables[8].append((*ends, row.find("kind", KINDS)))
-    for table in (shares, tables[7], tables[8]):
+    for table in (shares, tables[7], tables[8], tables[10]):
         table.sort()
     for row in (row for kind in rows.values() for row in kind):
         row.end()
 
     words = [len(table) for table in tables]
     words += [word for table in tables for row in table for word in row]
-    return b"ODOMNFT1" + struct.pack(f"<{len(words)}Q", *words)
+    return b"ODOMNFT2" + struct.pack(f"<{len(words)}Q", *words)
 
 
 def main() -> int:

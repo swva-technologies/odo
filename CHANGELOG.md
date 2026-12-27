@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.16 — Which machines have a window, and which may hear the keyboard (WS-VM, VM16.18)
+
+- The manifest has two more tables: the desktop, which names the program that draws the screen and the one that hears the
+  keyboard and the pointer, and the windows.  A window has its machine, a name, a color, a largest size, a number of picture
+  slots, the region they are in, and whether its machine hears.
+- The proved validator checks them, for eight more reasons to refuse a manifest.  `check_iff` and `validate_eq_spec` hold as
+  before, for the longer tables.  New theorems: `look_unique` (no two windows show the same name in the same color),
+  `window_unique` and `pictures_own`.
+- A window's pictures are held by its machine's side and not by the screen's program, as the desktop plan had it: the screen
+  is above every isolated VM, so the kernel would not have let it answer.  The plan is changed to match.
+- **The manifest's format changes.**  It starts with `ODOMNFT2` and twelve words.  `scripts/make_manifest.py` writes it, and
+  `examples/two_guests.toml` has two windows.
+- Two planted faults.
+
 ## v0.2.15 — What a guest's screen, keyboard and pointer say (WS-VM, VM16.17)
 
 - New specification `Odo.Spec.VirtioGpu`: the commands of `virtio-gpu` without 3D, for one screen, and their answers.

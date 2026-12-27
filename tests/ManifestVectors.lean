@@ -41,6 +41,8 @@ def sized (programs machines : Nat) : Manifest where
   shares := []
   interrupts := []
   channels := []
+  desktops := []
+  windows := []
 
 /-- `sized`, with this many domains and images. -/
 def stocked (domains images programs machines : Nat) : Manifest :=
@@ -54,6 +56,31 @@ def labelled (a b : UInt64) (more : Nat) : Manifest :=
     domains := [⟨a, 0⟩, ⟨b, 0⟩]
     programs := ⟨0, 0, ⟨0, 0, 0, 0⟩⟩ :: ⟨1, 0, ⟨0, 0, 0, 0⟩⟩ ::
       .replicate more ⟨1, 0, ⟨0, 0, 0, 0⟩⟩ }
+
+/-- One window of a system with `desktops` desktops.  Its two machines' monitors
+have the label `label`, and the screen's and the input's programs `screen` and
+`input`. -/
+def look (lowest : UInt64) (desktops : Nat)
+    (machine name0 name1 color hears label screen input : UInt64) : IO Unit :=
+  let m : Manifest := { sized 0 2 with
+    domains := [⟨label, 0⟩, ⟨screen, 0⟩, ⟨input, 0⟩]
+    programs := (List.range 3).map fun d => ⟨.ofNat d, 0, ⟨0, 0, 0, 0⟩⟩
+    desktops := .replicate desktops ⟨1, 2⟩ }
+  -- Without a desktop the specification has program 0 in its place.
+  let desk := fun other => if desktops = 0 then label else other
+  line 11 [lowest, 2, .ofNat desktops, machine, name0, name1, color, hears,
+      m.labelOf (m.keeper 1 machine), desk screen, desk input]
+    (answer (m.window lowest.toNat ⟨machine, 0, name0, name1, color, 0, 0, 0, hears⟩))
+
+/-- The pictures of a window whose monitor is of domain 1, in a region of a system
+with two.  Programs 0 to 2 are of the domains 0 to 2. -/
+def shown (region width height slots use guest length owner : UInt64) : IO Unit :=
+  let m : Manifest := { sized 0 0 with
+    programs := (List.range 3).map fun d => ⟨.ofNat d, 0, ⟨0, 0, 0, 0⟩⟩
+    machines := [⟨1, 0, 0⟩]
+    regions := .replicate 2 ⟨0, length, use, guest, owner⟩ }
+  line 12 [2, region, width, height, slots, use, guest, length, m.domainOf owner.toNat, 1]
+    (answer (m.pictures 0 ⟨0, region, 0, 0, 0, width, height, slots, 0⟩))
 
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
@@ -124,3 +151,38 @@ def main : IO Unit := do
           line 9 [lowest, 4, source, target, signal, m.labelOf source.toNat,
               m.labelOf target.toNat]
             (answer (m.channel lowest.toNat ⟨source, target, signal⟩))
+  for w in around [1, 2] do
+    if let [screen, input] := w then
+      line 10 [3, screen, input] (answer ((sized 3 0).desktop 0 ⟨screen, input⟩))
+  -- Every character, in each place of a name that has one before it and none or
+  -- one after it.
+  for k in List.range 16 do
+    for c in List.range 256 do
+      for after in [0, 0x61] do
+        let number := (256 ^ k - 1) / 255 * 0x61 + c * 256 ^ k + after * 256 ^ (k + 1)
+        look 0 1 0 (.ofNat number) (.ofNat (number / 2 ^ 64)) 0xff00 0 0 3 0
+  for w in around [1, 1, 0x6e65657267, 0, 0xff00, 1] do
+    if let [lowest, machine, name0, name1, color, hears] := w then
+      look lowest 1 machine name0 name1 color hears 1 3 0
+  for label in [0, 1, 2, 3] do
+    for screen in [0, 1, 2, 3] do
+      for input in [0, 1, 2, 3] do
+        for hears in [0, 1] do
+          for desktops in [0, 1] do
+            look 0 desktops 0 0x61 0 0 hears label screen input
+  for w in around [1, 640, 480, 2] do
+    if let [region, width, height, slots] := w then
+      for length in [0x258000, 0x257fff] do
+        shown region width height slots 1 0 length 1
+  for (width, height, slots) in [(4096, 4096, 16), (1, 1, 1), (1, 1024, 1), (1, 1025, 1),
+      (1920, 1080, 3), (4096, 4096, 1)] do
+    for length in [0x1000, 0xfff, 0x2000, 0x17bb000, 0x17ba000, 0x4000000, 0x40000000,
+        0x3ffff000] do
+      shown 0 width height slots 1 0 length 1
+  for use in [0, 1, 2, 3] do
+    for guest in [0, 1] do
+      for owner in [0, 1, 2] do
+        shown 1 640 480 2 use guest 0x258000 owner
+  for w in around [0x676e6f6c, 0x656d616e, 0xff, 4, 0x676e6f6c, 0x656d616e, 0xfe, 5] do
+    if let [a, b, c, r, a', b', c', r'] := w then
+      line 13 w (answer (alike 0 (⟨0, r, a, b, c, 0, 0, 0, 0⟩, ⟨1, r', a', b', c', 0, 0, 0, 0⟩)))
