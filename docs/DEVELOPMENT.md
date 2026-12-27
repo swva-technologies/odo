@@ -105,10 +105,12 @@ and used again while it has the pinned hash.
 `odo-bench-guest` checks what it finds.  A change to how the monitor answers an exit comes with a check in the
 guest, and the check is shown to fail in `scripts/test_gates.py`.
 
-The second script boots Linux twice in the same place.  The kernel and its drivers are Ubuntu 24.04's own packages, from Ubuntu's
+The second script boots Linux in the same place: alone twice, and then two of them side by side.  The kernel and its drivers are Ubuntu 24.04's own packages, from Ubuntu's
 archive of past days, pinned by their hashes in `guests/linux.json` (100 MB, fetched once), and `dpkg-deb` unpacks them.  `odo-bench-init` is the only program in that Linux.  It
-checks memory, the clock, four processors, their timers and interrupts, a disk of 4 MiB, a screen, and a keyboard and a pointer that a script uses, and ends the machine.  The bench looks at the screen.  What Linux printed is in
-`rust/target/linux-guest/log`.
+checks memory, the clock, four processors, their timers and interrupts, a disk of 4 MiB, a screen, and a keyboard and a pointer that a script uses, and ends the machine.  Each of the two side by side has two processors, a disk and a window, and hears only
+what is typed while its window has the focus.  The bench draws the windows and the bar, and checks each pixel.  What Linux printed is in
+`rust/target/linux-guest`: `alone.log`, `beside.log` with `1|` and `2|` before the lines of the two, and `screen.png` with what was
+on their screen near the end.  With `alone` or `beside` the script does only that part.
 
 ## 4. Writing a component
 
