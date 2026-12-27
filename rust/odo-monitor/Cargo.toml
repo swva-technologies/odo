@@ -11,6 +11,7 @@ rust-version.workspace = true
 odo-core-console = { workspace = true }
 odo-core-decode = { workspace = true }
 odo-core-device-tree = { workspace = true }
+odo-core-distributor = { workspace = true }
 odo-core-exception = { workspace = true }
 odo-core-kernel-image = { workspace = true }
 odo-core-memory-map = { workspace = true }

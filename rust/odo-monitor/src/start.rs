@@ -20,6 +20,8 @@ pub struct Images<'a> {
     pub initramfs_hash: &'a Digest,
     /// The kernel's command line, without a zero at its end.
     pub command_line: &'a [u8],
+    /// Whether the guest has the development console.
+    pub console: bool,
 }
 
 /// Where the guest's first processor begins, with its MMU and caches off, at EL1 with every
@@ -57,7 +59,8 @@ pub enum Refusal {
 pub fn prepare(images: &Images<'_>, ram: &mut [u8], work: &mut Work) -> Result<Begin, Refusal> {
     let ram_size = length_of(ram);
     let processors = 1;
-    let length = device_tree::length(processors, images.command_line).map_err(Refusal::Board)?;
+    let length = device_tree::length(processors, images.command_line, images.console)
+        .map_err(Refusal::Board)?;
     if digest(images.initramfs).as_ref() != Some(images.initramfs_hash) {
         return Err(Refusal::InitramfsHash);
     }
@@ -89,6 +92,7 @@ pub fn prepare(images: &Images<'_>, ram: &mut [u8], work: &mut Work) -> Result<B
         ram_size,
         initramfs: initramfs..Ipa::new(end),
         command_line: images.command_line,
+        console: images.console,
     };
     device_tree::write(&guest, room(ram, tree, length)?).map_err(Refusal::Board)?;
     Ok(Begin {

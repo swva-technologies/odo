@@ -52,6 +52,7 @@ TYPES = "rust/odo-types/src/lib.rs"
 CORE = "Odo/Decode/Impl.lean"
 START = "rust/odo-rt/src/start.rs"
 MACHINE = "rust/odo-monitor/src/machine.rs"
+OFFERS = "rust/odo-monitor/src/interrupts.rs"
 LOAD = "rust/odo-kernel-loader/src/lib.rs"
 CADA_HEAP = ".lake/packages/Cada/lean/Cada/Refinement/Heap.lean"
 LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Theorems/RoundTrip.lean"
@@ -634,7 +635,7 @@ CASES = [
      edit(LOAD, "layout.kernel)? != start", "layout.kernel)? > start"),
      "a_kernel_away_from_the_address_its_header_asks_for_is_refused ... FAILED"),
     ("rust", "a device tree whose processors all have the same number", REPLAY,
-     edit("Odo/DeviceTree/Impl.lean", "else if k == 104 then i\n", "else if k == 104 then 0\n"),
+     edit("Odo/DeviceTree/Impl.lean", "else if k == 108 then i\n", "else if k == 108 then 0\n"),
      "device tree: Err(DiffersAt("),
     ("rust", "a command line cut to whole words", REPLAY,
      edit("rust/odo-core-device-tree/src/lib.rs", "command_line.chunks(4)",
@@ -714,6 +715,19 @@ CASES = [
     ("rust", "a guest whose performance monitor does not trap", BENCH,
      edit("rust/odo-bench/src/hardware.rs", "0xe60 |", "0xe00 |"),
      "guest: NOT a performance monitor is undefined"),
+    ("rust", "an interrupt whose line dropped left on offer", BENCH,
+     edit(OFFERS, "if self.distributor.takes_back(FIRST, offer)? {",
+          "if self.distributor.takes_back(FIRST, offer)? && offer.interrupt == 0 {"),
+     "guest: NOT a line that drops is taken back"),
+    ("rust", "a full processor that keeps its least urgent interrupt", BENCH,
+     edit(OFFERS, "offer.priority > next.priority", "offer.priority < next.priority"),
+     "guest: NOT and the most urgent comes first"),
+    ("rust", "a timer that asks for no turn", BENCH,
+     edit(MACHINE, "self.timer.delay(count)\n", "self.timer.delay(count).filter(|_| false)\n"),
+     "bench: the guest waits for nothing"),
+    ("rust", "a device tree that names the console of a guest without one", REPLAY,
+     edit("Odo/DeviceTree/Impl.lean", "if console == 0 && 201 ≤ k", "if console == 1 && 201 ≤ k"),
+     "device tree: Err(DiffersAt("),
     ("rust", "a guest that the bench expects to end otherwise", BENCH,
      edit("rust/odo-bench/src/bare_metal.rs", "Unclaimed::Abort, End::Reset", "Unclaimed::Abort, End::Shutdown"),
      "bench: expected Shutdown"),

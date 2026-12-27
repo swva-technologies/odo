@@ -3,6 +3,20 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.6 — Interrupts and timers for a guest on the test bench (WS-VM, D31)
+
+- The monitor offers a guest its interrupts: those of its two timers, and those the processor sends itself.  The proved
+  distributor decides which, and `Machine::settle` takes back what no longer stands, offers what is most urgent and says when the
+  emulated timer wants the next turn.  What this needs of the kernel is the trait `Interface`.
+- `odo-bench` keeps the offers in the GIC's list registers, gives the guest the hardware's half of the controller, and holds
+  a guest that waits until an interrupt or a deadline comes.  A guest that waits for nothing ends the run.
+- A guest's device tree names its interrupt controller, its timer and, if it has one, its development console
+  (`Odo.Spec.Board`, `words_eq`, `read_words`).  The longest tree is 3,876 bytes, and a word of its strings takes 45 instructions, from 41.
+- `odo-bench-guest` makes 58 checks, from 40.  Four planted faults join the gates' own tests.  One more, tried by hand, showed that a
+  check could not fail, because the guest left too often by itself.  Now it waits without leaving.
+- For seLe4n: a monitor must be able to ask how far a guest has got with an interrupt and to take one back.  Its plan has no call
+  for either (a row in the debt register).
+
 ## v0.2.5 — A directory for each component's Lean: the first thirteen (WS-VM)
 
 - What is specified, how it runs and what is proved of it now stand together.  A component is a directory, a unit, with up
