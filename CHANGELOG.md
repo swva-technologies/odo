@@ -3,6 +3,30 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.18 — Which machine hears the keyboard (WS-VM, VM16.21)
+
+- New proved core `odo-core-focus`: one keyboard and one pointer, and the listener that hears them, which is a machine or Odo itself.
+- Nobody but the listener is told anything (`event_reaches_focus_only`).  Escape, pressed while Control and Alt are held, is told
+  to nobody and gives the focus back to Odo (`chord_reaches_nobody`).  The machine does hear Control and Alt.
+- After any run of events and changes of the focus, a listener believes that a key is held only if it has the focus, was told of
+  the key, and the key is held (`believed`, `focus_change_releases`).  A key that is held while the focus changes is not told to
+  the machine that gains it.
+- A machine that lost events, because it did not take them in time, can be told what is held now (`settle_settles`).
+- Three planted faults.  No program serves the keyboard yet (VM16.24).
+
+## v0.2.17 — What a guest's screen device does, and where it copies (WS-VM, VM16.20)
+
+- New proved core `odo-core-display`: a guest's screen device.  A guest makes pictures, attaches its memory to them, and asks for
+  parts to be copied into slots that are its own.
+- Whatever the guest asks for, what is copied comes from memory that it attached to a picture, and goes to that picture's bytes in
+  the picture's own slot (`copy_in_bounds`).  A copy takes at most one round for each line and each piece of memory (`copy_rounds`).
+  Only a machine's own pictures keep it from making another (`create_iff`).
+- The core reads the commands of `Odo.Spec.VirtioGpu` as `parse` does (`command_correct`), and refuses each with the answer it is due.
+- Measured, and written down in the desktop plan: Linux's driver works with its pictures in a restricted pool, but the pool must hold
+  every picture whole.  At 1920 by 1080 the 8 MiB that the disk has are not enough.
+- The target's test program holds a copy to an instruction budget for each line.
+- Three planted faults.  No program serves the device yet (VM16.23).
+
 ## v0.2.16 — Which machines have a window, and who draws each pixel (WS-VM, VM16.18, VM16.19)
 
 - The manifest has two more tables: the desktop, which names the program that draws the screen and the one that hears the

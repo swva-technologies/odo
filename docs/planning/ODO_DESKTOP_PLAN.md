@@ -2,8 +2,9 @@
 
 The design behind decisions D28 and D29.  The rows are in the
 [workstream plan](ODO_VMM_WORKSTREAM_PLAN.md): VM16.17 to VM16.25 and VM17.8 to VM17.10.
-The formats of the devices are specified (VM16.17) the manifest says who has a window (VM16.18), and
-a proved core says who draws each pixel (VM16.19); nothing else here is built.
+The formats of the devices are specified (VM16.17), the manifest says who has a window (VM16.18), and
+proved cores say who draws each pixel (VM16.19), what a guest's screen device does (VM16.20) and who hears the keyboard
+(VM16.21); nothing else here is built.
 
 ## 1. What the user gets
 
@@ -35,13 +36,13 @@ have labels with no flow either way.  The screen service hears from both, so its
 lets it answer neither.  The input service tells both, so its label is below both and neither can answer it.  So
 the copy is made on the VM's side, which can answer the guest itself, and the screen service only reads.  If a guest
 draws while its picture is read, its own window may show half of each picture.  In the same way
-events that a VM does not collect in time are lost, and VM16.21 and VM16.24 must keep a lost event from leaving a key
-held.
+events that a VM does not collect in time are lost, and VM16.24 must keep a lost event from leaving a key
+held: it remembers what the VM was told, and `settle` (VM16.21) says what to tell it next.
 
 **What is proved** (the cores of VM16.19 to VM16.21):
 
 * each pixel of the screen has one owner, and no guest's picture reaches a frame, the bar or another window;
-* copying a guest's picture stays inside the pool and inside that VM's slots, in bounded work;
+* copying a guest's picture stays inside the memory that it attached and inside that VM's slots, in bounded work;
 * an event reaches the VM in focus alone, and the chord reaches none;
 * a VM that loses the focus sees every key it held go up, so a held key cannot leak into the next VM.
 
@@ -67,8 +68,27 @@ slots and the region they are in, and may ask to hear input.  The validator refu
 
 A picture of 1920 by 1080 takes 7.9 MiB, so slots are the largest memory cost of a window,
 and each VM's domain pays for its own.
-The pool has to hold a picture while it is copied, or the parts of it that changed.  How Linux's driver
-behaves with its pictures in a pool or a window is not measured, and VM16.20 begins with that.
+
+**The pool has to hold every picture that the guest has, whole and all the time.**  Measured on 2026-12-27: Ubuntu's kernel of
+`guests/linux.json` with its own `virtio-gpu` module, on QEMU 8.2.2's `virt` machine and its screen device, with a
+`restricted-dma-pool` for that device alone.
+
+| Screen | Pool | What happened |
+|---|---|---|
+| 1280 by 720 | 8 MiB | every pixel arrives.  The one picture keeps 3.5 MiB of the pool for as long as it exists |
+| 1920 by 1080 | 8 MiB | no screen: the picture needs 7.9 MiB in one attachment, and the driver finds no room beside its queues |
+| 1920 by 1080 | 16 MiB | every pixel arrives |
+
+* The pool is taken in pieces of at most 256 KiB: 42 pieces for 1280 by 720 and 66 for 1920 by 1080, some of only
+  one page.  So a device that allows as many pieces as a picture has pages refuses no picture of Linux's.
+* Before each copy that the driver asks for, Linux copies the *whole* picture into the pool, even if one line changed
+  (`dma_sync_sgtable_for_device` in `virtgpu_vq.c` of Linux 6.8).  The part that it then names is right, so Odo's
+  copy is only as large as the change.
+* A window of ordinary memory (D27) uses the same bounce buffer, so the same holds for it.  That is read from the
+  code, not measured.
+
+So the pool of a machine with a window needs room for as many pictures as it has slots, beside what its other devices need.  The
+validator does not check that; the size of the pool is not in the manifest yet.
 
 ## 4. Who drives USB and Ethernet
 

@@ -1661,3 +1661,110 @@ example {width x y : UInt64} (hw : width.toNat ≤ 4096) (hx : x.toNat < width.t
         (owner windows x.toNat y.toNat).right n := Refinement.Windows.ask_correct hw hx hy hp hs
 
 end Windows
+
+section Display
+
+open Odo.Spec.Display
+open Odo.Spec.VirtioGpu (Command Queue Rectangle Format word)
+
+-- Whatever a guest asks for, what is copied comes from memory that it attached to a picture and
+-- goes to that picture's bytes in its own slot, and is no more than the slot holds.
+example {d : Device} (k : d.Kept) {queue : Queue} {bytes : List UInt8}
+    {pieces : Option (List Nat)} {slot : Nat} {moves : List Move}
+    (h : (d.take queue bytes pieces).copied = some (slot, moves)) :
+    slot < d.limits.slots ∧ ∃ p, d.slots[slot]? = some (some p) ∧
+      p.width * 4 * p.height ≤ d.limits.room ∧ moves.length ≤ p.width * 4 * p.height ∧
+      ∀ m ∈ moves, (∃ length, p.pieces[m.piece]? = some length ∧ m.from < length) ∧
+        m.to < p.width * 4 * p.height := copy_in_bounds k h
+example (limits : Limits) : (Device.new limits).Kept := kept_new limits
+example {d : Device} (k : d.Kept) (queue : Queue) (bytes : List UInt8)
+    (pieces : Option (List Nat)) (hp : ∀ number count l,
+      Odo.Spec.VirtioGpu.parse queue bytes = .ok (.attach number count) → pieces = some l →
+        l.length = count) :
+    (d.take queue bytes pieces).device.Kept := k.take queue bytes pieces hp
+-- A copy leaves no byte of the part out.
+example {p : Picture} {part : Rectangle} {offset : Nat}
+    (h : p.sourceEnd part offset ≤ p.pieces.sum) :
+    (p.moves part offset).length = part.height * (part.width * 4) := length_moves h
+-- Only a guest's own pictures keep it from making another that fits.
+example {d : Device} (number : Nat) (format : Format) (width height : Nat)
+    (pieces : Option (List Nat)) :
+    (d.run (.create number format width height) pieces).answer = .done ↔
+      (∀ p, some p ∈ d.slots → p.number ≠ number) ∧ width * 4 * height ≤ d.limits.room ∧
+        none ∈ d.slots := create_iff number format width height pieces
+example (d : Device) (c : Command) (pieces : Option (List Nat)) :
+    (d.run c pieces).device.limits = d.limits := limits_stay d c pieces
+-- The linked code reads a command as the specification does.
+example (queue : Queue) (bytes : List UInt8) (hl : bytes.length < 2 ^ 64) {kind a b c d : UInt64}
+    (hk : Refinement.Display.Holds kind (word bytes 0) (word bytes 1))
+    (ha : Refinement.Display.Holds a (word bytes 6) (word bytes 7))
+    (hb : Refinement.Display.Holds b (word bytes 8) (word bytes 9))
+    (hc : Refinement.Display.Holds c (word bytes 10) (word bytes 11))
+    (hd : Refinement.Display.Holds d (word bytes 12) (word bytes 13)) :
+    Refinement.Display.meaning (Core.Display.command (Refinement.Display.queueWord queue)
+        (.ofNat bytes.length) kind a b c d) a b c d =
+      (Odo.Spec.VirtioGpu.parse queue bytes).mapError (·.code) :=
+  Refinement.Display.command_correct queue bytes hl hk ha hb hc hd
+-- Its loop copies the bytes that the specification names, in a round for each line and piece.
+example {p : Picture} {part : Rectangle} {size corner extent offset : UInt64}
+    {pieces : List UInt64} (h : Refinement.Display.Words p part size corner extent)
+    (hs : p.size < 2 ^ 64) (hh : p.Has part) (hx : 0 < part.width) (hy : 0 < part.height)
+    (hp : pieces.map UInt64.toNat = p.pieces) (ht : p.pieces.sum < 2 ^ 64) :
+    (Refinement.Display.copy (part.height + pieces.length) size corner extent offset pieces).map
+        (·.flatMap Refinement.Display.Run.moves) =
+      if p.sourceEnd part offset.toNat ≤ p.pieces.sum then some (p.moves part offset.toNat)
+      else none := Refinement.Display.copy_correct h hs hh hx hy hp ht
+example {rounds : Nat} {size corner extent offset : UInt64} {pieces : List UInt64}
+    {runs : List Refinement.Display.Run}
+    (h : Refinement.Display.copy rounds size corner extent offset pieces = some runs) :
+    runs.length ≤ rounds := Refinement.Display.copy_rounds h
+
+end Display
+
+section Focus
+
+open Odo.Spec.Focus
+open Odo.Spec.VirtioInput (Event)
+
+-- Nobody but the listener is told anything.
+example (s : Seat) (e : Event) (listener : Listener) :
+    (∀ said ∈ (s.take e).2, said.to = s.focus) ∧
+      ∀ said ∈ (s.turnTo listener).2, said.to = s.focus := event_reaches_focus_only s e listener
+-- The chord's last key is told to nobody, and Odo has the focus.
+example {s : Seat} (h : s.down chordKey = false) (hc : s.down.chord = true) :
+    (s.take (.key chordKey true)).1.focus = none ∧
+      ∀ said ∈ (s.take (.key chordKey true)).2, said.event ≠ .key chordKey true :=
+  chord_reaches_nobody h hc
+-- After any run from the start, whoever does not have the focus believes that no key is held.
+example (steps : List Step) (listener : Listener) (h : (Seat.new.run steps).1.focus ≠ listener) :
+    nothing.hears (saidTo listener (Seat.new.run steps).2) = nothing :=
+  focus_change_releases steps listener h
+-- And everyone believes what the seat keeps for them, which is only what is held.
+example {s : Seat} (k : s.Kept) (steps : List Step) (listener : Listener) :
+    (s.belief listener).hears (saidTo listener (s.run steps).2) =
+      (s.run steps).1.belief listener := believed k steps listener
+example {s : Seat} (k : s.Kept) (step : Step) : (s.step step).1.Kept := k.step step
+example : Seat.new.Kept := kept_new
+example {s : Seat} (k : s.Kept) (h : s.down = nothing) (listener : Listener) :
+    s.belief listener = nothing := all_up k h listener
+-- Whoever lost some events can be told what holds.
+example {before now : Held} (hb : before.Small) (hn : now.Small) :
+    before.hears (settle before now) = now := settle_settles hb hn
+-- The linked code answers for a key as the specification's step does, and its loop says `settle`.
+example (code down held told first second : UInt64) :
+    (Core.Focus.key code down held told first second).toNat =
+      if down = 0 then (Refinement.Focus.has told (code.toNat % 64)).toNat
+      else if !exists? code.toNat || Refinement.Focus.has held (code.toNat % 64) then 0
+      else if code.toNat = chordKey &&
+        ((Refinement.Focus.has first 29 || Refinement.Focus.has second 33) &&
+          (Refinement.Focus.has first 56 || Refinement.Focus.has second 36)) then 2 else 1 :=
+  Refinement.Focus.key_correct code down held told first second
+example {words : List UInt64} {h : Held} (k : Refinement.Focus.Keeps words h) {code : UInt64}
+    (hc : code.toNat < codes) (down : UInt64) :
+    Refinement.Focus.Keeps (words.set (code.toNat / 64) (Core.Focus.mark code down
+      (words.getD (code.toNat / 64) 0))) (h.with code.toNat (down != 0)) := k.mark hc down
+example {before now : List UInt64} {b n : Held} (hb : Refinement.Focus.Keeps before b)
+    (hn : Refinement.Focus.Keeps now n) : Refinement.Focus.say before now = settle b n :=
+  Refinement.Focus.say_correct hb hn
+
+end Focus

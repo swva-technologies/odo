@@ -19,9 +19,11 @@ use odo_core_system_register as _;
 mod linked {
     include!(env!("ODO_CORE_BUNDLE_EXTERN"));
     include!(env!("ODO_CORE_DEVICE_TREE_EXTERN"));
+    include!(env!("ODO_CORE_DISPLAY_EXTERN"));
     include!(env!("ODO_CORE_DISTRIBUTOR_EXTERN"));
     include!(env!("ODO_CORE_ELF_EXTERN"));
     include!(env!("ODO_CORE_EXCEPTION_EXTERN"));
+    include!(env!("ODO_CORE_FOCUS_EXTERN"));
     include!(env!("ODO_CORE_KERNEL_IMAGE_EXTERN"));
     include!(env!("ODO_CORE_MANIFEST_EXTERN"));
     include!(env!("ODO_CORE_MEMORY_MAP_EXTERN"));
@@ -77,7 +79,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 19] = [
+pub(crate) const CORES: [Core; 21] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -448,6 +450,37 @@ pub(crate) const CORES: [Core; 19] = [
         },
         // Places a window that fits.
         accepted: [1280, 720, 100, 100, 640, 480, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "display",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/display.vectors")),
+        fewest: 8624,
+        call: |function, [a, b, c, d, e, f, g, ..]| match function {
+            0 => Some(linked::odo_core_display_fenced(a, b)),
+            1 => Some(linked::odo_core_display_command(a, b, c, d, e, f, g)),
+            2 => Some(linked::odo_core_display_fits(a, b)),
+            3 => Some(linked::odo_core_display_has(a, b, c)),
+            4 => Some(linked::odo_core_display_target(a, b)),
+            5 => Some(linked::odo_core_display_last(a, b, c, d)),
+            6 => Some(linked::odo_core_display_stretch(a, b)),
+            7 => Some(linked::odo_core_display_run(a, b, c)),
+            _ => None,
+        },
+        // Copies a part of a picture.
+        accepted: [0, 56, 0x1_0000_0105, 0, 0x1_0000_0001, 0, 1, 0, 0, 0, 0],
+    },
+    Core {
+        name: "focus",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/focus.vectors")),
+        fewest: 3924,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(linked::odo_core_focus_mark(a, b, c)),
+            1 => Some(linked::odo_core_focus_key(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_focus_differs(a, b)),
+            _ => None,
+        },
+        // Tells the listener that a key went down.
+        accepted: [30, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     },
 ];
 

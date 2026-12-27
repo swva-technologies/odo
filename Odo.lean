@@ -7,6 +7,10 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
+import Odo.Focus.Impl
+import Odo.Focus.Refinement
+import Odo.Focus.Spec
+import Odo.Focus.Theorems
 import Odo.Prelude
 import Odo.Board.Spec
 import Odo.Bundle.Impl
@@ -28,6 +32,10 @@ import Odo.DeviceTree.Impl
 import Odo.DeviceTree.Refinement
 import Odo.DeviceTree.Spec
 import Odo.DeviceTree.Theorems
+import Odo.Display.Impl
+import Odo.Display.Refinement
+import Odo.Display.Spec
+import Odo.Display.Theorems
 import Odo.Distributor.Impl
 import Odo.Distributor.Refinement
 import Odo.Distributor.Refinement.Banks

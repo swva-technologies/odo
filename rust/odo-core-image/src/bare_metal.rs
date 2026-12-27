@@ -11,8 +11,9 @@ use core::hint::black_box;
 use core::panic::PanicInfo;
 
 use odo_core_decode::Width;
+use odo_core_display::{self as display, Display, Request};
 use odo_core_distributor::Distributor;
-use odo_core_memory_map::Use;
+use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_windows::{Desk, Place};
 use odo_types::{Ipa, Untrusted, VcpuId, VmId};
 
@@ -36,6 +37,10 @@ const SEARCH_BUDGET: u64 = 192;
 
 /// The most instructions finding who draws a pixel may cost, behind 16 windows.
 const DRAW_BUDGET: u64 = 640;
+
+/// The most instructions a request to copy a part of a picture may cost for each line of it, if
+/// the lines are not whole.
+const COPY_BUDGET: u64 = 64;
 
 /// The most instructions hashing may cost for each byte of an image.  Most of
 /// it is the 64 rounds of each block, one call each.
@@ -160,6 +165,7 @@ extern "C" fn image_main() -> ! {
     }
     let offer_cost = offer_cost();
     within(&mut out, "next interrupt", offer_cost, OFFER_BUDGET);
+    within(&mut out, "copy, by lines", copy_cost(), COPY_BUDGET);
     exit(0)
 }
 
@@ -223,6 +229,55 @@ fn draw_cost() -> u64 {
     let of = |i: u64| i & 15;
     let base = count(of);
     count(|i| desk.at(of(i), 200).map_or(0, |stretch| stretch.end)).saturating_sub(base)
+}
+
+/// What a request to copy the left half of a picture of [`CALLS`] lines costs, without the copies
+/// themselves.
+fn copy_cost() -> u64 {
+    let word = |low: u64, high: u64| low | high << 32;
+    let send = |device: &mut Display<1, 64>,
+                words: [u64; 7],
+                map: &MemoryMap<1>,
+                run: &mut dyn FnMut(u64)| {
+        let mut bytes = [0; display::REQUEST];
+        for (place, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(words) {
+            *place = word.to_le_bytes();
+        }
+        let request = Request::new(Untrusted::new(black_box(bytes)), bytes.len());
+        // Pieces of 128 KiB, as Linux attaches them.
+        let pieces = (0..).map(|i: u64| {
+            let address = Untrusted::new(Ipa::new(i << 17));
+            map.buffer(address, Untrusted::new(1 << 17)).ok()
+        });
+        device.take(display::Queue::Control, &request, pieces, |piece| {
+            run(piece.length);
+        })
+    };
+    let mut map = MemoryMap::<1>::new();
+    if map.add(Use::Ram, Ipa::new(0), 1 << 23).is_err() {
+        exit(1);
+    }
+    let mut device = Display::<1, 64>::new(1 << 23, 2048, 1024);
+    let size = word(2048, CALLS);
+    let mut copied = 0;
+    for request in [
+        [0x101, 0, 0, word(1, 2), size, 0, 0],
+        [0x106, 0, 0, word(1, 64), 0, 0, 0],
+    ] {
+        if send(&mut device, request, &map, &mut |_| ()) != display::Answer::Done {
+            exit(1);
+        }
+    }
+    let part = [0x105, 0, 0, 0, word(1024, CALLS), 0, 1];
+    let start = retired();
+    let answer = send(&mut device, part, &map, &mut |bytes| {
+        copied += black_box(bytes);
+    });
+    let cost = retired().saturating_sub(start);
+    if answer != display::Answer::Done || copied != 4096 * CALLS {
+        exit(1);
+    }
+    cost
 }
 
 /// What choosing the next interrupt costs [`CALLS`] times over, for a processor

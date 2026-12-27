@@ -3,8 +3,8 @@
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
 //! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
-//! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors` and
-//! `WholeWindowsVectors`).
+//! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors`,
+//! `WholeWindowsVectors`, `WholeDisplayVectors` and `WholeFocusVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -12,8 +12,10 @@ use core::str::Split;
 use odo_core_bundle::{Bundle, Kind};
 use odo_core_decode::Width;
 use odo_core_device_tree::{length, write, Guest, LONGEST};
+use odo_core_display::{self as display, Display, Request};
 use odo_core_distributor::{Distributor, Offer};
 use odo_core_elf::{Permission, Program};
+use odo_core_focus::{Event, Keys, Listener, Said, Seat};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
@@ -37,7 +39,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 11] = [
+pub(crate) const FACES: [Face; 13] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -81,6 +83,14 @@ pub(crate) const FACES: [Face; 11] = [
     Face {
         name: "whole desks",
         replay: desks,
+    },
+    Face {
+        name: "whole displays",
+        replay: displays,
+    },
+    Face {
+        name: "whole seats",
+        replay: seats,
     },
 ];
 
@@ -960,5 +970,169 @@ fn desks() -> Result<usize, Failure> {
             _ => return None,
         }
         Some(true)
+    })
+}
+
+/// The sum of some bytes, as the vectors have it.
+fn sum(bytes: &[u8]) -> u64 {
+    let next = |sum: u32, byte: &u8| sum.wrapping_mul(31).wrapping_add(u32::from(*byte));
+    u64::from(bytes.iter().fold(0, next))
+}
+
+/// Follows what guests ask of their screen devices, with the copies that the devices make.
+fn displays() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholedisplay.vectors"));
+    let mut map = MemoryMap::<1>::new();
+    if map.add(Use::Ram, Ipa::new(0), 0x1_0000).is_err() {
+        return Err(Failure::Malformed(0));
+    }
+    let mut device = None;
+    let mut slots = [[0_u8; 576]; 3];
+    let mut room = 0;
+    let mut turn = 0;
+    each(VECTORS, 3208, |line| {
+        if line.next()? == 0 {
+            room = line.size()?;
+            let bytes = u64::try_from(room).ok()?;
+            device = Some(Display::<3, 4>::new(bytes, line.short()?, line.short()?));
+            slots = [[0; 576]; 3];
+            turn = 0;
+            return Some(true);
+        }
+        let device = device.as_mut()?;
+        let queue = match line.next()? {
+            0 => display::Queue::Control,
+            _ => display::Queue::Cursor,
+        };
+        let length = line.size()?;
+        let words: [u64; 7] = line.take()?;
+        let mut bytes = [0; display::REQUEST];
+        for (place, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(words) {
+            *place = word.to_le_bytes();
+        }
+        let request = Request::new(Untrusted::new(bytes), length);
+        let mut listed = [None; 5];
+        for piece in listed.get_mut(..line.size()?)? {
+            *piece = Some(line.take::<2>()?);
+        }
+        let pieces = listed.into_iter().flatten().map(|[address, length]| {
+            let address = Untrusted::new(Ipa::new(address));
+            map.buffer(address, Untrusted::new(length)).ok()
+        });
+        let mut whole = true;
+        let answer = device.take(queue, &request, pieces, |run| {
+            let first = run.piece.offset().saturating_add(run.from);
+            let mut to = slots.get_mut(run.slot).map(|slot| slot.iter_mut());
+            let to = to.iter_mut().flatten();
+            let to = to.skip(usize::try_from(run.to).unwrap_or(usize::MAX));
+            let mut copied = 0;
+            for (byte, address) in to.zip(first..first.saturating_add(run.length)) {
+                let value = address.wrapping_mul(7).wrapping_add(address >> 8);
+                *byte = value.wrapping_add(turn).to_le_bytes()[0];
+                copied += 1;
+            }
+            whole &= copied == run.length && run.from + run.length <= run.piece.length();
+        });
+        turn += 1;
+        let place = |slot: usize| u64::try_from(slot).map_or(0, |slot| slot + 1);
+        let shown = device.shown().map_or([0; 5], |shown| {
+            let part = shown.part;
+            [place(shown.slot), part.x, part.y, part.width, part.height]
+        });
+        let pointer = device.pointer();
+        let image = pointer
+            .image
+            .map_or([0; 3], |image| [place(image.slot), image.x, image.y]);
+        let sums = slots
+            .each_ref()
+            .map(|slot| sum(slot.get(..room).unwrap_or_default()));
+        Some(
+            whole
+                && sum(answer.reply(request.fence()).bytes()) == line.next()?
+                && shown == line.take()?
+                && [pointer.x, pointer.y] == line.take()?
+                && image == line.take()?
+                && sums == line.take()?,
+        )
+    })
+}
+
+/// The next event of a line, if there is one.
+fn event(line: &mut Numbers<'_>) -> Option<Event> {
+    let [kind, a, b] = line.take()?;
+    let place = u16::try_from(a).ok()?;
+    Some(match kind {
+        0 => Event::Report,
+        1 => Event::Key {
+            code: place,
+            down: b == 1,
+        },
+        2 => Event::Across(place),
+        3 => Event::Downwards(place),
+        _ => Event::Wheel {
+            sideways: a == 1,
+            steps: u32::try_from(b).ok()?.cast_signed(),
+        },
+    })
+}
+
+/// The next listener of a line, if there is one.
+fn listener(line: &mut Numbers<'_>) -> Option<Listener> {
+    let number: u32 = line.short()?;
+    Some(number.checked_sub(1).map(VmId::new))
+}
+
+/// The keys whose bits are set in the next five words of a line.
+fn keys(line: &mut Numbers<'_>) -> Option<Keys> {
+    let words: [u64; 5] = line.take()?;
+    let mut keys = Keys::new();
+    for code in 0..320_u16 {
+        let word = words.get(usize::from(code / 64))?;
+        if word >> (code % 64) & 1 == 1 {
+            keys.hear(Event::Key { code, down: true });
+        }
+    }
+    Some(keys)
+}
+
+/// Follows who hears a keyboard and a pointer, and what each of them is told.
+fn seats() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholefocus.vectors"));
+    let mut seat = Seat::new();
+    each(VECTORS, 1884, |line| {
+        let step = line.next()?;
+        let mut right = true;
+        match step {
+            0 => {
+                seat = Seat::new();
+                return Some(true);
+            }
+            3 => {
+                let (before, now) = (keys(line)?, keys(line)?);
+                before.settle(&now, |said| right &= event(line) == Some(said));
+                return Some(right && line.next().is_none());
+            }
+            _ => {}
+        }
+        let happens = if step == 1 { event(line) } else { None };
+        let turned = if step == 2 { listener(line) } else { None };
+        let (focus, told) = (listener(line)?, keys(line)?);
+        let hear = |said: Said| {
+            right &= listener(line) == Some(said.to) && event(line) == Some(said.event);
+        };
+        match (happens, turned) {
+            (Some(event), _) => seat.take(event, hear),
+            (_, Some(to)) => seat.turn_to(to, hear),
+            _ => return None,
+        }
+        // Nobody but the listener believes that a key is held.
+        let other = Some(VmId::new(9));
+        Some(
+            right
+                && line.next().is_none()
+                && seat.focus() == focus
+                && seat.belief(focus) == told
+                && seat.belief(other) == Keys::new(),
+        )
     })
 }
