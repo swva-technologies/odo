@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.6`
+**Version:** `0.2.8`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -166,7 +166,7 @@ register the exit names and step over the instruction, return from a call, hold 
 It decodes the exit, finds the device, and asks the core whose matter it is.  It reads the processor through a
 trait that offers what decision D8's message will carry, so it knows no kernel.  Where nothing
 is, the guest takes an external abort or stops, by its configuration.  A guest that uses `SMC` finds it undefined.  Until
-seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.
+seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too.
 
 **The development console.**  A guest can have a UART of the type `arm,pl011` at `0x09000000` that only
 transmits, takes every byte at once and never raises its interrupt.  Its device tree node says where it is.  `read_eq_spec` and `write_eq_spec`

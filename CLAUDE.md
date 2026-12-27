@@ -8,7 +8,7 @@
 Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
 and formalized in Lean 4, focused on security and performance.  It runs as a
 seLe4n userspace component.  First hardware target: Raspberry Pi 5.
-Lean 4.37.1 toolchain, Lake build system, version 0.2.6.
+Lean 4.37.1 toolchain, Lake build system, version 0.2.8.
 
 > The line above is a version site (`scripts/version_sync.py`); keep the
 > phrase `Lake build system, version <x.y.z>` intact on one line.
@@ -37,7 +37,8 @@ plans in `docs/planning/`.
   it.  Report its faults to the maintainer; do not work around them here.
 - Build-time tooling (Python 3 standard library, shellcheck, Miri, and
   the device tree validator that `scripts/check_device_tree.py` pins by hash)
-  never links into Odo.
+  never links into Odo.  Nor does the Linux kernel that the test bench boots, a file
+  pinned by hash in `guests/linux.json`.
 
 ## Versioning (every PR after v0.1.0 bumps the patch version)
 

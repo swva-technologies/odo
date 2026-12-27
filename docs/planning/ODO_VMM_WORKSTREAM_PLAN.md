@@ -435,7 +435,8 @@ Reopening one changes the rows that cite it.
   guest. The stand-in, `odo-bench`, is a bare-metal test program at EL2 on QEMU's `virt` machine, for one guest at a time.
   `unsafe` may live in it. It is part of no release, isolates nothing, and no claim rests on it: a row whose check is a guest under
   the kernel still closes there. The monitor makes no kernel call itself. What it needs is a trait, which the bench implements now and
-  seLe4n's calls later. *Alternatives:* the device cores first; small fixes only. *Changes:* `CLAUDE.md`, the unsafe census, VM12.
+  seLe4n's calls later. The bench also boots Ubuntu 24.04's own kernel, pinned by its hash and loaded as a file.
+  *Alternatives:* the device cores first; small fixes only. *Changes:* `CLAUDE.md`, the unsafe census, VM12.
 
 ## 5. Architecture
 

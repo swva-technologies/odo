@@ -7,7 +7,7 @@
 //! | From | What |
 //! |---|---|
 //! | `0x40100000` | this program |
-//! | `0x47fff000` | the length of the kernel's file and of the initial file system |
+//! | `0x47fff000` | the lengths of the two files, and which guest they are |
 //! | `0x48000000` | the kernel's file |
 //! | `0x4c000000` | the initial file system |
 //! | `0x50000000` | the guest's RAM |
@@ -35,8 +35,8 @@ use crate::hardware::{
 };
 use crate::interrupts;
 
-/// Where the lengths of the two files are.
-const LENGTHS: u64 = 0x47ff_f000;
+/// Where the lengths of the two files are, and a number in [`GUESTS`].
+const FILES: u64 = 0x47ff_f000;
 /// Where the kernel's file is.
 const KERNEL: u64 = 0x4800_0000;
 /// Where the initial file system is.
@@ -46,24 +46,49 @@ const LONGEST_FILE: u64 = 0x400_0000;
 /// Where the guest's RAM is, and where the guest finds it.
 const RAM: u64 = 0x5000_0000;
 const GUEST_RAM: u64 = 0x4000_0000;
-/// How much RAM the guest has.
-const RAM_SIZE: u64 = 0x400_0000;
+/// Linux is told to show its log on the development console, as early as it can and to the
+/// end, and to end the machine if it panics.
+macro_rules! linux {
+    ($run:literal) => {
+        concat!(
+            "earlycon=pl011,0x9000000 keep_bootcon loglevel=8 printk.devkmsg=on panic=-1 ",
+            $run
+        )
+        .as_bytes()
+    };
+}
 
-/// What the guest is told, what an access to nothing does, and how the guest must end.
-const RUNS: [(&[u8], Unclaimed, End); 3] = [
-    (b"run=first", Unclaimed::Abort, End::Reset),
-    (b"run=second", Unclaimed::Abort, End::Shutdown),
-    (b"run=stopped", Unclaimed::Stop, End::Unclaimed),
+/// How much RAM the guest has.
+const RAM_SIZE: u64 = 0x1000_0000;
+
+/// What a guest is told, what an access to nothing does, and how the guest must end.
+type Run = (&'static [u8], Unclaimed, End);
+
+/// The runs of each guest: `odo-bench-guest`, and Linux with `odo-bench-init`.
+const GUESTS: [&[Run]; 2] = [
+    &[
+        (b"run=first", Unclaimed::Abort, End::Reset),
+        (b"run=second", Unclaimed::Abort, End::Shutdown),
+        (b"run=stopped", Unclaimed::Stop, End::Unclaimed),
+    ],
+    &[
+        (linux!("run=first"), Unclaimed::Abort, End::Reset),
+        (linux!("run=second"), Unclaimed::Abort, End::Shutdown),
+    ],
 ];
 
-/// Runs the guest once for each of [`RUNS`].
+/// Runs the guest that QEMU put in memory once for each of its [`GUESTS`] runs.
 pub(crate) extern "C" fn bench_main() -> ! {
-    // SAFETY: QEMU wrote the lengths, and nothing else is there.
-    let lengths = unsafe { memory(LENGTHS, 16) };
-    let (words, _) = lengths.as_chunks::<8>();
-    let [kernel, initramfs] = words else {
-        stop(format_args!("bench: no lengths"));
+    // SAFETY: QEMU wrote the description, and nothing else is there.
+    let files = unsafe { memory(FILES, 24) };
+    let (words, _) = files.as_chunks::<8>();
+    let [kernel, initramfs, guest_number] = words else {
+        stop(format_args!("bench: no description of the files"));
     };
+    let runs = usize::try_from(u64::from_le_bytes(*guest_number))
+        .ok()
+        .and_then(|number| GUESTS.get(number))
+        .unwrap_or_else(|| stop(format_args!("bench: no such guest")));
     let [kernel, initramfs] = [(KERNEL, kernel), (INITRAMFS, initramfs)].map(|(at, length)| {
         let length = u64::from_le_bytes(*length);
         if length > LONGEST_FILE {
@@ -76,7 +101,7 @@ pub(crate) extern "C" fn bench_main() -> ! {
     // The manifest would have these.
     let [kernel_hash, initramfs_hash] = [kernel, initramfs].map(hash_of);
     let mut work = Work::new();
-    for (command_line, unclaimed, end) in RUNS {
+    for &(command_line, unclaimed, end) in *runs {
         let images = Images {
             kernel,
             kernel_hash: &kernel_hash,
