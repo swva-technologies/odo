@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/Message",
+        "Odo/Message/Impl",
         &[
             Function {
                 symbol: "odo_core_message_pack",

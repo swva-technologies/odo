@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Elf
+import Odo.Elf.Spec
 
 /-!
 # Whole program file vectors

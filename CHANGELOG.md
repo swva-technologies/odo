@@ -12,6 +12,12 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   allocates nothing and serves a limited number of requests at a time.  Nothing uses it yet.
 - Two planted faults: a request that runs past the last sector, and a failed read that the guest is told was filled.
 
+## v0.2.9 — A directory for each component's Lean: program files, bundles and messages (WS-VM)
+
+- `Elf`, `Bundle` and `Message` move into the layout of v0.2.5.  Every declaration keeps its name, statement and proof, and
+  the C of the three moved cores is the same.
+- 11 modules have not moved yet: the manifest, memory grants and `Odo.System`.
+
 ## v0.2.8 — Linux boots on the test bench (WS-VM, D31)
 
 - `scripts/run_linux_guest.py` boots Ubuntu 24.04's own kernel, unmodified, twice under Odo's monitor: once to a

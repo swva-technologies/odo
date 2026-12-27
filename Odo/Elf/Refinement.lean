@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Elf
-import Odo.Spec.Elf
+import Odo.Elf.Impl
+import Odo.Elf.Spec
 
 /-!
 # Program files: the core meets its specification
@@ -19,12 +19,63 @@ loop a caller runs: `accept` on each header in turn, each time with the last
 answer, from page 1.
 -/
 
+namespace Odo.Spec.Elf
+
+/-- Rounding up does not go below. -/
+theorem le_pageUp (n : Nat) : n ≤ pageUp n := by
+  simp only [pageUp, pageSize]; omega
+
+/-- Rounding up does not pass a page boundary. -/
+theorem pageUp_le_limit {n : Nat} (h : n ≤ addressLimit) : pageUp n ≤ addressLimit := by
+  simp only [pageUp, pageSize, addressLimit] at *; omega
+
+/-- An accepted segment is safe to load and starts past the earlier ones. -/
+theorem accept_sound {lowest length next : Nat} {h : ProgramHeader} {s : Segment}
+    (ha : accept lowest length h = some (s, next)) :
+    s.Loadable length ∧ lowest ≤ s.address ∧ next = s.pagesEnd := by
+  unfold accept at ha
+  split at ha
+  · cases ha
+  · split at ha
+    · rename_i hc
+      obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hc
+      cases ha
+      exact ⟨⟨h6, h5, h3, h1, pageUp_le_limit h4⟩, h2, rfl⟩
+    · cases ha
+
+/-- **Soundness.**  Every segment of an accepted file is safe to load and lies
+at or above `lowest`, and each ends, in whole pages, before any later one
+begins. -/
+theorem scan_sound {length : Nat} {hs : List ProgramHeader} {lowest : Nat} {ss : List Segment}
+    (h : scan length lowest hs = some ss) :
+    (∀ s ∈ ss, s.Loadable length ∧ lowest ≤ s.address) ∧
+      ss.Pairwise fun a b => a.pagesEnd ≤ b.address := by
+  induction hs generalizing lowest ss with
+  | nil => cases h; exact ⟨fun _ hs => (nomatch hs), List.Pairwise.nil⟩
+  | cons p rest ih =>
+    unfold scan at h
+    split at h
+    · cases h
+    · rename_i s next ha
+      obtain ⟨hl, hlow, rfl⟩ := accept_sound ha
+      obtain ⟨tail, ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      obtain ⟨hall, hpair⟩ := ih ht
+      have hup : s.address ≤ s.pagesEnd :=
+        Nat.le_trans (Nat.le_add_right _ _) (le_pageUp _)
+      refine ⟨?_, List.pairwise_cons.mpr ⟨fun b hb => (hall b hb).2, hpair⟩⟩
+      intro b hb
+      rcases List.mem_cons.mp hb with rfl | hb
+      · exact ⟨hl, hlow⟩
+      · exact ⟨(hall b hb).1, Nat.le_trans hlow (Nat.le_trans hup (hall b hb).2)⟩
+
+end Odo.Spec.Elf
+
 namespace Odo.Refinement.Elf
 
 open Odo.Spec.Elf
 
 /-- Reads an answer word: 0 is a refusal. -/
-def unpack (w : UInt64) : Option Nat := if w = 0 then none else some w.toNat
+noncomputable def unpack (w : UInt64) : Option Nat := if w = 0 then none else some w.toNat
 
 /-- Masking with `2 ^ n - 1` is the remainder. -/
 theorem toNat_and_mask (w m : UInt64) (n : Nat) (hm : m.toNat = 2 ^ n - 1) :
@@ -140,7 +191,7 @@ theorem accept_eq_spec (lowest length : UInt64) (h : ProgramHeader) :
 
 /-- The loop a caller runs over the program headers: true if none is
 refused. -/
-def scan (length : UInt64) : UInt64 → List ProgramHeader → Bool
+noncomputable def scan (length : UInt64) : UInt64 → List ProgramHeader → Bool
   | _, [] => true
   | lowest, h :: rest =>
     let next := Core.Elf.accept lowest length h.kind h.offset h.address h.fileBytes h.bytes
