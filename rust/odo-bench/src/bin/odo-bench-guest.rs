@@ -51,7 +51,13 @@ mod guest {
         // X30 says if it was a fetch, or else after the instruction.
         ".balign 2048",
         "vectors:",
-        ".rept 16",
+        ".rept 5",
+        ".balign 128",
+        "b 2f",
+        ".endr",
+        ".balign 128", // An interrupt, at EL1 with its own stack pointer.
+        "b 3f",
+        ".rept 10",
         ".balign 128",
         "b 2f",
         ".endr",
@@ -74,6 +80,36 @@ mod guest {
         "ldp x2, x3, [sp], #16",
         "ldp x0, x1, [sp], #16",
         "eret",
+        "3:",
+        "stp x0, x1, [sp, #-176]!",
+        "stp x2, x3, [sp, #16]",
+        "stp x4, x5, [sp, #32]",
+        "stp x6, x7, [sp, #48]",
+        "stp x8, x9, [sp, #64]",
+        "stp x10, x11, [sp, #80]",
+        "stp x12, x13, [sp, #96]",
+        "stp x14, x15, [sp, #112]",
+        "stp x16, x17, [sp, #128]",
+        "stp x18, x30, [sp, #144]",
+        "mrs x0, elr_el1",
+        "mrs x1, spsr_el1",
+        "stp x0, x1, [sp, #160]",
+        "bl {interrupted}",
+        "ldp x0, x1, [sp, #160]",
+        "msr elr_el1, x0",
+        "msr spsr_el1, x1",
+        "ldp x18, x30, [sp, #144]",
+        "ldp x16, x17, [sp, #128]",
+        "ldp x14, x15, [sp, #112]",
+        "ldp x12, x13, [sp, #96]",
+        "ldp x10, x11, [sp, #80]",
+        "ldp x8, x9, [sp, #64]",
+        "ldp x6, x7, [sp, #48]",
+        "ldp x4, x5, [sp, #32]",
+        "ldp x2, x3, [sp, #16]",
+        "ldp x0, x1, [sp], #176",
+        "eret",
+        interrupted = sym interrupted,
         main = sym main,
         taken = sym TAKEN,
     );
@@ -97,6 +133,74 @@ mod guest {
             run!(concat!("mrs {}, ", $register), out(reg) value);
             value
         }};
+    }
+
+    /// Where the two halves of the interrupt controller are.
+    const DISTRIBUTOR: u64 = 0x0800_0000;
+    const INTERFACE: u64 = 0x0801_0000;
+    /// The distributor's registers that switch an interrupt on and off, that say which are
+    /// pending and active, that say how urgent each is, and that interrupt a processor.
+    const ENABLE: u64 = DISTRIBUTOR + 0x100;
+    const DISABLE: u64 = DISTRIBUTOR + 0x180;
+    const IS_PENDING: u64 = DISTRIBUTOR + 0x200;
+    const IS_ACTIVE: u64 = DISTRIBUTOR + 0x300;
+    const PRIORITY: u64 = DISTRIBUTOR + 0x400;
+    const SEND: u64 = DISTRIBUTOR + 0xf00;
+    /// To the processor that writes.
+    const ITSELF: u32 = 2 << 24;
+
+    /// About a millisecond, and more than many ways out of the guest and in again take.
+    const TICKS: u64 = 100_000;
+
+    /// The interrupts of the two timers.
+    const VIRTUAL_TIMER: u32 = 27;
+    const PHYSICAL_TIMER: u32 = 30;
+
+    /// Reads a word of a device.
+    fn load(address: u64) -> u32 {
+        let value;
+        run!("ldr {:w}, [{}]", out(reg) value, in(reg) address);
+        value
+    }
+
+    /// Writes one.
+    fn store(address: u64, value: u32) {
+        run!("str {:w}, [{}]", "dsb sy", in(reg) value, in(reg) address);
+    }
+
+    /// The interrupts taken since [`listen`], the last in the lowest byte, and whether each
+    /// was active when it was taken.
+    static ORDER: AtomicU64 = AtomicU64::new(0);
+    static ALL_ACTIVE: AtomicU64 = AtomicU64::new(1);
+    /// How many more times a timer's interrupt is to leave the timer as it is.
+    static LEAVE: AtomicU64 = AtomicU64::new(0);
+
+    /// Takes one interrupt, and switches a timer off that caused it.
+    extern "C" fn interrupted() {
+        let acknowledged = load(INTERFACE + 0xc);
+        let interrupt = acknowledged % 1024;
+        ORDER.store(ORDER.load(Relaxed) << 8 | u64::from(interrupt), Relaxed);
+        let active = load(IS_ACTIVE) >> (interrupt % 32) & 1;
+        ALL_ACTIVE.store(ALL_ACTIVE.load(Relaxed) & u64::from(active), Relaxed);
+        let leave = LEAVE.load(Relaxed);
+        match interrupt {
+            VIRTUAL_TIMER | PHYSICAL_TIMER if leave != 0 => LEAVE.store(leave - 1, Relaxed),
+            VIRTUAL_TIMER => run!("msr cntv_ctl_el0, xzr", "isb"),
+            PHYSICAL_TIMER => run!("msr cntp_ctl_el0, xzr", "isb"),
+            _ => {}
+        }
+        store(INTERFACE + 0x10, acknowledged);
+    }
+
+    /// Lets interrupts in for long enough to take those that wait, and says which they were.
+    fn listen() -> u64 {
+        ORDER.store(0, Relaxed);
+        run!("msr daifclr, #2", "isb");
+        // Nothing here leaves the guest, so the monitor must have its turn without that.
+        let end = read!("cntvct_el0") + TICKS;
+        while read!("cntvct_el0") < end {}
+        run!("msr daifset, #2", "isb");
+        ORDER.load(Relaxed)
     }
 
     /// Clears the record of the last exception.
@@ -208,6 +312,8 @@ mod guest {
             self.identification();
             self.power();
             self.timer();
+            self.interrupts();
+            self.waits();
             self.same("other registers are kept", kept(), [0; 2]);
             match (run, self.failed) {
                 (Run::First, 0) => SYSTEM_RESET,
@@ -309,7 +415,6 @@ mod guest {
             run!("msr oslar_el1, xzr");
             self.same("debug registers read as zero", read!("mdscr_el1"), 0);
             self.same("and trap to nobody", taken(), (0, 0, 0));
-            run!("wfi");
         }
 
         fn identification(&mut self) {
@@ -336,7 +441,6 @@ mod guest {
             self.same("and cannot be started again", start, error(-4));
             let start = call(START, 1, 0x4000_0000, 0);
             self.same("there is no other", start, error(-2));
-            self.same("a standby returns", call(SUSPEND, 0, 0, 0), 0);
         }
 
         fn timer(&mut self) {
@@ -364,6 +468,93 @@ mod guest {
             );
             run!("msr cntp_ctl_el0, xzr");
             self.same("the timer traps to nobody", taken(), (0, 0, 0));
+        }
+
+        fn interrupts(&mut self) {
+            forget();
+            let kind = load(DISTRIBUTOR + 4);
+            self.same("there are 64 interrupts and one processor", kind, 1);
+            store(DISTRIBUTOR, 1);
+            store(INTERFACE + 4, 0xff);
+            store(INTERFACE, 1);
+            let timers = 1 << VIRTUAL_TIMER | 1 << PHYSICAL_TIMER;
+            store(ENABLE, timers);
+            self.same("nothing has come", listen(), 0);
+
+            run!("msr cntv_cval_el0, xzr", "msr cntv_ctl_el0, {}", "isb", in(reg) 1_u64);
+            let expected = u64::from(VIRTUAL_TIMER);
+            self.same("the virtual timer interrupts once", listen(), expected);
+            run!("msr cntp_cval_el0, xzr", "msr cntp_ctl_el0, {}", in(reg) 1_u64);
+            let pending = load(IS_PENDING);
+            self.same("a timer is pending", pending, 1 << PHYSICAL_TIMER);
+            LEAVE.store(1, Relaxed);
+            let expected = u64::from(PHYSICAL_TIMER * 0x101);
+            self.same("a line that stays up interrupts again", listen(), expected);
+
+            run!("msr cntp_ctl_el0, {}", in(reg) 1_u64);
+            run!("msr cntp_ctl_el0, xzr");
+            self.same("a line that drops is taken back", listen(), 0);
+            run!("msr cntp_ctl_el0, {}", in(reg) 1_u64);
+            store(DISABLE, 1 << PHYSICAL_TIMER);
+            self.same("so is one that is switched off", listen(), 0);
+            store(ENABLE, 1 << PHYSICAL_TIMER);
+            let expected = u64::from(PHYSICAL_TIMER);
+            self.same("until it is switched on", listen(), expected);
+
+            store(SEND, ITSELF | 5);
+            self.same("the processor interrupts itself", listen(), 5);
+            store(PRIORITY, 0x4080_c0f0);
+            store(PRIORITY + 4, 0x1020);
+            for interrupt in 0..6 {
+                store(SEND, ITSELF | interrupt);
+            }
+            let sent = load(IS_PENDING);
+            self.same("six interrupts wait", sent, 0x3f);
+            let expected = 0x0504_0302_0100;
+            self.same("and the most urgent comes first", listen(), expected);
+            store(INTERFACE + 4, 0x80);
+            store(SEND, ITSELF | 2);
+            self.same("the mask holds one back", listen(), 0);
+            store(INTERFACE + 4, 0xff);
+            self.same("and lets it in", listen(), 2);
+
+            let after = [load(IS_PENDING), load(IS_ACTIVE)];
+            self.same("nothing is left", after, [0, 0]);
+            let active = ALL_ACTIVE.load(Relaxed);
+            self.same("each was active when it was taken", active, 1);
+            self.same("the controller traps to nobody", taken(), (0, 0, 0));
+        }
+
+        fn waits(&mut self) {
+            // The interrupts stay masked, which does not keep a processor asleep.
+            for (what, physical, suspend) in [
+                ("the virtual timer ends a wait", false, false),
+                ("the physical timer ends a wait", true, false),
+                ("a timer ends a standby", true, true),
+            ] {
+                let end = read!("cntvct_el0") + TICKS;
+                if physical {
+                    run!("msr cntp_cval_el0, {}", "msr cntp_ctl_el0, {}", in(reg) end, in(reg) 1_u64);
+                } else {
+                    run!("msr cntv_cval_el0, {}", "msr cntv_ctl_el0, {}", in(reg) end, in(reg) 1_u64);
+                }
+                run!("isb");
+                let answer = if suspend {
+                    call(SUSPEND, 0, 0, 0)
+                } else {
+                    run!("wfi");
+                    0
+                };
+                run!("isb");
+                let late = read!("cntvct_el0") >= end;
+                let timer = if physical {
+                    PHYSICAL_TIMER
+                } else {
+                    VIRTUAL_TIMER
+                };
+                let expected = (true, 0, u64::from(timer));
+                self.same(what, (late, answer, listen()), expected);
+            }
         }
     }
 

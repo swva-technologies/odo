@@ -12,7 +12,7 @@ fn main() {
         &[
             Function {
                 symbol: "odo_core_device_tree_length",
-                parameters: &["processors", "text"],
+                parameters: &["processors", "text", "console"],
             },
             Function {
                 symbol: "odo_core_device_tree_fits",
@@ -20,7 +20,7 @@ fn main() {
             },
             Function {
                 symbol: "odo_core_device_tree_word",
-                parameters: &["n", "processors", "text", "ram", "start", "stop"],
+                parameters: &["n", "processors", "text", "ram", "start", "stop", "console"],
             },
         ],
     );

@@ -14,6 +14,8 @@
 mod bare_metal;
 #[cfg(target_os = "none")]
 mod hardware;
+#[cfg(target_os = "none")]
+mod interrupts;
 
 #[cfg(not(target_os = "none"))]
 fn main() {

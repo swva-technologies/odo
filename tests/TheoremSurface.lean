@@ -358,7 +358,7 @@ example {g : Spec.Board.Guest} (h : g.Valid) :
 example {g : Spec.Board.Guest} (h : g.Valid) :
     (Refinement.DeviceTree.lengthOf g).toNat =
       4 * (Spec.DeviceTree.write (Spec.Board.tree g)).length ∧
-      (Refinement.DeviceTree.lengthOf g).toNat ≤ 3384 := Refinement.DeviceTree.length_eq h
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 3876 := Refinement.DeviceTree.length_eq h
 example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
     (hc : g.commandLine.length < 2 ^ 64) :
     g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧

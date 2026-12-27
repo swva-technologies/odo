@@ -258,9 +258,10 @@ theorem tree_valid {g : Guest} (h : g.Valid) : (tree g).Valid := by
   obtain ⟨p1, p8⟩ := h.processors
   constructor
   · intro name hn
-    have key : ∀ n : Fin 8, ∀ m ∈ (tree ⟨n + 1, 0, 0, 0, []⟩).tokens.filterMap nodeName,
-        (0 : UInt8) ∉ m := by decide +kernel
-    have := key ⟨g.processors - 1, by omega⟩
+    have key : ∀ (n : Fin 8) (c : Bool),
+        ∀ m ∈ (tree ⟨n + 1, 0, 0, 0, [], c⟩).tokens.filterMap nodeName, (0 : UInt8) ∉ m := by
+      decide +kernel
+    have := key ⟨g.processors - 1, by omega⟩ g.console
     rw [show g.processors - 1 + 1 = g.processors by omega] at this
     have : ∀ m ∈ (tree g).tokens.filterMap nodeName, (0 : UInt8) ∉ m := this
     exact this name (List.mem_filterMap.mpr ⟨.beginNode name, hn, rfl⟩)

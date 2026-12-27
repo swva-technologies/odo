@@ -64,7 +64,7 @@ subvert its own monitor into misusing the authority it holds.
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Development console | `odo-core-console` | `Odo.Spec.Console`, `Odo.Core.Console`, `Odo.Refinement.Console` | proved, linked and measured |
-| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one processor and no interrupts, on the test bench (D31); not on seLe4n |
+| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one processor, and interrupts from its timers and itself, on the test bench (D31); not on seLe4n |
 
 Every component that decides on guest-controlled input is a **proved core**,
 written in Lean and linked into the Rust components: a specification, the core
@@ -169,7 +169,7 @@ is, the guest takes an external abort or stops, by its configuration.  A guest t
 seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.
 
 **The development console.**  A guest can have a UART of the type `arm,pl011` at `0x09000000` that only
-transmits, takes every byte at once and has no interrupt.  `read_eq_spec` and `write_eq_spec`
+transmits, takes every byte at once and never raises its interrupt.  Its device tree node says where it is.  `read_eq_spec` and `write_eq_spec`
 cover every offset and value.  What a load of any width and sign leaves in the guest's register is `loaded_eq_spec`'s.
 
 **Time.**  `Odo.Spec.Timer` describes one timer of a virtual CPU.  Its deadline
@@ -220,15 +220,15 @@ it does not do for any guest, and nothing Odo proves rests on it.
 `firmware/lean-boot.json` pins its commit and its hash.
 
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
-RAM from 1 GiB, one to eight processors and power calls.  The guest learns of it
+RAM from 1 GiB, one to eight processors, power calls, a GICv2 at `0x08000000` with
+the processor's own half at `0x08010000`, the generic timer and, if the guest is to have it, the development console.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written.  The core gives the tree one word at a time and keeps nothing between
-two, at 41 instructions for a word of the strings; `words_eq` proves the words to
-be the specification's for every guest.  A tree has at most 3384 bytes.  Whether
+two, at 45 instructions for a word of the strings; `words_eq` proves the words to
+be the specification's for every guest.  A tree has at most 3876 bytes.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
-three trees in Tier 3.  The interrupt controller, the timer and the virtio
-devices join the tree with the code that emulates them.
+three trees in Tier 3.  The virtio devices join the tree with the code that emulates them.
 
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
 machine.  The code keeps 32 interrupts to a bank of 13 words, because a guest
@@ -248,6 +248,13 @@ processor holds, it offers and takes back what the specification does;
 is acknowledged is taken back.  Choosing takes 458 instructions for a guest with 256
 interrupts, two of them waiting.  Putting an offer in a list register, and the CPU
 interface that shows it to the guest, are the kernel's and the hardware's.
+
+The monitor holds up to four offers for a processor, as many as a GIC-400 has list registers.  Each time
+the guest is about to run or to wait, `Machine::settle` first learns what the guest has done with them, then
+sets the lines of the two timers, takes back the offers that no longer stand, and offers what is most
+urgent.  An urgent interrupt that finds no room takes the place of the least urgent one the
+guest has not acknowledged.  The kernel gives the monitor a turn whenever the guest is done with an interrupt, because a
+line that is still up interrupts again, and at the emulated timer's deadline.
 
 **System registers.**  `Odo.Spec.SystemRegister` lists every encoding that has
 an answer; the rest are undefined.  An identification register shows only

@@ -270,22 +270,22 @@ pub(crate) const CORES: [Core; 17] = [
     Core {
         name: "device tree",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
-        fewest: 11816,
-        call: |function, [a, b, c, d, e, f, ..]| match function {
-            0 => Some(linked::odo_core_device_tree_length(a, b)),
-            1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f)),
+        fewest: 16094,
+        call: |function, [a, b, c, d, e, f, g, ..]| match function {
+            0 => Some(linked::odo_core_device_tree_length(a, b, c)),
+            1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f, g)),
             2 => Some(linked::odo_core_device_tree_fits(a, b, c)),
             _ => None,
         },
         // A word of the strings, which the most comparisons come before.
         accepted: [
-            340,
+            472,
             8,
             61,
             0x1000_0000,
             0x4200_0000,
             0x4212_3456,
-            0,
+            1,
             0,
             0,
             0,

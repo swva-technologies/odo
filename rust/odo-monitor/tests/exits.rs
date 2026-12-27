@@ -9,7 +9,10 @@
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
-use odo_monitor::{Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE};
+use odo_monitor::{
+    Console, End, Exited, Interface, Machine, Offer, Progress, Reply, Unclaimed, CONSOLE_BASE,
+    DISTRIBUTOR_BASE,
+};
 use odo_types::{Ipa, OdoError, Untrusted};
 
 /// A processor that exited with this syndrome at this address, whose other registers all
@@ -18,6 +21,18 @@ struct Processor {
     syndrome: u64,
     accessed: u64,
     operand: u64,
+}
+
+/// It is offered nothing.
+impl Interface for Processor {
+    fn progress(&self, _: u32) -> Progress {
+        Progress::Done
+    }
+    fn offer(&mut self, _: Offer) {}
+    fn take_back(&mut self, _: u32) {}
+    fn virtual_timer(&self) -> bool {
+        false
+    }
 }
 
 impl Exited for Processor {
@@ -112,6 +127,20 @@ fn the_console_prints_and_is_idle() {
     // Another register takes a write and prints nothing.
     let other = usual(LOAD | STORE, FLAGS, 0x41);
     assert_eq!(other, ("resume", None, 4, vec![]));
+}
+
+#[test]
+fn the_interrupt_controller_answers_its_registers() {
+    let distributor = DISTRIBUTOR_BASE.raw();
+    // Two blocks of 32 interrupts, and one processor.
+    let kind = usual(LOAD, distributor + 4, 0);
+    assert_eq!(kind, ("resume", Some(1), 4, vec![]));
+    assert_eq!(
+        usual(LOAD | STORE, distributor, 1),
+        ("resume", None, 4, vec![])
+    );
+    // It ends after a page.
+    assert_eq!(usual(LOAD, distributor + 0x1000, 0).0, "enter");
 }
 
 #[test]

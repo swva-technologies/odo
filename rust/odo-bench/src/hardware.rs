@@ -181,6 +181,8 @@ extern "C" fn fault() -> ! {
 pub(crate) enum Exit {
     /// An exception that its syndrome describes.
     Synchronous,
+    /// An interrupt of this program's.
+    Interrupt,
     /// Anything else, by the number of its vector.
     Other(u64),
 }
@@ -190,10 +192,10 @@ pub(crate) fn run(registers: &mut Registers) -> Exit {
     // SAFETY: `odo_bench_enter` keeps to the calling convention, writes only the registers
     // it is given, and the guest can reach no memory of this program's.
     let vector = unsafe { odo_bench_enter(registers) };
-    if vector % 4 == 0 {
-        Exit::Synchronous
-    } else {
-        Exit::Other(vector)
+    match vector % 4 {
+        0 => Exit::Synchronous,
+        1 => Exit::Interrupt,
+        _ => Exit::Other(vector),
     }
 }
 
@@ -227,17 +229,27 @@ pub(crate) fn number(word: usize) -> u64 {
 }
 
 /// Gives the guest the memory at `physical` as its RAM at `guest`, in blocks of 2 MiB and
-/// within one gibibyte, and nothing else.  Fixes what the guest may do by itself, and puts
+/// within the second gibibyte, and the registers at `virtual_cpu` as its half of the interrupt
+/// controller at `interface`, 8 KiB within the first.  It has nothing else.  Fixes what the guest may do by itself, and puts
 /// its registers at EL1 as a processor's reset leaves them.  Its counter begins at 0.
-pub(crate) fn hold(guest: u64, physical: u64, size: u64) {
+pub(crate) fn hold(guest: u64, physical: u64, size: u64, interface: u64, virtual_cpu: u64) {
     const BLOCK: u64 = 1 << 21;
     /// A block: normal write-back memory, read and write, inner shareable, accessed.
     const RAM: u64 = 0x7fd;
+    /// A page: device memory, read and write, never executed, accessed.
+    const DEVICE: u64 = (1 << 54) | 0x4c7;
     static ROOT: Table = Table::new();
     static BLOCKS: Table = Table::new();
+    static DEVICE_BLOCKS: Table = Table::new();
+    static DEVICE_PAGES: Table = Table::new();
     let blocks = (0..size / BLOCK).map(|i| (physical + i * BLOCK) | RAM);
     BLOCKS.fill(guest % (1 << 30) / BLOCK, blocks);
-    ROOT.fill(guest >> 30, core::iter::once(BLOCKS.address() | 3));
+    let pages = [0, 0x1000].map(|offset| (virtual_cpu + offset) | DEVICE);
+    DEVICE_PAGES.fill(interface % BLOCK / 0x1000, pages.into_iter());
+    let table = |to: &Table| core::iter::once(to.address() | 3);
+    DEVICE_BLOCKS.fill(interface / BLOCK, table(&DEVICE_PAGES));
+    ROOT.fill(0, table(&DEVICE_BLOCKS));
+    ROOT.fill(guest >> 30, table(&BLOCKS));
     write!("vttbr_el2", ROOT.address() | (1 << 48));
     // 39-bit addresses from level 1, 4 KiB granule, cacheable walks, 40-bit physical.
     write!("vtcr_el2", 0x8002_3559);
@@ -287,10 +299,37 @@ pub(crate) fn hold(guest: u64, physical: u64, size: u64) {
     write!("contextidr_el1", 0);
 }
 
+/// Waits for the instructions before it.
+pub(crate) fn isb() {
+    // SAFETY: changes nothing.
+    unsafe { asm!("isb", options(nostack)) };
+}
+
+/// Waits until an interrupt of this program's is pending.
+pub(crate) fn wait() {
+    // SAFETY: changes nothing.
+    unsafe { asm!("dsb sy", "wfi", options(nostack)) };
+}
+
+/// Reads a register of the interrupt controller.
+pub(crate) fn load(address: u64) -> u32 {
+    let value;
+    // SAFETY: only `interrupts` calls this, with addresses of the controller's registers,
+    // and no such register is memory that Rust knows of.
+    unsafe { asm!("ldr {:w}, [{}]", out(reg) value, in(reg) address, options(nostack)) };
+    value
+}
+
+/// Writes one.  What it changes is done before the next instruction.
+pub(crate) fn store(address: u64, value: u32) {
+    // SAFETY: as for `load`.
+    unsafe { asm!("str {:w}, [{}]", "dsb sy", in(reg) value, in(reg) address, options(nostack)) };
+}
+
 /// The system's count.
 pub(crate) fn count() -> u64 {
-    // SAFETY: waits for the instructions before it, so that the count is not an early one.
-    unsafe { asm!("isb", options(nostack)) };
+    // The count is not to be an early one.
+    isb();
     read!("cntpct_el0")
 }
 

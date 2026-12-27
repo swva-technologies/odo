@@ -10,6 +10,7 @@
 use odo_core_sha256::digest;
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Begin, Images, Refusal};
+use odo_monitor::{CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE};
 use odo_types::Ipa;
 
 const RAM_BASE: u64 = 0x4000_0000;
@@ -34,6 +35,7 @@ fn start(change: impl Fn(&mut Images<'_>)) -> (Result<Begin, Refusal>, Vec<u8>) 
         initramfs: &initramfs,
         initramfs_hash: &digest(&initramfs).unwrap(),
         command_line: b"console=ttyAMA0",
+        console: true,
     };
     change(&mut images);
     let mut ram = vec![0x11; RAM_SIZE];
@@ -72,6 +74,24 @@ fn the_images_and_the_tree_are_where_the_guest_looks() {
     let [first, last] = [&b"linux,initrd-start\0"[..], b"linux,initrd-end\0"]
         .map(|name| at(Ipa::new(property(tree, name))));
     assert_eq!(ram[first..last], [0x5a; 5000]);
+}
+
+#[test]
+fn the_tree_names_the_devices_that_the_machine_has() {
+    // The `reg` of the interrupt controller, and that of the console.
+    let controller = [DISTRIBUTOR_BASE.raw(), 0x1000, INTERFACE_BASE.raw(), 0x2000];
+    let console = [CONSOLE_BASE.raw(), 0x1000];
+    for has_console in [true, false] {
+        let (begin, ram) = start(|images| images.console = has_console);
+        let tree = &ram[usize::try_from(begin.unwrap().tree.raw() - RAM_BASE).unwrap()..];
+        let tree = &tree[..word(tree, 4)];
+        let says = |words: &[u64]| {
+            let value: Vec<u8> = words.iter().flat_map(|word| word.to_be_bytes()).collect();
+            tree.windows(value.len()).any(|w| w == value)
+        };
+        assert!(says(&controller));
+        assert_eq!(says(&console), has_console);
+    }
 }
 
 #[test]

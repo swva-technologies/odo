@@ -421,7 +421,7 @@ fn trees() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholedevicetree.vectors"));
     let mut text = [0; 2048];
     each(VECTORS, 149, |line| {
-        let [processors, ram_size, start, end] = line.take()?;
+        let [processors, ram_size, start, end, console] = line.take()?;
         let command_line = text.get_mut(..line.size()?)?;
         for byte in command_line.iter_mut() {
             *byte = u8::try_from(line.next()?).ok()?;
@@ -431,6 +431,7 @@ fn trees() -> Result<usize, Failure> {
             ram_size,
             initramfs: Ipa::new(start)..Ipa::new(end),
             command_line,
+            console: console == 1,
         };
         let mut buffer = [0x99; LONGEST];
         let tree = write(&guest, &mut buffer);
@@ -444,7 +445,7 @@ fn trees() -> Result<usize, Failure> {
         let (words, rest) = tree.as_chunks::<4>();
         let mut agrees = rest.is_empty()
             && words.len() == count
-            && length(processors, command_line) == Ok(tree.len());
+            && length(processors, command_line, guest.console) == Ok(tree.len());
         for i in 0..count {
             let word = line.next()?;
             agrees &= words

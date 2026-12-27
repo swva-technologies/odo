@@ -12,12 +12,20 @@
 //! it wants done is its [`Reply`].  So the same code runs over seLe4n's calls and over the
 //! stand-in for them in `odo-bench`.
 //!
-//! A guest has one processor for now, and no device can interrupt it.
+//! Before the guest runs again, or waits, [`Machine::settle`] offers it the interrupts it is
+//! to have.
+//!
+//! A guest has one processor for now, and only its timers and itself interrupt it.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod interrupts;
 mod machine;
 pub mod start;
 
-pub use machine::{Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE};
+pub use interrupts::{Interface, Progress};
+pub use machine::{
+    Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE,
+};
+pub use odo_core_distributor::Offer;
