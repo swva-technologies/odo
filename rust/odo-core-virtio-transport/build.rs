@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/VirtioTransport",
+        "Odo/VirtioTransport/Impl",
         &[
             Function {
                 symbol: "odo_core_transport_place",

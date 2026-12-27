@@ -7,10 +7,10 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Power
 import Odo.Decode.Refinement
 import Odo.Lanes.Refinement
-import Odo.Spec.Power
+import Odo.Power.Impl
+import Odo.Power.Spec
 
 /-!
 # Power calls: the core meets its specification
@@ -23,19 +23,19 @@ open Odo.Spec.Power
 open Odo.Refinement.Decode (word_eq_iff)
 
 /-- The state two bits stand for. -/
-def powerOf : Nat → Power
+noncomputable def powerOf : Nat → Power
   | 0 => .off
   | 1 => .on
   | 2 => .suspended
   | _ => .pending
 
 /-- The states a word holds, for `count` processors. -/
-def statesOf (states count : UInt64) : State :=
+noncomputable def statesOf (states count : UInt64) : State :=
   (List.range count.toNat).map fun i => powerOf (lane 2 states.toNat i)
 
 /-- The outcome a word stands for, of a call naming this target, entry point and
 context. -/
-def outcomeOf (answer target entry context : UInt64) : Outcome :=
+noncomputable def outcomeOf (answer target entry context : UInt64) : Outcome :=
   if answer = 0x100000000 then .start target.toNat entry context
   else if answer = 0x100000001 then .suspend
   else if answer = 0x100000002 then .stop
@@ -241,7 +241,7 @@ theorem answered {a : UInt64} (h : a.toNat < 2 ^ 32 ∨ 2 ^ 63 ≤ a.toNat)
   simp [Core.Power.next, outcomeOf, h0, h1, h2, h3, h4]
 
 /-- The core's answer to a call, with whether its entry point is in RAM. -/
-def answerTo (m : Spec.MemoryMap.Map) (states count : UInt64) (c : Call) : UInt64 :=
+noncomputable def answerTo (m : Spec.MemoryMap.Map) (states count : UInt64) (c : Call) : UInt64 :=
   Core.Power.outcome c.x0 c.x1 c.x2 states count
     (if (Spec.MemoryMap.resolveRam m ⟨c.argument c.x2⟩ 4).toOption.isSome then 1 else 0)
 

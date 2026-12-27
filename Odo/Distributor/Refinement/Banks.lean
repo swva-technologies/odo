@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Refinement.DistributorBits
+import Odo.Distributor.Refinement.Bits
 
 /-!
 # The memory the interrupt distributor's face keeps
@@ -37,15 +37,15 @@ structure Banks where
 
 /-- The bank that holds `cpu`'s copy of a block: its own for the first, and the
 shared ones come after those of all processors. -/
-def Banks.bank (m : Banks) (cpu block : Nat) : Nat :=
+noncomputable def Banks.bank (m : Banks) (cpu block : Nat) : Nat :=
   if block = 0 then cpu else m.processors + block - 1
 
 /-- The memory with one word replaced. -/
-def Banks.set (m : Banks) (b w : Nat) (v : UInt64) : Banks :=
+noncomputable def Banks.set (m : Banks) (b w : Nat) (v : UInt64) : Banks :=
   { m with word := fun b' w' => if b' = b ∧ w' = w then v else m.word b' w' }
 
 /-- Interrupt `n`, from the words of its bank. -/
-def irqOf (w : Nat → UInt64) (n : Nat) : Irq :=
+noncomputable def irqOf (w : Nat → UInt64) (n : Nat) : Irq :=
   let k := n % 32
   { enabled := (w 0).toNat.testBit k
     latch := (w 1).toNat.testBit k
@@ -57,7 +57,7 @@ def irqOf (w : Nat → UInt64) (n : Nat) : Irq :=
     sources := if n < 16 then lane 8 (w (9 + k / 8)).toNat (k % 8) else 0 }
 
 /-- The distributor the memory stands for. -/
-def Banks.distributor (m : Banks) : Distributor where
+noncomputable def Banks.distributor (m : Banks) : Distributor where
   processors := m.processors
   lines := 32 * m.blocks
   enabled := m.enabled
@@ -67,7 +67,7 @@ def Banks.distributor (m : Banks) : Distributor where
     else .reset n
 
 /-- Processor `cpu` reads `bytes` bytes at `offset`. -/
-def Banks.readAt (m : Banks) (cpu : Nat) (offset bytes : UInt64) : UInt64 :=
+noncomputable def Banks.readAt (m : Banks) (cpu : Nat) (offset bytes : UInt64) : UInt64 :=
   let code := Core.Distributor.register offset bytes
   let kind := part code 0
   let block := (part code 2).toNat
@@ -82,7 +82,7 @@ def Banks.readAt (m : Banks) (cpu : Nat) (offset bytes : UInt64) : UInt64 :=
     else Core.Distributor.read code (w (part code 3).toNat) (.ofNat cpu) (.ofNat m.processors)
 
 /-- Adds `cpu` to the senders of interrupt `n` for each processor of `targets`. -/
-def Banks.sendTo (m : Banks) (cpu n : Nat) (targets : UInt64) : Banks :=
+noncomputable def Banks.sendTo (m : Banks) (cpu n : Nat) (targets : UInt64) : Banks :=
   (List.range m.processors).foldl (fun m c =>
     if targets.toNat.testBit c then
       m.set c (9 + n / 8)
@@ -90,7 +90,7 @@ def Banks.sendTo (m : Banks) (cpu n : Nat) (targets : UInt64) : Banks :=
     else m) m
 
 /-- Processor `cpu` writes `value` in `bytes` bytes at `offset`. -/
-def Banks.writeAt (m : Banks) (cpu : Nat) (offset bytes value : UInt64) : Banks :=
+noncomputable def Banks.writeAt (m : Banks) (cpu : Nat) (offset bytes value : UInt64) : Banks :=
   let code := Core.Distributor.register offset bytes
   let kind := part code 0
   let block := (part code 2).toNat
@@ -107,12 +107,12 @@ def Banks.writeAt (m : Banks) (cpu : Nat) (offset bytes value : UInt64) : Banks 
 
 /-- Word `w` of the bank of `cpu`'s copy of interrupt `n`, with `v` in the place
 of the interrupt's bit. -/
-def Banks.putBit (m : Banks) (cpu n w place : Nat) (v : UInt64) : Banks :=
+noncomputable def Banks.putBit (m : Banks) (cpu n w place : Nat) (v : UInt64) : Banks :=
   let b := m.bank cpu (n / 32)
   m.set b w (Core.Distributor.put (m.word b w) (.ofNat place) v)
 
 /-- A device moves the line of interrupt `n`, as `cpu` sees it. -/
-def Banks.lineTo (m : Banks) (cpu n : Nat) (level : Bool) : Banks :=
+noncomputable def Banks.lineTo (m : Banks) (cpu n : Nat) (level : Bool) : Banks :=
   if m.blocks ≤ n / 32 then m
   else
     let b := m.bank cpu (n / 32)
@@ -122,19 +122,19 @@ def Banks.lineTo (m : Banks) (cpu n : Nat) (level : Bool) : Banks :=
 
 /-- Processor `cpu` acknowledges interrupt `n`, which `source` sent if it is
 software-generated. -/
-def Banks.acknowledge (m : Banks) (cpu n source : Nat) : Banks :=
+noncomputable def Banks.acknowledge (m : Banks) (cpu n source : Nat) : Banks :=
   if m.blocks ≤ n / 32 then m
   else
     let m := (m.putBit cpu n 3 (n % 32) 1).putBit cpu n 1 (n % 32) 0
     if n < 16 ∧ source < 8 then m.putBit cpu n (9 + n / 8) (8 * (n % 8) + source) 0 else m
 
 /-- Processor `cpu` deactivates interrupt `n`. -/
-def Banks.deactivate (m : Banks) (cpu n : Nat) : Banks :=
+noncomputable def Banks.deactivate (m : Banks) (cpu n : Nat) : Banks :=
   if m.blocks ≤ n / 32 then m else m.putBit cpu n 3 (n % 32) 0
 
 /-- The memory after reset: the software-generated interrupts are enabled and
 edge-triggered, and everything else is 0. -/
-def Banks.reset (processors blocks : Nat) : Banks where
+noncomputable def Banks.reset (processors blocks : Nat) : Banks where
   word b w := if b < processors ∧ (w = 0 ∨ w = 4) then 0xffff else 0
   enabled := false
   processors := processors
@@ -170,7 +170,7 @@ theorem bank_inj {m : Banks} {cpu b n block : Nat} (hc : cpu < m.processors)
     ite_false] at hn ⊢ <;> split <;> split <;> omega
 
 /-- Interrupt `n` after one word of its bank changes. -/
-def changed (w : Nat → UInt64) (k : Nat) (v : UInt64) (n : Nat) : Irq :=
+noncomputable def changed (w : Nat → UInt64) (k : Nat) (v : UInt64) (n : Nat) : Irq :=
   irqOf (fun k' => if k' = k then v else w k') n
 
 /-- If a new word changes a run of interrupts as `f` does, the memory changes as

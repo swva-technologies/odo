@@ -7,8 +7,9 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Distributor
-import Odo.Spec.Distributor
+import Odo.Distributor.Impl
+import Odo.Distributor.Spec
+import Odo.Lanes.Refinement
 
 /-!
 # The distributor core's bits, and its register map
@@ -249,17 +250,17 @@ theorem gather_testBit (x : UInt64) (i : Nat) :
 /-! ## The register map -/
 
 /-- The width whose accesses have this many bytes. -/
-def widthOf (bytes : UInt64) : Width :=
+noncomputable def widthOf (bytes : UInt64) : Width :=
   if bytes = 1 then .byte else if bytes = 2 then .half else if bytes = 4 then .word else .double
 
 /-- What a code says of a register: its kind, whether it sets, its block, the
 word of the bank, the first interrupt's place in the block, and the bytes. -/
-def says (c kind set first word place bytes : UInt64) : Bool :=
+noncomputable def says (c kind set first word place bytes : UInt64) : Bool :=
   part c 0 == kind && part c 1 == set && part c 2 == first / 32 && part c 3 == word &&
     part c 4 == place && part c 5 == bytes && first % 32 == place && first < 1024
 
 /-- Whether a code is that of this register, reached by an access of `bytes` bytes. -/
-def describes (c bytes : UInt64) : Option Register → Bool
+noncomputable def describes (c bytes : UInt64) : Option Register → Bool
   | none => c == 0
   | some .control => part c 0 == 1
   | some .type => part c 0 == 2

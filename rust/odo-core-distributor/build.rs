@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/Distributor",
+        "Odo/Distributor/Impl",
         &[
             Function {
                 symbol: "odo_core_distributor_register",

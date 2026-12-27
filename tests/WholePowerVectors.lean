@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Power
+import Odo.Power.Spec
 
 /-!
 # Whole power call vectors

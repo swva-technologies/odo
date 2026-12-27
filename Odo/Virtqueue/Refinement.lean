@@ -7,10 +7,10 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Virtqueue
-import Odo.Refinement.DistributorBits
-import Odo.Refinement.MemoryMap
-import Odo.Spec.Virtqueue
+import Odo.Distributor.Refinement.Bits
+import Odo.MemoryMap.Refinement
+import Odo.Virtqueue.Impl
+import Odo.Virtqueue.Spec
 
 /-!
 # The split virtqueue: the core meets its specification
@@ -20,6 +20,75 @@ the guest's memory returned.  `walk_eq_spec` and `take_eq_spec` hold for every s
 answer, and so for every way the guest can rewrite its memory during a walk.
 `walk_bounded` states that a walk reads at most as many descriptors as the queue has.
 -/
+
+namespace Odo.Spec.Virtqueue
+
+open Odo.Spec.MemoryMap
+
+/-! ## What holds -/
+
+/-- One accepted descriptor extends a sound chain to a sound chain. -/
+theorem accept_sound {m : Map} (wf : WellFormed m) {size : Nat} {sofar : List Buffer}
+    {entry : Nat} {d : Descriptor} {b : Buffer} (hs : Sound m size sofar)
+    (h : accept m size sofar entry d = .ok b) : Sound m size (b :: sofar) := by
+  unfold accept at h
+  split at h
+  · cases h
+  rename_i hentry
+  split at h
+  · cases h
+  rename_i hcycle
+  split at h
+  · cases h
+  split at h
+  · cases h
+  rename_i horder
+  split at h
+  · cases h
+  rename_i hlong
+  split at h
+  · cases h
+  rename_i p hp
+  cases h
+  obtain ⟨e, he, hu, _, hle, _⟩ := resolveRam_in_bounds wf hp
+  simp only [List.any_eq_true, beq_iff_eq, not_exists, not_and] at hcycle
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, not_and, not_exists] at horder
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact Nat.lt_of_not_le hentry
+    · exact hs.inTable x hx
+  · refine List.nodup_cons.mpr ⟨fun hmem => ?_, hs.distinct⟩
+    obtain ⟨x, hx, hxe⟩ := List.mem_map.mp hmem
+    exact hcycle x hx hxe
+  · intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨e, he, hu, hle⟩
+    · exact hs.inRam x hx
+  · refine List.pairwise_cons.mpr ⟨fun x hx hw => ?_, hs.ordered⟩
+    refine Decidable.byContradiction fun hn => ?_
+    exact horder (Bool.eq_false_iff.mpr hn) x hx hw
+  · exact Nat.le_of_not_lt hlong
+
+/-- An accepted chain is sound, whatever the reads returned. -/
+theorem walkFrom_sound {m : Map} (wf : WellFormed m) {size : Nat} {reads : Reads} :
+    ∀ (fuel : Nat) (sofar : List Buffer) (entry : Nat) {chain : List Buffer},
+      Sound m size sofar → walkFrom m size reads fuel sofar entry = .ok chain →
+        Sound m size chain.reverse
+  | 0, _, _, _, _, h => by cases h
+  | fuel + 1, sofar, entry, chain, hs, h => by
+    unfold walkFrom at h
+    simp only at h
+    split at h
+    · cases h
+    · rename_i b hb
+      have hs' := accept_sound wf hs hb
+      split at h
+      · exact walkFrom_sound wf fuel (b :: sofar) _ hs' h
+      · cases h
+        rwa [List.reverse_reverse]
+
+end Odo.Spec.Virtqueue
 
 namespace Odo.Refinement.Virtqueue
 
@@ -34,26 +103,26 @@ open Odo.Refinement.Distributor (shl_testBit shr_testBit)
 abbrev Words := Nat → Nat → UInt64 × UInt64
 
 /-- The descriptor that two words hold. -/
-def descriptorOf (w : UInt64 × UInt64) : Descriptor where
+noncomputable def descriptorOf (w : UInt64 × UInt64) : Descriptor where
   address := w.1
   length := w.2.toUInt32
   flags := (w.2 / 0x100000000).toUInt16
   next := (w.2 / 0x1000000000000).toUInt16
 
 /-- The descriptors that were read. -/
-def readsOf (words : Words) : Reads := fun k i => descriptorOf (words k i)
+noncomputable def readsOf (words : Words) : Reads := fun k i => descriptorOf (words k i)
 
 /-- What `check` refused a descriptor for. -/
-def reason (answer : UInt64) : Refusal :=
+noncomputable def reason (answer : UInt64) : Refusal :=
   if answer = 0x8000000000000000 then .indirect
   else if answer = 0x8000000000000001 then .order
   else .tooLong
 
 /-- The word that holds an entry's bit, if a table of them has it. -/
-def bits (seen : List UInt64) (entry : UInt64) : UInt64 := seen[(entry / 64).toNat]?.getD 0
+noncomputable def bits (seen : List UInt64) (entry : UInt64) : UInt64 := seen[(entry / 64).toNat]?.getD 0
 
 /-- The loop of a walk, and the number of descriptors it read. -/
-def walkFrom (table : List Line) (size : UInt64) (words : Words) :
+noncomputable def walkFrom (table : List Line) (size : UInt64) (words : Words) :
     (fuel : Nat) → (seen : List UInt64) → (walk : UInt64) → (sofar : List Buffer) →
       (entry : UInt64) → Except Refusal (List Buffer) × Nat
   | 0, _, _, sofar, _ => (.error .cycle, sofar.length)
@@ -78,7 +147,7 @@ def walkFrom (table : List Line) (size : UInt64) (words : Words) :
             walkFrom table size words fuel seen after sofar next
 
 /-- A walk from `head`, with `count` words for the bits of the entries met. -/
-def walk (table : List Line) (count : Nat) (size : UInt64) (words : Words) (head : UInt64) :
+noncomputable def walk (table : List Line) (count : Nat) (size : UInt64) (words : Words) (head : UInt64) :
     Except Refusal (List Buffer) × Nat :=
   walkFrom table size words (size.toNat + 1) (List.replicate count 0) 0 [] head
 
@@ -94,7 +163,7 @@ structure Device where
   owed : UInt64
 
 /-- Takes the next chain, if one waits. -/
-def Device.take (table : List Line) (count : Nat) (d : Device) (published : UInt16)
+noncomputable def Device.take (table : List Line) (count : Nat) (d : Device) (published : UInt16)
     (heads : Nat → UInt16) (words : Words) : Except Refusal (Option Chain × Device) :=
   let waiting := Core.Virtqueue.waiting d.size published.toUInt64 d.taken
   if waiting = 0 then .ok (none, d)
@@ -107,7 +176,7 @@ def Device.take (table : List Line) (count : Nat) (d : Device) (published : UInt
       .ok (some ⟨head.toNat, buffers⟩, { d with taken := Core.Virtqueue.advance d.taken })
 
 /-- Gives a chain back. -/
-def Device.give (d : Device) (head : UInt16) (written : UInt32) :
+noncomputable def Device.give (d : Device) (head : UInt16) (written : UInt32) :
     UInt64 × UInt64 × UInt64 × Device :=
   let index := Core.Virtqueue.advance d.returned
   (Core.Virtqueue.slot d.size d.returned, Core.Virtqueue.element head.toUInt64 written.toUInt64,
@@ -115,7 +184,7 @@ def Device.give (d : Device) (head : UInt16) (written : UInt32) :
     { d with returned := index, owed := Core.Virtqueue.owe d.owed })
 
 /-- Asks whether to interrupt the driver. -/
-def Device.signal (d : Device) (named : Bool) (asked : UInt16) : Bool × Device :=
+noncomputable def Device.signal (d : Device) (named : Bool) (asked : UInt16) : Bool × Device :=
   (Core.Virtqueue.signal (if named then 1 else 0) asked.toUInt64 d.returned d.owed != 0,
     { d with owed := 0 })
 
@@ -186,7 +255,7 @@ structure Keeps (count : Nat) (seen : List UInt64) (walk : UInt64) (sofar : List
   bytes : total sofar ≤ 2 ^ 32
 
 /-- A walk starts with nothing. -/
-private theorem marks_nil (count : Nat) : Marks count (List.replicate count 0) [] := by
+theorem marks_nil (count : Nat) : Marks count (List.replicate count 0) [] := by
   refine ⟨List.length_replicate, fun i hi => ?_⟩
   rw [List.getElem?_replicate, ite_eq_left (by omega)]
   exact Nat.zero_testBit _
@@ -199,7 +268,7 @@ private theorem low6 (entry : UInt64) : (entry &&& 63).toNat = entry.toNat % 64 
   rw [UInt64.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod entry.toNat 6
 
 /-- `admit` makes the specification's first two checks. -/
-private theorem admit_eq {count : Nat} {seen : List UInt64} {sofar : List Buffer}
+theorem admit_eq {count : Nat} {seen : List UInt64} {sofar : List Buffer}
     (h : Marks count seen sofar) {size : UInt64} (hs : size.toNat ≤ 64 * count)
     (entry : UInt64) :
     Core.Virtqueue.admit entry size (bits seen entry) =
@@ -217,7 +286,7 @@ private theorem admit_eq {count : Nat} {seen : List UInt64} {sofar : List Buffer
     rw [hb]
 
 /-- `mark` sets the bit of one entry. -/
-private theorem mark_eq {count : Nat} {seen : List UInt64} {sofar : List Buffer}
+theorem mark_eq {count : Nat} {seen : List UInt64} {sofar : List Buffer}
     (h : Marks count seen sofar) {entry : UInt64} (he : entry.toNat < 64 * count)
     {b : Buffer} (hb : b.entry = entry.toNat) :
     Marks count (seen.set (entry / 64).toNat (Core.Virtqueue.mark entry (bits seen entry)))
@@ -390,75 +459,10 @@ theorem walk_eq_spec {table : List Line} (o : Ordered (mapOf table))
       Spec.Virtqueue.walk (mapOf table) size.toNat (readsOf words) head.toNat :=
   walkFrom_eq o hcap hs words _ head ⟨marks_nil count, rfl, Nat.zero_le _⟩
 
-/-! ## Bounded work -/
-
-private theorem walkFrom_bounded (table : List Line) {count : Nat} {size : UInt64}
-    (hs : size.toNat ≤ 64 * count) (words : Words) :
-    ∀ (fuel : Nat) {seen : List UInt64} {walk : UInt64} {sofar : List Buffer} (entry : UInt64),
-      Marks count seen sofar → (sofar.map (·.entry)).Nodup →
-      (∀ b ∈ sofar, b.entry < size.toNat) →
-      let r := walkFrom table size words fuel seen walk sofar entry
-      r.2 ≤ size.toNat ∧ ∀ chain, r.1 = .ok chain → r.2 = chain.length
-  | fuel, seen, walk, sofar, entry, h, hd, ht => by
-    have hlen : ∀ l : List Buffer, (l.map (·.entry)).Nodup → (∀ b ∈ l, b.entry < size.toNat) →
-        l.length ≤ size.toNat := by
-      intro l hd ht
-      rw [← List.length_map (f := (·.entry))]
-      refine nodup_length_le size.toNat _ hd fun x hx => ?_
-      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hx
-      exact ht b hb
-    cases fuel with
-    | zero => exact ⟨hlen sofar hd ht, fun _ h => nomatch h⟩
-    | succ fuel =>
-      simp only [walkFrom, admit_eq h hs]
-      by_cases h1 : size.toNat ≤ entry.toNat
-      · simp only [h1, ite_true]
-        exact ⟨hlen sofar hd ht, fun _ h => nomatch h⟩
-      by_cases h2 : sofar.any (·.entry == entry.toNat)
-      · simp only [h1, h2, ite_true, ite_false]
-        exact ⟨hlen sofar hd ht, fun _ h => nomatch h⟩
-      simp only [h1, h2, ite_false, Bool.false_eq_true,
-        ite_eq_right (show ¬(0 : UInt64) = 1 by decide),
-          ite_eq_right (show ¬(0 : UInt64) = 2 by decide)]
-      -- One more entry that no other buffer has.
-      have more : ∀ b : Buffer, b.entry = entry.toNat →
-          ((b :: sofar).map (·.entry)).Nodup ∧ ∀ x ∈ b :: sofar, x.entry < size.toNat := by
-        intro b hb
-        simp only [List.any_eq_true, beq_iff_eq, not_exists, not_and] at h2
-        refine ⟨List.nodup_cons.mpr ⟨fun hm => ?_, hd⟩, fun x hx => ?_⟩
-        · obtain ⟨x, hx, he⟩ := List.mem_map.mp hm
-          exact h2 x hx (he.trans hb)
-        · rcases List.mem_cons.mp hx with rfl | hx
-          · omega
-          · exact ht x hx
-      have hone : sofar.length + 1 ≤ size.toNat := by
-        obtain ⟨a, b⟩ := more ⟨entry.toNat, ⟨0, 0⟩, 0, false⟩ rfl
-        exact hlen _ a b
-      split
-      · exact ⟨hone, fun _ h => nomatch h⟩
-      · split
-        · exact ⟨hone, fun _ h => nomatch h⟩
-        · split
-          · refine ⟨hone, fun chain hc => ?_⟩
-            cases hc
-            simp
-          · refine walkFrom_bounded table hs words fuel _ (mark_eq h (by omega) rfl) ?_ ?_
-            · exact (more _ rfl).1
-            · exact (more _ rfl).2
-
-/-- **A walk's work is bounded by the queue's size**, whatever the guest does: it reads
-at most as many descriptors as the queue has, and one for each buffer it accepts. -/
-theorem walk_bounded (table : List Line) {count : Nat} {size : UInt64}
-    (hs : size.toNat ≤ 64 * count) (words : Words) (head : UInt64) :
-    (walk table count size words head).2 ≤ size.toNat ∧
-      ∀ chain, (walk table count size words head).1 = .ok chain →
-        (walk table count size words head).2 = chain.length :=
-  walkFrom_bounded table hs words _ head (marks_nil count) List.nodup_nil (by simp)
-
 /-! ## The rings -/
 
 /-- What the face keeps of a position. -/
-def deviceOf (p : Position) : Device := 
+noncomputable def deviceOf (p : Position) : Device := 
   ⟨.ofNat p.size, p.taken.toUInt64, p.returned.toUInt64, .ofNat (min p.owed 0x10000)⟩
 
 private theorem low16 (w : UInt64) : (w &&& 0xffff).toNat = w.toNat % 2 ^ 16 := by

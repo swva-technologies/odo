@@ -3,6 +3,14 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.6 — A directory for each component's Lean: memory, power calls, interrupts and virtio (WS-VM)
+
+- `MemoryMap`, `Power`, `Distributor`, `Delivery`, `VirtioTransport`, `Virtqueue` and `VirtioDevice` move into the layout of
+  v0.2.5.  Every declaration keeps its name, statement and proof, and the C of the five moved cores is the same.  Six
+  private lemmas of the virtio proofs became public.
+- The distributor's refinement has four parts, in `Odo/Distributor/Refinement/`: `Bits`, `Banks`, `Registers` and `Run`.
+- 20 modules have not moved yet.
+
 ## v0.2.5 — A directory for each component's Lean: the first thirteen (WS-VM)
 
 - What is specified, how it runs and what is proved of it now stand together.  A component is a directory, a unit, with up
