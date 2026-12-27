@@ -37,6 +37,7 @@ CARGO_BUILD = ["cargo", "build", "--workspace", "--locked"]
 POOL = ["cargo", "test", "--locked", "-p", "odo-pool"]
 SERVING = ["cargo", "build", "--locked", "-p", "odo-rt", "--example", "serving"]
 MIRI = ["./scripts/check_undefined_behavior.sh"]
+MONITOR = ["cargo", "test", "--locked", "-p", "odo-monitor"]
 DISK = ["cargo", "test", "--locked", "-p", "odo-disk"]
 LOADER = ["cargo", "test", "--locked", "-p", "odo-kernel-loader"]
 REPLAY = ["cargo", "test", "--locked", "-p", "odo-core-image"]
@@ -745,13 +746,26 @@ CASES = [
           '(b"run=first", Unclaimed::Abort, End::Shutdown)'),
      "bench: expected Shutdown"),
     ("rust", "a Linux that restarts because it panicked and not because it was done", LINUX,
-     edit("rust/odo-bench/src/bin/odo-bench-init.rs", "        let end = if told(",
-          "        check(\"planted\", !told(stack, c\"run=first\"));\n        let end = if told("),
+     edit("rust/odo-bench/src/bin/odo-bench-init.rs", "        let end = if first_run {",
+          "        check(\"planted\", !first_run);\n        let end = if first_run {"),
      "ended with 0, and 1 of 2 runs passed their checks"),
+    ("rust", "a disk that forgets what a guest wrote", LINUX,
+     edit("rust/odo-bench/src/disk.rs", "*self.sector(sector)? = *from;", "let _ = from;\n        self.sector(sector)?;"),
+     "init: FAILED: the disk holds what was written"),
+    ("rust", "a disk that is not told to let go of a guest's memory", MONITOR,
+     edit("rust/odo-monitor/src/disk.rs", "                disk.release();\n                self.transport.released();",
+          "                self.transport.released();"),
+     "a_reset_or_a_disabled_queue_is_let_go_of_once ... FAILED"),
+    ("rust", "a kernel in the memory that the disk shares", MONITOR,
+     edit("rust/odo-monitor/src/start.rs", "if images.disk { POOL_SIZE }", "if images.disk && images.console { 0 }"),
+     "nothing_the_guest_starts_from_is_in_the_disks_pool ... FAILED"),
+    ("rust", "a disk's pool that the device tree puts elsewhere", REPLAY,
+     edit("Odo/DeviceTree/Impl.lean", "0x4000000000000000 else if k == 134", "0x4100000000000000 else if k == 134"),
+     "device tree: Err(DiffersAt("),
     ("rust", "a Linux package that is not the pinned one", LINUX_FETCH,
-     edit(LINUX_PIN, "7d0168a6ea0ebc72", "0" * 16), "and not the pinned one"),
+     edit(LINUX_PIN, "5a61cf403a471cde", "0" * 16), "and not the pinned one"),
     ("rust", "a Linux package from elsewhere", LINUX_FETCH,
-     edit(LINUX_PIN, "ports.ubuntu.com", "ports.example.invalid"),
+     edit(LINUX_PIN, "snapshot.ubuntu.com", "snapshot.example.invalid"),
      "linux guest: linux.json: wrong package"),
     ("rust", "a core's raw function called around its Rust face", SERVING,
      append(START, "\n/// Planted.\npub fn planted() -> u64 {\n"

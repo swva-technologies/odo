@@ -15,9 +15,9 @@ import Odo.Board.Spec
 Prints guests, and the device tree the specification gives each, for
 `rust/odo-core-image`.  This file does not import the core.  A line is decimal
 numbers: how many processors; the RAM's size; the addresses where the initial
-file system begins and ends; 1 if it has a console and 0 if not; the length of the
-command line and its bytes; then 0 if there is no such guest, or 1, the number of
-32-bit words in the tree and those words.
+file system begins and ends; 1 if it has a console and 0 if not, and the same for a
+disk; the length of the command line and its bytes; then 0 if there is no such guest,
+or 1, the number of 32-bit words in the tree and those words.
 -/
 
 open Odo.Spec.Board
@@ -29,18 +29,18 @@ def say (g : Guest) : IO Unit :=
       1 :: words.length :: words.map UInt32.toNat
     else [0]
   IO.println (" ".intercalate ((g.processors :: g.ramSize.toNat :: g.initramfsStart.toNat ::
-    g.initramfsEnd.toNat :: g.console.toNat :: g.commandLine.length :: g.commandLine.map UInt8.toNat ++ answer).map
-      toString))
+    g.initramfsEnd.toNat :: g.console.toNat :: g.disk.toNat :: g.commandLine.length ::
+    g.commandLine.map UInt8.toNat ++ answer).map toString))
 
 /-- A command line of `n` bytes, none of them zero. -/
 def line (n : Nat) : List UInt8 := (List.range n).map fun i => .ofNat (1 + i * 37 % 255)
 
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
-  let g : Guest := ⟨2, 0x10000000, 0x42000000, 0x42123456, text "console=hvc0 root=/dev/vda", true⟩
+  let g : Guest := ⟨2, 0x10000000, 0x42000000, 0x42123456, text "console=hvc0 root=/dev/vda", true, true⟩
   for processors in List.range 10 do
     for n in List.range 10 do
-      say { g with processors := processors, commandLine := line n, console := n % 3 = 0 }
+      say { g with processors := processors, commandLine := line n, console := n % 3 = 0, disk := n % 2 = 0 }
   for n in [100, 2045, 2046, 2047, 2048] do
     say { g with processors := 8, commandLine := line n }
   -- A zero anywhere in the command line.
@@ -51,5 +51,7 @@ def main : IO Unit := do
     say { g with ramSize := ram }
   for (start, stop) in [(0x40000000, 0x40000000), (0x3fffffff, 0x40000000), (0, 0),
       (0x40000000, 0x50000000), (0x50000000, 0x50000000), (0x4fffffff, 0x50000001),
-      (0x42000001, 0x42000000), (0x42000000, 0xffffffffffffffff)] do
-    say { g with initramfsStart := start, initramfsEnd := stop }
+      (0x42000001, 0x42000000), (0x42000000, 0xffffffffffffffff), (0x40800000, 0x40800000),
+      (0x407fffff, 0x40800000)] do
+    for disk in [false, true] do
+      say { g with initramfsStart := start, initramfsEnd := stop, disk := disk }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Puts a guest's images in its RAM.
 
-use odo_core_device_tree::{self as device_tree, Guest, RAM_BASE};
+use odo_core_device_tree::{self as device_tree, Guest, POOL_SIZE, RAM_BASE};
 use odo_core_kernel_image::Layout;
 use odo_core_sha256::{digest, Digest};
 use odo_kernel_loader::{load, Beside, Work};
@@ -22,6 +22,9 @@ pub struct Images<'a> {
     pub command_line: &'a [u8],
     /// Whether the guest has the development console.
     pub console: bool,
+    /// Whether it has a disk.  The disk's pool is then the start of its RAM, and holds none
+    /// of the images.
+    pub disk: bool,
 }
 
 /// Where the guest's first processor begins, with its MMU and caches off, at EL1 with every
@@ -59,7 +62,7 @@ pub enum Refusal {
 pub fn prepare(images: &Images<'_>, ram: &mut [u8], work: &mut Work) -> Result<Begin, Refusal> {
     let ram_size = length_of(ram);
     let processors = 1;
-    let length = device_tree::length(processors, images.command_line, images.console)
+    let length = device_tree::length(processors, images.command_line, images.console, images.disk)
         .map_err(Refusal::Board)?;
     if digest(images.initramfs).as_ref() != Some(images.initramfs_hash) {
         return Err(Refusal::InitramfsHash);
@@ -68,11 +71,17 @@ pub fn prepare(images: &Images<'_>, ram: &mut [u8], work: &mut Work) -> Result<B
         initramfs: length_of(images.initramfs),
         tree: u64::try_from(length).map_err(|_| Refusal::Misplaced)?,
     };
+    let pool = if images.disk { POOL_SIZE } else { 0 };
+    let base = RAM_BASE.raw().saturating_add(pool);
+    let rest = usize::try_from(pool)
+        .ok()
+        .and_then(|pool| ram.get_mut(pool..))
+        .ok_or(Refusal::Misplaced)?;
     let loaded = load(
         images.kernel,
         images.kernel_hash,
-        RAM_BASE,
-        ram,
+        Ipa::new(base),
+        rest,
         beside,
         work,
     )
@@ -93,6 +102,7 @@ pub fn prepare(images: &Images<'_>, ram: &mut [u8], work: &mut Work) -> Result<B
         initramfs: initramfs..Ipa::new(end),
         command_line: images.command_line,
         console: images.console,
+        disk: images.disk,
     };
     device_tree::write(&guest, room(ram, tree, length)?).map_err(Refusal::Board)?;
     Ok(Begin {

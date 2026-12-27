@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.10`
+**Version:** `0.2.12`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -64,7 +64,7 @@ subvert its own monitor into misusing the authority it holds.
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Development console | `odo-core-console` | `Odo.Spec.Console`, `Odo.Core.Console`, `Odo.Refinement.Console` | proved, linked and measured |
-| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one processor, and interrupts from its timers and itself, on the test bench (D31); not on seLe4n |
+| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one processor and one disk, and interrupts from its timers, its disk and itself, on the test bench (D31); not on seLe4n |
 
 Every component that decides on guest-controlled input is a **proved core**,
 written in Lean and linked into the Rust components: a specification, the core
@@ -166,7 +166,8 @@ register the exit names and step over the instruction, return from a call, hold 
 It decodes the exit, finds the device, and asks the core whose matter it is.  It reads the processor through a
 trait that offers what decision D8's message will carry, so it knows no kernel.  Where nothing
 is, the guest takes an external abort or stops, by its configuration.  A guest that uses `SMC` finds it undefined.  Until
-seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too.
+seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too, and
+reads and writes a disk.
 
 **The development console.**  A guest can have a UART of the type `arm,pl011` at `0x09000000` that only
 transmits, takes every byte at once and never raises its interrupt.  Its device tree node says where it is.  `read_eq_spec` and `write_eq_spec`
@@ -221,14 +222,18 @@ it does not do for any guest, and nothing Odo proves rests on it.
 
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors, power calls, a GICv2 at `0x08000000` with
-the processor's own half at `0x08010000`, the generic timer and, if the guest is to have it, the development console.  The guest learns of it
+the processor's own half at `0x08010000`, the generic timer and, if the guest is to have them, the development console and a disk.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written.  The core gives the tree one word at a time and keeps nothing between
-two, at 45 instructions for a word of the strings; `words_eq` proves the words to
-be the specification's for every guest.  A tree has at most 3876 bytes.  Whether
+two, at 54 instructions for a word of the strings; `words_eq` proves the words to
+be the specification's for every guest.  A tree has at most 4232 bytes.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
-three trees in Tier 3.  The virtio devices join the tree with the code that emulates them.
+three trees in Tier 3.  They do not know that a virtio device can name a pool, though Linux reads it on any
+device, and the check allows that one message.  The other virtio devices join the tree with the code that emulates them.
+
+A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel keep it for the disk's driver.  No
+initial file system lies in it (`Guest.Valid`), and the monitor places the kernel and the tree past it too.
 
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
 machine.  The code keeps 32 interrupts to a bank of 13 words, because a guest
@@ -302,8 +307,12 @@ the console, block, network, entropy and socket devices.
 it may read and write; how the driver splits them over buffers means nothing.  A request for a sector
 that the disk does not have fails, and one with no room for a header or a status shows a broken driver
 (`block_eq_spec`, `action_in_capacity`).  `odo-disk` takes requests from the queue and does them on a
-store.  It reads each byte once, allocates nothing, and does a limited number at a time.  No guest uses it
-yet.
+store.  It reads each byte once, allocates nothing, and does a limited number at a time.
+
+The monitor answers the disk's registers at `0x0a000000` from the proved transport, confined to the pool,
+and its configuration from the device's core.  The trait `odo_monitor::Disk` is what it tells the disk: here
+is a queue, there are requests, let go.  A write that resets the device returns only when the disk has let go.  On the test bench the disk
+is 4 MiB of memory; on Odo a component will serve it.
 
 ## 6. The manifest
 

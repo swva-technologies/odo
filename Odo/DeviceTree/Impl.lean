@@ -13,12 +13,14 @@
 The code that runs.  The tree is written one 32-bit word at a time, and `word`
 gives any of them from the guest's description, so nothing is kept between two.
 
-The trees of all guests are one template of 290 words, that of a guest with one
-processor, a command line of one word and a console, in which:
+The trees of all guests are one template of 379 words, that of a guest with one
+processor, a command line of one word, a console and a disk, in which:
 
 * word 60 is the command line's, and there are as many as it needs;
 * words 91 to 114 are a processor's node, repeated for each;
 * words 201 to 228 are the console's node, left out for a guest without one;
+* words 229 to 307 are the nodes of the disk and its pool, left out for a guest
+  without one, and so are the last 10, the names that only those nodes have;
 * a few words hold what differs between guests.
 
 `Odo.Refinement.DeviceTree` proves that the words are those of the
@@ -31,19 +33,28 @@ namespace Odo.Core.DeviceTree
 0. -/
 @[inline] def consoleWords (console : UInt64) : UInt64 := if console == 0 then 0 else 28
 
+/-- How many words the nodes of the disk and its pool take in a tree: none if there is no
+disk, which is 0. -/
+@[inline] def diskWords (disk : UInt64) : UInt64 := if disk == 0 then 0 else 79
+
+/-- How many words the names of a tree's properties take. -/
+@[inline] def nameWords (disk : UInt64) : UInt64 := if disk == 0 then 59 else 69
+
 /-- How many bytes the tree has for this many processors and bytes of command
-line, with a console unless that is 0, or 0 if a guest cannot have them. -/
+line, with a console and a disk unless those are 0, or 0 if a guest cannot have them. -/
 @[export odo_core_device_tree_length]
-def length (processors text console : UInt64) : UInt64 :=
+def length (processors text console disk : UInt64) : UInt64 :=
   if processors - 1 < 8 && text < 2048 then
-    4 * (238 + text / 4 + 24 * processors + consoleWords console)
+    4 * (179 + text / 4 + 24 * processors + consoleWords console + diskWords disk + nameWords disk)
   else 0
 
 /-- 1 if RAM of this size, from 1 GiB, is whole pages within a guest's addresses
-and holds the initial file system from `start` to `stop`. -/
+and holds the initial file system from `start` to `stop`, beyond the pool if there is a
+disk. -/
 @[export odo_core_device_tree_fits]
-def fits (ram start stop : UInt64) : UInt64 :=
-  if ram != 0 && ram % 0x1000 == 0 && ram ≤ 0x7fc0000000 && 0x40000000 ≤ start &&
+def fits (ram start stop disk : UInt64) : UInt64 :=
+  if ram != 0 && ram % 0x1000 == 0 && ram ≤ 0x7fc0000000 &&
+    (if disk == 0 then 0x40000000 else 0x40800000) ≤ start &&
     start ≤ stop && stop ≤ 0x40000000 + ram then 1 else 0
 
 /-- `template` as far as `psci`. -/
@@ -86,7 +97,7 @@ def fits (ram start stop : UInt64) : UInt64 :=
   else if k == 64 then 0x3200000000000003 else if k == 65 then 0x400000098
   else 0x6876630000000002
 
-/-- `template` from the interrupt controller on. -/
+/-- `template` from the interrupt controller to the console. -/
 @[inline] def templateRest (k : UInt64) : UInt64 :=
   -- The interrupt controller.
   if k == 67 then 0x1696e7465 else if k == 68 then 0x72727570742d636f
@@ -112,36 +123,66 @@ def fits (ram start stop : UInt64) : UInt64 :=
   else if k == 104 then 0x1c61726d2c else if k == 105 then 0x706c303131006172
   else if k == 106 then 0x6d2c7072696d6563 else if k == 107 then 0x656c6c0000000003
   else if k == 108 then 0x1000000084 else if k == 109 then 0x9000000 else if k == 110 then 0x1000
-  else if k == 111 then 0x30000000c else if k == 112 then 0xd400000000 else if k == 113 then 0x4
-  -- The console's end and the root's, then the strings block.
-  else if k == 114 then 0x200000002 else if k == 115 then 0x923616464
-  else if k == 116 then 0x726573732d63656c else if k == 117 then 0x6c7300002373697a
-  else if k == 118 then 0x652d63656c6c7300 else if k == 119 then 0x636f6d7061746962
-  else if k == 120 then 0x6c6500006d6f6465 else if k == 121 then 0x6c000000696e7465
-  else if k == 122 then 0x72727570742d7061 else if k == 123 then 0x72656e7400000000
-  else if k == 124 then 0x6c696e75782c696e else if k == 125 then 0x697472642d737461
-  else if k == 126 then 0x727400006c696e75 else if k == 127 then 0x782c696e69747264
-  else if k == 128 then 0x2d656e6400000000 else if k == 129 then 0x626f6f7461726773
-  else if k == 130 then 0x64657669 else if k == 131 then 0x63655f7479706500
-  else if k == 132 then 0x72656700656e6162 else if k == 133 then 0x6c652d6d6574686f
-  else if k == 134 then 0x640000006d657468 else if k == 135 then 0x6f64000023696e74
-  else if k == 136 then 0x6572727570742d63 else if k == 137 then 0x656c6c7300000000
-  else if k == 138 then 0x696e746572727570 else if k == 139 then 0x742d636f6e74726f
-  else if k == 140 then 0x6c6c657200000000 else if k == 141 then 0x7068616e646c6500
-  else if k == 142 then 0x696e746572727570 else if k == 143 then 0x74730000616c7761
-  else 0x79732d6f6e000000
+  else if k == 111 then 0x30000000c else if k == 112 then 0xd400000000 else 0x4
+
+/-- `template` from the console's end on. -/
+@[inline] def templateEnd (k : UInt64) : UInt64 :=
+  -- The console's end, then `reserved-memory` from the second word on.
+  if k == 114 then 0x200000001 else if k == 115 then 0x7265736572766564
+  else if k == 116 then 0x2d6d656d6f727900 else if k == 117 then 0x300000004
+  else if k == 118 then 0x2 else if k == 119 then 0x300000004 else if k == 120 then 0x1000000002
+  else if k == 121 then 0x300000000 else if k == 122 then 0xec00000001
+  else if k == 123 then 0x7265737472696374 else if k == 124 then 0x65642d646d612d70
+  else if k == 125 then 0x6f6f6c4034303030 else if k == 126 then 0x3030303000000000
+  else if k == 127 then 0x300000014 else if k == 128 then 0x1c72657374
+  else if k == 129 then 0x7269637465642d64 else if k == 130 then 0x6d612d706f6f6c00
+  else if k == 131 then 0x300000010 else if k == 132 then 0x8400000000
+  else if k == 133 then 0x4000000000000000 else if k == 134 then 0x80000000000003
+  else if k == 135 then 0x4000000cc
+  -- The end of `reserved-memory`, then the disk.
+  else if k == 136 then 0x200000002 else if k == 137 then 0x200000001
+  else if k == 138 then 0x76697274696f5f6d else if k == 139 then 0x6d696f4061303030
+  else if k == 140 then 0x3030300000000003 else if k == 141 then 0xc0000001c
+  else if k == 142 then 0x76697274696f2c6d else if k == 143 then 0x6d696f0000000003
+  else if k == 144 then 0x1000000084 else if k == 145 then 0xa000000 else if k == 146 then 0x1000
+  else if k == 147 then 0x30000000c else if k == 148 then 0xd400000000
+  else if k == 149 then 0x100000004 else if k == 150 then 0x300000000
+  else if k == 151 then 0xf400000003 else if k == 152 then 0x400000104
+  -- The disk's end, then the root's.
+  else if k == 153 then 0x200000002 else if k == 154 then 0x200000009
+  -- The strings block, that ends with the names only a disk's nodes have.
+  else if k == 155 then 0x2361646472657373 else if k == 156 then 0x2d63656c6c730000
+  else if k == 157 then 0x2373697a652d6365 else if k == 158 then 0x6c6c7300636f6d70
+  else if k == 159 then 0x617469626c650000 else if k == 160 then 0x6d6f64656c000000
+  else if k == 161 then 0x696e746572727570 else if k == 162 then 0x742d706172656e74
+  else if k == 163 then 0x6c696e75 else if k == 164 then 0x782c696e69747264
+  else if k == 165 then 0x2d73746172740000 else if k == 166 then 0x6c696e75782c696e
+  else if k == 167 then 0x697472642d656e64 else if k == 168 then 0x626f6f74
+  else if k == 169 then 0x6172677300000000 else if k == 170 then 0x6465766963655f74
+  else if k == 171 then 0x7970650072656700 else if k == 172 then 0x656e61626c652d6d
+  else if k == 173 then 0x6574686f64000000 else if k == 174 then 0x6d6574686f640000
+  else if k == 175 then 0x23696e7465727275 else if k == 176 then 0x70742d63656c6c73
+  else if k == 177 then 0x696e7465 else if k == 178 then 0x72727570742d636f
+  else if k == 179 then 0x6e74726f6c6c6572 else if k == 180 then 0x7068616e
+  else if k == 181 then 0x646c6500696e7465 else if k == 182 then 0x7272757074730000
+  else if k == 183 then 0x616c776179732d6f else if k == 184 then 0x6e00000072616e67
+  else if k == 185 then 0x65730000646d612d else if k == 186 then 0x636f686572656e74
+  else if k == 187 then 0x6d656d6f else if k == 188 then 0x72792d726567696f
+  else 0x6e00000000000000
 
 /-- Words `2 * k` and `2 * k + 1` of the template, the first in the high half,
 with 0 for what differs between guests.  The compiler makes tables of it. -/
 @[inline] def template (k : UInt64) : UInt64 :=
-  if k < 67 then templateStart k else templateRest k
+  if k < 67 then templateStart k else if k < 114 then templateRest k else templateEnd k
 
 /-- Word `k` of the template, filled in for a guest.  `size` is the tree's length
-in words and `i` the processor whose node the word is in. -/
-@[inline] def fill (k size i text ram start stop : UInt64) : UInt64 :=
+in words, `names` how many of them the names of properties take, and `i`
+the processor whose node the word is in. -/
+@[inline] def fill (k size names i text ram start stop : UInt64) : UInt64 :=
   if k == 1 then 4 * size
-  else if k == 3 then 4 * (size - 59)
-  else if k == 9 then 4 * (size - 73)
+  else if k == 3 then 4 * (size - names)
+  else if k == 8 then 4 * names
+  else if k == 9 then 4 * (size - (14 + names))
   else if k == 50 then start >>> 32
   else if k == 51 then start % 0x100000000
   else if k == 55 then stop >>> 32
@@ -158,7 +199,7 @@ in words and `i` the processor whose node the word is in. -/
 /-- Word `n` of the tree.  From `2 ^ 32` the answer means a word of the command
 line and the zeros after it, counted from there. -/
 @[export odo_core_device_tree_word]
-def word (n processors text ram start stop console : UInt64) : UInt64 :=
+def word (n processors text ram start stop console disk : UInt64) : UInt64 :=
   let texts := text / 4 + 1
   if n - 60 < texts then 0x100000000 + (n - 60)
   else
@@ -170,7 +211,9 @@ def word (n processors text ram start stop console : UInt64) : UInt64 :=
       else if j < 91 then j
       else
         let k := j - 24 * (processors - 1)
-        if console == 0 && 201 ≤ k then k + 28 else k
-    fill k (237 + texts + 24 * processors + consoleWords console) i text ram start stop
+        let k := if console == 0 && 201 ≤ k then k + 28 else k
+        if disk == 0 && 229 ≤ k then k + 79 else k
+    fill k (178 + texts + 24 * processors + consoleWords console + diskWords disk + nameWords disk)
+      (nameWords disk) i text ram start stop
 
 end Odo.Core.DeviceTree

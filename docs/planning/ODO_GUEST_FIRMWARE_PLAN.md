@@ -94,7 +94,9 @@ keeps it, so that a monitor cannot have a confined device's queues checked again
 `memory-region` on each virtio node.  The nodes join `Odo.Spec.Board` with the devices, so
 `Guest.Valid` gains that the pool is whole pages inside RAM and apart from the kernel, the
 initial file system and the tree.  `words_eq` and `read_words` are proved again for the longer
-tree, and `KernelImage.place` keeps out of the pool because it is given the region below it.
+tree, and `KernelImage.place` keeps out of the pool because it is given the region beyond it.  *Built (v0.2.12) for one
+disk*, on the test bench: the pool is the bottom of RAM, as the window of §4 is, so its place never
+changes.  It is 8 MiB until the manifest says.
 
 ### 3.2 One view of memory (G3)
 
@@ -216,6 +218,9 @@ from the distributions' own arm64 kernel packages on 2026-12-26:
 | Ubuntu 24.04, `6.8.0-163-generic` | set |
 | Debian 13, `6.12.117+deb13-arm64` | not set |
 | Fedora 45, `7.2.11-300.fc45` | not set |
+
+Ubuntu's kernel from the day of the release, `6.8.0-31`, has the option and stops at the first device with a pool:
+`rmem_swiotlb_device_init` uses a list that nobody made (seen on the test bench).  `6.8.0-151` works.
 
 Debian and Fedora leave the pool alone and use all of RAM.  QEMU could not show this, because its
 devices reach all of RAM too; lean-boot's contract says so in its section 8.  With §3.1 their

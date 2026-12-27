@@ -10,11 +10,13 @@
 use odo_core_sha256::digest;
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Begin, Images, Refusal};
-use odo_monitor::{CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE};
+use odo_monitor::{CONSOLE_BASE, DISK_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE};
 use odo_types::Ipa;
 
 const RAM_BASE: u64 = 0x4000_0000;
-const RAM_SIZE: usize = 0x80_0000;
+/// The size of the disk's pool.
+const POOL: u64 = 0x80_0000;
+const RAM_SIZE: usize = 0x100_0000;
 
 /// A kernel whose header asks for the start of a block of 2 MiB and for 1 MiB of memory.
 fn kernel() -> Vec<u8> {
@@ -36,6 +38,7 @@ fn start(change: impl Fn(&mut Images<'_>)) -> (Result<Begin, Refusal>, Vec<u8>) 
         initramfs_hash: &digest(&initramfs).unwrap(),
         command_line: b"console=ttyAMA0",
         console: true,
+        disk: true,
     };
     change(&mut images);
     let mut ram = vec![0x11; RAM_SIZE];
@@ -78,11 +81,16 @@ fn the_images_and_the_tree_are_where_the_guest_looks() {
 
 #[test]
 fn the_tree_names_the_devices_that_the_machine_has() {
-    // The `reg` of the interrupt controller, and that of the console.
+    // The `reg` of the interrupt controller, the console, the disk and the disk's pool.
     let controller = [DISTRIBUTOR_BASE.raw(), 0x1000, INTERFACE_BASE.raw(), 0x2000];
     let console = [CONSOLE_BASE.raw(), 0x1000];
-    for has_console in [true, false] {
-        let (begin, ram) = start(|images| images.console = has_console);
+    let disk = [DISK_BASE.raw(), 0x1000];
+    let pool = [RAM_BASE, POOL];
+    for (has_console, has_disk) in [(true, true), (true, false), (false, true), (false, false)] {
+        let (begin, ram) = start(|images| {
+            images.console = has_console;
+            images.disk = has_disk;
+        });
         let tree = &ram[usize::try_from(begin.unwrap().tree.raw() - RAM_BASE).unwrap()..];
         let tree = &tree[..word(tree, 4)];
         let says = |words: &[u64]| {
@@ -91,7 +99,20 @@ fn the_tree_names_the_devices_that_the_machine_has() {
         };
         assert!(says(&controller));
         assert_eq!(says(&console), has_console);
+        assert_eq!(says(&disk), has_disk);
+        assert_eq!(says(&pool), has_disk);
     }
+}
+
+#[test]
+fn nothing_the_guest_starts_from_is_in_the_disks_pool() {
+    let pool = usize::try_from(POOL).unwrap();
+    let (begin, ram) = start(|_| {});
+    assert_eq!(begin.unwrap().entry.raw(), RAM_BASE + POOL);
+    assert!(ram[..pool].iter().all(|byte| *byte == 0x11));
+    // Without a disk there is no pool.
+    let (begin, _) = start(|images| images.disk = false);
+    assert_eq!(begin.unwrap().entry.raw(), RAM_BASE);
 }
 
 #[test]

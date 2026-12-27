@@ -10,6 +10,7 @@ use odo_core_system_register::{classify, Answer, IdRegister};
 use odo_core_timer::Timer;
 use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
 
+use crate::disk::{self, Disk};
 use crate::interrupts::{Interface, Interrupts};
 
 /// Where the distributor of the guest's interrupt controller is.
@@ -22,19 +23,26 @@ pub const INTERFACE_BASE: Ipa = Ipa::new(0x0801_0000);
 /// Where the development console is, if the guest has one.
 pub const CONSOLE_BASE: Ipa = Ipa::new(0x0900_0000);
 
+/// Where the registers of the guest's disk are, if it has one.
+pub const DISK_BASE: Ipa = Ipa::new(0x0a00_0000);
+
 /// The size of the distributor.
 const DISTRIBUTOR_SIZE: u64 = 0x1000;
 
-/// The slots of the console and the distributor on the bus.
+/// The slots of the devices on the bus.
 const CONSOLE: u32 = 0;
 const DISTRIBUTOR: u32 = 1;
+const DISK: u32 = 2;
 
-/// The regions a guest's address space can have: its RAM, the console and the distributor.
-const REGIONS: usize = 3;
+/// The regions a guest's address space can have: its RAM and the three devices.
+const REGIONS: usize = 4;
 
 /// The interrupts of the virtual and the physical timer, which belong to the processor.
 const VIRTUAL_TIMER: u32 = 27;
 const PHYSICAL_TIMER: u32 = 30;
+
+/// The disk's interrupt, the second of those that no processor owns.
+const DISK_INTERRUPT: u32 = 33;
 
 /// The one processor.
 pub(crate) const FIRST: VcpuId = VcpuId::new(0);
@@ -117,12 +125,14 @@ pub struct Machine {
     processors: Processors,
     timer: Timer,
     interrupts: Interrupts,
+    disk: Option<disk::Registers>,
     unclaimed: Unclaimed,
 }
 
 impl Machine {
-    /// A machine with `ram` bytes of RAM, before its first instruction.  `start` is the
-    /// system's count, from which the guest counts.
+    /// A machine with `ram` bytes of RAM, before its first instruction.  `disk` is the size of
+    /// its disk in sectors of 512 bytes, if it has one.  `start` is the system's count, from
+    /// which the guest counts.
     ///
     /// # Errors
     ///
@@ -130,6 +140,7 @@ impl Machine {
     pub fn new(
         ram: u64,
         console: bool,
+        disk: Option<u64>,
         unclaimed: Unclaimed,
         start: u64,
     ) -> Result<Self, OdoError> {
@@ -138,19 +149,28 @@ impl Machine {
         if console {
             map.add(Use::Device(CONSOLE), CONSOLE_BASE, odo_core_console::SIZE)?;
         }
+        if disk.is_some() {
+            map.add(Use::Device(DISK), DISK_BASE, disk::SIZE)?;
+        }
         map.add(Use::Ram, RAM_BASE, ram)?;
         Ok(Self {
             map,
             processors: Processors::new(1)?,
             timer: Timer::new(start),
             interrupts: Interrupts::new()?,
+            disk: disk.map(disk::Registers::new).transpose()?,
             unclaimed,
         })
     }
 
     /// Answers an exit of the guest's processor.  [`Machine::settle`] comes before the guest
     /// goes on.
-    pub fn answer(&mut self, from: &impl Exited, console: &mut impl Console) -> Reply {
+    pub fn answer(
+        &mut self,
+        from: &impl Exited,
+        console: &mut impl Console,
+        disk: &mut impl Disk,
+    ) -> Reply {
         // The guest may ask what became of its interrupts, or change what is to become of them.
         if self.interrupts.observe(from).is_err() {
             return Reply::End(End::Unexpected);
@@ -158,7 +178,7 @@ impl Machine {
         // No VM is debugged from outside yet.
         let exit = exit(from.syndrome(), false);
         match exit.kind {
-            Kind::DataAbort(abort) => self.data_abort(abort, exit.advance, from, console),
+            Kind::DataAbort(abort) => self.data_abort(abort, exit.advance, from, console, disk),
             Kind::InstructionAbort => self.refuse(from),
             Kind::HypervisorCall => self.power_call(from.call()),
             Kind::SystemRegister => self.system_register(exit.advance, from),
@@ -195,6 +215,11 @@ impl Machine {
                 .distributor
                 .set_line(FIRST, interrupt, level)?;
         }
+        if let Some(disk) = &self.disk {
+            self.interrupts
+                .distributor
+                .set_line(FIRST, DISK_INTERRUPT, disk.line())?;
+        }
         self.interrupts.offer(interface)?;
         Ok(if physical {
             None
@@ -208,6 +233,21 @@ impl Machine {
         self.processors.woken(FIRST);
     }
 
+    /// The disk gave requests back, and the guest's driver is to be told.
+    pub fn disk_answered(&mut self) {
+        if let Some(disk) = &mut self.disk {
+            disk.answered();
+        }
+    }
+
+    /// The guest's driver broke the rules of the disk's queue.  The disk does nothing more
+    /// until the driver resets it.
+    pub fn disk_broken(&mut self) {
+        if let Some(disk) = &mut self.disk {
+            disk.broken();
+        }
+    }
+
     /// An access to an address that the guest's address space does not map.
     fn data_abort(
         &mut self,
@@ -215,6 +255,7 @@ impl Machine {
         advance: u8,
         from: &impl Exited,
         console: &mut impl Console,
+        disk: &mut impl Disk,
     ) -> Reply {
         // A walk of the guest's own tables, an instruction for the caches, or one that moves
         // more than a register: no device takes these.
@@ -251,6 +292,19 @@ impl Machine {
                     Ok(value) => Reply::Resume { value, advance },
                     Err(_) => Reply::End(End::Unexpected),
                 }
+            }
+            Ok(place) if place.used_for() == Use::Device(DISK) => {
+                let Some(registers) = &mut self.disk else {
+                    return Reply::End(End::Unexpected);
+                };
+                let value = if abort.write {
+                    let (offset, value) = (place.offset(), from.operand());
+                    registers.write(&self.map, offset, access.width, value, disk);
+                    None
+                } else {
+                    Some(access.loaded(registers.read(place.offset(), access.width)))
+                };
+                Reply::Resume { value, advance }
             }
             Ok(_) | Err(_) => self.refuse(from),
         }

@@ -12,7 +12,8 @@ use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Console, Exited, Interface, Machine, Offer, Progress, Reply, Unclaimed, DISTRIBUTOR_BASE,
+    Console, Exited, Interface, Machine, NoDisk, Offer, Progress, Reply, Unclaimed,
+    DISTRIBUTOR_BASE,
 };
 use odo_types::{Ipa, Untrusted};
 
@@ -99,7 +100,7 @@ struct Guest {
 impl Guest {
     /// One that has switched its controller and its timers' interrupts on.
     fn new() -> Self {
-        let machine = Machine::new(0x20_0000, false, Unclaimed::Abort, 0).unwrap();
+        let machine = Machine::new(0x20_0000, false, None, Unclaimed::Abort, 0).unwrap();
         let mut guest = Self {
             machine,
             processor: Processor::default(),
@@ -113,7 +114,10 @@ impl Guest {
     fn exit(&mut self, syndrome: u64, operand: u64) -> Option<u64> {
         self.processor.syndrome = syndrome;
         self.processor.operand = operand;
-        match self.machine.answer(&self.processor, &mut Silent) {
+        match self
+            .machine
+            .answer(&self.processor, &mut Silent, &mut NoDisk)
+        {
             Reply::Resume { value, .. } => value,
             _ => panic!("not resumed"),
         }
