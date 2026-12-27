@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Bundle
-import Odo.Spec.Bundle
+import Odo.Bundle.Impl
+import Odo.Bundle.Spec
 
 /-!
 # The boot bundle: the core meets its specification
@@ -17,12 +17,56 @@ import Odo.Spec.Bundle
 the loop a caller runs over the table, starting just past it.
 -/
 
+namespace Odo.Spec.Bundle
+
+/-- An accepted item is not empty, starts a page past what was taken, and ends
+inside the bundle. -/
+theorem accept_sound {lowest total : Nat} {e : Entry} {i : Item}
+    (h : accept lowest total e = some i) :
+    lowest ≤ i.offset ∧ 0 < i.length ∧ i.endOffset ≤ total ∧ i.offset % pageSize = 0 := by
+  unfold accept at h
+  split at h
+  · cases h
+  · split at h
+    · rename_i hc
+      obtain ⟨_, h2, h3, h4, h5⟩ := hc
+      cases h
+      exact ⟨h3, h4, h5, h2⟩
+    · cases h
+
+/-- **Soundness.**  Every item of an accepted bundle lies inside it, past
+`lowest`, and each ends before any later one begins. -/
+theorem scan_sound {total : Nat} {es : List Entry} {lowest : Nat} {is : List Item}
+    (h : scan total lowest es = some is) :
+    (∀ i ∈ is, lowest ≤ i.offset ∧ 0 < i.length ∧ i.endOffset ≤ total ∧
+        i.offset % pageSize = 0) ∧
+      is.Pairwise fun a b => a.endOffset ≤ b.offset := by
+  induction es generalizing lowest is with
+  | nil => cases h; exact ⟨fun _ hi => (nomatch hi), List.Pairwise.nil⟩
+  | cons e rest ih =>
+    unfold scan at h
+    split at h
+    · cases h
+    · rename_i i ha
+      have hi := accept_sound ha
+      obtain ⟨tail, ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      obtain ⟨hall, hpair⟩ := ih ht
+      refine ⟨?_, List.pairwise_cons.mpr ⟨fun b hb => (hall b hb).1, hpair⟩⟩
+      intro b hb
+      rcases List.mem_cons.mp hb with rfl | hb
+      · exact hi
+      · have hlow : lowest ≤ b.offset :=
+          Nat.le_trans hi.1 (Nat.le_trans (Nat.le_add_right _ _) (hall b hb).1)
+        exact ⟨hlow, (hall b hb).2⟩
+
+end Odo.Spec.Bundle
+
 namespace Odo.Refinement.Bundle
 
 open Odo.Spec.Bundle
 
 /-- Reads an answer word: 0 is a refusal. -/
-def unpack (w : UInt64) : Option Nat := if w = 0 then none else some w.toNat
+noncomputable def unpack (w : UInt64) : Option Nat := if w = 0 then none else some w.toNat
 
 /-- **Refinement**, for the header. -/
 theorem items_eq_spec (h : Header) (length : UInt64) :
@@ -111,7 +155,7 @@ theorem accept_eq_spec (lowest total : UInt64) (e : Entry) :
     · rfl
 
 /-- The loop a caller runs over the table: true if no line is refused. -/
-def scan (total : UInt64) : UInt64 → List Entry → Bool
+noncomputable def scan (total : UInt64) : UInt64 → List Entry → Bool
   | _, [] => true
   | lowest, e :: rest =>
     let next := Core.Bundle.accept lowest total e.kind e.offset e.length e.reserved

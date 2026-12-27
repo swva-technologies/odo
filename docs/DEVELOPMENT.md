@@ -47,7 +47,7 @@ the tree and requires the gate to report it.  A new gate gets a case in its
    cites in `tests/TheoremSurface.lean`, and add the component to
    `docs/spec/ODO_SPEC.md` §2.
 3. The core, `Odo/Foo/Impl.lean`, its proof, `Odo/Foo/Refinement.lean`, and
-   its Rust face, `rust/odo-core-foo`.  Follow `Odo/Decode/`, or `Elf` for a core
+   its Rust face, `rust/odo-core-foo`.  Follow `Odo/Decode/`, or `Odo/Elf/` for a core
    that is called once per record of a table: the core exports functions on
    machine words, and the face's build script names them to
    `rust/core-build/link.rs`, which compiles them, links them alone and

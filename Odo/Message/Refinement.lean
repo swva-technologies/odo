@@ -7,9 +7,9 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.Message
 import Odo.Decode.Refinement
-import Odo.Spec.Message
+import Odo.Message.Impl
+import Odo.Message.Spec
 
 /-!
 # Messages between Odo's programs: the core meets its specification
@@ -18,6 +18,27 @@ import Odo.Spec.Message
 each as the kind it is.  `pack_eq_spec` and `detail_eq_spec` say that it makes
 a message's first word and takes it apart as the specification does.
 -/
+
+namespace Odo.Spec.Message
+
+open Odo.Spec.Decode (Width)
+
+/-- A message's halves fit in a word. -/
+theorem halves_lt (m : Message) : m.kind < 2 ^ 32 ∧ m.detail < 2 ^ 32 := by
+  constructor
+  · cases m <;> simp [Message.kind]
+  · cases m with
+    | access _ width write _ =>
+      show direction width write < 2 ^ 32
+      cases width <;> cases write <;> decide
+    | power function => exact function.toNat_lt
+    | done => exact (by decide : 0 < 2 ^ 32)
+    | refused e =>
+      show e.code.toNat < 2 ^ 32
+      cases e <;> decide
+    | trace event => exact event.toNat_lt
+
+end Odo.Spec.Message
 
 namespace Odo.Refinement.Message
 
@@ -57,7 +78,7 @@ theorem shift_eq_zero (w s : UInt64) (n : Nat) (hs : s.toNat % 64 = n) :
   omega
 
 /-- What `direction?` and `fits` say of an access, as one test. -/
-def accessTest (detail : Nat) (value : UInt64) : Bool :=
+noncomputable def accessTest (detail : Nat) (value : UInt64) : Bool :=
   match direction? detail with
   | none => false
   | some (width, write) => if write then fits width value else decide (value = 0)

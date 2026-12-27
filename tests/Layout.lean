@@ -76,22 +76,13 @@ inductive Place where
 refuses a name that is no longer a module, and a new module belongs in a unit. -/
 def unmovedModules : List Name := [
   `Odo.System,
-  `Odo.Core.Bundle,
-  `Odo.Core.Elf,
   `Odo.Core.Manifest,
-  `Odo.Core.Message,
-  `Odo.Refinement.Bundle,
-  `Odo.Refinement.Elf,
   `Odo.Refinement.Grant,
   `Odo.Refinement.Manifest,
-  `Odo.Refinement.Message,
-  `Odo.Spec.Bundle,
-  `Odo.Spec.Elf,
   `Odo.Spec.Grant,
   `Odo.Spec.GrantReturn,
   `Odo.Spec.GrantSafety,
   `Odo.Spec.Manifest,
-  `Odo.Spec.Message,
   `Odo.System.Delivery,
   `Odo.System.Grant,
   `Odo.System.Manifest]
