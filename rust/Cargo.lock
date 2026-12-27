@@ -94,6 +94,7 @@ dependencies = [
  "odo-core-sha256",
  "odo-core-system-register",
  "odo-core-timer",
+ "odo-core-virtio-device",
  "odo-core-virtio-transport",
  "odo-core-virtqueue",
  "odo-kernel-loader",
@@ -161,6 +162,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "odo-core-virtio-device"
+version = "0.2.11"
+dependencies = [
+ "odo-core-decode",
+ "odo-untrusted",
+]
+
+[[package]]
 name = "odo-core-virtio-transport"
 version = "0.2.11"
 dependencies = [
@@ -177,6 +186,16 @@ dependencies = [
  "odo-core-memory-map",
  "odo-types",
  "odo-untrusted",
+]
+
+[[package]]
+name = "odo-disk"
+version = "0.2.11"
+dependencies = [
+ "odo-core-memory-map",
+ "odo-core-virtio-device",
+ "odo-core-virtqueue",
+ "odo-types",
 ]
 
 [[package]]

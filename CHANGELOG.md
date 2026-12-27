@@ -12,6 +12,15 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - `CLAUDE.md` states the layout, and the development guide describes it.
 - `tests/CompiledCode.lean` no longer counts the syntax that a `macro` declares.
 
+## v0.2.10 — A disk's requests, proved and served (WS-VM, D31)
+
+- New proved core `Odo.Core.VirtioDevice` with its face `odo-core-virtio-device`: what a disk does with a request, and
+  what a guest reads of a device's configuration.  Every sector that a request reads or writes is one that the disk
+  has (`block_eq_spec`, `action_in_capacity`, `configuration_eq_spec`).
+- `odo-disk` takes requests from a queue, does them on a store and gives them back.  It reads each byte once,
+  allocates nothing and serves a limited number of requests at a time.  Nothing uses it yet.
+- Two planted faults: a request that runs past the last sector, and a failed read that the guest is told was filled.
+
 ## v0.2.9 — A directory for each component's Lean: program files, bundles and messages (WS-VM)
 
 - `Elf`, `Bundle` and `Message` move into the layout of v0.2.5.  Every declaration keeps its name, statement and proof, and

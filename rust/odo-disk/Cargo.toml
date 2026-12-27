@@ -1,0 +1,18 @@
+[package]
+name = "odo-disk"
+description = "A virtio disk: takes a guest's requests from its queue and does them on a store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-core-memory-map = { workspace = true }
+odo-core-virtio-device = { workspace = true }
+odo-core-virtqueue = { workspace = true }
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

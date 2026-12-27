@@ -37,6 +37,7 @@ CARGO_BUILD = ["cargo", "build", "--workspace", "--locked"]
 POOL = ["cargo", "test", "--locked", "-p", "odo-pool"]
 SERVING = ["cargo", "build", "--locked", "-p", "odo-rt", "--example", "serving"]
 MIRI = ["./scripts/check_undefined_behavior.sh"]
+DISK = ["cargo", "test", "--locked", "-p", "odo-disk"]
 LOADER = ["cargo", "test", "--locked", "-p", "odo-kernel-loader"]
 REPLAY = ["cargo", "test", "--locked", "-p", "odo-core-image"]
 ALLOCATION = ["python3", "scripts/check_no_allocation.py"]
@@ -692,6 +693,12 @@ CASES = [
      edit("rust/odo-core-virtqueue/src/lib.rs", "rings.listen(low(self.taken));",
           "rings.listen(low(self.given));"),
      "whole virtqueue runs: Err(DiffersAt("),
+    ("rust", "a disk request that runs past the last sector", REPLAY,
+     edit("Odo/VirtioDevice/Impl.lean", "sector ≤ capacity - (length >>> 9)", "sector ≤ capacity"),
+     "virtio device: Err(DiffersAt("),
+    ("rust", "a failed read that a guest is told was filled", DISK,
+     edit("rust/odo-disk/src/lib.rs", "let whole = to.passed == room;", "let whole = to.passed <= room;"),
+     "a_store_that_fails_midway_is_reported_and_nothing_is_promised ... FAILED"),
     ("rust", "a load that ignores its sign", REPLAY,
      edit(CORE, "moved ^^^ (moved >>> 1)", "moved ^^^ (moved >>> 2)"),
      "load: Err(DiffersAt("),
