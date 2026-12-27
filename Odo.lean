@@ -28,6 +28,10 @@ import Odo.DeviceTree.Impl
 import Odo.DeviceTree.Refinement
 import Odo.DeviceTree.Spec
 import Odo.DeviceTree.Theorems
+import Odo.Display.Impl
+import Odo.Display.Refinement
+import Odo.Display.Spec
+import Odo.Display.Theorems
 import Odo.Distributor.Impl
 import Odo.Distributor.Refinement
 import Odo.Distributor.Refinement.Banks

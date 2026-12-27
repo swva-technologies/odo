@@ -3,8 +3,8 @@
 //! the calls, loops and types around it (`tests/WholeElfVectors.lean`,
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
 //! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
-//! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors` and
-//! `WholeWindowsVectors`).
+//! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors`,
+//! `WholeWindowsVectors` and `WholeDisplayVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -12,6 +12,7 @@ use core::str::Split;
 use odo_core_bundle::{Bundle, Kind};
 use odo_core_decode::Width;
 use odo_core_device_tree::{length, write, Guest, LONGEST};
+use odo_core_display::{self as display, Display, Request};
 use odo_core_distributor::{Distributor, Offer};
 use odo_core_elf::{Permission, Program};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
@@ -37,7 +38,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 11] = [
+pub(crate) const FACES: [Face; 12] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -81,6 +82,10 @@ pub(crate) const FACES: [Face; 11] = [
     Face {
         name: "whole desks",
         replay: desks,
+    },
+    Face {
+        name: "whole displays",
+        replay: displays,
     },
 ];
 
@@ -960,5 +965,89 @@ fn desks() -> Result<usize, Failure> {
             _ => return None,
         }
         Some(true)
+    })
+}
+
+/// The sum of some bytes, as the vectors have it.
+fn sum(bytes: &[u8]) -> u64 {
+    let next = |sum: u32, byte: &u8| sum.wrapping_mul(31).wrapping_add(u32::from(*byte));
+    u64::from(bytes.iter().fold(0, next))
+}
+
+/// Follows what guests ask of their screen devices, with the copies that the devices make.
+fn displays() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholedisplay.vectors"));
+    let mut map = MemoryMap::<1>::new();
+    if map.add(Use::Ram, Ipa::new(0), 0x1_0000).is_err() {
+        return Err(Failure::Malformed(0));
+    }
+    let mut device = None;
+    let mut slots = [[0_u8; 576]; 3];
+    let mut room = 0;
+    let mut turn = 0;
+    each(VECTORS, 3208, |line| {
+        if line.next()? == 0 {
+            room = line.size()?;
+            let bytes = u64::try_from(room).ok()?;
+            device = Some(Display::<3, 4>::new(bytes, line.short()?, line.short()?));
+            slots = [[0; 576]; 3];
+            turn = 0;
+            return Some(true);
+        }
+        let device = device.as_mut()?;
+        let queue = match line.next()? {
+            0 => display::Queue::Control,
+            _ => display::Queue::Cursor,
+        };
+        let length = line.size()?;
+        let words: [u64; 7] = line.take()?;
+        let mut bytes = [0; display::REQUEST];
+        for (place, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(words) {
+            *place = word.to_le_bytes();
+        }
+        let request = Request::new(Untrusted::new(bytes), length);
+        let mut listed = [None; 5];
+        for piece in listed.get_mut(..line.size()?)? {
+            *piece = Some(line.take::<2>()?);
+        }
+        let pieces = listed.into_iter().flatten().map(|[address, length]| {
+            let address = Untrusted::new(Ipa::new(address));
+            map.buffer(address, Untrusted::new(length)).ok()
+        });
+        let mut whole = true;
+        let answer = device.take(queue, &request, pieces, |run| {
+            let first = run.piece.offset().saturating_add(run.from);
+            let mut to = slots.get_mut(run.slot).map(|slot| slot.iter_mut());
+            let to = to.iter_mut().flatten();
+            let to = to.skip(usize::try_from(run.to).unwrap_or(usize::MAX));
+            let mut copied = 0;
+            for (byte, address) in to.zip(first..first.saturating_add(run.length)) {
+                let value = address.wrapping_mul(7).wrapping_add(address >> 8);
+                *byte = value.wrapping_add(turn).to_le_bytes()[0];
+                copied += 1;
+            }
+            whole &= copied == run.length && run.from + run.length <= run.piece.length();
+        });
+        turn += 1;
+        let place = |slot: usize| u64::try_from(slot).map_or(0, |slot| slot + 1);
+        let shown = device.shown().map_or([0; 5], |shown| {
+            let part = shown.part;
+            [place(shown.slot), part.x, part.y, part.width, part.height]
+        });
+        let pointer = device.pointer();
+        let image = pointer
+            .image
+            .map_or([0; 3], |image| [place(image.slot), image.x, image.y]);
+        let sums = slots
+            .each_ref()
+            .map(|slot| sum(slot.get(..room).unwrap_or_default()));
+        Some(
+            whole
+                && sum(answer.reply(request.fence()).bytes()) == line.next()?
+                && shown == line.take()?
+                && [pointer.x, pointer.y] == line.take()?
+                && image == line.take()?
+                && sums == line.take()?,
+        )
     })
 }

@@ -5,7 +5,7 @@
 # under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.2.16"
+version = "0.2.17"
 defaultTargets = ["Odo"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
@@ -94,6 +94,8 @@ roots = [
   "tests.WholeKernelLoadVectors",
   "tests.DeviceTreeVectors",
   "tests.WholeDeviceTreeVectors",
+  "tests.DisplayVectors",
+  "tests.WholeDisplayVectors",
   "tests.DistributorVectors",
   "tests.WholeDistributorVectors",
   "tests.TimerVectors",

@@ -47,6 +47,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "WholeKernelLoad",
         "DeviceTree",
         "WholeDeviceTree",
+        "Display",
+        "WholeDisplay",
         "Distributor",
         "WholeDistributor",
         "Timer",
@@ -75,6 +77,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for core in [
         "ODO_CORE_BUNDLE",
         "ODO_CORE_DEVICE_TREE",
+        "ODO_CORE_DISPLAY",
         "ODO_CORE_DISTRIBUTOR",
         "ODO_CORE_ELF",
         "ODO_CORE_EXCEPTION",

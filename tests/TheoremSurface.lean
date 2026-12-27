@@ -1661,3 +1661,62 @@ example {width x y : UInt64} (hw : width.toNat ≤ 4096) (hx : x.toNat < width.t
         (owner windows x.toNat y.toNat).right n := Refinement.Windows.ask_correct hw hx hy hp hs
 
 end Windows
+
+section Display
+
+open Odo.Spec.Display
+open Odo.Spec.VirtioGpu (Command Queue Rectangle Format word)
+
+-- Whatever a guest asks for, what is copied comes from memory that it attached to a picture and
+-- goes to that picture's bytes in its own slot, and is no more than the slot holds.
+example {d : Device} (k : d.Kept) {queue : Queue} {bytes : List UInt8}
+    {pieces : Option (List Nat)} {slot : Nat} {moves : List Move}
+    (h : (d.take queue bytes pieces).copied = some (slot, moves)) :
+    slot < d.limits.slots ∧ ∃ p, d.slots[slot]? = some (some p) ∧
+      p.width * 4 * p.height ≤ d.limits.room ∧ moves.length ≤ p.width * 4 * p.height ∧
+      ∀ m ∈ moves, (∃ length, p.pieces[m.piece]? = some length ∧ m.from < length) ∧
+        m.to < p.width * 4 * p.height := copy_in_bounds k h
+example (limits : Limits) : (Device.new limits).Kept := kept_new limits
+example {d : Device} (k : d.Kept) (queue : Queue) (bytes : List UInt8)
+    (pieces : Option (List Nat)) (hp : ∀ number count l,
+      Odo.Spec.VirtioGpu.parse queue bytes = .ok (.attach number count) → pieces = some l →
+        l.length = count) :
+    (d.take queue bytes pieces).device.Kept := k.take queue bytes pieces hp
+-- A copy leaves no byte of the part out.
+example {p : Picture} {part : Rectangle} {offset : Nat}
+    (h : p.sourceEnd part offset ≤ p.pieces.sum) :
+    (p.moves part offset).length = part.height * (part.width * 4) := length_moves h
+-- Only a guest's own pictures keep it from making another that fits.
+example {d : Device} (number : Nat) (format : Format) (width height : Nat)
+    (pieces : Option (List Nat)) :
+    (d.run (.create number format width height) pieces).answer = .done ↔
+      (∀ p, some p ∈ d.slots → p.number ≠ number) ∧ width * 4 * height ≤ d.limits.room ∧
+        none ∈ d.slots := create_iff number format width height pieces
+example (d : Device) (c : Command) (pieces : Option (List Nat)) :
+    (d.run c pieces).device.limits = d.limits := limits_stay d c pieces
+-- The linked code reads a command as the specification does.
+example (queue : Queue) (bytes : List UInt8) (hl : bytes.length < 2 ^ 64) {kind a b c d : UInt64}
+    (hk : Refinement.Display.Holds kind (word bytes 0) (word bytes 1))
+    (ha : Refinement.Display.Holds a (word bytes 6) (word bytes 7))
+    (hb : Refinement.Display.Holds b (word bytes 8) (word bytes 9))
+    (hc : Refinement.Display.Holds c (word bytes 10) (word bytes 11))
+    (hd : Refinement.Display.Holds d (word bytes 12) (word bytes 13)) :
+    Refinement.Display.meaning (Core.Display.command (Refinement.Display.queueWord queue)
+        (.ofNat bytes.length) kind a b c d) a b c d =
+      (Odo.Spec.VirtioGpu.parse queue bytes).mapError (·.code) :=
+  Refinement.Display.command_correct queue bytes hl hk ha hb hc hd
+-- Its loop copies the bytes that the specification names, in a round for each line and piece.
+example {p : Picture} {part : Rectangle} {size corner extent offset : UInt64}
+    {pieces : List UInt64} (h : Refinement.Display.Words p part size corner extent)
+    (hs : p.size < 2 ^ 64) (hh : p.Has part) (hx : 0 < part.width) (hy : 0 < part.height)
+    (hp : pieces.map UInt64.toNat = p.pieces) (ht : p.pieces.sum < 2 ^ 64) :
+    (Refinement.Display.copy (part.height + pieces.length) size corner extent offset pieces).map
+        (·.flatMap Refinement.Display.Run.moves) =
+      if p.sourceEnd part offset.toNat ≤ p.pieces.sum then some (p.moves part offset.toNat)
+      else none := Refinement.Display.copy_correct h hs hh hx hy hp ht
+example {rounds : Nat} {size corner extent offset : UInt64} {pieces : List UInt64}
+    {runs : List Refinement.Display.Run}
+    (h : Refinement.Display.copy rounds size corner extent offset pieces = some runs) :
+    runs.length ≤ rounds := Refinement.Display.copy_rounds h
+
+end Display
