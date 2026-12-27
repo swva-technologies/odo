@@ -7,7 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Decode
+import Odo.Decode.Spec
+import Odo.GuestMem.Spec
 import Odo.Spec.MemoryMap
 
 /-!

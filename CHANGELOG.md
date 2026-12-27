@@ -3,6 +3,21 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.5 — A directory for each component's Lean: the first thirteen (WS-VM)
+
+- What is specified, how it runs and what is proved of it now stand together.  A component is a directory, a unit, with up
+  to four files: `Spec`, `Impl`, `Refinement` and `Theorems`.  `tests/Layout.lean` describes the layout.
+- Moved: `Lanes`, `GuestMem`, `Decode`, `Exit`, `Exception`, `SystemRegister`, `Timer`, `Console`, `KernelImage`,
+  `DeviceTree`, `Board`, `KernelLoad` and `Sha256`.  Every declaration keeps its name, statement and proof, so
+  `Odo/Timer/Impl.lean` declares `Odo.Core.Timer`.  Five private declarations of the device tree became public.  The C of
+  the eight moved cores is the same.
+- `tests/ModuleAudit.lean` now holds each file to its imports: a `Spec` imports only `Spec`, and only a `Theorems` imports a
+  `Theorems`.  No specification reaches a core through other modules either.  The 41 modules that have not moved are on a
+  list that only shrinks.
+- New audit `tests/CompiledCode.lean`: all that an exported function reaches is in an `Impl` file, and no definition written
+  in a `Refinement` or `Theorems` file is compiled.  Those definitions are `noncomputable` now.
+- Fifteen more planted faults for the two audits.
+
 ## v0.2.4 — The monitor runs its first guest, on a test bench (WS-VM, D31)
 
 - `odo-monitor` is the monitor's first form: it puts a guest's kernel, initial file system and device tree in its RAM,

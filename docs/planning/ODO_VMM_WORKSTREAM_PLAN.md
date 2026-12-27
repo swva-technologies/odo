@@ -541,12 +541,13 @@ value, already validated, and its Lean theorem says what "validated" means.
 Odo/
 ├── lakefile.toml, lean-toolchain     Lean pinned to seLe4n's toolchain
 ├── Odo/
-│   ├── Spec/          Specifications: Arm syndromes, GICv2, timer, PSCI,
-│   │                  virtio, the manifest and its policy
-│   ├── Core/          The cores' implementations (under D2's alternative:
-│   │                  Lean generated from the Rust, never edited)
-│   ├── Refinement/    T3 and T4: each core against its specification
-│   └── System/        T5–T8; the only part that imports SeLe4n
+│   ├── Decode/, …     A directory for each thing specified: Arm syndromes,
+│   │                  GICv2, timer, PSCI, virtio, the manifest and its policy
+│   │   ├── Spec.lean        what it does
+│   │   ├── Impl.lean        the core, the code that runs
+│   │   ├── Refinement.lean  T3 and T4: the core against its specification
+│   │   └── Theorems.lean    what else is proved
+│   └── System/        T5–T8, in the same layout; the only part that imports SeLe4n
 ├── rust/
 │   ├── odo-rt              runtime for a seLe4n user program
 │   ├── odo-init            the initialiser
@@ -568,8 +569,8 @@ Odo/
 Memory is the [memory plan](ODO_MEMORY_PLAN.md)'s (WS-MM): grants, slot pools
 and the region heap, and the rows below that they join.
 
-`Odo/Spec`, `Odo/Core` and `Odo/Refinement` do not import seLe4n, so a core's
-proof builds without the kernel's 700,000 lines. `Odo/System` pins seLe4n by commit.
+Nothing outside `Odo/System` imports seLe4n, so a core's proof builds without
+the kernel's 700,000 lines. `lakefile.toml` pins seLe4n by commit.
 
 ### 5.5 Where the time goes, and the design's answer
 

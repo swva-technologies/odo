@@ -38,13 +38,16 @@ the tree and requires the gate to report it.  A new gate gets a case in its
 
 ## 3. Adding a component
 
-1. `Odo/Spec/Foo.lean`: the specification and its invariants, with proofs,
-   imported from `Odo.lean`.
+1. `Odo/Foo/Spec.lean`: the types and definitions that say what the component
+   does.  `Odo/Foo/Theorems.lean`: its invariants, with proofs.  Import both
+   from `Odo.lean`, as every module.  `tests/Layout.lean` describes the layout,
+   `tests/ModuleAudit.lean` says which file may import which, and
+   `tests/CompiledCode.lean` that what ships is in `Impl.lean`.
 2. Add the claim to `docs/CLAIM_EVIDENCE_INDEX.md`, restate the theorems it
    cites in `tests/TheoremSurface.lean`, and add the component to
    `docs/spec/ODO_SPEC.md` §2.
-3. The core, `Odo/Core/Foo.lean`, its proof, `Odo/Refinement/Foo.lean`, and
-   its Rust face, `rust/odo-core-foo`.  Follow `Decode`, or `Elf` for a core
+3. The core, `Odo/Foo/Impl.lean`, its proof, `Odo/Foo/Refinement.lean`, and
+   its Rust face, `rust/odo-core-foo`.  Follow `Odo/Decode/`, or `Elf` for a core
    that is called once per record of a table: the core exports functions on
    machine words, and the face's build script names them to
    `rust/core-build/link.rs`, which compiles them, links them alone and

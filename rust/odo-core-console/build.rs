@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/Console",
+        "Odo/Console/Impl",
         &[
             Function {
                 symbol: "odo_core_console_read",

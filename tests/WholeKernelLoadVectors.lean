@@ -8,7 +8,7 @@
 -/
 
 import LeanGz.Spec.Encode
-import Odo.Spec.KernelLoad
+import Odo.KernelLoad.Spec
 
 /-!
 # Whole kernel loads

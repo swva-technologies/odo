@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
+import Odo.Decode.Spec
 import Odo.Prelude
-import Odo.Spec.Decode
 
 /-!
 # Messages between Odo's programs: specification

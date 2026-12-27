@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Decode
-import Odo.Spec.Lanes
+import Odo.Decode.Spec
+import Odo.Lanes.Refinement
 
 /-!
 # The interrupt distributor: specification

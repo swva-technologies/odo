@@ -7,8 +7,9 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.Decode
-import Odo.Spec.GuestMem
+import Odo.Decode.Spec
+import Odo.GuestMem.Refinement
+import Odo.GuestMem.Theorems
 
 /-!
 # The guest's address map: specification

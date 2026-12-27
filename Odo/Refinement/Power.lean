@@ -8,8 +8,8 @@
 -/
 
 import Odo.Core.Power
-import Odo.Refinement.Decode
-import Odo.Spec.Lanes
+import Odo.Decode.Refinement
+import Odo.Lanes.Refinement
 import Odo.Spec.Power
 
 /-!
