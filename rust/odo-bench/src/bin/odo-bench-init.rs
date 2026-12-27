@@ -62,6 +62,7 @@ mod init {
     const READ_ONLY: usize = 0;
     const WRITE_ONLY: usize = 1;
     const READ_AND_WRITE: usize = 2;
+    const READ_WITHOUT_WAITING: usize = 0x800;
     const SIGNAL_KILL: usize = 9;
     const SIGNAL_CHILD: usize = 17;
     /// What `reboot` wants to see first, and the two ends it is asked for.
@@ -264,6 +265,37 @@ mod init {
             .iter()
             .zip(before)
             .all(|(now, before)| *now >= before + least)
+    }
+
+    /// Whether each processor but the first said its own number when it came up.  Linux writes
+    /// in its log what the processor's identification register holds.
+    fn numbers_are_their_own() -> bool {
+        let file = open(c"/dev/kmsg", READ_WITHOUT_WAITING);
+        let mut room = [0_u8; 2048];
+        let mut seen = [true, false, false, false];
+        // Each read gives one line.
+        while let Ok(length @ 1..) = usize::try_from(call(
+            READ,
+            [
+                file,
+                room.as_mut_ptr().expose_provenance(),
+                room.len(),
+                0,
+                0,
+                0,
+            ],
+        )) {
+            let line = str::from_utf8(room.get(..length).unwrap_or_default()).unwrap_or_default();
+            if let Some((_, number)) = line.split_once(": Booted secondary processor 0x") {
+                let number = number.split(' ').next().unwrap_or_default();
+                let number = usize::from_str_radix(number, 16).unwrap_or(usize::MAX);
+                if let Some(seen) = seen.get_mut(number) {
+                    *seen = true;
+                }
+            }
+        }
+        call(CLOSE, [file, 0, 0, 0, 0, 0]);
+        seen == [true; PROCESSORS]
     }
 
     /// Switches each processor but the first off and on again.
@@ -513,6 +545,7 @@ mod init {
             .filter(|line| line.starts_with(b"processor"))
             .count();
         check("it has four processors", processors == PROCESSORS);
+        check("each has its own number", numbers_are_their_own());
         check("64 MiB of memory hold what is written", memory_holds());
 
         check("it shows its devices", mount(c"sysfs", c"/sys"));
