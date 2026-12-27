@@ -20,6 +20,8 @@ pub struct Images<'a> {
     pub initramfs_hash: &'a Digest,
     /// The kernel's command line, without a zero at its end.
     pub command_line: &'a [u8],
+    /// How many processors the guest has.
+    pub processors: u64,
     /// Whether the guest has the development console.
     pub console: bool,
     /// Whether it has a disk.  The disk's pool is then the start of its RAM, and holds none
@@ -61,7 +63,7 @@ pub enum Refusal {
 /// not run, and the memory must be scrubbed before it is used again.
 pub fn prepare(images: &Images<'_>, ram: &mut [u8], work: &mut Work) -> Result<Begin, Refusal> {
     let ram_size = length_of(ram);
-    let processors = 1;
+    let processors = images.processors;
     let length = device_tree::length(processors, images.command_line, images.console, images.disk)
         .map_err(Refusal::Board)?;
     if digest(images.initramfs).as_ref() != Some(images.initramfs_hash) {

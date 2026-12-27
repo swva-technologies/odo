@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.12`
+**Version:** `0.2.13`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -64,7 +64,7 @@ subvert its own monitor into misusing the authority it holds.
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Development console | `odo-core-console` | `Odo.Spec.Console`, `Odo.Core.Console`, `Odo.Refinement.Console` | proved, linked and measured |
-| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one processor and one disk, and interrupts from its timers, its disk and itself, on the test bench (D31); not on seLe4n |
+| Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one to four processors and one disk, and interrupts from its timers, its disk and its processors, on the test bench (D31); not on seLe4n |
 
 Every component that decides on guest-controlled input is a **proved core**,
 written in Lean and linked into the Rust components: a specification, the core
@@ -166,8 +166,12 @@ register the exit names and step over the instruction, return from a call, hold 
 It decodes the exit, finds the device, and asks the core whose matter it is.  It reads the processor through a
 trait that offers what decision D8's message will carry, so it knows no kernel.  Where nothing
 is, the guest takes an external abort or stops, by its configuration.  A guest that uses `SMC` finds it undefined.  Until
-seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too, and
-reads and writes a disk.
+seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too, with
+four processors, and reads and writes a disk.
+
+A guest has one to four processors, and each may run while the monitor works for another.  The monitor takes one call at
+a time, about the processor that the call names.  Turning a processor on or off is a power call: the monitor says where it is to
+begin, and the kernel starts it.
 
 **The development console.**  A guest can have a UART of the type `arm,pl011` at `0x09000000` that only
 transmits, takes every byte at once and never raises its interrupt.  Its device tree node says where it is.  `read_eq_spec` and `write_eq_spec`
@@ -260,6 +264,13 @@ sets the lines of the two timers, takes back the offers that no longer stand, an
 urgent.  An urgent interrupt that finds no room takes the place of the least urgent one the
 guest has not acknowledged.  The kernel gives the monitor a turn whenever the guest is done with an interrupt, because a
 line that is still up interrupts again, and at the emulated timer's deadline.
+
+What the monitor knows of a processor that runs is as old as that processor's last turn.  So an interrupt that one
+processor sends another waits beside those already pending, and its processor receives it at its next turn, once the monitor has learned
+what it acknowledged.  `send_received` states that it is pending then, whatever was acknowledged in between.  A shared
+interrupt that a processor holds is offered to no other until that one gives it back, also if the guest has directed it
+elsewhere.  After each turn of one processor the kernel asks `Machine::is_due` about the others, and makes those leave the guest that
+are to have or to lose an offer.
 
 **System registers.**  `Odo.Spec.SystemRegister` lists every encoding that has
 an answer; the rest are undefined.  An identification register shows only

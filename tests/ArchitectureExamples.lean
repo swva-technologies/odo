@@ -118,9 +118,11 @@ example : Delivery.select (wired.setLine 0 40 true) 1 [⟨40, 0, 0xa0, .pending�
 -- When the line drops, an unacknowledged offer is taken back.
 example : Delivery.stale ((wired.setLine 0 40 true).setLine 0 40 false) 1
     ⟨40, 0, 0xa0, .pending⟩ = true := by decide
--- Processor 0 sends SGI 3 to all but itself; processor 1 learns who sent it.
-example : let s := wired.write 0 0xf00 .word 0x01000003
-    Delivery.select s 1 [] = some 3 ∧ Delivery.select s 0 [] = none ∧
+-- Processor 0 sends SGI 3 to all but itself; processor 1 learns who sent it, once it has
+-- received it.
+example : let sent := wired.write 0 0xf00 .word 0x01000003
+    let s := sent.received 1
+    Delivery.select sent 1 [] = none ∧ Delivery.select s 1 [] = some 3 ∧ Delivery.select s 0 [] = none ∧
       s.read 1 0xf20 .word = 0x01000000 := by decide
 
 -- `MRS X3, ID_AA64MMFR0_EL1`, `MSR CNTP_CTL_EL0, X0` and a read of `PMCR_EL0`.

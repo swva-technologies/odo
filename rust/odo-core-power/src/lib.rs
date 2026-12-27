@@ -119,6 +119,12 @@ impl Processors {
         }
     }
 
+    /// Whether every processor is off, so that no call can start one again.
+    #[must_use]
+    pub const fn all_off(&self) -> bool {
+        self.states == 0
+    }
+
     /// A processor that was started has run its first instruction.
     #[inline]
     pub fn arrived(&mut self, processor: VcpuId) {
@@ -209,6 +215,8 @@ mod tests {
             Outcome::Stop
         ));
         assert_eq!(answer(make(first, asked)), 1);
+        assert!(!guest.all_off());
+        let mut make = |caller, registers| guest.call(&map, caller, call(registers));
         assert!(matches!(
             make(first, [0x8400_0008, 0, 0, 0]),
             Outcome::Shutdown
@@ -217,6 +225,7 @@ mod tests {
             make(first, [0x8400_0009, 0, 0, 0]),
             Outcome::Reset
         ));
+        assert!(guest.all_off());
     }
 
     #[test]

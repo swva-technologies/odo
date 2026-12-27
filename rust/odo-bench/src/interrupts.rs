@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! What the stand-in for the kernel does with the interrupt controller: the virtual
-//! interface of the guest's processor, and three interrupts of its own.
+//! interface of a guest's processor, and four interrupts of its own.  Every register here is
+//! the calling processor's own, but the one that calls another.
 //!
-//! The three are level-sensitive, and each is dealt with by what lowers its line.  So
-//! this program never acknowledges one: being pending, it ends the guest's turn, or a
-//! `WFI` here.
+//! Three are level-sensitive, and each is dealt with by what lowers its line.  The fourth is
+//! another processor's call, which [`heard`] clears.  So this program never acknowledges one:
+//! being pending, it ends the guest's turn, or a `WFI` here.
 
 #![allow(unsafe_code)]
 
@@ -36,16 +37,18 @@ const ACTIVE: u32 = 1 << 29;
 /// Raise the maintenance interrupt when the guest deactivates it.
 const TELL: u32 = 1 << 19;
 
-/// The interrupts that end the guest's turn: it is done with one of its own, the count the
-/// monitor asked for is reached, or its virtual timer fired.
+/// The interrupts that end a processor's turn: another calls it, it is done with an interrupt
+/// of the guest's, the count the monitor asked for is reached, or its virtual timer fired.
+const CALL: u32 = 0;
 const MAINTENANCE: u32 = 25;
 const DEADLINE: u32 = 26;
 const VIRTUAL_TIMER: u32 = 27;
 
 /// Turns the controller on, for this program and for a guest that begins, whose processor
-/// holds no interrupt.
+/// holds no interrupt.  Each processor does this for itself.
 pub(crate) fn begin() {
     store(DISTRIBUTOR, 1);
+    enable(CALL, true);
     enable(MAINTENANCE, true);
     enable(DEADLINE, true);
     store(CPU_INTERFACE + 4, 0xff);
@@ -56,6 +59,22 @@ pub(crate) fn begin() {
     store(GICH_APR, 0);
     store(GICH_VMCR, 0);
     store(GICH_HCR, 1);
+}
+
+/// Leaves the interrupts that a processor holds, and resets the rest of its interface, for a
+/// guest that starts it again.
+pub(crate) fn restart() {
+    store(GICH_VMCR, 0);
+}
+
+/// Ends the turn, or the wait, of another processor, or this one's next.
+pub(crate) fn call(cpu: u32) {
+    store(DISTRIBUTOR + 0xf00, 1 << (16 + cpu) | CALL);
+}
+
+/// Forgets the calls up to now.  What they were about must be looked at after this.
+pub(crate) fn heard() {
+    store(DISTRIBUTOR + 0xf10, 0xff);
 }
 
 /// Whether a physical interrupt ends the guest's turn.
@@ -140,14 +159,16 @@ pub(crate) fn turn_ends_at(count: Option<u64>, told: bool) {
     enable(VIRTUAL_TIMER, !told);
 }
 
-/// Waits for what would end the guest's turn, and says whether anything can.
-pub(crate) fn wait_for_end_of_turn() -> bool {
+/// Waits for what would end the guest's turn, and says whether anything can.  If it is not
+/// `alone`, another processor can.
+pub(crate) fn wait_for_end_of_turn(alone: bool) -> bool {
     // A timer that is on and not masked, whether or not it has fired.
     let deadline = read!("cnthp_ctl_el2") & 3 == 1;
     let timer =
         read!("cntv_ctl_el0") & 3 == 1 && load(DISTRIBUTOR + 0x100) >> VIRTUAL_TIMER & 1 == 1;
-    if deadline || timer {
+    let any = deadline || timer || !alone;
+    if any {
         wait();
     }
-    deadline || timer
+    any
 }

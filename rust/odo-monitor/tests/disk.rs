@@ -14,7 +14,7 @@ use odo_monitor::{
     Console, Disk, Exited, Interface, Machine, Offer, Progress, Queue, Reply, Unclaimed, DISK_BASE,
     DISTRIBUTOR_BASE,
 };
-use odo_types::{Ipa, Untrusted};
+use odo_types::{Ipa, Untrusted, VcpuId};
 
 const RAM: u64 = 0x4000_0000;
 const POOL: u64 = 0x80_0000;
@@ -118,7 +118,7 @@ struct Guest {
 impl Guest {
     fn new(disk: Option<u64>) -> Self {
         Self {
-            machine: Machine::new(0x200_0000, false, disk, Unclaimed::Abort, 0).unwrap(),
+            machine: Machine::new(0x200_0000, 1, false, disk, Unclaimed::Abort, 0).unwrap(),
             processor: Processor::default(),
             disk: Record::default(),
         }
@@ -129,7 +129,7 @@ impl Guest {
         self.processor.accessed = address;
         self.processor.operand = write.unwrap_or(0);
         self.machine
-            .answer(&self.processor, &mut Silent, &mut self.disk)
+            .answer(VcpuId::new(0), &self.processor, &mut Silent, &mut self.disk)
     }
 
     fn load(&mut self, offset: u64) -> u64 {
@@ -187,7 +187,9 @@ impl Guest {
 
     /// The interrupts the processor is offered now.
     fn offered(&mut self) -> Vec<u32> {
-        self.machine.settle(0, &mut self.processor).unwrap();
+        self.machine
+            .settle(VcpuId::new(0), 0, &mut self.processor)
+            .unwrap();
         self.processor.offered.clone()
     }
 }

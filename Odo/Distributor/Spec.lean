@@ -43,6 +43,11 @@ Choices the architecture leaves open:
 * Every interrupt is in group 0, and the group registers are reserved.
 * An SGI is always enabled, and a private interrupt's configuration is fixed.
 * A priority has five bits, as many as a list register holds.
+* An SGI takes time to arrive.  What the monitor knows of a processor that runs is
+  old: it may have acknowledged an SGI since.  One sent in that time would be lost if
+  it only marked again as pending what is pending already.  So an SGI that is sent
+  waits, and its processor receives it after the monitor has learned what the
+  processor acknowledged.
 * With one processor the target registers read zero, and everything goes to it.
 -/
 
@@ -69,6 +74,9 @@ structure Irq where
   edge : Bool
   /-- For an SGI, the processors that sent it, one bit each. -/
   sources : Nat
+  /-- For an SGI, the processors that sent it since its processor last received
+  what was sent to it, one bit each. -/
+  sent : Nat
   deriving DecidableEq, Repr
 
 /-- The distributor.  `irq b n` is copy `b` of interrupt `n`. -/
@@ -112,6 +120,7 @@ def Irq.reset (n : Nat) : Irq where
   targets := 0
   edge := isSgi n
   sources := 0
+  sent := 0
 
 /-- The distributor after reset. -/
 def Distributor.reset (processors lines : Nat) : Distributor where
@@ -229,11 +238,12 @@ def Distributor.sgiTargets (s : Distributor) (cpu value : Nat) : Nat :=
   | 2 => 2 ^ cpu &&& s.everyone
   | _ => 0
 
-/-- Processor `cpu` sends SGI `n` to each processor in `targets`. -/
+/-- Processor `cpu` sends SGI `n` to each processor in `targets`.  It is pending there
+once that processor has `received` it. -/
 def Distributor.send (s : Distributor) (cpu n targets : Nat) : Distributor :=
   { s with irq := fun b m =>
       if m = n ∧ n < 16 ∧ targets.testBit b then
-        { s.irq b m with sources := (s.irq b m).sources ||| (2 ^ cpu &&& s.everyone) }
+        { s.irq b m with sent := (s.irq b m).sent ||| (2 ^ cpu &&& s.everyone) }
       else s.irq b m }
 
 /-- What a write to a per-interrupt register does to interrupt `n` when its
@@ -297,6 +307,11 @@ def Distributor.acknowledged (s : Distributor) (cpu n source : Nat) : Distributo
 def Distributor.deactivated (s : Distributor) (cpu n : Nat) : Distributor :=
   s.modify cpu n 1 fun _ i => { i with active := false }
 
+/-- What was sent to processor `cpu` arrives: its SGIs are pending from all who sent
+them since the last time. -/
+def Distributor.received (s : Distributor) (cpu : Nat) : Distributor :=
+  s.modify cpu 0 16 fun _ i => { i with sources := i.sources ||| i.sent, sent := 0 }
+
 /-! ## What holds -/
 
 /-- What every reachable state keeps of interrupt `n`: a priority of five bits
@@ -310,6 +325,8 @@ structure Irq.WellFormed (processors n : Nat) (i : Irq) : Prop where
   targets : i.targets < 2 ^ processors
   /-- So are the senders of an SGI. -/
   sources : i.sources < 2 ^ processors
+  /-- So are those whose sending it has not received. -/
+  sent : i.sent < 2 ^ processors
   /-- An SGI is enabled. -/
   sgiEnabled : isSgi n = true → i.enabled = true
 

@@ -3,6 +3,21 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.13 — Several processors for a guest on the test bench (WS-VM, D31)
+
+- Ubuntu's Linux runs with four processors under Odo's monitor.  Its processors go off and on again, wake each other with
+  interrupts, sleep by a timer each, and take a disk's interrupts in turn while Linux moves them from one to the next.
+- `odo-bench` runs each of a guest's processors on a processor of the emulated machine.  They ask the monitor one at a time.
+- An interrupt that one processor sends another waits until that one has a turn, and is then received.  The monitor knows only
+  what a running processor had done at its last turn, so one that is sent in the meantime would otherwise be taken for the one
+  before it and be lost.  `Odo.Spec.Distributor.received` is new, `send` changes, and `send_received` states that nothing is lost.
+  The proofs about the linked core hold again; a new function of it is `odo_core_distributor_received`.
+- An interrupt that the processors share and that moves to another is offered there only when the first has given it back.
+- `Machine` takes the number of processors, and names the one that each call is about.  New: `is_due`, `arrived`, and the replies
+  `Start` and `Stop`.
+- Registered: what the monitor can miss of a shared interrupt whose holder runs.
+- Three planted faults.
+
 ## v0.2.12 — A disk for Linux on the test bench (WS-VM, D31)
 
 - Ubuntu's Linux reads a disk under Odo's monitor, writes all of it, and finds that again after a restart.

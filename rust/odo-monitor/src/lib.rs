@@ -12,10 +12,14 @@
 //! it wants done is its [`Reply`].  So the same code runs over seLe4n's calls and over the
 //! stand-in for them in `odo-bench`.
 //!
-//! Before the guest runs again, or waits, [`Machine::settle`] offers it the interrupts it is
+//! Before a processor runs again, or waits, [`Machine::settle`] offers it the interrupts it is
 //! to have.
 //!
-//! A guest has one processor for now, and its timers, its disk and itself interrupt it.
+//! A guest has up to [`MOST_PROCESSORS`] processors, which the kernel runs side by side.  The
+//! monitor is one, and takes their exits one at a time.  What it does for one processor can
+//! change what another is to be offered, which that one's own part of the hardware holds.  So
+//! after each turn the kernel asks [`Machine::is_due`] of the others, and interrupts those that
+//! are.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -29,7 +33,7 @@ pub use disk::{Disk, NoDisk, DISK_QUEUE};
 pub use interrupts::{Interface, Progress};
 pub use machine::{
     Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE, DISK_BASE, DISTRIBUTOR_BASE,
-    INTERFACE_BASE,
+    INTERFACE_BASE, MOST_PROCESSORS,
 };
 pub use odo_core_distributor::Offer;
 pub use odo_core_virtio_transport::Queue;

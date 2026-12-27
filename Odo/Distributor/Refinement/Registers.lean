@@ -17,30 +17,6 @@ is the specification's access to the distributor it stands for, for every offset
 and every value.
 -/
 
-namespace Odo.Spec.Distributor
-
-open Odo.Spec.Decode (Width)
-open Odo.Spec.Lanes
-
-/-! ## What holds -/
-
-/-- A processor receives an SGI exactly when the write named it: afterwards the
-sender is among its sources. -/
-theorem send_received (s : Distributor) {cpu n targets c : Nat} (hn : n < 16)
-    (ht : targets.testBit c = true) (hs : cpu < s.processors) :
-    ((s.send cpu n targets).get c n).pending n = true := by
-  have hb : bank c n = c := by simp only [bank]; rw [ite_eq_left (by omega)]
-  have he : 2 ^ cpu &&& s.everyone = 2 ^ cpu := by
-    rw [Distributor.everyone, Nat.and_two_pow_sub_one_eq_mod]
-    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hs)
-  simp only [Irq.pending, isSgi, hn, decide_true, ite_true, Distributor.send, Distributor.get, hb,
-    ht, and_self, he, bne_iff_ne, ne_eq]
-  intro h
-  have := congrArg (Nat.testBit · cpu) h
-  simp at this
-
-end Odo.Spec.Distributor
-
 namespace Odo.Refinement.Distributor
 
 open Odo.Spec.Decode (Width)
@@ -683,7 +659,7 @@ private theorem recipients_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < 
 that `targets` names. -/
 private noncomputable def sent (m : Banks) (cpu n : Nat) (targets : UInt64) (j : Nat) : Banks where
   word b w :=
-    if b < j ∧ w = 9 + n / 8 ∧ targets.toNat.testBit b = true then
+    if b < j ∧ w = 11 + n / 8 ∧ targets.toNat.testBit b = true then
       Core.Distributor.put (m.word b w) (.ofNat (8 * (n % 8) + cpu)) 1
     else m.word b w
   enabled := m.enabled
@@ -694,8 +670,8 @@ private theorem sendTo_word (m : Banks) (cpu n : Nat) (targets : UInt64) :
     m.sendTo cpu n targets = sent m cpu n targets m.processors := by
   have step : ∀ j, (List.range j).foldl (fun m c =>
       if targets.toNat.testBit c then
-        m.set c (9 + n / 8)
-          (Core.Distributor.put (m.word c (9 + n / 8)) (.ofNat (8 * (n % 8) + cpu)) 1)
+        m.set c (11 + n / 8)
+          (Core.Distributor.put (m.word c (11 + n / 8)) (.ofNat (8 * (n % 8) + cpu)) 1)
       else m) m = sent m cpu n targets j := by
     intro j
     induction j with
@@ -709,7 +685,7 @@ private theorem sendTo_word (m : Banks) (cpu n : Nat) (targets : UInt64) :
         funext b w
         by_cases hb : b = j
         · subst hb
-          by_cases hw : w = 9 + n / 8
+          by_cases hw : w = 11 + n / 8
           · subst hw; simp [ht]
           · simp [hw]
         · simp [hb, show b < j + 1 ↔ b < j by omega]
@@ -742,7 +718,7 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
   funext b k
   by_cases hx : k < 32 * m.blocks ∧ (if k < 32 then b < m.processors else b = 0)
   · rw [ite_eq_left hx]
-    show irqOf (fun w => if m.bank b (k / 32) < m.processors ∧ w = 9 + n / 8 ∧
+    show irqOf (fun w => if m.bank b (k / 32) < m.processors ∧ w = 11 + n / 8 ∧
         targets.toNat.testBit (m.bank b (k / 32)) = true then
           Core.Distributor.put (m.word (m.bank b (k / 32)) w) (.ofNat (8 * (n % 8) + cpu)) 1
         else m.word (m.bank b (k / 32)) w) k = _
@@ -759,20 +735,20 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
       have hbank : m.bank b (k / 32) = b := by
         unfold Banks.bank; rw [ite_eq_left (by omega)]
       rw [hbank] at hon ⊢
-      rw [show (fun w => if b < m.processors ∧ w = 9 + n / 8 ∧ targets.toNat.testBit b = true then
+      rw [show (fun w => if b < m.processors ∧ w = 11 + n / 8 ∧ targets.toNat.testBit b = true then
           Core.Distributor.put (m.word b w) (.ofNat (8 * (n % 8) + cpu)) 1 else m.word b w) =
-        fun w => if w = 9 + n / 8 then
-          Core.Distributor.put (m.word b (9 + n / 8)) (.ofNat (8 * (n % 8) + cpu)) 1
+        fun w => if w = 11 + n / 8 then
+          Core.Distributor.put (m.word b (11 + n / 8)) (.ofNat (8 * (n % 8) + cpu)) 1
           else m.word b w from by
             funext w
-            by_cases hw : w = 9 + n / 8
+            by_cases hw : w = 11 + n / 8
             · subst hw; simp [hon]
             · simp [hw]]
       show changed _ _ _ _ = _
-      rw [changed_targets, ite_eq_right (show ¬ (k % 32 / 8 = n / 8 ∧ 32 ≤ k) by omega)]
-      have hs : ∀ j < 8, (Core.Distributor.put (m.word b (9 + n / 8))
+      rw [changed_sent _ _ hk32]
+      have hs : ∀ j < 8, (Core.Distributor.put (m.word b (11 + n / 8))
           (.ofNat (8 * (n % 8) + cpu)) 1).toNat.testBit (8 * (k % 8) + j) =
-          ((m.word b (9 + n / 8)).toNat.testBit (8 * (k % 8) + j) ||
+          ((m.word b (11 + n / 8)).toNat.testBit (8 * (k % 8) + j) ||
             decide (k % 8 = n % 8 ∧ j = cpu)) := by
         intro j hj
         rw [put_testBit _ (by rw [hi]; omega) (.inr rfl), hi]
@@ -780,7 +756,7 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
         · rw [ite_eq_left (by omega)]; simp [hkj]
         · rw [ite_eq_right (by omega)]; simp [hkj]
       by_cases hq : k % 32 / 8 = n / 8 ∧ k < 16
-      · have ho : (irqOf (m.word b) k).sources = lane 8 (m.word b (9 + n / 8)).toNat (k % 8) := by
+      · have ho : (irqOf (m.word b) k).sent = lane 8 (m.word b (11 + n / 8)).toNat (k % 8) := by
           simp only [irqOf]
           rw [ite_eq_left hq.2, hq.1, show k % 32 % 8 = k % 8 by omega]
         rw [ite_eq_left hq]
@@ -800,9 +776,9 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
             · simp [hj, hjc, Ne.symm hjc]
           · simp [hj, show ¬ cpu = j by omega]
         · rw [ite_eq_right (fun x => hkn x.1)]
-          have : lane 8 (Core.Distributor.put (m.word b (9 + n / 8))
+          have : lane 8 (Core.Distributor.put (m.word b (11 + n / 8))
               (.ofNat (8 * (n % 8) + cpu)) 1).toNat (k % 32 % 8) =
-              (irqOf (m.word b) k).sources := by
+              (irqOf (m.word b) k).sent := by
             rw [ho]
             apply Nat.eq_of_testBit_eq
             intro j
@@ -812,7 +788,7 @@ private theorem sendTo_eq {m : Banks} (h : m.Valid) {cpu n : Nat} (hc : cpu < m.
             · simp [hj]
           rw [this]
       · rw [ite_eq_right hq, ite_eq_right (fun x => hq (by omega))]
-    · have hoff : ∀ w, ¬ (m.bank b (k / 32) < m.processors ∧ w = 9 + n / 8 ∧
+    · have hoff : ∀ w, ¬ (m.bank b (k / 32) < m.processors ∧ w = 11 + n / 8 ∧
           targets.toNat.testBit (m.bank b (k / 32)) = true) := fun w x => hon ⟨x.1, x.2.2⟩
       simp only [hoff, ite_false]
       rw [ite_eq_right]
@@ -989,7 +965,7 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
         simp (decide := true) only [n.kind, n.bytes, ite_true, ite_false, bne, beq_toNat _ 0,
           beq_toNat _ 1, hproc, n.block, UInt64.toNat_ofNat, Nat.zero_mod, hon, decide_false,
           Bool.not_false]
-        rw [changed_targets]
+        rw [changed_targets _ _ _ (.inr (by omega))]
         by_cases hin : first ≤ k ∧ k < first + b.toNat
         · rw [ite_eq_left hin, ite_eq_left (by omega), hr _ (by omega), ite_eq_left (by omega),
             real_lane hw value hp.2 (by omega), ite_eq_right (show ¬ (k % 32 / 8 = first % 32 / 8 ∧
@@ -1095,7 +1071,7 @@ theorem write_eq {m : Banks} (h : m.Valid) {cpu : Nat} (hc : cpu < m.processors)
         unfold Core.Distributor.write
         simp (decide := true) only [n.kind, n.bytes, n.set, ite_false]
         cases set <;> rfl
-      rw [hv, changed_targets]
+      rw [hv, changed_targets _ _ _ (.inl (by omega))]
       by_cases hin : first ≤ k ∧ k < first + b.toNat
       · rw [ite_eq_left hin, ite_eq_right (show ¬ (k % 32 / 8 = first % 32 / 8 ∧ 32 ≤ k) by omega),
           ite_eq_left (by omega)]

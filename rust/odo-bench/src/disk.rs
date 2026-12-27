@@ -2,8 +2,8 @@
 //! The disk of a guest on the bench: `odo-disk` over a part of the bench's own RAM.
 //!
 //! On Odo a component of its own serves a disk, and the kernel maps it the disk's pool and
-//! nothing else of the guest.  Here the bench does, between two turns of the guest, so the
-//! guest never runs while the disk is in its memory.
+//! nothing else of the guest.  Here the bench does, on whichever processor asked for it,
+//! while the guest's others may run.
 
 use odo_core_device_tree::{POOL_SIZE, RAM_BASE};
 use odo_core_memory_map::{Buffer, MemoryMap, Use};
@@ -12,7 +12,7 @@ use odo_disk::{Failed, Memory, Store, NAME, SECTOR};
 use odo_monitor::{Machine, Queue, DISK_QUEUE};
 use odo_types::{Ipa, Untrusted};
 
-use crate::hardware::{number, stop, Window};
+use crate::hardware::{barrier, number, stop, Window};
 
 /// The most requests done at once.
 const AT_ONCE: usize = 8;
@@ -51,12 +51,11 @@ impl Disk {
         self.sectors.capacity()
     }
 
-    /// Does the requests that wait, and tells the machine what came of them.  The guest makes
-    /// no more meanwhile, so this ends.
-    pub(crate) fn serve(&mut self, machine: &mut Machine) {
-        while self.waiting {
-            self.waiting = self.serve_some(machine);
-        }
+    /// Does some of the requests that wait, and tells the machine what came of them.  Whether
+    /// more may wait: the guest can make them for as long as this goes on.
+    pub(crate) fn serve(&mut self, machine: &mut Machine) -> bool {
+        self.waiting = self.waiting && self.serve_some(machine);
+        self.waiting
     }
 
     /// Does some of the requests.  Whether more may wait.
@@ -164,8 +163,7 @@ struct Areas {
     used: u64,
 }
 
-/// The queue in the pool.  The guest does not run between two accesses, so their order needs
-/// no barrier.
+/// The queue in the pool.
 struct SharedRings {
     pool: Window,
     areas: Areas,
@@ -181,7 +179,9 @@ impl SharedRings {
 
 impl Rings for SharedRings {
     fn published(&mut self) -> Untrusted<u16> {
-        self.half(self.areas.available + 2)
+        let index = self.half(self.areas.available + 2);
+        barrier();
+        index
     }
 
     fn head(&mut self, place: usize) -> Untrusted<u16> {
@@ -203,17 +203,20 @@ impl Rings for SharedRings {
     }
 
     fn publish(&mut self, index: u16) {
+        barrier();
         self.pool.write(self.areas.used + 2, &index.to_le_bytes());
     }
 
     fn wish(&mut self, named: bool) -> Untrusted<u16> {
         let place = if named { 4 + 2 * self.areas.size } else { 0 };
+        barrier();
         self.half(self.areas.available + place)
     }
 
     fn listen(&mut self, index: u16) {
         let place = self.areas.used + 4 + 8 * self.areas.size;
         self.pool.write(place, &index.to_le_bytes());
+        barrier();
     }
 }
 

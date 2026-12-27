@@ -28,6 +28,7 @@ decimal numbers, the first of which says what the rest are:
 | 5 | a processor and the interrupt it deactivates |
 | 6 | a processor, and 1 with the next offer's interrupt, sender and priority, or 0 |
 | 7 | a processor, how far back it got an offer it holds, and if that is taken back |
+| 8 | a processor that receives what was sent to it |
 -/
 
 open Odo.Spec.Decode Odo.Spec.Delivery Odo.Spec.Distributor
@@ -153,6 +154,10 @@ def main : IO Unit := do
           d := d.write cpu offset width value
           read d cpu offset width
           read d (e % processors) (offset / 4 * 4) .word
+        if f % 3 = 0 then
+          let cpu := e % processors
+          say [8, cpu]
+          d := d.received cpu
         if f % 4 = 0 then
           held := held.set cpu (← deliver d cpu (held.getD cpu []))
       for cpu in List.range processors do

@@ -2,6 +2,11 @@
 //! The bench itself: what the kernel does for a guest and its monitor, in the least code
 //! that will do it.
 //!
+//! Each of the guest's processors runs on one of the machine's, where [`Processor::run`] is
+//! its loop.  The monitor, the disk and what the processors tell each other are one
+//! [`Guest`], and a processor takes that for as long as it needs the monitor.  So the monitor
+//! does one thing at a time, as the server of a guest will on Odo.
+//!
 //! The RAM of QEMU's machine, 512 MiB from `0x40000000`, holds:
 //!
 //! | From | What |
@@ -27,14 +32,15 @@ use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Images};
 use odo_monitor::{
     Console, End, Exited, Interface, Machine, Offer, Progress, Reply, Unclaimed, INTERFACE_BASE,
+    MOST_PROCESSORS,
 };
-use odo_types::{Ipa, Untrusted};
+use odo_types::{Ipa, Untrusted, VcpuId};
 use odo_untrusted::open;
 
 use crate::disk::{first_word, Disk};
 use crate::hardware::{
-    clean, count, finish, hold, identification, memory, put, read, run, stop, write, Exit, Host,
-    Registers, Window,
+    clean, count, finish, give, hold, identification, memory, put, read, run, start_processor,
+    stop, write, Exit, Host, Lock, Registers, Signal, Window,
 };
 use crate::interrupts;
 
@@ -67,15 +73,16 @@ macro_rules! linux {
 /// How much RAM the guest has.
 const RAM_SIZE: u64 = 0x1000_0000;
 
-/// Whether a guest has a disk, and its runs.
-type Guest = (bool, &'static [Run]);
+/// How many processors a guest has, whether it has a disk, and its runs.
+type Kind = (u32, bool, &'static [Run]);
 
 /// What a guest is told, what an access to nothing does, and how the guest must end.
 type Run = (&'static [u8], Unclaimed, End);
 
 /// The runs of each guest: `odo-bench-guest`, and Linux with `odo-bench-init`.
-const GUESTS: [Guest; 2] = [
+const GUESTS: [Kind; 2] = [
     (
+        1,
         false,
         &[
             (b"run=first", Unclaimed::Abort, End::Reset),
@@ -84,6 +91,7 @@ const GUESTS: [Guest; 2] = [
         ],
     ),
     (
+        4,
         true,
         &[
             (linux!("run=first"), Unclaimed::Abort, End::Reset),
@@ -92,15 +100,54 @@ const GUESTS: [Guest; 2] = [
     ),
 ];
 
+/// A guest that runs.
+struct Guest {
+    processors: u32,
+    machine: Machine,
+    disk: Disk,
+    /// The system's count when it began.
+    start: u64,
+    /// Where each processor that was started, and has not begun, is to begin.
+    starts: [Option<Start>; MOST_PROCESSORS],
+    exits: u64,
+    ended: Option<End>,
+}
+
+/// Where a processor begins: its program counter and its `X0`.
+#[derive(Clone, Copy)]
+struct Start {
+    entry: u64,
+    context: u64,
+}
+
+/// The guest, during a run.
+static GUEST: Lock<Option<Guest>> = Lock::new(None);
+/// Raised when a run begins, and by each processor but the first when it is done with one.
+static BEGUN: Signal = Signal::new();
+static DONE: Signal = Signal::new();
+
+/// Where each of the machine's processors enters.
+pub(crate) extern "C" fn bench_main(cpu: u32) -> ! {
+    if cpu == 0 {
+        first();
+    }
+    for run in 1.. {
+        BEGUN.wait_for(run);
+        Processor::new(cpu).run(false);
+        DONE.raise();
+    }
+    stop(format_args!("bench: too many runs"))
+}
+
 /// Runs the guest that QEMU put in memory once for each of its [`GUESTS`] runs.
-pub(crate) extern "C" fn bench_main() -> ! {
+fn first() -> ! {
     // SAFETY: QEMU wrote the description, and nothing else is there.
     let files = unsafe { memory(FILES, 24) };
     let (words, _) = files.as_chunks::<8>();
     let [kernel, initramfs, guest_number] = words else {
         stop(format_args!("bench: no description of the files"));
     };
-    let (has_disk, runs) = usize::try_from(u64::from_le_bytes(*guest_number))
+    let &(processors, has_disk, runs) = usize::try_from(u64::from_le_bytes(*guest_number))
         .ok()
         .and_then(|number| GUESTS.get(number))
         .unwrap_or_else(|| stop(format_args!("bench: no such guest")));
@@ -122,22 +169,70 @@ pub(crate) extern "C" fn bench_main() -> ! {
         *word = first_word(n).to_le_bytes();
     }
     // It outlives the guest's runs, as a disk does.
-    // SAFETY: the pool is the start of the guest's RAM.  The disk is served and asked only while
-    // the guest does not run, and nothing borrows its RAM then.
+    // SAFETY: the pool is the start of the guest's RAM, which this program has a reference to
+    // only before a run.  The disk is served and asked only during one.
     let mut disk = Disk::new(content, unsafe { Window::new(RAM, POOL_SIZE) });
-    for &(command_line, unclaimed, end) in *runs {
+    (1..processors).for_each(start_processor);
+    for (run, &(command_line, unclaimed, end)) in (1..).zip(runs) {
         let images = Images {
             kernel,
             kernel_hash: &kernel_hash,
             initramfs,
             initramfs_hash: &initramfs_hash,
             command_line,
+            processors: processors.into(),
             console: true,
-            disk: *has_disk,
+            disk: has_disk,
         };
-        let (ended, exits) = guest(&images, unclaimed, &mut disk, &mut work);
-        let _ = writeln!(Host, "bench: {ended:?} after {exits} exits");
-        if ended != end {
+        let begin = {
+            // SAFETY: nothing else is there, and the guest does not run now.
+            let ram = unsafe { memory(RAM, RAM_SIZE) };
+            ram.fill(0);
+            let begin = prepare(&images, ram, &mut work)
+                .unwrap_or_else(|why| stop(format_args!("bench: not started: {why:?}")));
+            clean(ram);
+            begin
+        };
+        give(
+            GUEST_RAM,
+            RAM,
+            RAM_SIZE,
+            INTERFACE_BASE.raw(),
+            interrupts::VIRTUAL_CPU,
+        );
+        // What the last run left in the queue is not this one's.
+        odo_monitor::Disk::release(&mut disk);
+        let start = count();
+        let capacity = has_disk.then(|| disk.capacity());
+        let machine = Machine::new(RAM_SIZE, processors, true, capacity, unclaimed, start)
+            .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
+        let mut starts = [None; MOST_PROCESSORS];
+        let [first, ..] = &mut starts;
+        *first = Some(Start {
+            entry: begin.entry.raw(),
+            context: begin.tree.raw(),
+        });
+        *GUEST.take() = Some(Guest {
+            processors,
+            machine,
+            disk,
+            start,
+            starts,
+            exits: 0,
+            ended: None,
+        });
+        BEGUN.raise();
+        Processor::new(0).run(processors == 1);
+        DONE.wait_for(run * u64::from(processors - 1));
+        let Some(guest) = GUEST.take().take() else {
+            stop(format_args!("bench: no guest"));
+        };
+        disk = guest.disk;
+        let _ = match guest.ended {
+            Some(ended) => writeln!(Host, "bench: {ended:?} after {} exits", guest.exits),
+            None => Ok(()),
+        };
+        if guest.ended != Some(end) {
             stop(format_args!("bench: expected {end:?}"));
         }
     }
@@ -150,92 +245,175 @@ fn hash_of(file: &[u8]) -> Digest {
     digest(file).unwrap_or_else(|| stop(format_args!("bench: a file too long to hash")))
 }
 
-/// Starts the guest, and gives why and after how many exits it ended.
-fn guest(
-    images: &Images<'_>,
-    unclaimed: Unclaimed,
-    disk: &mut Disk,
-    work: &mut Work,
-) -> (End, u64) {
-    let begin = {
-        // SAFETY: nothing else is there, and the guest does not run now.
-        let ram = unsafe { memory(RAM, RAM_SIZE) };
-        ram.fill(0);
-        let begin = prepare(images, ram, work)
-            .unwrap_or_else(|why| stop(format_args!("bench: not started: {why:?}")));
-        clean(ram);
-        begin
-    };
-    hold(
-        GUEST_RAM,
-        RAM,
-        RAM_SIZE,
-        INTERFACE_BASE.raw(),
-        interrupts::VIRTUAL_CPU,
-    );
-    interrupts::begin();
-    // What the last run left in the queue is not this one's.
-    odo_monitor::Disk::release(disk);
-    let capacity = images.disk.then(|| disk.capacity());
-    let mut machine = Machine::new(RAM_SIZE, true, capacity, unclaimed, read!("cntvoff_el2"))
-        .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
-    let mut processor = Processor {
-        registers: [0; 31],
-        timer: false,
-    };
-    processor.registers[0] = begin.tree.raw();
-    write!("elr_el2", begin.entry.raw());
-    // EL1 with its own stack pointer, and every interrupt masked.
-    write!("spsr_el2", 0x3c5);
-    let mut exits = 0;
-    let mut waiting = Waiting::No;
-    loop {
-        disk.serve(&mut machine);
+/// What a processor of the guest does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    /// It runs.
+    Running,
+    /// It executed `WFI`, and waits for an interrupt.
+    Waiting,
+    /// It made the power call that waits for one.
+    Suspended,
+    /// It is off.
+    Off,
+}
+
+/// A processor's place in an array.
+fn index(processor: VcpuId) -> usize {
+    usize::try_from(processor.raw()).unwrap_or(usize::MAX)
+}
+
+/// Moves the guest past an instruction that was done for it.
+fn advance(bytes: u8) {
+    write!("elr_el2", read!("elr_el2") + u64::from(bytes));
+}
+
+/// One of the guest's processors, on the machine's processor of the same number.
+struct Processor {
+    number: u32,
+    doing: Doing,
+    registers: Registers,
+    /// Whether its virtual timer held its line up when the turn was last settled.
+    timer: bool,
+}
+
+impl Processor {
+    /// One that is off.
+    fn new(number: u32) -> Self {
+        Self {
+            number,
+            doing: Doing::Off,
+            registers: [0; 31],
+            timer: false,
+        }
+    }
+
+    /// Runs the guest on this processor until the guest ends.  `alone` says that it has no
+    /// other processor.
+    fn run(mut self, alone: bool) {
+        // The last run may have left it on.
+        write!("cntv_ctl_el0", 0);
+        interrupts::begin();
+        while self.settle() {
+            if self.doing != Doing::Running {
+                if !interrupts::wait_for_end_of_turn(alone) {
+                    stop(format_args!("bench: the guest waits for nothing"));
+                }
+                continue;
+            }
+            match run(&mut self.registers) {
+                Exit::Synchronous => {}
+                Exit::Interrupt => continue,
+                Exit::Other(vector) => {
+                    stop(format_args!("bench: the guest left by vector {vector}"));
+                }
+            }
+            // `WFI` is the kernel's.
+            if read!("esr_el2") >> 26 == 0x01 {
+                advance(4);
+                self.doing = Doing::Waiting;
+            }
+            if let Some(guest) = GUEST.take().as_mut() {
+                guest.exits += 1;
+                if self.doing == Doing::Running {
+                    self.answer(guest);
+                }
+            }
+        }
+    }
+
+    /// What comes before this processor runs or waits: it begins if it was started, the disk is
+    /// served, and the monitor says which interrupts it and the others are to have.  Whether the
+    /// guest goes on.
+    fn settle(&mut self) -> bool {
+        // Whoever calls after this may have changed something that this does not see.
+        interrupts::heard();
+        let mut taken = GUEST.take();
+        let Some(guest) = taken.as_mut().filter(|guest| guest.ended.is_none()) else {
+            return false;
+        };
+        let id = VcpuId::new(self.number);
+        if let Some(Start { entry, context }) =
+            guest.starts.get_mut(index(id)).and_then(Option::take)
+        {
+            hold(self.number, guest.start);
+            interrupts::restart();
+            self.registers = [0; 31];
+            self.registers[0] = context;
+            write!("elr_el2", entry);
+            // EL1 with its own stack pointer, and every interrupt masked.
+            write!("spsr_el2", 0x3c5);
+            guest.machine.arrived(id);
+            self.doing = Doing::Running;
+        }
+        if guest.disk.serve(&mut guest.machine) {
+            interrupts::call(self.number);
+        }
         let now = count();
         // Read once: were it read again for the end of the turn, a timer that fires in
         // between would be neither offered to the guest nor able to end its turn.
-        processor.timer = interrupts::virtual_timer();
-        let delay = machine
-            .settle(now, &mut processor)
+        self.timer = interrupts::virtual_timer();
+        let delay = guest
+            .machine
+            .settle(id, now, self)
             .unwrap_or_else(|why| stop(format_args!("bench: not settled: {why:?}")));
-        interrupts::turn_ends_at(
-            delay.map(|ticks| now.saturating_add(ticks)),
-            processor.timer,
-        );
-        if waiting != Waiting::No && !interrupts::offered() {
-            if !interrupts::wait_for_end_of_turn() {
-                stop(format_args!("bench: the guest waits for nothing"));
+        self.call_others(guest, |guest, other| {
+            guest.starts.get(index(other)).is_some_and(Option::is_some)
+                || guest.machine.is_due(other)
+        });
+        interrupts::turn_ends_at(delay.map(|ticks| now.saturating_add(ticks)), self.timer);
+        if matches!(self.doing, Doing::Waiting | Doing::Suspended) && interrupts::offered() {
+            if self.doing == Doing::Suspended {
+                self.registers[0] = 0;
+                guest.machine.woken(id);
             }
-            continue;
+            self.doing = Doing::Running;
         }
-        if waiting == Waiting::InCall {
-            processor.registers[0] = 0;
-            machine.woken();
-        }
-        waiting = Waiting::No;
-        match run(&mut processor.registers) {
-            Exit::Synchronous => {}
-            Exit::Interrupt => continue,
-            Exit::Other(vector) => {
-                stop(format_args!("bench: the guest left by vector {vector}"));
+        true
+    }
+
+    /// Ends the turns of those of the guest's other processors that something waits for.
+    fn call_others(&self, guest: &Guest, waits: impl Fn(&Guest, VcpuId) -> bool) {
+        for other in (0..guest.processors).filter(|other| *other != self.number) {
+            if waits(guest, VcpuId::new(other)) {
+                interrupts::call(other);
             }
         }
-        exits += 1;
-        // `WFI` is the kernel's.
-        if read!("esr_el2") >> 26 == 0x01 {
-            advance(4);
-            waiting = Waiting::AtInstruction;
-            continue;
-        }
-        match machine.answer(&processor, &mut Printer, disk) {
+    }
+
+    /// Has the monitor answer an exit, and does what it says.
+    fn answer(&mut self, guest: &mut Guest) {
+        let id = VcpuId::new(self.number);
+        match guest
+            .machine
+            .answer(id, self, &mut Printer, &mut guest.disk)
+        {
             Reply::Resume { value, advance: by } => {
-                if let (Some(value), Some(register)) = (value, processor.named()) {
+                if let (Some(value), Some(register)) = (value, self.named()) {
                     *register = value;
                 }
                 advance(by);
             }
-            Reply::Return(value) => processor.registers[0] = value,
-            Reply::Hold => waiting = Waiting::InCall,
+            Reply::Return(value) => self.registers[0] = value,
+            Reply::Hold => self.doing = Doing::Suspended,
+            Reply::Start {
+                processor,
+                entry,
+                context,
+            } => {
+                let Some(start) = guest.starts.get_mut(index(processor)) else {
+                    stop(format_args!("bench: no processor {processor:?}"));
+                };
+                *start = Some(Start {
+                    entry: entry.raw(),
+                    context: open(context),
+                });
+                self.registers[0] = 0;
+            }
+            Reply::Stop => {
+                write!("cntv_ctl_el0", 0);
+                self.doing = Doing::Off;
+            }
             Reply::Enter(entry) => {
                 write!("elr_el2", open(entry.pc));
                 write!("spsr_el2", open(entry.status));
@@ -246,35 +424,13 @@ fn guest(
                     write!("far_el1", open(far));
                 }
             }
-            Reply::End(end) => return (end, exits),
+            Reply::End(end) => {
+                guest.ended = Some(end);
+                self.call_others(guest, |_, _| true);
+            }
         }
     }
-}
 
-/// Whether the guest waits for an interrupt.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Waiting {
-    /// It runs.
-    No,
-    /// It executed `WFI`.
-    AtInstruction,
-    /// It made the power call.
-    InCall,
-}
-
-/// Moves the guest past an instruction that was done for it.
-fn advance(bytes: u8) {
-    write!("elr_el2", read!("elr_el2") + u64::from(bytes));
-}
-
-/// The guest's processor.
-struct Processor {
-    registers: Registers,
-    /// Whether its virtual timer held its line up when the turn was last settled.
-    timer: bool,
-}
-
-impl Processor {
     /// The number of the general-purpose register that the exit's syndrome names.  31 is the
     /// zero register.
     fn number() -> usize {

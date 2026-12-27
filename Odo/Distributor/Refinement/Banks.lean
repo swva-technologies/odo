@@ -54,7 +54,8 @@ noncomputable def irqOf (w : Nat → UInt64) (n : Nat) : Irq :=
     edge := (w 4).toNat.testBit k
     priority := lane 8 (w (5 + k / 8)).toNat (k % 8)
     targets := if n < 32 then 0 else lane 8 (w (9 + k / 8)).toNat (k % 8)
-    sources := if n < 16 then lane 8 (w (9 + k / 8)).toNat (k % 8) else 0 }
+    sources := if n < 16 then lane 8 (w (9 + k / 8)).toNat (k % 8) else 0
+    sent := if n < 16 then lane 8 (w (11 + k / 8)).toNat (k % 8) else 0 }
 
 /-- The distributor the memory stands for. -/
 noncomputable def Banks.distributor (m : Banks) : Distributor where
@@ -81,12 +82,13 @@ noncomputable def Banks.readAt (m : Banks) (cpu : Nat) (offset bytes : UInt64) :
       Core.Distributor.pending (.ofNat block) (w 1) (w 2) (w 4) (w 9) (w 10)
     else Core.Distributor.read code (w (part code 3).toNat) (.ofNat cpu) (.ofNat m.processors)
 
-/-- Adds `cpu` to the senders of interrupt `n` for each processor of `targets`. -/
+/-- Adds `cpu` to those whose sending of interrupt `n` each processor of `targets` is to
+receive. -/
 noncomputable def Banks.sendTo (m : Banks) (cpu n : Nat) (targets : UInt64) : Banks :=
   (List.range m.processors).foldl (fun m c =>
     if targets.toNat.testBit c then
-      m.set c (9 + n / 8)
-        (Core.Distributor.put (m.word c (9 + n / 8)) (.ofNat (8 * (n % 8) + cpu)) 1)
+      m.set c (11 + n / 8)
+        (Core.Distributor.put (m.word c (11 + n / 8)) (.ofNat (8 * (n % 8) + cpu)) 1)
     else m) m
 
 /-- Processor `cpu` writes `value` in `bytes` bytes at `offset`. -/
@@ -131,6 +133,13 @@ noncomputable def Banks.acknowledge (m : Banks) (cpu n source : Nat) : Banks :=
 /-- Processor `cpu` deactivates interrupt `n`. -/
 noncomputable def Banks.deactivate (m : Banks) (cpu n : Nat) : Banks :=
   if m.blocks ≤ n / 32 then m else m.putBit cpu n 3 (n % 32) 0
+
+/-- Processor `cpu` receives what was sent to it. -/
+noncomputable def Banks.receive (m : Banks) (cpu : Nat) : Banks :=
+  let half (m : Banks) (q : Nat) :=
+    (m.set cpu (9 + q) (Core.Distributor.received (m.word cpu (9 + q)) (m.word cpu (11 + q)))).set
+      cpu (11 + q) 0
+  half (half m 0) 1
 
 /-- The memory after reset: the software-generated interrupts are enabled and
 edge-triggered, and everything else is 0. -/
@@ -242,7 +251,7 @@ theorem changed_mask (w : Nat → UInt64) {k : Nat} (hk : k < 5) (v : UInt64) (n
       active := if 3 = k then v.toNat.testBit (n % 32) else (irqOf w n).active
       edge := if 4 = k then v.toNat.testBit (n % 32) else (irqOf w n).edge } := by
   simp only [changed, irqOf, show ∀ j, ¬ 5 + j = k by omega, show ∀ j, ¬ 9 + j = k by omega,
-    ite_false, Irq.mk.injEq, true_and, and_true]
+    show ∀ j, ¬ 11 + j = k by omega, ite_false, Irq.mk.injEq, true_and, and_true]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> split <;> rfl
 
 /-- An interrupt after a word of priorities changes. -/
@@ -252,12 +261,13 @@ theorem changed_priority (w : Nat → UInt64) {q : Nat} (hq : q < 4) (v : UInt64
         else (irqOf w n).priority } := by
   simp only [changed, irqOf, show ¬ 0 = 5 + q by omega, show ¬ 1 = 5 + q by omega,
     show ¬ 2 = 5 + q by omega, show ¬ 3 = 5 + q by omega, show ¬ 4 = 5 + q by omega,
-    show ∀ j, ¬ 9 + j = 5 + q by omega, Nat.add_left_cancel_iff, ite_false, Irq.mk.injEq, true_and,
+    show ∀ j, ¬ 9 + j = 5 + q by omega, show ∀ j, ¬ 11 + j = 5 + q by omega, Nat.add_left_cancel_iff, ite_false, Irq.mk.injEq, true_and,
     and_true]
   split <;> rfl
 
 /-- An interrupt after a word of targets or senders changes. -/
-theorem changed_targets (w : Nat → UInt64) {q : Nat} (v : UInt64) (n : Nat) :
+theorem changed_targets (w : Nat → UInt64) {q : Nat} (v : UInt64) (n : Nat)
+    (h : q < 2 ∨ 32 ≤ n) :
     changed w (9 + q) v n = { irqOf w n with
       targets := if n % 32 / 8 = q ∧ 32 ≤ n then lane 8 v.toNat (n % 32 % 8)
         else (irqOf w n).targets
@@ -267,10 +277,30 @@ theorem changed_targets (w : Nat → UInt64) {q : Nat} (v : UInt64) (n : Nat) :
     show ¬ 2 = 9 + q by omega, show ¬ 3 = 9 + q by omega, show ¬ 4 = 9 + q by omega,
     show ¬ 5 + n % 32 / 8 = 9 + q by omega, Nat.add_left_cancel_iff, ite_false, Irq.mk.injEq,
     true_and]
-  refine ⟨?_, ?_⟩ <;> by_cases h : n % 32 / 8 = q <;>
-    simp only [h, ite_true, ite_false, true_and, false_and]
-  · by_cases h' : n < 32 <;> simp [h', show (32 ≤ n) = ¬ n < 32 by simp]
-  · split <;> rfl
+  refine ⟨?_, ?_, ?_⟩
+  · by_cases hq : n % 32 / 8 = q <;> by_cases h' : n < 32 <;>
+      simp [hq, h', show (32 ≤ n) = ¬ n < 32 by simp]
+  · by_cases hq : n % 32 / 8 = q <;> simp only [hq, ite_true, ite_false, true_and, false_and]
+    split <;> rfl
+  · by_cases h' : n < 16
+    · rw [ite_eq_right (show ¬ 11 + n % 32 / 8 = 9 + q by omega)]
+    · simp only [h', ite_false]
+
+/-- An interrupt of a processor's own after a word of what it is to receive changes. -/
+theorem changed_sent (w : Nat → UInt64) {q : Nat} (v : UInt64) {n : Nat} (hn : n < 32) :
+    changed w (11 + q) v n = { irqOf w n with
+      sent := if n % 32 / 8 = q ∧ n < 16 then lane 8 v.toNat (n % 32 % 8)
+        else (irqOf w n).sent } := by
+  simp only [changed, irqOf, show ¬ 0 = 11 + q by omega, show ¬ 1 = 11 + q by omega,
+    show ¬ 2 = 11 + q by omega, show ¬ 3 = 11 + q by omega, show ¬ 4 = 11 + q by omega,
+    show ¬ 5 + n % 32 / 8 = 11 + q by omega, Nat.add_left_cancel_iff, ite_false, Irq.mk.injEq,
+    true_and, hn, ite_true]
+  refine ⟨?_, ?_⟩
+  · by_cases h' : n < 16
+    · rw [ite_eq_right (show ¬ 9 + n % 32 / 8 = 11 + q by omega)]
+    · simp only [h', ite_false]
+  · by_cases hq : n % 32 / 8 = q <;> simp only [hq, ite_true, ite_false, true_and, false_and]
+    split <;> rfl
 
 /-- A word replaced by itself changes no interrupt. -/
 theorem changed_same (w : Nat → UInt64) (k n : Nat) : changed w k (w k) n = irqOf w n := by

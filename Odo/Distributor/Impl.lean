@@ -24,7 +24,7 @@ writes most of their state 32 at a time.  A bank is 13 words:
 | 9 to 12 | the targets, one byte an interrupt |
 
 In a processor's own bank, words 9 and 10 are the senders of its software-generated
-interrupts instead.
+interrupts instead, and words 11 and 12 those whose sending it has not received.
 
 The processors' own banks come first, then the shared ones.  `register` turns an
 access into a code that says which word of which block of 32 it touches, and
@@ -199,6 +199,11 @@ def recipients (value cpu processors : UInt64) : UInt64 :=
 @[export odo_core_distributor_put]
 def put (word i value : UInt64) : UInt64 :=
   word &&& (((1 : UInt64) <<< i) ^^^ 0xffffffffffffffff) ||| value <<< i
+
+/-- The senders of eight software-generated interrupts, once their processor receives what
+was sent to it. -/
+@[export odo_core_distributor_received]
+def received (senders sent : UInt64) : UInt64 := senders ||| sent
 
 /-- The latches after interrupt `i`'s line moves to `level`: an edge-triggered
 one latches its rise. -/
