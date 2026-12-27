@@ -1,0 +1,16 @@
+[package]
+name = "odo-buffers"
+description = "The buffers of a virtio request as one run of bytes, for the backends of devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-core-memory-map = { workspace = true }
+odo-core-virtqueue = { workspace = true }
+
+[lints]
+workspace = true

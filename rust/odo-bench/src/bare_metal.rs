@@ -3,7 +3,7 @@
 //! that will do it.
 //!
 //! Each of the guest's processors runs on one of the machine's, where [`Processor::run`] is
-//! its loop.  The monitor, the disk and what the processors tell each other are one
+//! its loop.  The monitor, the devices and what the processors tell each other are one
 //! [`Guest`], and a processor takes that for as long as it needs the monitor.  So the monitor
 //! does one thing at a time, as the server of a guest will on Odo.
 //!
@@ -13,6 +13,7 @@
 //! |---|---|
 //! | `0x40100000` | this program |
 //! | `0x46000000` | the guest's disk |
+//! | `0x46400000` | the pictures that the guest has the bench keep |
 //! | `0x47fff000` | the lengths of the two files, and which guest they are |
 //! | `0x48000000` | the kernel's file |
 //! | `0x4c000000` | the initial file system |
@@ -23,7 +24,7 @@
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
-use odo_core_device_tree::POOL_SIZE;
+use odo_core_device_tree::{POOL_SIZE, RAM_BASE, WINDOW_POOL};
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_sha256::{digest, Digest};
@@ -31,12 +32,13 @@ use odo_core_system_register::IdRegister;
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Images};
 use odo_monitor::{
-    Console, End, Exited, Interface, Machine, Offer, Progress, Reply, Unclaimed, INTERFACE_BASE,
-    MOST_PROCESSORS,
+    Backends, Console, Devices, End, Exited, Interface, Machine, Offer, Progress, Queue, Reply,
+    Unclaimed, Virtio, INTERFACE_BASE, MOST_PROCESSORS, QUEUES,
 };
 use odo_types::{Ipa, Untrusted, VcpuId};
 use odo_untrusted::open;
 
+use crate::desktop::{Desktop, SLOTS_SIZE};
 use crate::disk::{first_word, Disk};
 use crate::hardware::{
     clean, count, finish, give, hold, identification, memory, put, read, run, start_processor,
@@ -47,6 +49,8 @@ use crate::interrupts;
 /// Where the disk's content is, and how long it is.
 const DISK: u64 = 0x4600_0000;
 const DISK_SIZE: u64 = 0x40_0000;
+/// Where the guest's pictures are.
+const SLOTS: u64 = 0x4640_0000;
 /// Where the lengths of the two files are, and a number in [`GUESTS`].
 const FILES: u64 = 0x47ff_f000;
 /// Where the kernel's file is.
@@ -73,8 +77,20 @@ macro_rules! linux {
 /// How much RAM the guest has.
 const RAM_SIZE: u64 = 0x1000_0000;
 
-/// How many processors a guest has, whether it has a disk, and its runs.
-type Kind = (u32, bool, &'static [Run]);
+/// How many processors a guest has, its devices, and its runs.
+type Kind = (u32, Devices, &'static [Run]);
+
+/// The devices of Linux.  Its window's pool has room for four pictures that fill the screen.
+const EVERY_DEVICE: Devices = Devices {
+    disk: true,
+    window: 0x100_0000,
+    hears: true,
+};
+const NO_DEVICE: Devices = Devices {
+    disk: false,
+    window: 0,
+    hears: false,
+};
 
 /// What a guest is told, what an access to nothing does, and how the guest must end.
 type Run = (&'static [u8], Unclaimed, End);
@@ -83,7 +99,7 @@ type Run = (&'static [u8], Unclaimed, End);
 const GUESTS: [Kind; 2] = [
     (
         1,
-        false,
+        NO_DEVICE,
         &[
             (b"run=first", Unclaimed::Abort, End::Reset),
             (b"run=second", Unclaimed::Abort, End::Shutdown),
@@ -92,7 +108,7 @@ const GUESTS: [Kind; 2] = [
     ),
     (
         4,
-        true,
+        EVERY_DEVICE,
         &[
             (linux!("run=first"), Unclaimed::Abort, End::Reset),
             (linux!("run=second"), Unclaimed::Abort, End::Shutdown),
@@ -104,13 +120,51 @@ const GUESTS: [Kind; 2] = [
 struct Guest {
     processors: u32,
     machine: Machine,
-    disk: Disk,
+    served: Served,
     /// The system's count when it began.
     start: u64,
     /// Where each processor that was started, and has not begun, is to begin.
     starts: [Option<Start>; MOST_PROCESSORS],
     exits: u64,
     ended: Option<End>,
+}
+
+/// What serves the guest's devices.
+struct Served {
+    disk: Disk,
+    desktop: Desktop,
+}
+
+impl Served {
+    /// Does some of what waits.  Whether more may wait.
+    fn serve(&mut self, machine: &mut Machine) -> bool {
+        // Each has its turn, also when the other has more.
+        self.disk.serve(machine) | self.desktop.serve(machine)
+    }
+}
+
+impl Backends for Served {
+    fn start(&mut self, device: Virtio, features: u64, queues: [Option<Queue>; QUEUES]) {
+        match (device, queues) {
+            (Virtio::Disk, [Some(queue), _]) => self.disk.start(features, &queue),
+            (Virtio::Disk, _) => {}
+            _ => self.desktop.start(device, features, queues),
+        }
+    }
+
+    fn notify(&mut self, device: Virtio, _: usize) {
+        match device {
+            Virtio::Disk => self.disk.notify(),
+            _ => self.desktop.notify(device),
+        }
+    }
+
+    fn release(&mut self, device: Virtio) {
+        match device {
+            Virtio::Disk => self.disk.release(),
+            _ => self.desktop.release(device),
+        }
+    }
 }
 
 /// Where a processor begins: its program counter and its `X0`.
@@ -147,7 +201,7 @@ fn first() -> ! {
     let [kernel, initramfs, guest_number] = words else {
         stop(format_args!("bench: no description of the files"));
     };
-    let &(processors, has_disk, runs) = usize::try_from(u64::from_le_bytes(*guest_number))
+    let &(processors, devices, runs) = usize::try_from(u64::from_le_bytes(*guest_number))
         .ok()
         .and_then(|number| GUESTS.get(number))
         .unwrap_or_else(|| stop(format_args!("bench: no such guest")));
@@ -163,15 +217,8 @@ fn first() -> ! {
     // The manifest would have these.
     let [kernel_hash, initramfs_hash] = [kernel, initramfs].map(hash_of);
     let mut work = Work::new();
-    // SAFETY: nothing else is there.
-    let content = unsafe { memory(DISK, DISK_SIZE) };
-    for (n, word) in (0..).zip(content.as_chunks_mut().0) {
-        *word = first_word(n).to_le_bytes();
-    }
-    // It outlives the guest's runs, as a disk does.
-    // SAFETY: the pool is the start of the guest's RAM, which this program has a reference to
-    // only before a run.  The disk is served and asked only during one.
-    let mut disk = Disk::new(content, unsafe { Window::new(RAM, POOL_SIZE) });
+    // The disk outlives the guest's runs, as a disk does.
+    let mut served = served();
     (1..processors).for_each(start_processor);
     for (run, &(command_line, unclaimed, end)) in (1..).zip(runs) {
         let images = Images {
@@ -182,7 +229,7 @@ fn first() -> ! {
             command_line,
             processors: processors.into(),
             console: true,
-            disk: has_disk,
+            devices,
         };
         let begin = {
             // SAFETY: nothing else is there, and the guest does not run now.
@@ -200,12 +247,15 @@ fn first() -> ! {
             INTERFACE_BASE.raw(),
             interrupts::VIRTUAL_CPU,
         );
-        // What the last run left in the queue is not this one's.
-        odo_monitor::Disk::release(&mut disk);
+        // What the last run left in the queues, or on the screen, is not this one's.
+        served.disk.release();
+        served.desktop.clear();
         let start = count();
-        let capacity = has_disk.then(|| disk.capacity());
-        let machine = Machine::new(RAM_SIZE, processors, true, capacity, unclaimed, start)
-            .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
+        let sectors = served.disk.capacity();
+        let machine = Machine::new(
+            RAM_SIZE, processors, true, devices, sectors, unclaimed, start,
+        )
+        .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
         let mut starts = [None; MOST_PROCESSORS];
         let [first, ..] = &mut starts;
         *first = Some(Start {
@@ -215,7 +265,7 @@ fn first() -> ! {
         *GUEST.take() = Some(Guest {
             processors,
             machine,
-            disk,
+            served,
             start,
             starts,
             exits: 0,
@@ -227,7 +277,7 @@ fn first() -> ! {
         let Some(guest) = GUEST.take().take() else {
             stop(format_args!("bench: no guest"));
         };
-        disk = guest.disk;
+        served = guest.served;
         let _ = match guest.ended {
             Some(ended) => writeln!(Host, "bench: {ended:?} after {} exits", guest.exits),
             None => Ok(()),
@@ -235,9 +285,38 @@ fn first() -> ! {
         if guest.ended != Some(end) {
             stop(format_args!("bench: expected {end:?}"));
         }
+        if devices.window != 0 {
+            if !served.desktop.has_seen_all() {
+                stop(format_args!(
+                    "bench: the guest's screen did not show both pictures"
+                ));
+            }
+            let _ = writeln!(Host, "bench: the guest's screen showed both pictures");
+        }
     }
     let _ = writeln!(Host, "bench: every run ended as it should");
     finish(0)
+}
+
+/// What serves the guest's devices, before its first run.  To be called once.
+fn served() -> Served {
+    // SAFETY: nothing else is there.
+    let content = unsafe { memory(DISK, DISK_SIZE) };
+    for (n, word) in (0..).zip(content.as_chunks_mut().0) {
+        *word = first_word(n).to_le_bytes();
+    }
+    // SAFETY: the disk's pool is the start of the guest's RAM, which this program has a reference
+    // to only before a run.  The devices are served and asked only during one.
+    let disk_pool = unsafe { Window::new(RAM, POOL_SIZE) };
+    let window_pool = RAM + (WINDOW_POOL.raw() - RAM_BASE.raw());
+    // SAFETY: the window's pool is in the guest's RAM too, after the disk's.
+    let window_pool = unsafe { Window::new(window_pool, EVERY_DEVICE.window) };
+    // SAFETY: nothing else is there.
+    let slots = unsafe { memory(SLOTS, SLOTS_SIZE) };
+    Served {
+        disk: Disk::new(content, disk_pool),
+        desktop: Desktop::new(slots, window_pool),
+    }
 }
 
 /// A file's hash.
@@ -322,8 +401,8 @@ impl Processor {
         }
     }
 
-    /// What comes before this processor runs or waits: it begins if it was started, the disk is
-    /// served, and the monitor says which interrupts it and the others are to have.  Whether the
+    /// What comes before this processor runs or waits: it begins if it was started, the devices
+    /// are served, and the monitor says which interrupts it and the others are to have.  Whether the
     /// guest goes on.
     fn settle(&mut self) -> bool {
         // Whoever calls after this may have changed something that this does not see.
@@ -346,7 +425,7 @@ impl Processor {
             guest.machine.arrived(id);
             self.doing = Doing::Running;
         }
-        if guest.disk.serve(&mut guest.machine) {
+        if guest.served.serve(&mut guest.machine) {
             interrupts::call(self.number);
         }
         let now = count();
@@ -386,7 +465,7 @@ impl Processor {
         let id = VcpuId::new(self.number);
         match guest
             .machine
-            .answer(id, self, &mut Printer, &mut guest.disk)
+            .answer(id, self, &mut Printer, &mut guest.served)
         {
             Reply::Resume { value, advance: by } => {
                 if let (Some(value), Some(register)) = (value, self.named()) {

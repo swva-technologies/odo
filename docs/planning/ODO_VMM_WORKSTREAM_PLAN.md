@@ -436,7 +436,8 @@ Reopening one changes the rows that cite it.
   guest. The stand-in, `odo-bench`, is a bare-metal test program at EL2 on QEMU's `virt` machine, for one guest at a time.
   `unsafe` may live in it. It is part of no release, isolates nothing, and no claim rests on it: a row whose check is a guest under
   the kernel still closes there. The monitor makes no kernel call itself. What it needs is a trait, which the bench implements now and
-  seLe4n's calls later. The bench also boots Ubuntu 24.04's own kernel, pinned by its hash and loaded as a file.
+  seLe4n's calls later. The bench also boots Ubuntu 24.04's own kernel, pinned by its hash and loaded as a file,
+  and that Linux loads the distribution's own drivers of a screen, a keyboard and a pointer.
   *Alternatives:* the device cores first; small fixes only. *Changes:* `CLAUDE.md`, the unsafe census, VM12.
 
 ## 5. Architecture
@@ -620,7 +621,8 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   X14). The specifications and cores of VM16.17 to VM16.21 (the desktop) may
   be written ahead in the same way, in their order.
 - **The shells of VM12 and VM13 may run ahead of the kernel on the test bench** (D31), in their
-  order, and so may what VM14.3 to VM14.5 and VM14.7 need of the monitor. Each row still closes with a guest under seLe4n.
+  order, and so may what VM14.3 to VM14.5 and VM14.7 need of the monitor, and what serves one
+  guest's devices in VM16.7, VM16.23 and VM16.24. Each row still closes with a guest under seLe4n.
 - **Within VM16**, the device groups (console, entropy, block, network,
   socket, clock and watchdog, desktop) may run in parallel once VM15 is closed. Rows
   inside a group are sequential.

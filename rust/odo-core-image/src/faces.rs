@@ -4,23 +4,25 @@
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
 //! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
 //! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors`,
-//! `WholeWindowsVectors`, `WholeDisplayVectors` and `WholeFocusVectors`).
+//! `WholeWindowsVectors`, `WholeDisplayVectors`, `WholeFocusVectors` and
+//! `WholeVirtioInputVectors`).
 
 use core::ptr;
 use core::str::Split;
 
 use odo_core_bundle::{Bundle, Kind};
 use odo_core_decode::Width;
-use odo_core_device_tree::{length, write, Guest, LONGEST};
+use odo_core_device_tree::{length, write, Devices, Guest, LONGEST};
 use odo_core_display::{self as display, Display, Request};
 use odo_core_distributor::{Distributor, Offer};
 use odo_core_elf::{Permission, Program};
-use odo_core_focus::{Event, Keys, Listener, Said, Seat};
+use odo_core_focus::{Keys, Listener, Said, Seat};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
 use odo_core_system_register::TimerRegister;
 use odo_core_timer::Timer;
+use odo_core_virtio_input::{self as input, Event};
 use odo_core_virtio_transport::{Device, Effect, Transport};
 use odo_core_virtqueue::{Chain, Rings, Virtqueue};
 use odo_core_windows::{Desk, Owner, Place};
@@ -39,7 +41,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 13] = [
+pub(crate) const FACES: [Face; 14] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -91,6 +93,10 @@ pub(crate) const FACES: [Face; 13] = [
     Face {
         name: "whole seats",
         replay: seats,
+    },
+    Face {
+        name: "whole input devices",
+        replay: input_devices,
     },
 ];
 
@@ -452,8 +458,8 @@ fn loads() -> Result<usize, Failure> {
 fn trees() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholedevicetree.vectors"));
     let mut text = [0; 2048];
-    each(VECTORS, 161, |line| {
-        let [processors, ram_size, start, end, console, disk] = line.take()?;
+    each(VECTORS, 211, |line| {
+        let [processors, ram_size, start, end, console, disk, window, hears] = line.take()?;
         let command_line = text.get_mut(..line.size()?)?;
         for byte in command_line.iter_mut() {
             *byte = u8::try_from(line.next()?).ok()?;
@@ -464,7 +470,11 @@ fn trees() -> Result<usize, Failure> {
             initramfs: Ipa::new(start)..Ipa::new(end),
             command_line,
             console: console == 1,
-            disk: disk == 1,
+            devices: Devices {
+                disk: disk == 1,
+                window,
+                hears: hears == 1,
+            },
         };
         let mut buffer = [0x99; LONGEST];
         let tree = write(&guest, &mut buffer);
@@ -478,7 +488,7 @@ fn trees() -> Result<usize, Failure> {
         let (words, rest) = tree.as_chunks::<4>();
         let mut agrees = rest.is_empty()
             && words.len() == count
-            && length(processors, command_line, guest.console, guest.disk) == Ok(tree.len());
+            && length(processors, command_line, guest.console, guest.devices) == Ok(tree.len());
         for i in 0..count {
             let word = line.next()?;
             agrees &= words
@@ -1134,5 +1144,29 @@ fn seats() -> Result<usize, Failure> {
                 && seat.belief(focus) == told
                 && seat.belief(other) == Keys::new(),
         )
+    })
+}
+
+/// Follows what drivers ask a keyboard and a pointer of themselves.
+fn input_devices() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholevirtioinput.vectors"));
+    let mut device = None;
+    each(VECTORS, 3940, |line| {
+        let step = line.next()?;
+        if step == 0 {
+            let kind = match line.next()? {
+                0 => input::Kind::Keyboard,
+                _ => input::Kind::Pointer,
+            };
+            device = Some(input::Configuration::new(kind));
+            return Some(true);
+        }
+        let device = device.as_mut()?;
+        let (offset, width, value) = (line.next()?, line.width()?, line.next()?);
+        if step == 1 {
+            device.write(offset, width, Untrusted::new(value));
+            return Some(true);
+        }
+        Some(device.read(offset, width) == value)
     })
 }

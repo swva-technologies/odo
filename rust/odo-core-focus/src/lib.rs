@@ -11,37 +11,13 @@
 
 #![no_std]
 
+use odo_core_virtio_input::Event;
 use odo_types::VmId;
 
 /// The linked core, declared by the build script.
 #[allow(unsafe_code)]
 mod linked {
     include!(concat!(env!("OUT_DIR"), "/extern.rs"));
-}
-
-/// Something that the keyboard or the pointer says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
-    /// The events since the last of these belong together.
-    Report,
-    /// A key or a button went down or up.
-    Key {
-        /// Its code in Linux's numbering.
-        code: u16,
-        /// It went down.
-        down: bool,
-    },
-    /// The pointer is so far from the left.
-    Across(u16),
-    /// The pointer is so far from the top.
-    Downwards(u16),
-    /// A wheel turned: away from the user, or to the right if it is `sideways`.
-    Wheel {
-        /// It is the wheel for left and right.
-        sideways: bool,
-        /// How far.
-        steps: i32,
-    },
 }
 
 /// Who hears: a machine, or Odo itself if there is none.

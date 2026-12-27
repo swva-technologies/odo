@@ -96,12 +96,7 @@ impl Message {
                 width,
                 operation,
             } => {
-                let bytes = match width {
-                    Width::Byte => 1,
-                    Width::Half => 2,
-                    Width::Word => 4,
-                    Width::Double => 8,
-                };
+                let bytes = width.bytes();
                 let (detail, value) = match operation {
                     Operation::Read => (bytes, 0),
                     Operation::Write(value) => (WRITE | bytes, open(value)),

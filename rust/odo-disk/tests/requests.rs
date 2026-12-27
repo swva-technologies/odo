@@ -8,9 +8,10 @@
     clippy::unwrap_used
 )]
 
+use odo_buffers::{Memory, Served};
 use odo_core_memory_map::{Buffer, MemoryMap, Use};
 use odo_core_virtqueue::{Refusal, Rings};
-use odo_disk::{Disk, Failed, Memory, Served, Store, NAME, SECTOR};
+use odo_disk::{Disk, Failed, Store, NAME, SECTOR};
 use odo_types::{Ipa, Untrusted};
 
 const POOL: u64 = 0x4000_0000;

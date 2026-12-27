@@ -1,0 +1,22 @@
+[package]
+name = "odo-input"
+description = "A virtio keyboard or pointer: gives a guest the events that it is to hear"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-buffers = { workspace = true }
+odo-core-focus = { workspace = true }
+odo-core-memory-map = { workspace = true }
+odo-core-virtio-input = { workspace = true }
+odo-core-virtqueue = { workspace = true }
+
+[dev-dependencies]
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

@@ -6,13 +6,12 @@
 //! while the guest's others may run.
 
 use odo_core_device_tree::{POOL_SIZE, RAM_BASE};
-use odo_core_memory_map::{Buffer, MemoryMap, Use};
-use odo_core_virtqueue::Rings;
-use odo_disk::{Failed, Memory, Store, NAME, SECTOR};
-use odo_monitor::{Machine, Queue, DISK_QUEUE};
-use odo_types::{Ipa, Untrusted};
+use odo_core_memory_map::{MemoryMap, Use};
+use odo_disk::{Failed, Store, NAME, SECTOR};
+use odo_monitor::{Machine, Queue, Virtio, QUEUE};
 
-use crate::hardware::{barrier, number, stop, Window};
+use crate::hardware::{number, stop, Window};
+use crate::queue::{Areas, Pool, SharedRings};
 
 /// The most requests done at once.
 const AT_ONCE: usize = 8;
@@ -22,10 +21,7 @@ pub(crate) struct Disk {
     sectors: Sectors,
     pool: Window,
     map: MemoryMap<1>,
-    serving: Option<(
-        odo_disk::Disk<DISK_QUEUE, { DISK_QUEUE.div_ceil(64) }>,
-        Areas,
-    )>,
+    serving: Option<(odo_disk::Disk<QUEUE, { QUEUE.div_ceil(64) }>, Areas)>,
     /// Whether there may be requests.
     waiting: bool,
 }
@@ -70,35 +66,29 @@ impl Disk {
         let (map, store) = (&self.map, &mut self.sectors);
         let Ok(served) = disk.serve(map, &mut rings, &mut Pool(self.pool), store, AT_ONCE) else {
             self.serving = None;
-            machine.disk_broken();
+            machine.broken(Virtio::Disk);
             return false;
         };
         if served.signal {
-            machine.disk_answered();
+            machine.answered(Virtio::Disk);
         }
         served.more
     }
-}
 
-impl odo_monitor::Disk for Disk {
-    fn start(&mut self, features: u64, queue: &Queue) {
-        let in_pool = |address: Ipa| address.raw().wrapping_sub(RAM_BASE.raw());
-        let areas = Areas {
-            size: queue.size.into(),
-            descriptors: in_pool(queue.descriptors),
-            available: in_pool(queue.available),
-            used: in_pool(queue.used),
-        };
+    /// The guest's driver starts it.
+    pub(crate) fn start(&mut self, features: u64, queue: &Queue) {
         let disk = odo_disk::Disk::start(queue.size, features);
-        self.serving = disk.map(|disk| (disk, areas));
+        self.serving = disk.map(|disk| (disk, Areas::new(queue, RAM_BASE)));
         self.waiting = true;
     }
 
-    fn notify(&mut self) {
+    /// There may be requests.
+    pub(crate) fn notify(&mut self) {
         self.waiting = true;
     }
 
-    fn release(&mut self) {
+    /// Lets go of the queue.
+    pub(crate) fn release(&mut self) {
         self.serving = None;
         self.waiting = false;
     }
@@ -138,85 +128,6 @@ impl Store for Sectors {
 
     fn flush(&mut self) -> Result<(), Failed> {
         Ok(())
-    }
-}
-
-/// The disk's pool.
-struct Pool(Window);
-
-impl Memory for Pool {
-    fn read(&mut self, buffer: &Buffer, at: u64, into: &mut [u8]) {
-        self.0.read(buffer.offset() + at, into);
-    }
-
-    fn write(&mut self, buffer: &Buffer, at: u64, from: &[u8]) {
-        self.0.write(buffer.offset() + at, from);
-    }
-}
-
-/// Where in the pool the areas of the queue are, and how many entries it has.
-#[derive(Clone, Copy)]
-struct Areas {
-    size: u64,
-    descriptors: u64,
-    available: u64,
-    used: u64,
-}
-
-/// The queue in the pool.
-struct SharedRings {
-    pool: Window,
-    areas: Areas,
-}
-
-impl SharedRings {
-    fn half(&self, offset: u64) -> Untrusted<u16> {
-        let mut half = [0; 2];
-        self.pool.read(offset, &mut half);
-        Untrusted::new(u16::from_le_bytes(half))
-    }
-}
-
-impl Rings for SharedRings {
-    fn published(&mut self) -> Untrusted<u16> {
-        let index = self.half(self.areas.available + 2);
-        barrier();
-        index
-    }
-
-    fn head(&mut self, place: usize) -> Untrusted<u16> {
-        self.half(self.areas.available + 4 + 2 * number(place))
-    }
-
-    fn descriptor(&mut self, entry: usize) -> [Untrusted<u64>; 2] {
-        let entry = self.areas.descriptors + 16 * number(entry);
-        [0, 8].map(|word| {
-            let mut bytes = [0; 8];
-            self.pool.read(entry + word, &mut bytes);
-            Untrusted::new(u64::from_le_bytes(bytes))
-        })
-    }
-
-    fn put(&mut self, place: usize, element: u64) {
-        let place = self.areas.used + 4 + 8 * number(place);
-        self.pool.write(place, &element.to_le_bytes());
-    }
-
-    fn publish(&mut self, index: u16) {
-        barrier();
-        self.pool.write(self.areas.used + 2, &index.to_le_bytes());
-    }
-
-    fn wish(&mut self, named: bool) -> Untrusted<u16> {
-        let place = if named { 4 + 2 * self.areas.size } else { 0 };
-        barrier();
-        self.half(self.areas.available + place)
-    }
-
-    fn listen(&mut self, index: u16) {
-        let place = self.areas.used + 4 + 8 * self.areas.size;
-        self.pool.write(place, &index.to_le_bytes());
-        barrier();
     }
 }
 

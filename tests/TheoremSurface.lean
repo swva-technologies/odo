@@ -367,11 +367,12 @@ example {g : Spec.Board.Guest} (h : g.Valid) :
 example {g : Spec.Board.Guest} (h : g.Valid) :
     (Refinement.DeviceTree.lengthOf g).toNat =
       4 * (Spec.DeviceTree.write (Spec.Board.tree g)).length ∧
-      (Refinement.DeviceTree.lengthOf g).toNat ≤ 4232 := Refinement.DeviceTree.length_eq h
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 4744 := Refinement.DeviceTree.length_eq h
 example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
     (hc : g.commandLine.length < 2 ^ 64) :
     g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧
-      Core.DeviceTree.fits g.ramSize g.initramfsStart g.initramfsEnd g.disk.toUInt64 = 1 ∧
+      Core.DeviceTree.fits g.ramSize g.initramfsStart g.initramfsEnd g.disk.toUInt64
+        g.window g.hears.toUInt64 = 1 ∧
       (0 : UInt8) ∉ g.commandLine := Refinement.DeviceTree.valid_iff hp hc
 
 -- The core that hands a guest an exception does what the processor would.
@@ -556,6 +557,10 @@ example (words : List UInt64) (offset : UInt64) (width : Spec.Decode.Width)
       Spec.VirtioDevice.readConfiguration (Refinement.VirtioDevice.space words) offset.toNat width :=
   Refinement.VirtioDevice.configuration_eq_spec words offset width aligned
 
+-- The words that the monitor gives a screen's driver are the configuration that is specified.
+example : Refinement.VirtioDevice.space Refinement.VirtioDevice.screenWords =
+    Spec.VirtioGpu.configuration false := Refinement.VirtioDevice.space_screenWords
+
 -- A socket packet carries the address of the guest that sent it.
 example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
     (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :
@@ -595,6 +600,28 @@ example {kind : Spec.VirtioInput.Kind} {bytes : List UInt8} {e : Spec.VirtioInpu
 example {kind : Spec.VirtioInput.Kind} {e : Spec.VirtioInput.Event} (h : kind.says e = true)
     (hr : e ≠ .report) : Spec.VirtioInput.isSet (kind.answer 0x11 e.type) e.code = true :=
   Spec.VirtioInput.said_is_announced h hr
+
+-- The linked core gives the keyboard's and the pointer's configuration for whatever the driver asks.
+example (k : Spec.VirtioInput.Kind) (q : Spec.VirtioInput.Question) (hs : q.select < 256)
+    (hd : q.detail < 256) :
+    Refinement.VirtioDevice.space ((List.range 17).map fun n => Core.VirtioInput.configuration
+      (Refinement.VirtioInput.device k) (Refinement.VirtioInput.packed q) (.ofNat n)) =
+      Spec.VirtioInput.configuration k q := Refinement.VirtioInput.space_words k q hs hd
+
+-- It takes the question as it is specified.
+example (q : Spec.VirtioInput.Question) (hs : q.select < 256) (hd : q.detail < 256)
+    (offset size value : UInt64) :
+    Core.VirtioInput.question (Refinement.VirtioInput.packed q) offset size value =
+      Refinement.VirtioInput.packed (q.write offset.toNat size.toNat value.toNat) :=
+  Refinement.VirtioInput.question_correct q hs hd offset size value
+
+-- It writes an event as it is specified, and none that the device may not say.
+example (k : Spec.VirtioInput.Kind) (e : Spec.VirtioInput.Event)
+    (h : Refinement.VirtioInput.Small e) :
+    (Core.VirtioInput.event (Refinement.VirtioInput.device k) (.ofNat e.type) (.ofNat e.code)
+      (.ofNat e.value)).toNat =
+      if k.says e then Spec.VirtioDevice.number e.bytes 0 8 else 2 ^ 64 - 1 :=
+  Refinement.VirtioInput.event_correct k e h
 
 -- The linked file header core answers as the specification does.
 example (h : Spec.Elf.Header) (length : UInt64) :

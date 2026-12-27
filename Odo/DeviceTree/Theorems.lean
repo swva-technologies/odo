@@ -253,21 +253,28 @@ private noncomputable def nodeName : Token → Option (List UInt8)
   | .beginNode name => some name
   | _ => none
 
+private theorem bare_node (ts : List Token) :
+    (ts.map bare).filterMap nodeName = ts.filterMap nodeName := by
+  rw [List.filterMap_map]
+  congr 1
+  funext t
+  cases t <;> rfl
+
 /-- The format can hold every guest's tree. -/
 theorem tree_valid {g : Guest} (h : g.Valid) : (tree g).Valid := by
   obtain ⟨p1, p8⟩ := h.processors
   constructor
   · intro name hn
-    have key : ∀ (n : Fin 8) (c d : Bool),
-        ∀ m ∈ (tree ⟨n + 1, 0, 0, 0, [], c, d⟩).tokens.filterMap nodeName, (0 : UInt8) ∉ m := by
+    have key : ∀ (n : Fin 8) (c d s i : Bool),
+        ∀ m ∈ (tree (sample (n + 1) c d s i)).tokens.filterMap nodeName, (0 : UInt8) ∉ m := by
       decide +kernel
-    have := key ⟨g.processors - 1, by omega⟩ g.console g.disk
-    rw [show g.processors - 1 + 1 = g.processors by omega] at this
-    have : ∀ m ∈ (tree g).tokens.filterMap nodeName, (0 : UInt8) ∉ m := this
+    have := key ⟨g.processors - 1, by omega⟩ g.console g.disk g.shown g.hears
+    rw [show g.processors - 1 + 1 = g.processors by omega,
+      ← bare_node, ← sample_bare, bare_node] at this
     exact this name (List.mem_filterMap.mpr ⟨.beginNode name, hn, rfl⟩)
   · intro p hp
     have key : ∀ (d : Bool), ∀ m ∈ names d, (0 : UInt8) ∉ m := by decide +kernel
-    exact key g.disk _ (names_eq h.processors ▸ Node.mem_names hp)
+    exact key _ _ (names_eq h.processors h.hears ▸ Node.mem_names hp)
   · have := length_eq h
     omega
 

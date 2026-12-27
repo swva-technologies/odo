@@ -24,16 +24,17 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod disk;
 mod interrupts;
 mod machine;
 pub mod start;
+mod virtio;
 
-pub use disk::{Disk, NoDisk, DISK_QUEUE};
 pub use interrupts::{Interface, Progress};
 pub use machine::{
-    Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE, DISK_BASE, DISTRIBUTOR_BASE,
+    Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE, DISTRIBUTOR_BASE,
     INTERFACE_BASE, MOST_PROCESSORS,
 };
+pub use odo_core_device_tree::Devices;
 pub use odo_core_distributor::Offer;
 pub use odo_core_virtio_transport::Queue;
+pub use virtio::{Backends, NoBackends, Virtio, QUEUE, QUEUES};

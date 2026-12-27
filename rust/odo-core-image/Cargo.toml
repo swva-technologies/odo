@@ -28,6 +28,7 @@ odo-core-sha256 = { workspace = true }
 odo-core-system-register = { workspace = true }
 odo-core-timer = { workspace = true }
 odo-core-virtio-device = { workspace = true }
+odo-core-virtio-input = { workspace = true }
 odo-core-virtio-transport = { workspace = true }
 odo-core-virtqueue = { workspace = true }
 odo-core-windows = { workspace = true }

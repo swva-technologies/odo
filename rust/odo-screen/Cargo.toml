@@ -1,0 +1,19 @@
+[package]
+name = "odo-screen"
+description = "A virtio screen: takes a guest's requests from its two queues and keeps its pictures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-buffers = { workspace = true }
+odo-core-display = { workspace = true }
+odo-core-memory-map = { workspace = true }
+odo-core-virtqueue = { workspace = true }
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

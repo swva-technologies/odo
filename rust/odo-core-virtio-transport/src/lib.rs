@@ -139,7 +139,7 @@ impl<const N: usize> Transport<N> {
         let device = &self.device;
         linked::odo_core_transport_read(
             open(offset),
-            bytes(width),
+            width.bytes(),
             status,
             halves,
             turn,
@@ -161,7 +161,7 @@ impl<const N: usize> Transport<N> {
     ) -> Effect {
         let (offset, value) = (open(offset), open(value));
         let [status, halves, turn, taken] = self.words;
-        let place = linked::odo_core_transport_place(offset, bytes(width));
+        let place = linked::odo_core_transport_place(offset, width.bytes());
         let put = |old, shape| {
             linked::odo_core_transport_write(offset, value, old, status, halves, shape)
         };
@@ -312,16 +312,6 @@ fn usable<const R: usize>(map: &MemoryMap<R>, queue: &[u64; 4], limit: u64) -> b
 /// The position that the low half of a word gives.
 fn position(word: u64) -> usize {
     usize::try_from(word & 0xffff_ffff).unwrap_or(usize::MAX)
-}
-
-/// How the core takes a width.
-const fn bytes(width: Width) -> u64 {
-    match width {
-        Width::Byte => 1,
-        Width::Half => 2,
-        Width::Word => 4,
-        Width::Double => 8,
-    }
 }
 
 #[cfg(test)]

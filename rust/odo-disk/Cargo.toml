@@ -9,6 +9,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+odo-buffers = { workspace = true }
 odo-core-memory-map = { workspace = true }
 odo-core-virtio-device = { workspace = true }
 odo-core-virtqueue = { workspace = true }

@@ -3,6 +3,26 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.19 — Linux draws and hears keys on the test bench (WS-VM, parts of VM16.23 and VM16.24)
+
+- Ubuntu's unmodified kernel, with its own drivers, finds a screen of 1024 by 768, a keyboard and a pointer under Odo's monitor.
+  A program in it draws a picture and then changes a part, and the bench sees both whole.  The bench types a script, takes the
+  focus away in the middle, and the program hears what is for the guest and nothing else.
+- New proved core `odo-core-virtio-input`: what a keyboard and a pointer answer their driver, and how an event is written
+  (`space_words`, `question_correct`, `event_correct`).
+- New crates without `unsafe` and without allocation: `odo-screen` serves a guest's screen device, `odo-input` its keyboard and its
+  pointer, and `odo-buffers` is what they and `odo-disk` share.  A guest that takes no events loses some, and is told afterwards
+  which keys are held and where the pointer is.
+- The board, its proved device tree and the monitor have a second pool for the window's devices, of any size in steps of
+  2 MiB.  The size does not come from the manifest yet.
+  A late word of the tree costs 107 instructions to find, where it was 54, so its budget is 128 and not 64.  A tree has at most
+  1186 words and is written once, before the guest starts.
+- The monitor answers the registers of four virtio devices.  `odo_monitor::Disk` is now `odo_monitor::Backends`.
+- `guests/linux.json` pins a second package, Ubuntu's drivers for the same kernel.
+- A finding: this kernel copies the whole picture for a small change that a program reports (`DIRTYFB`).  So the program asks the
+  driver itself for a copy of the part, without which no test of Linux's reached the middle of a piece of memory.
+- Seven new planted faults.
+
 ## v0.2.18 — Which machine hears the keyboard (WS-VM, VM16.21)
 
 - New proved core `odo-core-focus`: one keyboard and one pointer, and the listener that hears them, which is a machine or Odo itself.

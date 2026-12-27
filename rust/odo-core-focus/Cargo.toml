@@ -10,6 +10,7 @@ rust-version.workspace = true
 links = "odo_core_focus"
 
 [dependencies]
+odo-core-virtio-input = { workspace = true }
 odo-types = { workspace = true }
 
 [lints]

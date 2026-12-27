@@ -32,6 +32,7 @@ mod linked {
     include!(env!("ODO_CORE_SHA256_EXTERN"));
     include!(env!("ODO_CORE_SYSTEM_REGISTER_EXTERN"));
     include!(env!("ODO_CORE_TIMER_EXTERN"));
+    include!(env!("ODO_CORE_VIRTIO_INPUT_EXTERN"));
     include!(env!("ODO_CORE_VIRTIO_TRANSPORT_EXTERN"));
     include!(env!("ODO_CORE_VIRTQUEUE_EXTERN"));
     include!(env!("ODO_CORE_WINDOWS_EXTERN"));
@@ -55,7 +56,17 @@ pub(crate) struct Core {
     /// `accept`, it accepts them.
     #[cfg_attr(not(target_os = "none"), allow(dead_code))]
     pub(crate) accepted: Inputs,
+    /// The most instructions that call may cost.
+    #[cfg_attr(not(target_os = "none"), allow(dead_code))]
+    pub(crate) budget: u64,
 }
+
+/// The most instructions a call may cost.  This catches a core compiled badly.
+const BUDGET: u64 = 64;
+
+/// The same for a word of a guest's device tree, which has at most 1186 of them and is written
+/// once, before the guest starts.
+const TREE_BUDGET: u64 = 128;
 
 /// The width of `2 ^ size` bytes.
 fn width(size: u64) -> Width {
@@ -79,7 +90,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 21] = [
+pub(crate) const CORES: [Core; 22] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -94,6 +105,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // Reads an identification register.
         accepted: [0xfe4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "load",
@@ -105,6 +117,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // A signed byte in a 32-bit register.
         accepted: [0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "elf",
@@ -128,6 +141,7 @@ pub(crate) const CORES: [Core; 21] = [
             0,
             0,
         ],
+        budget: BUDGET,
     },
     Core {
         name: "bundle",
@@ -139,6 +153,7 @@ pub(crate) const CORES: [Core; 21] = [
             _ => None,
         },
         accepted: [0x60, 0x9000, 1, 0x1000, 0x1234, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "message",
@@ -163,6 +178,7 @@ pub(crate) const CORES: [Core; 21] = [
             0,
             0,
         ],
+        budget: BUDGET,
     },
     Core {
         name: "manifest",
@@ -192,6 +208,7 @@ pub(crate) const CORES: [Core; 21] = [
             _ => None,
         },
         accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1],
+        budget: BUDGET,
     },
     Core {
         name: "sha256",
@@ -208,6 +225,7 @@ pub(crate) const CORES: [Core; 21] = [
             _ => None,
         },
         accepted: [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "memory map",
@@ -220,6 +238,7 @@ pub(crate) const CORES: [Core; 21] = [
             _ => None,
         },
         accepted: [0x4104, 0x4000, 0x1000, 2, 6, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "exception",
@@ -232,6 +251,7 @@ pub(crate) const CORES: [Core; 21] = [
             _ => None,
         },
         accepted: [1, 0x9000_0046, 5, 0, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "system register",
@@ -244,6 +264,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // No rule covers it, so every comparison is made.
         accepted: [0x6230_e419, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "power",
@@ -259,6 +280,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // `PSCI_FEATURES` of a call that is not there.
         accepted: [0x8400_000a, 0x8400_0007, 0, 1, 1, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "kernel image",
@@ -283,20 +305,23 @@ pub(crate) const CORES: [Core; 21] = [
             0,
             0,
         ],
+        budget: BUDGET,
     },
     Core {
         name: "device tree",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
-        fewest: 22568,
-        call: |function, [a, b, c, d, e, f, g, h, ..]| match function {
-            0 => Some(linked::odo_core_device_tree_length(a, b, c, d)),
-            1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f, g, h)),
-            2 => Some(linked::odo_core_device_tree_fits(a, b, c, d)),
+        fewest: 57866,
+        call: |function, [a, b, c, d, e, f, g, h, i, j, ..]| match function {
+            0 => Some(linked::odo_core_device_tree_length(a, b, c, d, e, f)),
+            1 => Some(linked::odo_core_device_tree_word(
+                a, b, c, d, e, f, g, h, i, j,
+            )),
+            2 => Some(linked::odo_core_device_tree_fits(a, b, c, d, e, f)),
             _ => None,
         },
         // A word of the strings, which the most comparisons come before.
         accepted: [
-            551,
+            689,
             8,
             61,
             0x1000_0000,
@@ -308,6 +333,7 @@ pub(crate) const CORES: [Core; 21] = [
             0,
             0,
         ],
+        budget: TREE_BUDGET,
     },
     Core {
         name: "distributor",
@@ -345,6 +371,7 @@ pub(crate) const CORES: [Core; 21] = [
             0,
             0,
         ],
+        budget: BUDGET,
     },
     Core {
         name: "timer",
@@ -362,6 +389,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // Reads the control register of a timer whose line is up.
         accepted: [2, 1, 100, 200, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "virtio transport",
@@ -385,6 +413,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // Reads a register that is not there, which every other one comes before.
         accepted: [0x100, 4, 15, 0, 0, 2, 0, 256, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "virtio device",
@@ -416,6 +445,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // Reads 8 sectors.
         accepted: [2048, 0, 2040, 16, 4097, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "virtqueue",
@@ -436,6 +466,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // A buffer to write, after another.
         accepted: [0x7_0003_0000_1000, 0x2_0000_1000, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "windows",
@@ -450,6 +481,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // Places a window that fits.
         accepted: [1280, 720, 100, 100, 640, 480, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "display",
@@ -468,6 +500,7 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // Copies a part of a picture.
         accepted: [0, 56, 0x1_0000_0105, 0, 0x1_0000_0001, 0, 1, 0, 0, 0, 0],
+        budget: BUDGET,
     },
     Core {
         name: "focus",
@@ -481,6 +514,21 @@ pub(crate) const CORES: [Core; 21] = [
         },
         // Tells the listener that a key went down.
         accepted: [30, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
+    },
+    Core {
+        name: "input devices",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/virtioinput.vectors")),
+        fewest: 7928,
+        call: |function, [a, b, c, d, ..]| match function {
+            0 => Some(linked::odo_core_input_configuration(a, b, c)),
+            1 => Some(linked::odo_core_input_event(a, b, c, d)),
+            2 => Some(linked::odo_core_input_question(a, b, c, d)),
+            _ => None,
+        },
+        // Writes that a key went down.
+        accepted: [0, 1, 30, 1, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
     },
 ];
 

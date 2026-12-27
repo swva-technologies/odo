@@ -13,8 +13,8 @@ use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Console, End, Exited, Interface, Machine, NoDisk, Offer, Progress, Reply, Unclaimed,
-    DISTRIBUTOR_BASE,
+    Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Progress, Reply,
+    Unclaimed, DISTRIBUTOR_BASE,
 };
 use odo_types::{Ipa, Untrusted, VcpuId};
 
@@ -111,8 +111,16 @@ impl Guest {
     /// One with so many processors that has switched its controller, and the first
     /// processor's timers' interrupts, on.
     fn new(processors: u32) -> Self {
-        let machine =
-            Machine::new(0x20_0000, processors, false, None, Unclaimed::Abort, 0).unwrap();
+        let machine = Machine::new(
+            0x20_0000,
+            processors,
+            false,
+            Devices::default(),
+            0,
+            Unclaimed::Abort,
+            0,
+        )
+        .unwrap();
         let mut guest = Self {
             machine,
             processors: (0..processors).map(|_| Processor::default()).collect(),
@@ -139,7 +147,7 @@ impl Guest {
         let processor = &mut self.processors[self.now];
         (processor.syndrome, processor.operand) = (syndrome, operand);
         self.machine
-            .answer(cpu, &*processor, &mut Silent, &mut NoDisk)
+            .answer(cpu, &*processor, &mut Silent, &mut NoBackends)
     }
 
     /// Exits, and gives what a load reads.
