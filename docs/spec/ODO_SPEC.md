@@ -236,7 +236,7 @@ the processor's own half at `0x08010000`, the generic timer and, if the guest is
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written.  The core gives the tree one word at a time and keeps nothing between
-two, at 54 instructions for a word of the strings; `words_eq` proves the words to
+two, at 107 instructions for a word of the strings; `words_eq` proves the words to
 be the specification's for every guest.  A tree has at most 4744 bytes.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
 five trees in Tier 3.  They do not know that a virtio device can name a pool, though Linux reads it on any

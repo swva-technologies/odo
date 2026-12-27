@@ -24,10 +24,6 @@ use crate::{direct, exit_of, exits, faces, hashes, linked, manifests, maps, repl
 /// in Rust.
 const BUDGET: u64 = 16;
 
-/// The most instructions a call to `accept` may cost.  It runs a few times
-/// when the system starts, so this only catches a core compiled badly.
-const ACCEPT_BUDGET: u64 = 64;
-
 /// The most instructions reading an exit may cost, for a data abort: both of
 /// the decoder's functions, and storing all that they say.
 const EXIT_BUDGET: u64 = 160;
@@ -138,7 +134,7 @@ extern "C" fn image_main() -> ! {
             [u64::MAX, 1].map(|f| count(|_| (core.call)(black_box(f), black_box(core.accepted))));
         let cost = accept.saturating_sub(none);
         let _ = writeln!(out, "{}: {} instructions per call", core.name, Tenths(cost));
-        if cost == 0 || cost > ACCEPT_BUDGET * CALLS {
+        if cost == 0 || cost > core.budget * CALLS {
             let _ = writeln!(out, "{}: over budget, or nothing was counted", core.name);
             exit(1);
         }

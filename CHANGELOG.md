@@ -15,6 +15,8 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   which keys are held and where the pointer is.
 - The board, its proved device tree and the monitor have a second pool for the window's devices, of any size in steps of
   2 MiB.  The size does not come from the manifest yet.
+  A late word of the tree costs 107 instructions to find, where it was 54, so its budget is 128 and not 64.  A tree has at most
+  1186 words and is written once, before the guest starts.
 - The monitor answers the registers of four virtio devices.  `odo_monitor::Disk` is now `odo_monitor::Backends`.
 - `guests/linux.json` pins a second package, Ubuntu's drivers for the same kernel.
 - Seven new planted faults.

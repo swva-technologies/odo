@@ -217,24 +217,8 @@ fn first() -> ! {
     // The manifest would have these.
     let [kernel_hash, initramfs_hash] = [kernel, initramfs].map(hash_of);
     let mut work = Work::new();
-    // SAFETY: nothing else is there.
-    let content = unsafe { memory(DISK, DISK_SIZE) };
-    for (n, word) in (0..).zip(content.as_chunks_mut().0) {
-        *word = first_word(n).to_le_bytes();
-    }
-    // SAFETY: the disk's pool is the start of the guest's RAM, which this program has a reference
-    // to only before a run.  The devices are served and asked only during one.
-    let disk_pool = unsafe { Window::new(RAM, POOL_SIZE) };
-    let window_pool = RAM + (WINDOW_POOL.raw() - RAM_BASE.raw());
-    // SAFETY: the window's pool is in the guest's RAM too, after the disk's.
-    let window_pool = unsafe { Window::new(window_pool, EVERY_DEVICE.window) };
-    // SAFETY: nothing else is there.
-    let slots = unsafe { memory(SLOTS, SLOTS_SIZE) };
     // The disk outlives the guest's runs, as a disk does.
-    let mut served = Served {
-        disk: Disk::new(content, disk_pool),
-        desktop: Desktop::new(slots, window_pool),
-    };
+    let mut served = served();
     (1..processors).for_each(start_processor);
     for (run, &(command_line, unclaimed, end)) in (1..).zip(runs) {
         let images = Images {
@@ -312,6 +296,27 @@ fn first() -> ! {
     }
     let _ = writeln!(Host, "bench: every run ended as it should");
     finish(0)
+}
+
+/// What serves the guest's devices, before its first run.  To be called once.
+fn served() -> Served {
+    // SAFETY: nothing else is there.
+    let content = unsafe { memory(DISK, DISK_SIZE) };
+    for (n, word) in (0..).zip(content.as_chunks_mut().0) {
+        *word = first_word(n).to_le_bytes();
+    }
+    // SAFETY: the disk's pool is the start of the guest's RAM, which this program has a reference
+    // to only before a run.  The devices are served and asked only during one.
+    let disk_pool = unsafe { Window::new(RAM, POOL_SIZE) };
+    let window_pool = RAM + (WINDOW_POOL.raw() - RAM_BASE.raw());
+    // SAFETY: the window's pool is in the guest's RAM too, after the disk's.
+    let window_pool = unsafe { Window::new(window_pool, EVERY_DEVICE.window) };
+    // SAFETY: nothing else is there.
+    let slots = unsafe { memory(SLOTS, SLOTS_SIZE) };
+    Served {
+        disk: Disk::new(content, disk_pool),
+        desktop: Desktop::new(slots, window_pool),
+    }
 }
 
 /// A file's hash.

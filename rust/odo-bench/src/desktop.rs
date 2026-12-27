@@ -103,6 +103,8 @@ struct Shown {
     serving: Option<(Screen<SLOTS, PIECES, QUEUE, WORDS>, Places)>,
     /// How many of the two pictures were seen.
     seen: usize,
+    /// Whether its queues may have something for it to do.
+    waiting: bool,
 }
 
 /// The pictures' own memory.
@@ -138,6 +140,8 @@ impl Pictures for Slots {
 struct Heard {
     input: Input<EVENTS>,
     serving: Option<(Queues<QUEUE, WORDS>, Places)>,
+    /// Whether there may be something to do for it.
+    waiting: bool,
 }
 
 impl Heard {
@@ -145,7 +149,39 @@ impl Heard {
         Self {
             input: Input::new(kind),
             serving: None,
+            waiting: false,
         }
+    }
+
+    /// Tells the guest some of what waits.  Whether more may wait.
+    fn serve(
+        &mut self,
+        device: Virtio,
+        map: &MemoryMap<1>,
+        pool: Window,
+        machine: &mut Machine,
+    ) -> bool {
+        let Self { input, serving, .. } = self;
+        let Some((queues, places)) = serving else {
+            return false;
+        };
+        let [events, lights] = places.map(|areas| areas.map(|areas| SharedRings { pool, areas }));
+        let told =
+            events.map(|mut rings| queues.tell(input, map, &mut rings, &mut Pool(pool), AT_ONCE));
+        let ignored = lights.map(|mut rings| queues.ignore_lights(map, &mut rings, AT_ONCE));
+        let (Ok(told), Ok(ignored)) = (told.transpose(), ignored.transpose()) else {
+            *serving = None;
+            machine.broken(device);
+            return false;
+        };
+        let mut more = false;
+        for served in told.into_iter().chain(ignored) {
+            if served.signal {
+                machine.answered(device);
+            }
+            more |= served.more;
+        }
+        more
     }
 }
 
@@ -156,17 +192,6 @@ pub(crate) struct Desktop {
     screen: Shown,
     /// The keyboard, and then the pointer.
     heard: [Heard; 2],
-    /// Whether each of the three may have something to do.
-    waiting: [bool; 3],
-}
-
-/// A device's place among the three.
-const fn place(device: Virtio) -> usize {
-    match device {
-        Virtio::Disk | Virtio::Screen => 0,
-        Virtio::Keyboard => 1,
-        Virtio::Pointer => 2,
-    }
 }
 
 impl Desktop {
@@ -183,9 +208,19 @@ impl Desktop {
                 slots: Slots { bytes: slots, pool },
                 serving: None,
                 seen: 0,
+                waiting: false,
             },
             heard: [Heard::new(Kind::Keyboard), Heard::new(Kind::Pointer)],
-            waiting: [false; 3],
+        }
+    }
+
+    /// The keyboard or the pointer, if the device is one of them.
+    fn heard(&mut self, device: Virtio) -> Option<&mut Heard> {
+        let [keyboard, pointer] = &mut self.heard;
+        match device {
+            Virtio::Disk | Virtio::Screen => None,
+            Virtio::Keyboard => Some(keyboard),
+            Virtio::Pointer => Some(pointer),
         }
     }
 
@@ -206,14 +241,18 @@ impl Desktop {
 
     /// Does some of what waits, and tells the machine what came of it.  Whether more may wait.
     pub(crate) fn serve(&mut self, machine: &mut Machine) -> bool {
-        if self.waiting[0] {
-            self.waiting[0] = self.serve_screen(machine);
+        if self.screen.waiting {
+            self.screen.waiting = self.serve_screen(machine);
             self.look();
         }
-        for (n, device) in [(1, Virtio::Keyboard), (2, Virtio::Pointer)] {
-            self.waiting[n] = self.waiting[n] && self.serve_input(n, device, machine);
+        let mut more = self.screen.waiting;
+        let pool = self.pool;
+        let devices = [Virtio::Keyboard, Virtio::Pointer];
+        for (heard, device) in self.heard.iter_mut().zip(devices) {
+            heard.waiting = heard.waiting && heard.serve(device, &self.map, pool, machine);
+            more |= heard.waiting;
         }
-        self.waiting != [false; 3]
+        more
     }
 
     fn serve_screen(&mut self, machine: &mut Machine) -> bool {
@@ -241,33 +280,6 @@ impl Desktop {
         more
     }
 
-    fn serve_input(&mut self, n: usize, device: Virtio, machine: &mut Machine) -> bool {
-        let Some(Heard { input, serving }) = self.heard.get_mut(n - 1) else {
-            return false;
-        };
-        let Some((queues, places)) = serving else {
-            return false;
-        };
-        let pool = self.pool;
-        let [events, lights] = places.map(|areas| areas.map(|areas| SharedRings { pool, areas }));
-        let told = events
-            .map(|mut rings| queues.tell(input, &self.map, &mut rings, &mut Pool(pool), AT_ONCE));
-        let ignored = lights.map(|mut rings| queues.ignore_lights(&self.map, &mut rings, AT_ONCE));
-        let (Ok(told), Ok(ignored)) = (told.transpose(), ignored.transpose()) else {
-            *serving = None;
-            machine.broken(device);
-            return false;
-        };
-        let mut more = false;
-        for served in told.into_iter().chain(ignored) {
-            if served.signal {
-                machine.answered(device);
-            }
-            more |= served.more;
-        }
-        more
-    }
-
     /// Looks for the picture that Linux is to draw next.  When the first is there, somebody uses
     /// the keyboard and the pointer.
     fn look(&mut self) {
@@ -275,6 +287,7 @@ impl Desktop {
             slots,
             serving: Some((screen, _)),
             seen,
+            ..
         } = &mut self.screen
         else {
             return;
@@ -316,39 +329,45 @@ impl Desktop {
                 seat.take(*event, &mut say);
             }
         }
-        self.waiting = [self.waiting[0], true, true];
+        for device in heard {
+            device.waiting = true;
+        }
     }
 
     /// The guest's driver starts a device.
     pub(crate) fn start(&mut self, device: Virtio, features: u64, queues: [Option<Queue>; QUEUES]) {
         let sizes = queues.map(|queue| queue.map(|queue| queue.size));
         let places = queues.map(|queue| queue.map(|queue| Areas::new(&queue, WINDOW_POOL)));
-        let n = place(device);
-        self.waiting[n] = true;
-        if let Some(heard) = n.checked_sub(1).and_then(|n| self.heard.get_mut(n)) {
+        if let Some(heard) = self.heard(device) {
             heard.input.restart();
             let queues = Queues::start(sizes, features);
             heard.serving = queues.map(|queues| (queues, places));
+            heard.waiting = true;
         } else {
             let [width, height] = [WIDTH, HEIGHT].map(|size| u32::try_from(size).unwrap_or(0));
             let display = Display::new(number(PICTURE), width, height);
             let screen = Screen::start(display, sizes, features);
             self.screen.serving = screen.map(|screen| (screen, places));
+            self.screen.waiting = true;
         }
     }
 
     /// There may be buffers in a device's queues.
     pub(crate) fn notify(&mut self, device: Virtio) {
-        self.waiting[place(device)] = true;
+        match self.heard(device) {
+            Some(heard) => heard.waiting = true,
+            None => self.screen.waiting = true,
+        }
     }
 
     /// Lets go of a device's queues and of what the guest attached to its pictures.
     pub(crate) fn release(&mut self, device: Virtio) {
-        let n = place(device);
-        self.waiting[n] = false;
-        match n.checked_sub(1).and_then(|n| self.heard.get_mut(n)) {
-            Some(heard) => heard.serving = None,
-            None => self.screen.serving = None,
+        if let Some(heard) = self.heard(device) {
+            heard.serving = None;
+            heard.waiting = false;
+        } else {
+            self.screen.serving = None;
+            self.screen.waiting = false;
         }
     }
 }

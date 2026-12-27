@@ -513,8 +513,7 @@ mod init {
 
     /// The low half of an address or a size, and the high one, as Linux's tables have them.
     fn halves(word: usize) -> [u32; 2] {
-        let [a, b, c, d, e, f, g, h] = word.to_le_bytes();
-        [[a, b, c, d], [e, f, g, h]].map(u32::from_le_bytes)
+        [0, 32].map(|by| u32::try_from(word >> by & 0xffff_ffff).unwrap_or(0))
     }
 
     /// The two halves as one number.
