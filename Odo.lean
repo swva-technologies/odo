@@ -47,6 +47,9 @@ import Odo.Exception.Theorems
 import Odo.Exit.Refinement
 import Odo.Exit.Spec
 import Odo.Exit.Theorems
+import Odo.Grant.Refinement
+import Odo.Grant.Spec
+import Odo.Grant.Theorems
 import Odo.GuestMem.Refinement
 import Odo.GuestMem.Spec
 import Odo.GuestMem.Theorems
@@ -59,6 +62,10 @@ import Odo.KernelLoad.Spec
 import Odo.KernelLoad.Theorems
 import Odo.Lanes.Refinement
 import Odo.Lanes.Spec
+import Odo.Manifest.Impl
+import Odo.Manifest.Refinement
+import Odo.Manifest.Spec
+import Odo.Manifest.Theorems
 import Odo.MemoryMap.Impl
 import Odo.MemoryMap.Refinement
 import Odo.MemoryMap.Spec
@@ -95,13 +102,6 @@ import Odo.Virtqueue.Impl
 import Odo.Virtqueue.Refinement
 import Odo.Virtqueue.Spec
 import Odo.Virtqueue.Theorems
-import Odo.Spec.Grant
-import Odo.Spec.GrantReturn
-import Odo.Spec.GrantSafety
-import Odo.Spec.Manifest
-import Odo.Core.Manifest
-import Odo.Refinement.Grant
-import Odo.Refinement.Manifest
 
 /-!
 # Odo
@@ -110,8 +110,7 @@ Root of the kernel-independent `Odo` library.  Each thing that is
 specified has a directory, a unit, with up to four files: `Spec` says what it does,
 `Impl` is the proved core that runs, linked into the Rust components, `Refinement` proves
 that the core is the specification, and `Theorems` holds what else is proved.
-`tests/Layout.lean` describes this, and lists the modules that have not moved into a unit
-yet.  The namespaces are split by role:
+`tests/Layout.lean` describes this.  The namespaces are split by role:
 
 * `Odo.Prelude` — typed identifiers and the error type, mirrored by the
   `odo-types` crate.

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.2.10-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.2.11-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,7 +13,7 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.2.10` |
+| Version | `0.2.11` |
 | Kernel | seLe4n, pinned by commit |
 | Memory allocators | [Cada](https://github.com/swva-technologies/cada)'s proved cores, pinned by commit; its slot pool is linked |
 | Gzip decoder | [Lean-gz](https://github.com/swva-technologies/lean-gz)'s proved core, pinned by commit; it unpacks a guest's kernel |
@@ -36,9 +36,6 @@ its kernel.  Each has a directory under `Odo/`, such as `Odo/Decode/`:
    specification;
 4. the **theorems** (`Theorems.lean`) are what else is proved, such as the
    invariants the specification keeps.
-
-The modules are moving into this layout, one group at a time.  Those that have
-not moved yet are in `Odo/Spec/`, `Odo/Core/` and `Odo/Refinement/`.
 
 Rust carries everything else: the runtime, the drivers and the run loops.
 The first core decodes the syndrome of a guest's data abort

@@ -6,8 +6,9 @@
   This is free software, and you are welcome to redistribute it
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
-import Odo.Refinement.Grant
-import SeLe4n.Model.Object.Types
+
+import Odo.Grant.Theorems
+import Odo.System.Grant.Spec
 
 /-!
 # Granted blocks are disjoint untypeds
@@ -33,13 +34,6 @@ open Odo.Spec.Grant
 open Cada (Block)
 open Cada.Core.BlockTree (Call Roots configIn)
 open SeLe4n.Model (UntypedObject)
-
-/-- The untyped's region is the block. -/
-structure Covers (u : UntypedObject) (b : Block) : Prop where
-  /-- It starts where the block does. -/
-  base : u.regionBase.val = b.offset
-  /-- It is as long as the block. -/
-  size : u.regionSize = 2 ^ b.order
 
 /-- Untypeds over blocks that share no byte have regions that share none. -/
 theorem Covers.disjoint {u v : UntypedObject} {a b : Block} (hu : Covers u a) (hv : Covers v b)
