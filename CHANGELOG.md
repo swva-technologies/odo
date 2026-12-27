@@ -3,6 +3,14 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.13 — odo-drive's Ethernet driver is done, and RP1 is emulated (WS-VM, X4 and X20, documents only)
+
+- Need X20 is met for the SD card and Ethernet, at odo-drive `cf50e0c` (its v0.1.7).  Both ran on emulated machines
+  and not on a real board.  The USB driver is merged, but not usable on a DWC3 until a fix, and VM17.8 and VM17.9 wait for that.
+  Odo still adds the dependency with VM16.5.
+- Need X4 is met: rpi5_machine emulates RP1 with its Ethernet and both USB controllers, at `0da91e0`.  The risk that this
+  comes late is removed from the plan.
+
 ## v0.2.12 — A disk for Linux on the test bench (WS-VM, D31)
 
 - Ubuntu's Linux reads a disk under Odo's monitor, writes all of it, and finds that again after a restart.

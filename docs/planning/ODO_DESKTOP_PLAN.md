@@ -96,5 +96,5 @@ tell the devices behind it apart.  So it does not confine a guest.  Guests there
 
 The specifications and cores (VM16.17 to VM16.21) need no kernel and can be written now.  The services wait for
 the runtime on seLe4n and for guests.  Until the USB driver exists, input comes from a script in
-development builds.  USB under emulation waits for rpi5_machine's model of RP1 (X4), and the
-emulated screen for its framebuffer (X19).
+development builds.  rpi5_machine emulates RP1's USB controllers (X4), but the USB driver
+is not usable on them until a fix (X20).  The emulated screen waits for rpi5_machine's framebuffer (X19).
