@@ -522,6 +522,31 @@ example {capacity sector length : Nat}
     (h : Spec.VirtioDevice.transferOk capacity sector length = true) :
     512 * sector + length ≤ 512 * capacity := Spec.VirtioDevice.transfer_in_capacity h
 
+-- Every sector that a block request reads or writes is one that the device has.
+example {capacity readable writable : Nat} {bytes : List UInt8} {sector length : Nat}
+    (h : Spec.VirtioDevice.blockAction capacity bytes readable writable = .read sector length ∨
+      Spec.VirtioDevice.blockAction capacity bytes readable writable = .write sector length) :
+    512 * sector + length ≤ 512 * capacity := Spec.VirtioDevice.action_in_capacity h
+
+-- The linked core answers a block request as the specification does.
+example (capacity kind sector readable writable : UInt64) (bytes : List UInt8)
+    (length : bytes.length = min 16 readable.toNat)
+    (first : kind.toNat = Spec.VirtioDevice.number bytes 0 8)
+    (second : sector.toNat = Spec.VirtioDevice.number bytes 8 8) :
+    Refinement.VirtioDevice.action sector.toNat readable.toNat writable.toNat
+      (Core.VirtioDevice.block capacity kind sector readable writable) =
+      Spec.VirtioDevice.blockAction capacity.toNat bytes readable.toNat writable.toNat :=
+  Refinement.VirtioDevice.block_eq_spec capacity kind sector readable writable bytes length first
+    second
+
+-- The linked core answers an aligned read of a device's configuration as the specification does.
+example (words : List UInt64) (offset : UInt64) (width : Spec.Decode.Width)
+    (aligned : offset.toNat % width.bytes = 0) :
+    (Core.VirtioDevice.configuration offset (.ofNat width.bytes)
+      (words[offset.toNat / 8]?.getD 0)).toNat =
+      Spec.VirtioDevice.readConfiguration (Refinement.VirtioDevice.space words) offset.toNat width :=
+  Refinement.VirtioDevice.configuration_eq_spec words offset width aligned
+
 -- A socket packet carries the address of the guest that sent it.
 example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
     (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :

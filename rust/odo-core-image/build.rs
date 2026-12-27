@@ -51,6 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "WholeDistributor",
         "Timer",
         "WholeTimer",
+        "VirtioDevice",
         "VirtioTransport",
         "WholeVirtioTransport",
         "Virtqueue",

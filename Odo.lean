@@ -83,6 +83,8 @@ import Odo.Timer.Impl
 import Odo.Timer.Refinement
 import Odo.Timer.Spec
 import Odo.Timer.Theorems
+import Odo.VirtioDevice.Impl
+import Odo.VirtioDevice.Refinement
 import Odo.VirtioDevice.Spec
 import Odo.VirtioDevice.Theorems
 import Odo.VirtioTransport.Impl

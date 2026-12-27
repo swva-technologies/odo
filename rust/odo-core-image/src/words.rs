@@ -3,6 +3,7 @@
 //! (`tests/WordVectors.lean`).
 
 use odo_core_decode::{Access, Width};
+use odo_core_virtio_device::{block, Block, BlockLimits, Configuration};
 use odo_types::Untrusted;
 
 use crate::replay::Failure;
@@ -53,15 +54,20 @@ pub(crate) struct Core {
     pub(crate) accepted: Inputs,
 }
 
+/// The width of `2 ^ size` bytes.
+fn width(size: u64) -> Width {
+    match size {
+        0 => Width::Byte,
+        1 => Width::Half,
+        2 => Width::Word,
+        _ => Width::Double,
+    }
+}
+
 /// The load that the words of a vector describe.
 fn load(size: u64, signed: u64, wide: u64) -> Access {
     Access {
-        width: match size {
-            0 => Width::Byte,
-            1 => Width::Half,
-            2 => Width::Word,
-            _ => Width::Double,
-        },
+        width: width(size),
         sign_extend: signed != 0,
         register: 0,
         wide: wide != 0,
@@ -70,7 +76,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 17] = [
+pub(crate) const CORES: [Core; 18] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -367,6 +373,37 @@ pub(crate) const CORES: [Core; 17] = [
         },
         // Reads a register that is not there, which every other one comes before.
         accepted: [0x100, 4, 15, 0, 0, 2, 0, 256, 0, 0, 0],
+    },
+    Core {
+        name: "virtio device",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/virtiodevice.vectors")),
+        fewest: 12888,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => {
+                let [buffer_limit, buffer_count, block_size] =
+                    [d, e, f].map(|word| u32::try_from(word).unwrap_or(0));
+                let limits = BlockLimits {
+                    capacity: c,
+                    buffer_limit,
+                    buffer_count,
+                    block_size,
+                };
+                Some(Configuration::block(limits).read(a, width(b.trailing_zeros().into())))
+            }
+            1 => Some(match block(a, [b, c].map(Untrusted::new), d, e) {
+                Block::Refuse => 0,
+                Block::Read(sector) if sector == c => 1,
+                Block::Write(sector) if sector == c => 2,
+                Block::Flush => 3,
+                Block::Name => 4,
+                Block::Failed => 5,
+                Block::Unsupported => 6,
+                Block::Read(_) | Block::Write(_) => return None,
+            }),
+            _ => None,
+        },
+        // Reads 8 sectors.
+        accepted: [2048, 0, 2040, 16, 4097, 0, 0, 0, 0, 0, 0],
     },
     Core {
         name: "virtqueue",
