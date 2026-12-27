@@ -10,6 +10,24 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - VM16.5 names the caller's duties, now C1 to C11.  It starts with the SD card's slot fixed at 3.3 volts.
 - VM17.8 takes the numbers of the USB 2 ports from the controller.
 
+## v0.2.20 — Two Linux guests, each in a window, on the test bench (WS-VM, parts of VM16.23 to VM16.25)
+
+- `odo-bench` runs two guests side by side, each on processors, in memory and with a disk of its own.  Both are Ubuntu's unmodified
+  kernel.  Each draws in its own window on one screen, and hears only what is typed while its window has the focus.
+- New crate `odo-compositor`: draws the windows, their frames with name and color, the bar and the pointer, as the proved core of
+  `odo-core-windows` says.  It has letters of its own.
+- New crate `odo-seat`: a digit or a click chooses the window that hears, while Odo has the focus.  A guest is told where the
+  pointer is in its own picture, and of a wheel or a button that goes down only there.  The proved core of `odo-core-focus` decides who is told.
+- Neither crate has `unsafe` code or allocates.
+- The bench checks the pixels of each screen it draws, without asking the code that drew it.  `scripts/run_linux_guest.py` keeps
+  one of them as `screen.png`.  Each guest refuses a key or a movement that was not meant for it, and what the other wrote to its disk.
+- Each processor of the bench has a stack of 1 MiB, where it had 256 KiB.  With two guests the first processor's stack reached into
+  the next one's, and now and then a guest became very slow or the bench stopped.  Now the bench stops if a stack reaches its end.
+- The whole screen is drawn again for each change, and a guest's own pointer picture is not shown.  Both are left for VM16.23.
+- The planted faults of the Rust lane share what is already compiled, where each compiled everything again: 16 minutes instead of 28
+  on the same four processors.  CI allows that lane 45 minutes instead of 30.  `scripts/run_linux_guest.py` can run one part alone.
+- Eight new planted faults.
+
 ## v0.2.19 — Linux draws and hears keys on the test bench (WS-VM, parts of VM16.23 and VM16.24)
 
 - Ubuntu's unmodified kernel, with its own drivers, finds a screen of 1024 by 768, a keyboard and a pointer under Odo's monitor.

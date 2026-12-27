@@ -17,21 +17,23 @@ name = "odo-bench"
 version = "0.2.21"
 dependencies = [
  "odo-buffers",
+ "odo-compositor",
  "odo-core-device-tree",
  "odo-core-display",
  "odo-core-exception",
- "odo-core-focus",
  "odo-core-memory-map",
  "odo-core-power",
  "odo-core-sha256",
  "odo-core-system-register",
  "odo-core-virtio-input",
  "odo-core-virtqueue",
+ "odo-core-windows",
  "odo-disk",
  "odo-input",
  "odo-kernel-loader",
  "odo-monitor",
  "odo-screen",
+ "odo-seat",
  "odo-types",
  "odo-untrusted",
 ]
@@ -42,6 +44,14 @@ version = "0.2.21"
 dependencies = [
  "odo-core-memory-map",
  "odo-core-virtqueue",
+]
+
+[[package]]
+name = "odo-compositor"
+version = "0.2.21"
+dependencies = [
+ "odo-core-windows",
+ "odo-types",
 ]
 
 [[package]]
@@ -328,6 +338,16 @@ dependencies = [
  "odo-core-display",
  "odo-core-memory-map",
  "odo-core-virtqueue",
+ "odo-types",
+]
+
+[[package]]
+name = "odo-seat"
+version = "0.2.21"
+dependencies = [
+ "odo-core-focus",
+ "odo-core-virtio-input",
+ "odo-core-windows",
  "odo-types",
 ]
 

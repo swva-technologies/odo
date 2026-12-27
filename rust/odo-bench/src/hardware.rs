@@ -2,13 +2,14 @@
 //! What the stand-in for the kernel does with the hardware: its entry, the guest's address
 //! space, its registers and the way in and out of it, and what the processors share.
 //!
-//! One guest runs at a time, and each of its processors on one of the machine's own, so the
-//! registers of each at EL1 stay in the hardware while the monitor works.
+//! At most two guests run at a time, and each of their processors on one of the machine's own, so
+//! the registers of each at EL1 stay in the hardware while the monitor works.
 
 #![allow(unsafe_code)]
 
 use core::arch::{asm, global_asm};
 use core::cell::UnsafeCell;
+use core::ffi::CStr;
 use core::fmt::{self, Write};
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -44,7 +45,7 @@ pub(crate) use write;
 // memory.  The decoder that unpacks a kernel loads eight bytes at any address, which needs
 // the MMU, and so do the atomic instructions that the processors' lock is made of.  The first
 // processor writes the table, and starts the others at `odo_bench_second` with their numbers.
-// Each has 256 KiB of the stack.
+// Each has 1 MiB of the stack.
 global_asm!(
     ".section .text.start, \"ax\"",
     ".global _start",
@@ -62,7 +63,7 @@ global_asm!(
     "mov x19, x0",
     "adrp x0, __stack_top",
     "add x0, x0, :lo12:__stack_top",
-    "sub x0, x0, x19, lsl #18",
+    "sub x0, x0, x19, lsl #20",
     "mov sp, x0",
     "adrp x0, {vectors}",
     "add x0, x0, :lo12:{vectors}",
@@ -98,6 +99,8 @@ extern "C" {
     fn odo_bench_vectors();
     /// Where the processors after the first begin.
     static odo_bench_second: u8;
+    /// The end of the first processor's stack.  Those of the others are below it.
+    static __stack_top: u8;
     /// Runs the guest until an exception, and says which vector took it.
     fn odo_bench_enter(registers: *mut Registers) -> u64;
 }
@@ -242,36 +245,71 @@ pub(crate) fn number(word: usize) -> u64 {
     u64::try_from(word).unwrap_or(u64::MAX)
 }
 
-/// The root of the guest's address space.
-static ROOT: Table = Table::new();
+/// The most guests that run at a time.
+pub(crate) const MOST_GUESTS: usize = 2;
 
-/// Gives the guest the memory at `physical` as its RAM at `guest`, in blocks of 2 MiB and
+/// A guest's address space: its root, the blocks of its RAM, and the tables down to the pages of
+/// its interrupt controller.
+struct AddressSpace {
+    root: Table,
+    blocks: Table,
+    device_blocks: Table,
+    device_pages: Table,
+}
+
+static ADDRESS_SPACES: [AddressSpace; MOST_GUESTS] = [const {
+    AddressSpace {
+        root: Table::new(),
+        blocks: Table::new(),
+        device_blocks: Table::new(),
+        device_pages: Table::new(),
+    }
+}; MOST_GUESTS];
+
+/// The address space of a guest.
+fn address_space(guest: usize) -> &'static AddressSpace {
+    let space = ADDRESS_SPACES.get(guest);
+    space.unwrap_or_else(|| stop(format_args!("bench: no guest {guest}")))
+}
+
+/// Gives a guest the memory at `physical` as its RAM at `ram`, in blocks of 2 MiB and
 /// within the second gibibyte, and the registers at `virtual_cpu` as each processor's half of
 /// the interrupt controller at `interface`, 8 KiB within the first.  It has nothing else.
-pub(crate) fn give(guest: u64, physical: u64, size: u64, interface: u64, virtual_cpu: u64) {
+pub(crate) fn give(
+    guest: usize,
+    ram: u64,
+    physical: u64,
+    size: u64,
+    interface: u64,
+    virtual_cpu: u64,
+) {
     const BLOCK: u64 = 1 << 21;
     /// A block: normal write-back memory, read and write, inner shareable, accessed.
     const RAM: u64 = 0x7fd;
     /// A page: device memory, read and write, never executed, accessed.
     const DEVICE: u64 = (1 << 54) | 0x4c7;
-    static BLOCKS: Table = Table::new();
-    static DEVICE_BLOCKS: Table = Table::new();
-    static DEVICE_PAGES: Table = Table::new();
+    let space = address_space(guest);
     let blocks = (0..size / BLOCK).map(|i| (physical + i * BLOCK) | RAM);
-    BLOCKS.fill(guest % (1 << 30) / BLOCK, blocks);
+    space.blocks.fill(ram % (1 << 30) / BLOCK, blocks);
     let pages = [0, 0x1000].map(|offset| (virtual_cpu + offset) | DEVICE);
-    DEVICE_PAGES.fill(interface % BLOCK / 0x1000, pages.into_iter());
+    space
+        .device_pages
+        .fill(interface % BLOCK / 0x1000, pages.into_iter());
     let table = |to: &Table| core::iter::once(to.address() | 3);
-    DEVICE_BLOCKS.fill(interface / BLOCK, table(&DEVICE_PAGES));
-    ROOT.fill(0, table(&DEVICE_BLOCKS));
-    ROOT.fill(guest >> 30, table(&BLOCKS));
+    space
+        .device_blocks
+        .fill(interface / BLOCK, table(&space.device_pages));
+    space.root.fill(0, table(&space.device_blocks));
+    space.root.fill(ram >> 30, table(&space.blocks));
 }
 
-/// Makes this processor the guest's processor number `cpu`: gives it the guest's address space
+/// Makes this processor a guest's processor number `cpu`: gives it the guest's address space
 /// and a counter that is `offset` behind the system's, fixes what the guest may do by itself,
 /// and puts its registers at EL1 as a processor's reset leaves them.
-pub(crate) fn hold(cpu: u32, offset: u64) {
-    write!("vttbr_el2", ROOT.address() | (1 << 48));
+pub(crate) fn hold(guest: usize, cpu: u32, offset: u64) {
+    let root = address_space(guest).root.address();
+    // Its number, from 1 on, keeps its translations apart from the other guest's.
+    write!("vttbr_el2", root | (number(guest) + 1) << 48);
     // 39-bit addresses from level 1, 4 KiB granule, cacheable walks, 40-bit physical.
     write!("vtcr_el2", 0x8002_3559);
     // SAFETY: only orders memory and drops translations.
@@ -409,9 +447,9 @@ macro_rules! access {
     };
 }
 
-/// Some of the guest's RAM, for a device that serves the guest while its processors may run
-/// and write there too.
-#[derive(Clone, Copy)]
+/// Some RAM that several processors use at once: a guest's own, where it may write while a device
+/// serves it, or what is on a screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Window {
     address: u64,
     size: u64,
@@ -431,6 +469,15 @@ impl Window {
     /// How many bytes it has.
     pub(crate) const fn size(self) -> u64 {
         self.size
+    }
+
+    /// `size` bytes of it from an offset on.
+    pub(crate) fn part(self, offset: u64, size: u64) -> Self {
+        let length = usize::try_from(size).unwrap_or(usize::MAX);
+        Self {
+            address: self.place(offset, length),
+            size,
+        }
     }
 
     /// Copies bytes from an offset.  Eight at a time are one access, and so are the last two.
@@ -599,6 +646,32 @@ pub(crate) fn start_processor(cpu: u32) {
     }
 }
 
+/// What the end of a processor's stack holds for as long as the stack does not reach it.
+const UNUSED: [u8; 4096] = [0xa5; 4096];
+
+/// The last page that the stack of processor `cpu` may grow to, which it must not reach.
+fn stack_end(cpu: u32) -> Window {
+    const STACK: u64 = 1 << 20;
+    let top = number((&raw const __stack_top).expose_provenance());
+    // SAFETY: it is a part of the stack that nothing uses, or `check_stack` ends the bench.
+    unsafe { Window::new(top - (u64::from(cpu) + 1) * STACK, number(UNUSED.len())) }
+}
+
+/// Marks the end of this processor's stack.
+pub(crate) fn mark_stack(cpu: u32) {
+    stack_end(cpu).write(0, &UNUSED);
+}
+
+/// Ends the bench if this processor's stack reached its end.  One frame that is larger than a page
+/// writes to each page that it covers.
+pub(crate) fn check_stack(cpu: u32) {
+    let mut end = [0; 4096];
+    stack_end(cpu).read(0, &mut end);
+    if end != UNUSED {
+        stop(format_args!("bench: the stack of processor {cpu} is full"));
+    }
+}
+
 /// Writes memory back past the caches and drops it from them, for a guest whose own caches
 /// are off.
 pub(crate) fn clean(memory: &mut [u8]) {
@@ -625,6 +698,21 @@ pub(crate) fn put(byte: u8) {
     semihost(0x03, (&raw const byte).cast());
 }
 
+/// Writes a file on the host, by `SYS_OPEN`, `SYS_WRITE` and `SYS_CLOSE`.
+pub(crate) fn save(name: &CStr, content: Window) {
+    /// To write, in binary.
+    const HOW: u64 = 5;
+    let word = |pointer: *const u8| number(pointer.expose_provenance());
+    let open = [word(name.as_ptr().cast()), HOW, number(name.count_bytes())];
+    let file = semihost(0x01, (&raw const open).cast());
+    let written = [file, content.address, content.size];
+    let left = semihost(0x05, (&raw const written).cast());
+    semihost(0x02, (&raw const file).cast());
+    if left != 0 {
+        stop(format_args!("bench: {name:?} is not written"));
+    }
+}
+
 /// Stops the machine with an exit code, by `SYS_EXIT`.
 pub(crate) fn finish(code: u64) -> ! {
     /// `ADP_Stopped_ApplicationExit`.
@@ -641,11 +729,13 @@ pub(crate) fn stop(why: fmt::Arguments<'_>) -> ! {
     finish(1)
 }
 
-/// Makes one semihosting call.
-fn semihost(operation: u64, argument: *const u8) {
-    // SAFETY: both callers pass an operation that only reads, through a pointer to a live
-    // local of the size the operation reads.
+/// Makes one semihosting call, and gives its answer.
+fn semihost(operation: u64, argument: *const u8) -> u64 {
+    let answer;
+    // SAFETY: every caller passes an operation that only reads, through a pointer to a live
+    // local of the size the operation reads.  Those that such a local names itself are RAM.
     unsafe {
-        asm!("hlt #0xf000", inout("x0") operation => _, in("x1") argument, options(nostack));
+        asm!("hlt #0xf000", inout("x0") operation => answer, in("x1") argument, options(nostack));
     }
+    answer
 }

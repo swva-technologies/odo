@@ -11,6 +11,6 @@ if ! command -v qemu-system-aarch64 >/dev/null 2>&1; then
   exit 1
 fi
 exec timeout 60 qemu-system-aarch64 -machine virt,virtualization=on,gic-version=2 \
-  -cpu cortex-a76 -smp 4 -m 512M -nodefaults -nographic \
+  -cpu cortex-a76 -smp 4 -m 768M -nodefaults -nographic \
   -semihosting-config enable=on,target=native \
   -kernel "${built}/odo-bench" -device "loader,file=${built}/odo-bench-guest"

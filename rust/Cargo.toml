@@ -23,6 +23,7 @@ resolver = "2"
 members = [
     "odo-bench",
     "odo-buffers",
+    "odo-compositor",
     "odo-core-bundle",
     "odo-core-console",
     "odo-core-decode",
@@ -53,6 +54,7 @@ members = [
     "odo-pool",
     "odo-rt",
     "odo-screen",
+    "odo-seat",
     "odo-types",
     "odo-untrusted",
 ]
@@ -70,6 +72,7 @@ rust-version = "1.94"
 
 [workspace.dependencies]
 odo-buffers = { path = "odo-buffers" }
+odo-compositor = { path = "odo-compositor" }
 odo-core-bundle = { path = "odo-core-bundle" }
 odo-core-console = { path = "odo-core-console" }
 odo-core-decode = { path = "odo-core-decode" }
@@ -99,6 +102,7 @@ odo-monitor = { path = "odo-monitor" }
 odo-pool = { path = "odo-pool" }
 odo-rt = { path = "odo-rt" }
 odo-screen = { path = "odo-screen" }
+odo-seat = { path = "odo-seat" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }
 # The commits `lakefile.toml` pins; the dependency gate fails if they differ.
