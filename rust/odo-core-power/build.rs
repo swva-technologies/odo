@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/Power",
+        "Odo/Power/Impl",
         &[
             Function {
                 symbol: "odo_core_power_argument",

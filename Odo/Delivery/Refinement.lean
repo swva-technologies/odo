@@ -7,8 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Refinement.Distributor
-import Odo.Spec.Delivery
+import Odo.Delivery.Spec
+import Odo.Distributor.Refinement.Run
 
 /-!
 # Interrupt delivery: the core meets its specification
@@ -18,6 +18,73 @@ offered next and what must be taken back.  `delivery_eq_spec` states that they a
 as `Odo.Spec.Delivery` does, after any run.
 -/
 
+namespace Odo.Spec.Delivery
+
+open Odo.Spec.Distributor
+
+/-- What `selectBelow` answers. -/
+theorem selectBelow_spec (s : Distributor) (cpu : Nat) (held : List Held) : ∀ limit,
+    match selectBelow s cpu held limit with
+    | none => ∀ m < limit, eligible s cpu held m = false
+    | some n => n < limit ∧ eligible s cpu held n = true ∧
+        ∀ m < limit, eligible s cpu held m = true →
+          (s.get cpu n).priority < (s.get cpu m).priority ∨
+            ((s.get cpu n).priority = (s.get cpu m).priority ∧ n ≤ m)
+  | 0 => fun m h => absurd h (Nat.not_lt_zero m)
+  | limit + 1 => by
+    have ih := selectBelow_spec s cpu held limit
+    cases hsel : selectBelow s cpu held limit with
+    | none =>
+      rw [hsel] at ih
+      simp only [selectBelow, hsel]
+      by_cases he : eligible s cpu held limit = true
+      · rw [ite_eq_left he]
+        refine ⟨Nat.lt_succ_self _, he, fun m hm hme => ?_⟩
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hm with hlt | rfl
+        · rw [ih m hlt] at hme; cases hme
+        · exact .inr ⟨rfl, Nat.le_refl _⟩
+      · rw [ite_eq_right he]
+        intro m hm
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hm with hlt | rfl
+        · exact ih m hlt
+        · exact Bool.eq_false_iff.mpr he
+    | some n =>
+      rw [hsel] at ih
+      obtain ⟨hn, hne, hbest⟩ := ih
+      simp only [selectBelow, hsel]
+      by_cases hc : (eligible s cpu held limit &&
+          decide ((s.get cpu limit).priority < (s.get cpu n).priority)) = true
+      · rw [ite_eq_left hc]
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        refine ⟨Nat.lt_succ_self _, hc.1, fun m hm hme => ?_⟩
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hm with hlt | rfl
+        · rcases hbest m hlt hme with h | h <;> exact .inl (by omega)
+        · exact .inr ⟨rfl, Nat.le_refl _⟩
+      · rw [ite_eq_right hc]
+        refine ⟨Nat.lt_succ_of_lt hn, hne, fun m hm hme => ?_⟩
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hm with hlt | rfl
+        · exact hbest m hlt hme
+        · simp only [hme, Bool.true_and, decide_eq_true_eq] at hc
+          omega
+
+/-- The selected interrupt exists, is enabled and pending, is not held, and is
+the most urgent such interrupt, the lowest number among equals. -/
+theorem selected_is_highest_pending_enabled {s : Distributor} {cpu : Nat} {held : List Held}
+    {n : Nat} (h : select s cpu held = some n) :
+    n < s.lines ∧ (s.get cpu n).enabled = true ∧ (s.get cpu n).pending n = true ∧
+      (∀ x ∈ held, x.number ≠ n) ∧
+      ∀ m < s.lines, eligible s cpu held m = true →
+        (s.get cpu n).priority < (s.get cpu m).priority ∨
+          ((s.get cpu n).priority = (s.get cpu m).priority ∧ n ≤ m) := by
+  have hs := selectBelow_spec s cpu held s.lines
+  rw [show selectBelow s cpu held s.lines = some n from h] at hs
+  obtain ⟨hn, he, hbest⟩ := hs
+  simp only [eligible, forwards, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false,
+    beq_iff_eq] at he
+  exact ⟨hn, he.1.1.1.1.2, he.1.1.1.2, he.2, hbest⟩
+
+end Odo.Spec.Delivery
+
 namespace Odo.Refinement.Distributor
 
 open Odo.Spec.Distributor
@@ -26,7 +93,7 @@ open Odo.Spec.Lanes
 open Odo.Core.Distributor (occupied everyone)
 
 /-- The interrupts of a block that are forwarded to `cpu`, one bit each. -/
-def Banks.forwardedAt (m : Banks) (cpu block : Nat) : UInt64 :=
+noncomputable def Banks.forwardedAt (m : Banks) (cpu block : Nat) : UInt64 :=
   let w := m.word (m.bank cpu block)
   if m.enabled && w 0 != 0 then
     Core.Distributor.forwarded (.ofNat block)
@@ -35,15 +102,15 @@ def Banks.forwardedAt (m : Banks) (cpu block : Nat) : UInt64 :=
   else 0
 
 /-- The interrupts of a block that are held, one bit each. -/
-def heldAt (held : List Held) (block : Nat) : UInt64 :=
+noncomputable def heldAt (held : List Held) (block : Nat) : UInt64 :=
   held.foldl (fun x h => if h.number / 32 = block then
     Core.Distributor.put x (.ofNat (h.number % 32)) 1 else x) 0
 
 /-- No interrupt, as `urgent` writes it. -/
-def nothing : UInt64 := 0xffffffffffffffff
+noncomputable def nothing : UInt64 := 0xffffffffffffffff
 
 /-- The most urgent interrupt among `best` and those of a block. -/
-def Banks.selectIn (m : Banks) (cpu : Nat) (held : List Held) (best : UInt64) (block : Nat) :
+noncomputable def Banks.selectIn (m : Banks) (cpu : Nat) (held : List Held) (best : UInt64) (block : Nat) :
     UInt64 :=
   let forwarded := m.forwardedAt cpu block
   if forwarded = 0 then best
@@ -52,11 +119,11 @@ def Banks.selectIn (m : Banks) (cpu : Nat) (held : List Held) (best : UInt64) (b
       (m.word (m.bank cpu block) (5 + q)) (.ofNat (32 * block + 8 * q)) best) best
 
 /-- What `cpu` is offered next: the interrupt, or `nothing`. -/
-def Banks.selectAt (m : Banks) (cpu : Nat) (held : List Held) : UInt64 :=
+noncomputable def Banks.selectAt (m : Banks) (cpu : Nat) (held : List Held) : UInt64 :=
   (List.range m.blocks).foldl (m.selectIn cpu held) nothing
 
 /-- The offer of a selected interrupt. -/
-def Banks.offerAt (m : Banks) (cpu : Nat) (selected : UInt64) : Held where
+noncomputable def Banks.offerAt (m : Banks) (cpu : Nat) (selected : UInt64) : Held where
   number := selected.toNat % 1024
   source := if selected.toNat % 1024 < 16 then
       (Core.Distributor.sender (m.word cpu (9 + selected.toNat % 1024 / 8))
@@ -66,11 +133,11 @@ def Banks.offerAt (m : Banks) (cpu : Nat) (selected : UInt64) : Held where
   progress := .pending
 
 /-- The next offer to `cpu`, if there is one. -/
-def Banks.offerNext (m : Banks) (cpu : Nat) (held : List Held) : Option Held :=
+noncomputable def Banks.offerNext (m : Banks) (cpu : Nat) (held : List Held) : Option Held :=
   if m.selectAt cpu held = nothing then none else some (m.offerAt cpu (m.selectAt cpu held))
 
 /-- Whether an offer must be taken back. -/
-def Banks.staleAt (m : Banks) (cpu : Nat) (h : Held) : Bool :=
+noncomputable def Banks.staleAt (m : Banks) (cpu : Nat) (h : Held) : Bool :=
   if h.progress = .active then false
   else if m.blocks ≤ h.number / 32 then true
   else
@@ -230,7 +297,7 @@ theorem heldAt_testBit (held : List Held) (block : Nat) {i : Nat} (hi : i < 32) 
 /-! ## What is offered -/
 
 /-- How `urgent` writes an interrupt. -/
-def written (s : Distributor) (cpu : Nat) : Option Nat → Nat
+noncomputable def written (s : Distributor) (cpu : Nat) : Option Nat → Nat
   | none => 2 ^ 64 - 1
   | some n => (s.get cpu n).priority * 1024 + n
 

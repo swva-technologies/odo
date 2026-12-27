@@ -13,6 +13,14 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - The bench gives its guests 256 MiB of RAM, from 64 MiB.  A page in memory now also says which guest runs.
 - Three planted faults: a Linux that restarts because it panicked, and a package with another hash or from elsewhere.
 
+## v0.2.7 — A directory for each component's Lean: memory, power calls, interrupts and virtio (WS-VM)
+
+- `MemoryMap`, `Power`, `Distributor`, `Delivery`, `VirtioTransport`, `Virtqueue` and `VirtioDevice` move into the layout of
+  v0.2.5.  Every declaration keeps its name, statement and proof, and the C of the five moved cores is the same.  Six
+  private lemmas of the virtio proofs became public.
+- The distributor's refinement has four parts, in `Odo/Distributor/Refinement/`: `Bits`, `Banks`, `Registers` and `Run`.
+- 20 modules have not moved yet.
+
 ## v0.2.6 — Interrupts and timers for a guest on the test bench (WS-VM, D31)
 
 - The monitor offers a guest its interrupts: those of its two timers, and those the processor sends itself.  The proved

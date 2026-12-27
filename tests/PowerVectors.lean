@@ -8,7 +8,7 @@
 -/
 
 import Odo.Lanes.Spec
-import Odo.Spec.Power
+import Odo.Power.Spec
 import tests.WordVectors
 
 /-!

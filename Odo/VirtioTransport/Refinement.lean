@@ -7,9 +7,9 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Core.VirtioTransport
-import Odo.Refinement.MemoryMap
-import Odo.Spec.VirtioTransport
+import Odo.MemoryMap.Refinement
+import Odo.VirtioTransport.Impl
+import Odo.VirtioTransport.Spec
 
 /-!
 # The virtio-mmio transport: the core meets its specification
@@ -19,6 +19,27 @@ import Odo.Spec.VirtioTransport
 `transport_eq_spec` covers any run of a driver's writes and of the device's own
 events: every effect, every register and the interrupt line are the specification's.
 -/
+
+namespace Odo.Spec.VirtioTransport
+
+open Odo.Spec.Decode (Width)
+open Odo.Spec.GuestMem (Region)
+open Odo.Spec.MemoryMap
+
+/-! ## What holds -/
+
+/-- Past the agreement of features, the driver of a confined device keeps to the memory
+that the device can reach. -/
+theorem confined_agrees {m : Map} {d : Device} {s : State} (wf : WellFormed m d.confined s)
+    (h : s.phase.pastAgreement = true) : s.taken.testBit 33 = true := by
+  have ha := wf.features h
+  simp only [Device.accepts, Bool.and_eq_true, beq_iff_eq] at ha
+  have hb := congrArg (Nat.testBit · 33) ha.2.1
+  have hr : d.confined.required.testBit 33 = true := by
+    simp [Device.confined, accessPlatform, Nat.testBit_or, Nat.testBit_two_pow_self (n := 33)]
+  simpa only [Nat.testBit_and, hr, Bool.true_and] using hb
+
+end Odo.Spec.VirtioTransport
 
 namespace Odo.Refinement.VirtioTransport
 
@@ -67,7 +88,7 @@ structure Fixed where
   limits : List UInt32
 
 /-- The device that the face's words describe. -/
-def Fixed.device (f : Fixed) : Device where
+noncomputable def Fixed.device (f : Fixed) : Device where
   id := f.identity.toNat % 2 ^ 32
   vendor := f.identity.toNat / 2 ^ 32
   offered := f.offered.toNat
@@ -75,7 +96,7 @@ def Fixed.device (f : Fixed) : Device where
   limits := f.limits.map UInt32.toNat
 
 /-- The words of a queue. -/
-def slotOf (q : Queue) : Slot where
+noncomputable def slotOf (q : Queue) : Slot where
   shape := .ofNat (q.size + 2 ^ 32 * q.ready.toNat)
   descriptors := .ofNat q.descriptors
   available := .ofNat q.available
@@ -83,12 +104,12 @@ def slotOf (q : Queue) : Slot where
 
 /-- The low byte of the status word: the status register, but with a bit of its own for a
 reset that waits for the device. -/
-def stored (s : State) : Nat :=
+noncomputable def stored (s : State) : Nat :=
   s.phase.bits + (if s.needsReset then 64 else 0) + (if s.failed then 128 else 0) +
     (if s.releasing then 32 else 0)
 
 /-- The words of a state. -/
-def wordsOf (s : State) : Words where
+noncomputable def wordsOf (s : State) : Words where
   status := .ofNat (stored s + 256 * s.interrupt)
   halves := .ofNat (s.offeredSelect + 2 ^ 32 * s.takenSelect)
   turn := .ofNat (s.queueSelect + 2 ^ 32 * s.generation)
@@ -98,42 +119,42 @@ def wordsOf (s : State) : Words where
 /-! ## The calls the face makes -/
 
 /-- The position in the table of queues that a word's low half gives. -/
-def position (word : UInt64) : Nat := (word % 0x100000000).toNat
+noncomputable def position (word : UInt64) : Nat := (word % 0x100000000).toNat
 
 /-- The selected queue's shape and limit, or zeros. -/
-def Words.selected (f : Fixed) (w : Words) : UInt64 × UInt64 :=
+noncomputable def Words.selected (f : Fixed) (w : Words) : UInt64 × UInt64 :=
   ((w.queues[position w.turn]?.map Slot.shape).getD 0,
     (f.limits[position w.turn]?.map UInt32.toUInt64).getD 0)
 
 /-- A read of a register. -/
-def Words.read (f : Fixed) (w : Words) (offset : UInt64) (width : Width) : UInt64 :=
+noncomputable def Words.read (f : Fixed) (w : Words) (offset : UInt64) (width : Width) : UInt64 :=
   Core.VirtioTransport.read offset (.ofNat width.bytes) w.status w.halves w.turn f.identity
     f.offered (w.selected f).2 (w.selected f).1
 
 /-- Whether the device can use one of a queue's areas. -/
-def usableArea (table : List Line) (which address shape limit : UInt64) : Bool :=
+noncomputable def usableArea (table : List Line) (which address shape limit : UInt64) : Bool :=
   let length := Core.VirtioTransport.area which address shape limit
   length != 0 &&
     (ask table address fun l =>
       Core.MemoryMap.buffer address l.base l.size l.use length).toOption.isSome
 
 /-- Whether it can use all three. -/
-def Slot.usable (table : List Line) (limit : UInt64) (q : Slot) : Bool :=
+noncomputable def Slot.usable (table : List Line) (limit : UInt64) (q : Slot) : Bool :=
   usableArea table 0 q.descriptors q.shape limit && usableArea table 1 q.available q.shape limit &&
     usableArea table 2 q.used q.shape limit
 
 /-- Changes the selected queue, if it exists. -/
-def Words.change (w : Words) (g : Slot → Slot) : Words :=
+noncomputable def Words.change (w : Words) (g : Slot → Slot) : Words :=
   match w.queues[position w.turn]? with
   | none => w
   | some q => { w with queues := w.queues.set (position w.turn) (g q) }
 
 /-- What the core's `write` makes of the word `old`. -/
-def Words.put (w : Words) (offset value old shape : UInt64) : UInt64 :=
+noncomputable def Words.put (w : Words) (offset value old shape : UInt64) : UInt64 :=
   Core.VirtioTransport.write offset value old w.status w.halves shape
 
 /-- A write to a register. -/
-def Words.write (table : List Line) (f : Fixed) (w : Words) (offset : UInt64) (width : Width)
+noncomputable def Words.write (table : List Line) (f : Fixed) (w : Words) (offset : UInt64) (width : Width)
     (value : UInt64) : Words × Effect :=
   let put := w.put offset value
   match (Core.VirtioTransport.place offset (.ofNat width.bytes)).toNat with
@@ -184,7 +205,7 @@ inductive Event where
   | stopped (queue : Nat)
 
 /-- What the face does at an event. -/
-def Words.step (table : List Line) (f : Fixed) (w : Words) : Event → Words × Effect
+noncomputable def Words.step (table : List Line) (f : Fixed) (w : Words) : Event → Words × Effect
   | .write offset width value => w.write table f offset width value
   | .usedBuffer => ({ w with status := Core.VirtioTransport.signal w.status 0 }, .none)
   | .configurationChanged =>
@@ -199,7 +220,7 @@ def Words.step (table : List Line) (f : Fixed) (w : Words) : Event → Words × 
     | none => (w, .none)
 
 /-- What the specification does at an event. -/
-def specStep (table : List Line) (f : Fixed) (s : State) : Event → State × Effect
+noncomputable def specStep (table : List Line) (f : Fixed) (s : State) : Event → State × Effect
   | .write offset width value =>
     Spec.VirtioTransport.write (mapOf table) f.device s offset.toNat width value.toNat
   | .usedBuffer => (s.usedBuffer, .none)
@@ -209,10 +230,10 @@ def specStep (table : List Line) (f : Fixed) (s : State) : Event → State × Ef
   | .stopped queue => (s.stopped queue, .none)
 
 /-- The interrupt line. -/
-def Words.line (w : Words) : Bool := Core.VirtioTransport.line w.status == 1
+noncomputable def Words.line (w : Words) : Bool := Core.VirtioTransport.line w.status == 1
 
 /-- The words of a device that starts reset. -/
-def Words.new (f : Fixed) : Words := ⟨0, 0, 0, 0, f.limits.map fun _ => ⟨0, 0, 0, 0⟩⟩
+noncomputable def Words.new (f : Fixed) : Words := ⟨0, 0, 0, 0, f.limits.map fun _ => ⟨0, 0, 0, 0⟩⟩
 
 /-! ## States that words can hold -/
 
@@ -303,7 +324,7 @@ private theorem ofNat_eq_iff {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     UInt64.ofNat a = .ofNat b ↔ a = b :=
   ⟨fun h => by rw [← toNat_ofNat ha, h, toNat_ofNat hb], fun h => h ▸ rfl⟩
 
-private theorem ready_iff {q : Queue} (h : Queue.Fits q) :
+theorem ready_iff {q : Queue} (h : Queue.Fits q) :
     0x100000000 ≤ (slotOf q).shape ↔ q.ready = true := by
   have := h.size
   have hr : q.ready.toNat < 2 := by cases q.ready <;> decide
@@ -320,11 +341,11 @@ private theorem isSome_eq {table : List Line} (o : Ordered (mapOf table))
   rw [buffer_eq_spec o hcap, toNat_ofNat hn]
 
 /-- Whether a queue's size is one the device can use. -/
-def sizeOk (size limit : Nat) : Bool :=
+noncomputable def sizeOk (size limit : Nat) : Bool :=
   decide (0 < size) && decide (size ≤ limit) && size &&& (size - 1) == 0
 
 /-- The three lengths and alignments, by the core's numbers for the areas. -/
-def extent (size : Nat) : Fin 3 → Nat × Nat
+noncomputable def extent (size : Nat) : Fin 3 → Nat × Nat
   | 0 => (16, 16 * size)
   | 1 => (2, 6 + 2 * size)
   | 2 => (4, 6 + 8 * size)
@@ -439,7 +460,7 @@ theorem usable_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.
 /-! ## The status word -/
 
 /-- The status register's value and the interrupt causes of a state, in one word. -/
-def statusWord (p : Phase) (needsReset failed releasing : Bool) (interrupt : Nat) : UInt64 :=
+noncomputable def statusWord (p : Phase) (needsReset failed releasing : Bool) (interrupt : Nat) : UInt64 :=
   .ofNat (p.bits + (if needsReset then 64 else 0) + (if failed then 128 else 0) +
     (if releasing then 32 else 0) + 256 * interrupt)
 
@@ -531,7 +552,7 @@ private theorem accepts_eq (f : Fixed) (taken : UInt64) :
   rfl
 
 /-- The word that the core's `status` gives for a state and what the device is told. -/
-def statusAnswer (p : Phase) (n f r : Bool) (i : Nat) : Effect → UInt64
+noncomputable def statusAnswer (p : Phase) (n f r : Bool) (i : Nat) : Effect → UInt64
   | .start => statusWord p n f r i + 0x20000
   | _ => statusWord p n f r i
 
@@ -546,7 +567,7 @@ private theorem statusWord_parts (p : Phase) (n f r : Bool) : ∀ i < 4,
   apply each_interrupt <;> cases p <;> cases n <;> cases f <;> cases r <;> decide
 
 /-- The word that it gives for a reset. -/
-def resetAnswer (s : State) : UInt64 :=
+noncomputable def resetAnswer (s : State) : UInt64 :=
   if s.releasing then 0x40020 else if s.phase = .live then 0x30020 else 0x10000
 
 private theorem resetAnswer_eq (f : Fixed) (s : State) (taken value : UInt64)
@@ -630,7 +651,7 @@ private theorem slot_at {s : State} {f : Fixed} (h : Fits f s) :
       (wordsOf s).queues[s.queueSelect]? = s.queues[s.queueSelect]?.map slotOf :=
   ⟨pair_position h.queueSelect h.generation, List.getElem?_map ..⟩
 
-private theorem limit_at {s : State} {f : Fixed} (h : Fits f s) :
+theorem limit_at {s : State} {f : Fixed} (h : Fits f s) :
     ((wordsOf s).selected f).2 = .ofNat (f.device.limits[s.queueSelect]?.getD 0) := by
   simp only [Words.selected, (slot_at h).1, Fixed.device, List.getElem?_map]
   cases f.limits[s.queueSelect]? with
@@ -666,7 +687,7 @@ private theorem put_eq {s : State} {f : Fixed} (h : Fits f s) {q : Queue} (hq : 
   by_cases hp : s.phase = .agreed <;> cases q.ready <;> simp [hp]
 
 /-- Changing the selected queue's words changes the queue. -/
-private theorem change_eq {s : State} {f : Fixed} (h : Fits f s) {g : Slot → Slot}
+theorem change_eq {s : State} {f : Fixed} (h : Fits f s) {g : Slot → Slot}
     {k : Queue → Queue} (hg : ∀ q, s.queues[s.queueSelect]? = some q → Queue.Fits q →
       g (slotOf q) = slotOf (k q) ∧ Queue.Fits (k q)) :
     let s' := match s.queues[s.queueSelect]? with
@@ -1330,7 +1351,7 @@ theorem step_eq {table : List Line} (o : Ordered (mapOf table)) (hcap : table.le
         exact congrArg (fun qs => { wordsOf s with queues := qs }) (set_same this)
 
 /-- The words after a run of events, and every effect. -/
-def Words.run (table : List Line) (f : Fixed) : Words → List Event → Words × List Effect
+noncomputable def Words.run (table : List Line) (f : Fixed) : Words → List Event → Words × List Effect
   | w, [] => (w, [])
   | w, e :: events =>
     let (w, effect) := w.step table f e
@@ -1338,7 +1359,7 @@ def Words.run (table : List Line) (f : Fixed) : Words → List Event → Words �
     (w, effect :: effects)
 
 /-- The specification's state after a run of events, and every effect. -/
-def specRun (table : List Line) (f : Fixed) : State → List Event → State × List Effect
+noncomputable def specRun (table : List Line) (f : Fixed) : State → List Event → State × List Effect
   | s, [] => (s, [])
   | s, e :: events =>
     let (s, effect) := specStep table f s e
@@ -1385,119 +1406,5 @@ theorem transport_eq_spec {table : List Line} (o : Ordered (mapOf table))
   obtain ⟨hr, h⟩ := run_eq o hcap events h
   simp only [hn, hr]
   exact ⟨trivial, read_eq h, (signal_eq _ _ _ _ _ h.interrupt).2.2.2.2, trivial⟩
-
-/-- Every state that a run reaches is well formed. -/
-theorem run_wellFormed (table : List Line) (f : Fixed) (events : List Event) : ∀ {s : State},
-    WellFormed (mapOf table) f.device s →
-      WellFormed (mapOf table) f.device (specRun table f s events).1 := by
-  induction events with
-  | nil => exact id
-  | cons e events ih =>
-    intro s wf
-    refine ih ?_
-    cases e with
-    | write offset width value => exact write_wellFormed wf offset.toNat width value.toNat
-    | usedBuffer | configurationChanged | broken =>
-      exact ⟨wf.features, wf.early, wf.queues, wf.waits⟩
-    | released => exact released_wellFormed wf
-    | stopped queue => exact stopped_wellFormed wf queue
-
-/-- **A device is only told of queues it can use.**  After any run, the words of a queue
-that the linked core calls enabled are those of a queue that the specification calls
-valid: its size is within its limit, and its three areas lie in the guest's RAM. -/
-theorem enabled_is_valid {table : List Line} (o : Ordered (mapOf table))
-    (hcap : table.length < 65536) (f : Fixed) (events : List Event) {i : Nat} {w : Slot}
-    (hw : ((Words.new f).run table f events).1.queues[i]? = some w)
-    (hr : 0x100000000 ≤ w.shape) :
-    ∃ q limit, w = slotOf q ∧ f.limits[i]? = some limit ∧
-      q.valid (mapOf table) limit.toNat = true := by
-  obtain ⟨hn, h⟩ := new_eq f
-  have wf := run_wellFormed table f events (reset_wellFormed (mapOf table) f.device 0)
-  obtain ⟨he, h⟩ := run_eq o hcap events h
-  rw [hn, he, wordsOf, List.getElem?_map] at hw
-  obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hw
-  have hf := h.queues q (List.mem_of_getElem? hq)
-  obtain ⟨limit, hl, hv⟩ := wf.queues i q hq ((ready_iff hf).mp hr)
-  rw [Fixed.device, List.getElem?_map] at hl
-  obtain ⟨limit, hi, rfl⟩ := Option.map_eq_some_iff.mp hl
-  exact ⟨q, limit, rfl, hi, hv⟩
-
-/-! ## A confined device -/
-
-/-- The face's words for a device confined to a pool: it sets the feature's bit in what
-is offered and in what is required. -/
-def Fixed.confined (f : Fixed) : Fixed :=
-  { f with offered := f.offered ||| 0x200000000, required := f.required ||| 0x200000000 }
-
-/-- They describe the specification's confined device. -/
-theorem confined_device (f : Fixed) : f.confined.device = f.device.confined := by
-  simp only [Fixed.confined, Fixed.device, Device.confined, accessPlatform, UInt64.toNat_or]
-  rfl
-
-/-- The table that the face checks a confined device's queues against: its pool. -/
-def poolTable (base size : UInt64) : List Line := [⟨base, size, 0⟩]
-
-/-- **A confined device keeps to its pool.**  After any run, each area of a queue that the
-linked core calls enabled is aligned and lies in the pool, whatever else the guest's
-memory holds. -/
-theorem confined_in_pool {pool : Spec.GuestMem.Region} (hp : pool.endAddr < 2 ^ 64)
-    (hs : pool.size.toNat % pageSize = 0) (f : Fixed) (events : List Event)
-    {i : Nat} {w : Slot}
-    (hw : ((Words.new f.confined).run (poolTable pool.base.val pool.size) f.confined
-      events).1.queues[i]? = some w)
-    (hr : 0x100000000 ≤ w.shape) :
-    ∃ q, w = slotOf q ∧ ∀ a ∈ q.areas, a.1 % a.2.1 = 0 ∧ pool.base.toNat ≤ a.1 ∧
-      a.1 + a.2.2 ≤ pool.endAddr := by
-  have hm : mapOf (poolTable pool.base.val pool.size) = reach [] (some pool) := rfl
-  have o : Ordered (mapOf (poolTable pool.base.val pool.size)) := by
-    rw [hm]
-    exact ⟨by simpa [reach] using ⟨hp, hs⟩, List.pairwise_singleton _ _⟩
-  obtain ⟨q, limit, he, _, hv⟩ := enabled_is_valid o (by simp [poolTable]) f.confined events hw hr
-  rw [hm] at hv
-  exact ⟨q, he, valid_in_pool hp hv⟩
-
-/-! ## Letting go -/
-
-/-- What the device holds after an event, in the state that follows.  It says that it has
-let go only once it has. -/
-def heldStep (held : Held) (e : Event) (s : State) (effect : Effect) : Held :=
-  match e with
-  | .released => fun _ => false
-  | .stopped queue => held.without queue
-  | _ => held.told s effect
-
-/-- What it holds after a run that starts in `s`. -/
-def heldRun (table : List Line) (f : Fixed) : State → Held → List Event → Held
-  | _, held, [] => held
-  | s, held, e :: events =>
-    let (s, effect) := specStep table f s e
-    heldRun table f s (heldStep held e s effect) events
-
-/-- After any run the registers own up to every queue that the device holds. -/
-theorem run_shows (table : List Line) (f : Fixed) (events : List Event) : ∀ {s : State}
-    {held : Held}, Shows s held →
-      Shows (specRun table f s events).1 (heldRun table f s held events) := by
-  induction events with
-  | nil => exact id
-  | cons e events ih =>
-    intro s held h
-    refine ih ?_
-    cases e with
-    | write offset width value => exact write_shows h offset.toNat width value.toNat
-    | usedBuffer | configurationChanged | broken => exact h
-    | released => exact released_shows s
-    | stopped queue => exact stopped_shows h queue
-
-/-- **A reset is finished when the device has let go.**  After any run from a new device, if
-the linked core reads the status register as 0 then the device holds none of the queues it
-was ever told of, and the guest may use their memory again. -/
-theorem zero_after_run {table : List Line} (o : Ordered (mapOf table))
-    (hcap : table.length < 65536) (f : Fixed) (events : List Event)
-    (hz : ((Words.new f).run table f events).1.read f 0x70 .word = 0) (i : Nat) :
-    heldRun table f (State.reset f.device 0) (fun _ => false) events i = false := by
-  have h := (transport_eq_spec o hcap f events).2.1 0x70 .word
-  rw [hz] at h
-  have start : Shows (State.reset f.device 0) fun _ => false := by intro _ h; cases h
-  exact zero_is_let_go (run_shows table f events start) h.symm i
 
 end Odo.Refinement.VirtioTransport

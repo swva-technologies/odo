@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Refinement.DistributorRegisters
+import Odo.Distributor.Refinement.Registers
 
 /-!
 # The interrupt distributor: the core meets its specification
@@ -282,17 +282,17 @@ inductive Event where
   | deactivate (n : Nat)
 
 /-- The bytes an access may have. -/
-def accessBytes : List UInt64 := [1, 2, 4, 8]
+noncomputable def accessBytes : List UInt64 := [1, 2, 4, 8]
 
 /-- The memory after an event at processor `cpu`. -/
-def Banks.step (m : Banks) (cpu : Nat) : Event → Banks
+noncomputable def Banks.step (m : Banks) (cpu : Nat) : Event → Banks
   | .write offset bytes value => m.writeAt cpu offset bytes value
   | .line n level => m.lineTo cpu n level
   | .acknowledge n source => m.acknowledge cpu n source
   | .deactivate n => m.deactivate cpu n
 
 /-- The specification's distributor after the same event. -/
-def specStep (s : Distributor) (cpu : Nat) : Event → Distributor
+noncomputable def specStep (s : Distributor) (cpu : Nat) : Event → Distributor
   | .write offset bytes value => s.write cpu offset.toNat (widthOf bytes) value.toNat
   | .line n level => s.setLine cpu n level
   | .acknowledge n source => s.acknowledged cpu n source

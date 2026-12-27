@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/MemoryMap",
+        "Odo/MemoryMap/Impl",
         &[
             Function {
                 symbol: "odo_core_map_append",

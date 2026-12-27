@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/Virtqueue",
+        "Odo/Virtqueue/Impl",
         &[
             Function {
                 symbol: "odo_core_virtqueue_waiting",
