@@ -1720,3 +1720,51 @@ example {rounds : Nat} {size corner extent offset : UInt64} {pieces : List UInt6
     runs.length ≤ rounds := Refinement.Display.copy_rounds h
 
 end Display
+
+section Focus
+
+open Odo.Spec.Focus
+open Odo.Spec.VirtioInput (Event)
+
+-- Nobody but the listener is told anything.
+example (s : Seat) (e : Event) (listener : Listener) :
+    (∀ said ∈ (s.take e).2, said.to = s.focus) ∧
+      ∀ said ∈ (s.turnTo listener).2, said.to = s.focus := event_reaches_focus_only s e listener
+-- The chord's last key is told to nobody, and Odo has the focus.
+example {s : Seat} (h : s.down chordKey = false) (hc : s.down.chord = true) :
+    (s.take (.key chordKey true)).1.focus = none ∧
+      ∀ said ∈ (s.take (.key chordKey true)).2, said.event ≠ .key chordKey true :=
+  chord_reaches_nobody h hc
+-- After any run from the start, whoever does not have the focus believes that no key is held.
+example (steps : List Step) (listener : Listener) (h : (Seat.new.run steps).1.focus ≠ listener) :
+    nothing.hears (saidTo listener (Seat.new.run steps).2) = nothing :=
+  focus_change_releases steps listener h
+-- And everyone believes what the seat keeps for them, which is only what is held.
+example {s : Seat} (k : s.Kept) (steps : List Step) (listener : Listener) :
+    (s.belief listener).hears (saidTo listener (s.run steps).2) =
+      (s.run steps).1.belief listener := believed k steps listener
+example {s : Seat} (k : s.Kept) (step : Step) : (s.step step).1.Kept := k.step step
+example : Seat.new.Kept := kept_new
+example {s : Seat} (k : s.Kept) (h : s.down = nothing) (listener : Listener) :
+    s.belief listener = nothing := all_up k h listener
+-- Whoever lost some events can be told what holds.
+example {before now : Held} (hb : before.Small) (hn : now.Small) :
+    before.hears (settle before now) = now := settle_settles hb hn
+-- The linked code answers for a key as the specification's step does, and its loop says `settle`.
+example (code down held told first second : UInt64) :
+    (Core.Focus.key code down held told first second).toNat =
+      if down = 0 then (Refinement.Focus.has told (code.toNat % 64)).toNat
+      else if !exists? code.toNat || Refinement.Focus.has held (code.toNat % 64) then 0
+      else if code.toNat = chordKey &&
+        ((Refinement.Focus.has first 29 || Refinement.Focus.has second 33) &&
+          (Refinement.Focus.has first 56 || Refinement.Focus.has second 36)) then 2 else 1 :=
+  Refinement.Focus.key_correct code down held told first second
+example {words : List UInt64} {h : Held} (k : Refinement.Focus.Keeps words h) {code : UInt64}
+    (hc : code.toNat < codes) (down : UInt64) :
+    Refinement.Focus.Keeps (words.set (code.toNat / 64) (Core.Focus.mark code down
+      (words.getD (code.toNat / 64) 0))) (h.with code.toNat (down != 0)) := k.mark hc down
+example {before now : List UInt64} {b n : Held} (hb : Refinement.Focus.Keeps before b)
+    (hn : Refinement.Focus.Keeps now n) : Refinement.Focus.say before now = settle b n :=
+  Refinement.Focus.say_correct hb hn
+
+end Focus

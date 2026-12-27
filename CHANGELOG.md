@@ -3,6 +3,17 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.18 — Which machine hears the keyboard (WS-VM, VM16.21)
+
+- New proved core `odo-core-focus`: one keyboard and one pointer, and the listener that hears them, which is a machine or Odo itself.
+- Nobody but the listener is told anything (`event_reaches_focus_only`).  Escape, pressed while Control and Alt are held, is told
+  to nobody and gives the focus back to Odo (`chord_reaches_nobody`).  The machine does hear Control and Alt.
+- After any run of events and changes of the focus, a listener believes that a key is held only if it has the focus, was told of
+  the key, and the key is held (`believed`, `focus_change_releases`).  A key that is held while the focus changes is not told to
+  the machine that gains it.
+- A machine that lost events, because it did not take them in time, can be told what is held now (`settle_settles`).
+- Three planted faults.  No program serves the keyboard yet (VM16.24).
+
 ## v0.2.17 — What a guest's screen device does, and where it copies (WS-VM, VM16.20)
 
 - New proved core `odo-core-display`: a guest's screen device.  A guest makes pictures, attaches its memory to them, and asks for

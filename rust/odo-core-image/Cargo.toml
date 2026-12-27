@@ -18,6 +18,7 @@ odo-core-display = { workspace = true }
 odo-core-distributor = { workspace = true }
 odo-core-elf = { workspace = true }
 odo-core-exception = { workspace = true }
+odo-core-focus = { workspace = true }
 odo-core-kernel-image = { workspace = true }
 odo-core-manifest = { workspace = true }
 odo-core-memory-map = { workspace = true }

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.17`
+**Version:** `0.2.18`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -56,6 +56,7 @@ subvert its own monitor into misusing the authority it holds.
 | Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's are proved, linked and measured; the others are specified |
 | A guest's screen device | `odo-core-display` | `Odo.Spec.Display`, `Odo.Core.Display`, `Odo.Refinement.Display` | proved, linked and measured |
 | Windows on the screen | `odo-core-windows` | `Odo.Spec.Windows`, `Odo.Core.Windows`, `Odo.Refinement.Windows` | proved, linked and measured |
+| Who hears the keyboard | `odo-core-focus` | `Odo.Spec.Focus`, `Odo.Core.Focus`, `Odo.Refinement.Focus` | proved, linked and measured |
 | Screen, keyboard and pointer formats | — | `Odo.Spec.VirtioGpu`, `Odo.Spec.VirtioInput` | specified; no code yet |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
@@ -345,6 +346,16 @@ that fits (`create_iff`).  No program serves the device yet.
 `Odo.Spec.VirtioInput` has the two input devices.  A
 pointer says where it is, not how far it moved, because the desktop knows which window it is in.  A device says only
 what it told its driver that it has (`said_is_announced`).  Neither has lights, so what a guest sends to its keyboard means nothing.
+
+`Odo.Spec.Focus` says who hears them.  One listener has the focus, a machine or Odo itself, and is told every event; nobody else
+is told anything (`event_reaches_focus_only`).  Control, Alt and Escape, with Escape last, give the focus back to Odo.  No
+machine hears that Escape (`chord_reaches_nobody`); the machine in focus hears Control and Alt, because nothing sets them apart
+before Escape comes.  A listener that loses the focus is told that every key went up that it takes to be held, and the one that
+gains it is told of none.  So after any run a listener takes a key to be held only if it has the focus, was told of the key,
+and the key is held (`believed`, `focus_change_releases`).  The program that hears the keyboard cannot wait for a machine, so a
+machine may lose events; `settle` is what to tell it then, to have it believe what holds (`settle_settles`).  The core looks at
+one word of 64 keys at a time, and `settle` takes a round for each key that changed (`key_correct`, `say_correct`).  No program
+serves the keyboard yet.
 
 ## 6. The manifest
 

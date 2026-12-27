@@ -23,6 +23,7 @@ mod linked {
     include!(env!("ODO_CORE_DISTRIBUTOR_EXTERN"));
     include!(env!("ODO_CORE_ELF_EXTERN"));
     include!(env!("ODO_CORE_EXCEPTION_EXTERN"));
+    include!(env!("ODO_CORE_FOCUS_EXTERN"));
     include!(env!("ODO_CORE_KERNEL_IMAGE_EXTERN"));
     include!(env!("ODO_CORE_MANIFEST_EXTERN"));
     include!(env!("ODO_CORE_MEMORY_MAP_EXTERN"));
@@ -78,7 +79,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 20] = [
+pub(crate) const CORES: [Core; 21] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -467,6 +468,19 @@ pub(crate) const CORES: [Core; 20] = [
         },
         // Copies a part of a picture.
         accepted: [0, 56, 0x1_0000_0105, 0, 0x1_0000_0001, 0, 1, 0, 0, 0, 0],
+    },
+    Core {
+        name: "focus",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/focus.vectors")),
+        fewest: 3924,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(linked::odo_core_focus_mark(a, b, c)),
+            1 => Some(linked::odo_core_focus_key(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_focus_differs(a, b)),
+            _ => None,
+        },
+        // Tells the listener that a key went down.
+        accepted: [30, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     },
 ];
 

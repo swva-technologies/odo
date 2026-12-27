@@ -4,7 +4,7 @@
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
 //! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
 //! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors`,
-//! `WholeWindowsVectors` and `WholeDisplayVectors`).
+//! `WholeWindowsVectors`, `WholeDisplayVectors` and `WholeFocusVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -15,6 +15,7 @@ use odo_core_device_tree::{length, write, Guest, LONGEST};
 use odo_core_display::{self as display, Display, Request};
 use odo_core_distributor::{Distributor, Offer};
 use odo_core_elf::{Permission, Program};
+use odo_core_focus::{Event, Keys, Listener, Said, Seat};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
@@ -38,7 +39,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 12] = [
+pub(crate) const FACES: [Face; 13] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -86,6 +87,10 @@ pub(crate) const FACES: [Face; 12] = [
     Face {
         name: "whole displays",
         replay: displays,
+    },
+    Face {
+        name: "whole seats",
+        replay: seats,
     },
 ];
 
@@ -1048,6 +1053,86 @@ fn displays() -> Result<usize, Failure> {
                 && [pointer.x, pointer.y] == line.take()?
                 && image == line.take()?
                 && sums == line.take()?,
+        )
+    })
+}
+
+/// The next event of a line, if there is one.
+fn event(line: &mut Numbers<'_>) -> Option<Event> {
+    let [kind, a, b] = line.take()?;
+    let place = u16::try_from(a).ok()?;
+    Some(match kind {
+        0 => Event::Report,
+        1 => Event::Key {
+            code: place,
+            down: b == 1,
+        },
+        2 => Event::Across(place),
+        3 => Event::Downwards(place),
+        _ => Event::Wheel {
+            sideways: a == 1,
+            steps: u32::try_from(b).ok()?.cast_signed(),
+        },
+    })
+}
+
+/// The next listener of a line, if there is one.
+fn listener(line: &mut Numbers<'_>) -> Option<Listener> {
+    let number: u32 = line.short()?;
+    Some(number.checked_sub(1).map(VmId::new))
+}
+
+/// The keys whose bits are set in the next five words of a line.
+fn keys(line: &mut Numbers<'_>) -> Option<Keys> {
+    let words: [u64; 5] = line.take()?;
+    let mut keys = Keys::new();
+    for code in 0..320_u16 {
+        let word = words.get(usize::from(code / 64))?;
+        if word >> (code % 64) & 1 == 1 {
+            keys.hear(Event::Key { code, down: true });
+        }
+    }
+    Some(keys)
+}
+
+/// Follows who hears a keyboard and a pointer, and what each of them is told.
+fn seats() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholefocus.vectors"));
+    let mut seat = Seat::new();
+    each(VECTORS, 1884, |line| {
+        let step = line.next()?;
+        let mut right = true;
+        match step {
+            0 => {
+                seat = Seat::new();
+                return Some(true);
+            }
+            3 => {
+                let (before, now) = (keys(line)?, keys(line)?);
+                before.settle(&now, |said| right &= event(line) == Some(said));
+                return Some(right && line.next().is_none());
+            }
+            _ => {}
+        }
+        let happens = if step == 1 { event(line) } else { None };
+        let turned = if step == 2 { listener(line) } else { None };
+        let (focus, told) = (listener(line)?, keys(line)?);
+        let hear = |said: Said| {
+            right &= listener(line) == Some(said.to) && event(line) == Some(said.event);
+        };
+        match (happens, turned) {
+            (Some(event), _) => seat.take(event, hear),
+            (_, Some(to)) => seat.turn_to(to, hear),
+            _ => return None,
+        }
+        // Nobody but the listener believes that a key is held.
+        let other = Some(VmId::new(9));
+        Some(
+            right
+                && line.next().is_none()
+                && seat.focus() == focus
+                && seat.belief(focus) == told
+                && seat.belief(other) == Keys::new(),
         )
     })
 }
