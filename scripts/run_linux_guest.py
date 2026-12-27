@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MIT
 """Boot Linux under Odo's monitor on the test bench: alone twice, and then two side by side.
 
-    scripts/run_linux_guest.py          # boots it
+    scripts/run_linux_guest.py          # both of these
+    scripts/run_linux_guest.py alone    # one Linux, which restarts once
+    scripts/run_linux_guest.py beside   # two side by side
     scripts/run_linux_guest.py fetch    # only fetches the packages
 
 `guests/linux.json` pins a distribution's own packages of a kernel and its drivers by their
@@ -16,8 +18,8 @@ nothing else.  `odo-bench` stands in for the kernel at EL2 (decision D31), draws
 looks at it.
 
 Needs `dpkg-deb`, QEMU, and a release build for the target (Tier 3 makes one).  The packages
-are kept under rust/target/linux-guest, and so is what the last run printed, with a picture of its
-screen in `screen.png`.
+are kept under rust/target/linux-guest, and so is what each printed the last time, in `alone.log` and
+`beside.log`, and a picture of the screen that the two shared, in `screen.png`.
 """
 
 import hashlib
@@ -42,11 +44,11 @@ SHAPES = {
     "files": r"\./(boot/vmlinuz-[a-z0-9.-]+|lib/modules/[A-Za-z0-9/._-]+\.ko\.zst)",
 }
 PACKAGES = {"kernel", "modules"}
-# Where `odo-bench` looks for the guest's files, and the number of Linux's runs there.
+# Where `odo-bench` looks for the guest's files, and the number of its runs there.
 FILES, KERNEL, INITRAMFS = 0x47FFF000, 0x48000000, 0x4C000000
-LINUX = 1
-# How many times a Linux runs, and the size of the screen.
-RUNS = 4
+RUNS = {"alone": 1, "beside": 2}
+# How many Linux are to pass their checks in either, and the size of the screen.
+LINUXES = 2
 SCREEN = (1280, 1024)
 SECONDS = 240
 
@@ -133,23 +135,30 @@ def main() -> None:
         for name, pin in pinned().items():
             package(name, pin)
         return
-    if sys.argv[1:]:
+    wanted = sys.argv[1:] or list(RUNS)
+    if len(sys.argv) > 2 or not set(wanted) <= RUNS.keys():
         sys.exit(__doc__)
     pin = pinned()
     [linux] = contents("kernel", pin["kernel"]).values()
     drivers = contents("modules", pin["modules"])
     initramfs = initial_file_system((BUILT / "odo-bench-init").read_bytes(), drivers)
-    description = b"".join(n.to_bytes(8, "little") for n in (len(linux), len(initramfs), LINUX))
+    for name in wanted:
+        boot(name, linux, initramfs)
+
+
+def boot(name: str, linux: bytes, initramfs: bytes) -> None:
+    """Has the bench do one of the RUNS."""
+    description = b"".join(n.to_bytes(8, "little") for n in (len(linux), len(initramfs), RUNS[name]))
     command = ["qemu-system-aarch64", "-machine", "virt,virtualization=on,gic-version=2",
                "-cpu", "cortex-a76", "-smp", "4", "-m", "768M", "-nodefaults",
                "-nographic", "-semihosting-config", "enable=on,target=native",
                "-kernel", str(BUILT / "odo-bench")]
-    for name, content, address in [("description", description, FILES),
+    for what, content, address in [("description", description, FILES),
                                    ("kernel", linux, KERNEL), ("initramfs", initramfs, INITRAMFS)]:
-        file = KEPT / name
+        file = KEPT / what
         file.write_bytes(content)
         command += ["-device", f"loader,file={file},addr={address:#x},force-raw=on"]
-    log, screen = KEPT / "log", KEPT / "screen"
+    log, screen = KEPT / f"{name}.log", KEPT / "screen"
     screen.unlink(missing_ok=True)
     with log.open("wb") as printed:
         try:
@@ -162,12 +171,12 @@ def main() -> None:
     text = log.read_text(errors="replace")
     # A panic restarts the machine too, so how a run ended does not say enough.
     passed = text.count("init: every check passed")
-    if ended != 0 or passed != RUNS:
+    if ended != 0 or passed != LINUXES:
         # Of two guests, the other may print much after one failed.
         lines = text.splitlines()
         print("\n".join([line for line in lines[:-60] if "init: FAILED" in line] + lines[-60:]))
         how = f"took over {SECONDS} seconds" if ended is None else f"ended with {ended}"
-        sys.exit(f"linux guest: the bench {how}, and {passed} of {RUNS} runs passed their checks")
+        sys.exit(f"linux guest, {name}: the bench {how}, and {passed} of {LINUXES} runs passed their checks")
     for line in text.splitlines():
         if "init: ok: " in line or line.startswith("bench: "):
             print(line)

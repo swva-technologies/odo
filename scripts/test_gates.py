@@ -4,7 +4,7 @@
 
     scripts/test_gates.py [hygiene|lean|rust]      # one lane, or all
 
-Each case copies the working tree, applies one change, runs one gate and
+Each case takes a copy of the working tree, applies one change, runs one gate and
 requires it to fail *with the diagnostic for that change*: a gate that fails
 for another reason proves nothing.  Every gate is also run on an unchanged
 copy, or on a permitted change, and must pass.  Changes keep the token a scanner might look for and break
@@ -12,9 +12,11 @@ the relation behind it.  The working tree is never modified.
 """
 
 import concurrent.futures
+import contextlib
 import json
 import os
 import pathlib
+import queue
 import re
 import shutil
 import subprocess
@@ -52,8 +54,10 @@ EXAMPLES = ("(cd rust && cargo build --locked --release --target "
 STOPS = ["bash", "-c", f"{EXAMPLES} && python3 scripts/check_component_stops.py"]
 BENCH = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
          "aarch64-unknown-none-softfloat -p odo-bench) && ./scripts/run_test_bench.sh"]
-LINUX = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
-         "aarch64-unknown-none-softfloat -p odo-bench) && python3 scripts/run_linux_guest.py"]
+LINUX_ALONE, LINUX_BESIDE = (
+    ["bash", "-c", "(cd rust && cargo build --locked --release --target "
+     f"aarch64-unknown-none-softfloat -p odo-bench) && python3 scripts/run_linux_guest.py {runs}"]
+    for runs in ("alone", "beside"))
 LINUX_FETCH = ["python3", "scripts/run_linux_guest.py", "fetch"]
 LINUX_PIN = "guests/linux.json"
 LINUX_PACKAGES = [f"rust/target/linux-guest/{name}.deb" for name in ("kernel", "modules")]
@@ -773,11 +777,11 @@ CASES = [
      edit("rust/odo-bench/src/bare_metal.rs", '(b"run=first", Unclaimed::Abort, End::Reset)',
           '(b"run=first", Unclaimed::Abort, End::Shutdown)'),
      "bench: expected Shutdown"),
-    ("rust", "a Linux that restarts because it panicked and not because it was done", LINUX,
+    ("rust", "a Linux that restarts because it panicked and not because it was done", LINUX_ALONE,
      edit("rust/odo-bench/src/bin/odo-bench-init.rs", "        let end = if first_run {",
           "        check(\"planted\", !first_run);\n        let end = if first_run {"),
-     "ended with 0, and 3 of 4 runs passed their checks"),
-    ("rust", "a disk that forgets what a guest wrote", LINUX,
+     "ended with 0, and 1 of 2 runs passed their checks"),
+    ("rust", "a disk that forgets what a guest wrote", LINUX_ALONE,
      edit("rust/odo-bench/src/disk.rs", "*self.sector(sector)? = *from;", "let _ = from;\n        self.sector(sector)?;"),
      "init: FAILED: the disk holds what was written"),
     ("rust", "a device that is not told to let go of a guest's memory", MONITOR,
@@ -790,7 +794,7 @@ CASES = [
     ("rust", "an interrupt that two processors hold", MONITOR,
      edit(OFFERS, "offer.interrupt >= FIRST_SHARED", "offer.interrupt > INTERRUPTS"),
      "an_interrupt_that_moves_is_never_with_two_processors ... FAILED"),
-    ("rust", "processors that all have one number", LINUX,
+    ("rust", "processors that all have one number", LINUX_ALONE,
      edit("rust/odo-bench/src/hardware.rs", "1 << 31 | u64::from(cpu)", "1 << 31 | u64::from(cpu / 4)"),
      "init: FAILED: each has its own number"),
     ("rust", "a kernel in the memory that the devices share", MONITOR,
@@ -814,22 +818,22 @@ CASES = [
     ("rust", "a guest that is never told a key went up while it did not listen", INPUT,
      edit("rust/odo-input/src/lib.rs", "told.settle(&held,", "told.settle(&told,"),
      "a_guest_that_does_not_listen_is_told_what_is_so_in_the_end ... FAILED"),
-    ("rust", "a screen that shows each piece from its beginning", LINUX,
+    ("rust", "a screen that shows each piece from its beginning", LINUX_ALONE,
      edit("rust/odo-bench/src/desktop.rs", "run.piece.offset() + run.from", "run.piece.offset()"),
      "a guest's window did not show both pictures"),
-    ("rust", "a pointer that is told nothing", LINUX,
+    ("rust", "a pointer that is told nothing", LINUX_ALONE,
      edit("rust/odo-bench/src/desktop.rs", "for device in &mut self.heard {", "for device in self.heard.iter_mut().take(1) {"),
      "init: FAILED: so does the pointer"),
-    ("rust", "a guest that hears what is typed for the one beside it", LINUX,
+    ("rust", "a guest that hears what is typed for the one beside it", LINUX_BESIDE,
      edit("rust/odo-bench/src/workplace.rs", "said.to == Some(name(*n))", "said.to.is_some_and(|to| to >= name(*n))"),
      "init: FAILED: the keyboard says what it is to say"),
-    ("rust", "a window that shows another guest's picture", LINUX,
+    ("rust", "a window that shows another guest's picture", LINUX_BESIDE,
      edit("rust/odo-bench/src/workplace.rs", "find(|(n, _)| name(*n) == machine)", "find(|(n, _)| name(*n) <= machine)"),
      "bench: the screen is wrong at"),
     ("rust", "a stack of the bench that is too small", BENCH,
      edit("rust/odo-bench/src/hardware.rs", "const STACK: u64 = 1 << 20;", "const STACK: u64 = 1 << 18;"),
      "bench: the stack of processor 0 is full"),
-    ("rust", "two guests with one disk", LINUX,
+    ("rust", "two guests with one disk", LINUX_BESIDE,
      edit("rust/odo-bench/src/bare_metal.rs", "STORAGE + guest_number * STORAGE_SIZE;",
           "STORAGE + guest_number / 2 * STORAGE_SIZE;"),
      "init: FAILED: the disk holds what"),
@@ -866,6 +870,10 @@ CASES = [
 ]
 
 
+RUST_ROOM = tempfile.TemporaryDirectory(prefix="odo-gates-")
+RUST_TREES: queue.SimpleQueue = queue.SimpleQueue()
+
+
 def copy_tree(dest: pathlib.Path, lane: str) -> None:
     listed = subprocess.run(
         ["git", "ls-files", "-z", "-co", "--exclude-standard"],
@@ -876,6 +884,12 @@ def copy_tree(dest: pathlib.Path, lane: str) -> None:
             (dest / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, dest / name)
     subprocess.run(["git", "init", "-q"], cwd=dest, check=True)
+    if lane == "rust":
+        # What `restore` goes back to.
+        subprocess.run(["git", "add", "-A"], cwd=dest, check=True)
+        subprocess.run(["git", "-c", "user.name=gates", "-c", "user.email=gates@invalid",
+                        "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "tree"],
+                       cwd=dest, check=True)
     if lane != "hygiene":
         # The fetched kernel is shared read-only: it is already built.
         shutil.copytree(ROOT / ".lake/build", dest / ".lake/build")
@@ -887,12 +901,38 @@ def copy_tree(dest: pathlib.Path, lane: str) -> None:
             shutil.copy2(ROOT / package, dest / package)
 
 
-def run_case(case) -> str | None:
-    lane, _, gate, change, expected = case
+def restore(tree: pathlib.Path) -> None:
+    """Undoes a case's change.  What Git writes back is newer than what was built from the change, so
+    Cargo builds it again, and Lake compares hashes.  What was built from the rest stays."""
+    subprocess.run(["git", "reset", "-q", "--hard"], cwd=tree, check=True)
+    subprocess.run(["git", "clean", "-q", "-fd"], cwd=tree, check=True)
+
+
+@contextlib.contextmanager
+def tree_for(lane: str):
+    """A copy of the repository for one case.  A build of all the Rust takes longer than most cases, so
+    those of that lane take turns in a few copies."""
+    if lane == "rust":
+        try:
+            tree = RUST_TREES.get_nowait()
+        except queue.Empty:
+            tree = pathlib.Path(tempfile.mkdtemp(prefix="odo-gate-", dir=RUST_ROOM.name))
+            copy_tree(tree, lane)
+        # Not given back if this fails: the next case then makes a new one.
+        yield tree
+        restore(tree)
+        RUST_TREES.put(tree)
+        return
     with tempfile.TemporaryDirectory(prefix="odo-gate-") as tmp:
         tree = pathlib.Path(tmp) / "tree"
         tree.mkdir()
         copy_tree(tree, lane)
+        yield tree
+
+
+def run_case(case) -> str | None:
+    lane, _, gate, change, expected = case
+    with tree_for(lane) as tree:
         if change is not None:
             change(tree)
         cwd = tree / "rust" if gate[0] == "cargo" else tree

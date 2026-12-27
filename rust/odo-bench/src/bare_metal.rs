@@ -133,8 +133,8 @@ const fn linux(command_line: &'static [u8], processors: u32, end: End) -> Plan {
 /// second those after them.
 type Run = &'static [Plan];
 
-/// What to do with `odo-bench-guest`, and with Linux.
-const RUNS: [&[Run]; 2] = [
+/// What to do with `odo-bench-guest`, with Linux alone, and with two of them side by side.
+const RUNS: [&[Run]; 3] = [
     &[
         &[small(b"run=first", Unclaimed::Abort, End::Reset)],
         &[small(b"run=second", Unclaimed::Abort, End::Shutdown)],
@@ -143,11 +143,11 @@ const RUNS: [&[Run]; 2] = [
     &[
         &[linux(linux!("run=first"), 4, End::Reset)],
         &[linux(linux!("run=second"), 4, End::Shutdown)],
-        &[
-            linux(linux!("run=left"), 2, End::Shutdown),
-            linux(linux!("run=right"), 2, End::Shutdown),
-        ],
     ],
+    &[&[
+        linux(linux!("run=left"), 2, End::Shutdown),
+        linux(linux!("run=right"), 2, End::Shutdown),
+    ]],
 ];
 
 /// How many processors a run takes.

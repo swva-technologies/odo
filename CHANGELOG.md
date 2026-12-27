@@ -17,6 +17,8 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - Each processor of the bench has a stack of 1 MiB, where it had 256 KiB.  With two guests the first processor's stack reached into
   the next one's, and now and then a guest became very slow or the bench stopped.  Now the bench stops if a stack reaches its end.
 - The whole screen is drawn again for each change, and a guest's own pointer picture is not shown.  Both are left for VM16.23.
+- The planted faults of the Rust lane share what is already compiled, where each compiled everything again: 16 minutes instead of 28
+  on the same four processors.  CI allows that lane 45 minutes instead of 30.  `scripts/run_linux_guest.py` can run one part alone.
 - Eight new planted faults.
 
 ## v0.2.19 — Linux draws and hears keys on the test bench (WS-VM, parts of VM16.23 and VM16.24)
