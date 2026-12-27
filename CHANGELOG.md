@@ -3,6 +3,16 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.15 — What a guest's screen, keyboard and pointer say (WS-VM, VM16.17)
+
+- New specification `Odo.Spec.VirtioGpu`: the commands of `virtio-gpu` without 3D, for one screen, and their answers.
+  A command that makes sense by itself is read as itself (`parse_bytes`), what is accepted does make sense by itself
+  (`parse_valid`), and an answer has the fence of its command (`answer_fence`).
+- New specification `Odo.Spec.VirtioInput`: a keyboard and a pointer, what they tell a guest's driver of themselves, and
+  their events.  A device says only what it told its driver that it has (`said_is_announced`), and nothing in an accepted event is
+  passed over (`parse_sound`).  Neither has lights, so a guest cannot send anything through its keyboard.
+- Specifications only: no code uses them yet.
+
 ## v0.2.14 — Several processors for a guest on the test bench (WS-VM, D31)
 
 - Ubuntu's Linux runs with four processors under Odo's monitor.  Its processors go off and on again, wake each other with

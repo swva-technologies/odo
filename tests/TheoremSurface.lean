@@ -561,6 +561,41 @@ example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
     (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :
     p.source = guest ∧ p.length < 2 ^ 32 := Spec.VirtioDevice.parseSocket_sound h
 
+-- A screen command that makes sense by itself is read as itself, with any fence.
+example {c : Spec.VirtioGpu.Command} {fence : Option Nat}
+    (h : (∀ w ∈ c.body, w < 2 ^ 32) ∧ c.check = .ok c) (hf : ∀ n ∈ fence, n < 2 ^ 64) :
+    Spec.VirtioGpu.parse c.queue (c.bytes fence) = .ok c := Spec.VirtioGpu.parse_bytes h hf
+
+-- An accepted screen command came by its own queue and makes sense by itself.
+example {queue : Spec.VirtioGpu.Queue} {bytes : List UInt8} {c : Spec.VirtioGpu.Command}
+    (h : Spec.VirtioGpu.parse queue bytes = .ok c) :
+    c.queue = queue ∧ (∀ w ∈ c.body, w < 2 ^ 32) ∧ c.check = .ok c := Spec.VirtioGpu.parse_valid h
+
+-- An answer has the fence of its command.
+example (a : Spec.VirtioGpu.Answer) {bytes : List UInt8} :
+    Spec.VirtioGpu.fence? (a.bytes (Spec.VirtioGpu.fence? bytes)) = Spec.VirtioGpu.fence? bytes :=
+  Spec.VirtioGpu.answer_fence a
+
+-- A refused screen command is answered with one of the standard's errors.
+example (why : Spec.VirtioGpu.Refusal) : 0x1200 ≤ why.code ∧ why.code ≤ 0x1205 :=
+  Spec.VirtioGpu.refusal_is_an_error why
+
+-- Every event that a keyboard or a pointer may say is read back as itself.
+example {kind : Spec.VirtioInput.Kind} {e : Spec.VirtioInput.Event} (h : kind.says e = true) :
+    Spec.VirtioInput.parse kind e.bytes = .ok e := Spec.VirtioInput.parse_bytes h
+
+-- An accepted event is one the device may say, and has the numbers that were sent.
+example {kind : Spec.VirtioInput.Kind} {bytes : List UInt8} {e : Spec.VirtioInput.Event}
+    (h : Spec.VirtioInput.parse kind bytes = .ok e) :
+    kind.says e = true ∧ bytes.length = 8 ∧ e.type = Spec.VirtioDevice.number bytes 0 2 ∧
+      e.code = Spec.VirtioDevice.number bytes 2 2 ∧ e.value = Spec.VirtioDevice.number bytes 4 4 :=
+  Spec.VirtioInput.parse_sound h
+
+-- A device says only what it told its driver that it has.
+example {kind : Spec.VirtioInput.Kind} {e : Spec.VirtioInput.Event} (h : kind.says e = true)
+    (hr : e ≠ .report) : Spec.VirtioInput.isSet (kind.answer 0x11 e.type) e.code = true :=
+  Spec.VirtioInput.said_is_announced h hr
+
 -- The linked file header core answers as the specification does.
 example (h : Spec.Elf.Header) (length : UInt64) :
     (let w := Core.Elf.segments h.identity h.padding h.machine h.table h.sizes h.counts length

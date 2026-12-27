@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.14`
+**Version:** `0.2.15`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -54,6 +54,7 @@ subvert its own monitor into misusing the authority it holds.
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
 | Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's are proved, linked and measured; the others are specified |
+| Screen, keyboard and pointer formats | — | `Odo.Spec.VirtioGpu`, `Odo.Spec.VirtioInput` | specified; no code yet |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
 | Boot bundle index | `odo-core-bundle`; written by `scripts/make_bundle.py` | `Odo.Spec.Bundle`, `Odo.Core.Bundle`, `Odo.Refinement.Bundle` | proved and linked |
@@ -324,6 +325,13 @@ The monitor answers the disk's registers at `0x0a000000` from the proved transpo
 and its configuration from the device's core.  The trait `odo_monitor::Disk` is what it tells the disk: here
 is a queue, there are requests, let go.  A write that resets the device returns only when the disk has let go.  On the test bench the disk
 is 4 MiB of memory; on Odo a component will serve it.
+
+**A screen, a keyboard and a pointer** are specified, and no code serves them yet.  `Odo.Spec.VirtioGpu` has the commands of
+`virtio-gpu` without 3D, for one screen and pictures of four bytes a pixel.  `parse` gives the one command that some bytes
+stand for, or one of the standard's errors (`parse_bytes`, `parse_valid`, `refusal_is_an_error`).  Whether a picture exists and a
+rectangle lies in it is for the device's core.  `Odo.Spec.VirtioInput` has the two input devices.  A
+pointer says where it is, not how far it moved, because the desktop knows which window it is in.  A device says only
+what it told its driver that it has (`said_is_announced`).  Neither has lights, so what a guest sends to its keyboard means nothing.
 
 ## 6. The manifest
 

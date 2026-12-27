@@ -2,7 +2,7 @@
 
 The design behind decisions D28 and D29.  The rows are in the
 [workstream plan](ODO_VMM_WORKSTREAM_PLAN.md): VM16.17 to VM16.25 and VM17.8 to VM17.10.
-Nothing here is built.
+The formats of the devices are specified (VM16.17); nothing else here is built.
 
 ## 1. What the user gets
 
@@ -11,7 +11,8 @@ name that the manifest gives its VM.  A bar that is always visible names the VM 
 Keys and mouse movements go to that VM and to no other.  One key chord belongs to Odo: no VM
 hears it, and it always leads back to Odo's own choice of window.
 
-A guest uses the drivers that Linux has: `virtio-gpu` without 3D, and `virtio-input`.
+A guest uses the drivers that Linux has: `virtio-gpu` without 3D, and `virtio-input`.  It sees one screen, a
+keyboard without lights, and a pointer that says where it is.
 
 ## 2. The parts
 
