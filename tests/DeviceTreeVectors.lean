@@ -23,16 +23,17 @@ only, which is when it is called.
 open Odo.Spec.Board WordVectors
 
 /-- A guest on which nothing depends but what is given. -/
-def base : Guest := ⟨1, 0x1000, 0x40000000, 0x40000000, [], false⟩
+def base : Guest := ⟨1, 0x1000, 0x40000000, 0x40000000, [], false, false⟩
 
 /-- The length of the tree of a guest with so many processors, so long a command
-line and a console unless that is 0, or 0 if there is no such guest. -/
-def length (processors text console : UInt64) : Nat :=
+line, and a console and a disk unless those are 0, or 0 if there is no such guest. -/
+def length (processors text console disk : UInt64) : Nat :=
   if 2048 ≤ text.toNat then 0
   else
     let g := { base with
       processors := processors.toNat, commandLine := List.replicate text.toNat 97,
-      console := console != 0 }
+      console := console != 0, disk := disk != 0,
+      ramSize := 0x800000, initramfsStart := 0x40800000, initramfsEnd := 0x40800000 }
     if g.Valid then (blob g).length else 0
 
 /-- Prints every word of a guest's tree.  The command line is known by where it
@@ -43,21 +44,24 @@ def words (g : Guest) : IO Unit := do
     let answer := if 60 ≤ n ∧ n < 60 + Odo.Spec.DeviceTree.wordsFor (text + 1) then
       2 ^ 32 + (n - 60) else w.toNat
     line 1 [.ofNat n, .ofNat g.processors, .ofNat text, g.ramSize, g.initramfsStart, g.initramfsEnd,
-      g.console.toUInt64] (some answer)
+      g.console.toUInt64, g.disk.toUInt64] (some answer)
 
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
-  for w in around [4, 100, 1] ++ (List.range 10).flatMap fun p =>
-      ([0, 1, 2, 3, 4, 7, 2046, 2047, 2048] : List UInt64).map fun t => [.ofNat p, t, 0] do
-    if let [processors, text, console] := w then
-      line 0 w (some (length processors text console))
+  for w in around [4, 100, 1, 1] ++ (List.range 10).flatMap fun p =>
+      ([0, 1, 2, 3, 4, 7, 2046, 2047, 2048] : List UInt64).map fun t => [.ofNat p, t, 0, p.toUInt64 % 2] do
+    if let [processors, text, console, disk] := w then
+      line 0 w (some (length processors text console disk))
   for processors in [1, 2, 3, 4, 5, 6, 7, 8] do
-    for (text, console) in [(0, true), (3, false), (4, true), (61, false)] do
+    for (text, console, disk) in [(0, true, false), (3, false, false), (4, true, true),
+        (61, false, true)] do
       words ⟨processors, 0x3fc0201000, 0x4123456789, 0x41fedcba98, List.replicate text 97,
-        console⟩
-  words ⟨8, 0x7fc0000000, 0x40000000, 0x8000000000, List.replicate 2047 97, true⟩
-  for b in [[0x10000000, 0x42000000, 0x42123456], [0x7fc0000000, 0x7fffffffff, 0x8000000000]] do
+        console, disk⟩
+  words ⟨8, 0x7fc0000000, 0x40000000, 0x8000000000, List.replicate 2047 97, true, true⟩
+  for b in [[0x10000000, 0x42000000, 0x42123456, 1], [0x7fc0000000, 0x7fffffffff, 0x8000000000, 0],
+      [0x1000000, 0x40800000, 0x40800000, 1]] do
     for w in around b do
-      if let [ram, start, stop] := w then
-        let g := { base with ramSize := ram, initramfsStart := start, initramfsEnd := stop }
+      if let [ram, start, stop, disk] := w then
+        let g := { base with
+          ramSize := ram, initramfsStart := start, initramfsEnd := stop, disk := disk != 0 }
         line 2 w (some (if g.Valid then 1 else 0))

@@ -6,12 +6,15 @@
 //! exits, hands them to `odo-monitor` and does what the monitor replies.  It is a test
 //! program and never part of Odo, nothing it does is proved, and it isolates nothing.
 //!
-//! `scripts/run_test_bench.sh` builds and runs it with the guest `odo-bench-guest`.
+//! `scripts/run_test_bench.sh` builds and runs it with the guest `odo-bench-guest`, and
+//! `scripts/run_linux_guest.py` with Linux.
 
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(target_os = "none")]
 mod bare_metal;
+#[cfg(target_os = "none")]
+mod disk;
 #[cfg(target_os = "none")]
 mod hardware;
 #[cfg(target_os = "none")]

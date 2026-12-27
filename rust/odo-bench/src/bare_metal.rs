@@ -7,6 +7,7 @@
 //! | From | What |
 //! |---|---|
 //! | `0x40100000` | this program |
+//! | `0x46000000` | the guest's disk |
 //! | `0x47fff000` | the lengths of the two files, and which guest they are |
 //! | `0x48000000` | the kernel's file |
 //! | `0x4c000000` | the initial file system |
@@ -17,6 +18,7 @@
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
+use odo_core_device_tree::POOL_SIZE;
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_sha256::{digest, Digest};
@@ -29,12 +31,16 @@ use odo_monitor::{
 use odo_types::{Ipa, Untrusted};
 use odo_untrusted::open;
 
+use crate::disk::{first_word, Disk};
 use crate::hardware::{
     clean, count, finish, hold, identification, memory, put, read, run, stop, write, Exit, Host,
-    Registers,
+    Registers, Window,
 };
 use crate::interrupts;
 
+/// Where the disk's content is, and how long it is.
+const DISK: u64 = 0x4600_0000;
+const DISK_SIZE: u64 = 0x40_0000;
 /// Where the lengths of the two files are, and a number in [`GUESTS`].
 const FILES: u64 = 0x47ff_f000;
 /// Where the kernel's file is.
@@ -61,20 +67,29 @@ macro_rules! linux {
 /// How much RAM the guest has.
 const RAM_SIZE: u64 = 0x1000_0000;
 
+/// Whether a guest has a disk, and its runs.
+type Guest = (bool, &'static [Run]);
+
 /// What a guest is told, what an access to nothing does, and how the guest must end.
 type Run = (&'static [u8], Unclaimed, End);
 
 /// The runs of each guest: `odo-bench-guest`, and Linux with `odo-bench-init`.
-const GUESTS: [&[Run]; 2] = [
-    &[
-        (b"run=first", Unclaimed::Abort, End::Reset),
-        (b"run=second", Unclaimed::Abort, End::Shutdown),
-        (b"run=stopped", Unclaimed::Stop, End::Unclaimed),
-    ],
-    &[
-        (linux!("run=first"), Unclaimed::Abort, End::Reset),
-        (linux!("run=second"), Unclaimed::Abort, End::Shutdown),
-    ],
+const GUESTS: [Guest; 2] = [
+    (
+        false,
+        &[
+            (b"run=first", Unclaimed::Abort, End::Reset),
+            (b"run=second", Unclaimed::Abort, End::Shutdown),
+            (b"run=stopped", Unclaimed::Stop, End::Unclaimed),
+        ],
+    ),
+    (
+        true,
+        &[
+            (linux!("run=first"), Unclaimed::Abort, End::Reset),
+            (linux!("run=second"), Unclaimed::Abort, End::Shutdown),
+        ],
+    ),
 ];
 
 /// Runs the guest that QEMU put in memory once for each of its [`GUESTS`] runs.
@@ -85,7 +100,7 @@ pub(crate) extern "C" fn bench_main() -> ! {
     let [kernel, initramfs, guest_number] = words else {
         stop(format_args!("bench: no description of the files"));
     };
-    let runs = usize::try_from(u64::from_le_bytes(*guest_number))
+    let (has_disk, runs) = usize::try_from(u64::from_le_bytes(*guest_number))
         .ok()
         .and_then(|number| GUESTS.get(number))
         .unwrap_or_else(|| stop(format_args!("bench: no such guest")));
@@ -101,6 +116,15 @@ pub(crate) extern "C" fn bench_main() -> ! {
     // The manifest would have these.
     let [kernel_hash, initramfs_hash] = [kernel, initramfs].map(hash_of);
     let mut work = Work::new();
+    // SAFETY: nothing else is there.
+    let content = unsafe { memory(DISK, DISK_SIZE) };
+    for (n, word) in (0..).zip(content.as_chunks_mut().0) {
+        *word = first_word(n).to_le_bytes();
+    }
+    // It outlives the guest's runs, as a disk does.
+    // SAFETY: the pool is the start of the guest's RAM.  The disk is served and asked only while
+    // the guest does not run, and nothing borrows its RAM then.
+    let mut disk = Disk::new(content, unsafe { Window::new(RAM, POOL_SIZE) });
     for &(command_line, unclaimed, end) in *runs {
         let images = Images {
             kernel,
@@ -109,8 +133,9 @@ pub(crate) extern "C" fn bench_main() -> ! {
             initramfs_hash: &initramfs_hash,
             command_line,
             console: true,
+            disk: *has_disk,
         };
-        let (ended, exits) = guest(&images, unclaimed, &mut work);
+        let (ended, exits) = guest(&images, unclaimed, &mut disk, &mut work);
         let _ = writeln!(Host, "bench: {ended:?} after {exits} exits");
         if ended != end {
             stop(format_args!("bench: expected {end:?}"));
@@ -126,7 +151,12 @@ fn hash_of(file: &[u8]) -> Digest {
 }
 
 /// Starts the guest, and gives why and after how many exits it ended.
-fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u64) {
+fn guest(
+    images: &Images<'_>,
+    unclaimed: Unclaimed,
+    disk: &mut Disk,
+    work: &mut Work,
+) -> (End, u64) {
     let begin = {
         // SAFETY: nothing else is there, and the guest does not run now.
         let ram = unsafe { memory(RAM, RAM_SIZE) };
@@ -144,7 +174,10 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
         interrupts::VIRTUAL_CPU,
     );
     interrupts::begin();
-    let mut machine = Machine::new(RAM_SIZE, true, unclaimed, read!("cntvoff_el2"))
+    // What the last run left in the queue is not this one's.
+    odo_monitor::Disk::release(disk);
+    let capacity = images.disk.then(|| disk.capacity());
+    let mut machine = Machine::new(RAM_SIZE, true, capacity, unclaimed, read!("cntvoff_el2"))
         .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
     let mut processor = Processor {
         registers: [0; 31],
@@ -157,6 +190,7 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
     let mut exits = 0;
     let mut waiting = Waiting::No;
     loop {
+        disk.serve(&mut machine);
         let now = count();
         // Read once: were it read again for the end of the turn, a timer that fires in
         // between would be neither offered to the guest nor able to end its turn.
@@ -193,7 +227,7 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
             waiting = Waiting::AtInstruction;
             continue;
         }
-        match machine.answer(&processor, &mut Printer) {
+        match machine.answer(&processor, &mut Printer, disk) {
             Reply::Resume { value, advance: by } => {
                 if let (Some(value), Some(register)) = (value, processor.named()) {
                     *register = value;

@@ -21,10 +21,14 @@ mod linked {
 }
 
 /// No tree is longer than this, in bytes (`length_eq`).
-pub const LONGEST: usize = 3876;
+pub const LONGEST: usize = 4232;
 
 /// Where a guest's RAM begins.
 pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
+
+/// The size of the disk's pool, the RAM that the guest's driver shares with what serves the
+/// disk.  It begins at [`RAM_BASE`].
+pub const POOL_SIZE: u64 = 0x80_0000;
 
 /// Why a guest's tree is not written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +39,7 @@ pub enum Refusal {
     /// The command line has a zero, which would end it early.
     ZeroInCommandLine,
     /// The RAM is not whole pages below 2^39, or does not hold the initial file
-    /// system.
+    /// system beyond the disk's pool.
     Memory,
     /// The buffer is shorter than the tree.
     NoRoom,
@@ -55,18 +59,25 @@ pub struct Guest<'a> {
     pub command_line: &'a [u8],
     /// Whether it has the development console.
     pub console: bool,
+    /// Whether it has a disk.
+    pub disk: bool,
 }
 
 /// How long the tree is, in bytes, for a guest with this many processors, this
-/// command line, and a console or none.  It does not depend on where anything is, so the tree can be
-/// given its place before it is written.
+/// command line, and a console and a disk or none.  It does not depend on where anything is, so
+/// the tree can be given its place before it is written.
 ///
 /// # Errors
 ///
 /// [`Refusal::TooMany`].
-pub fn length(processors: u64, command_line: &[u8], console: bool) -> Result<usize, Refusal> {
+pub fn length(
+    processors: u64,
+    command_line: &[u8],
+    console: bool,
+    disk: bool,
+) -> Result<usize, Refusal> {
     let text = u64::try_from(command_line.len()).map_err(|_| Refusal::TooMany)?;
-    match linked::odo_core_device_tree_length(processors, text, console.into()) {
+    match linked::odo_core_device_tree_length(processors, text, console.into(), disk.into()) {
         0 => Err(Refusal::TooMany),
         length => usize::try_from(length).map_err(|_| Refusal::TooMany),
     }
@@ -85,13 +96,14 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
         ref initramfs,
         command_line,
         console,
+        disk,
     } = *guest;
     let (start, end) = (initramfs.start.raw(), initramfs.end.raw());
-    let length = length(processors, command_line, console)?;
+    let length = length(processors, command_line, console, disk)?;
     if command_line.contains(&0) {
         return Err(Refusal::ZeroInCommandLine);
     }
-    if linked::odo_core_device_tree_fits(ram_size, start, end) != 1 {
+    if linked::odo_core_device_tree_fits(ram_size, start, end, disk.into()) != 1 {
         return Err(Refusal::Memory);
     }
     let tree = buffer.get_mut(..length).ok_or(Refusal::NoRoom)?;
@@ -106,6 +118,7 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
             start,
             end,
             console.into(),
+            disk.into(),
         );
         *bytes = match u32::try_from(word) {
             Ok(word) => word.to_be_bytes(),
@@ -140,13 +153,14 @@ mod tests {
         initramfs: Ipa::new(0x4200_0000)..Ipa::new(0x4212_3456),
         command_line: b"console=hvc0",
         console: true,
+        disk: true,
     };
 
     #[test]
     fn a_tree_has_its_header_and_its_length() {
         let mut buffer = [0x55; LONGEST];
         let tree = write(&GUEST, &mut buffer).unwrap();
-        assert_eq!(Ok(tree.len()), length(2, GUEST.command_line, true));
+        assert_eq!(Ok(tree.len()), length(2, GUEST.command_line, true, true));
         assert_eq!(tree[..4], [0xd0, 0x0d, 0xfe, 0xed]);
         assert_eq!(tree[4..8], u32::try_from(tree.len()).unwrap().to_be_bytes());
         assert!(tree.windows(13).any(|part| part == b"console=hvc0\0"));
@@ -199,5 +213,11 @@ mod tests {
         );
         let ram_size = 0x200_0000;
         assert_eq!(refusal(Guest { ram_size, ..GUEST }), Some(Refusal::Memory));
+        // An initial file system in the disk's pool, which no guest without a disk has.
+        let initramfs = Ipa::new(0x407f_ffff)..Ipa::new(0x4080_0000);
+        let mut guest = Guest { initramfs, ..GUEST };
+        assert_eq!(refusal(guest.clone()), Some(Refusal::Memory));
+        guest.disk = false;
+        assert_eq!(refusal(guest), None);
     }
 }

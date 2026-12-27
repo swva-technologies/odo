@@ -53,7 +53,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.2.11"
+version = "0.2.12"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/swva-technologies/odo"

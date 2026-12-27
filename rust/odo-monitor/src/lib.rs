@@ -15,17 +15,21 @@
 //! Before the guest runs again, or waits, [`Machine::settle`] offers it the interrupts it is
 //! to have.
 //!
-//! A guest has one processor for now, and only its timers and itself interrupt it.
+//! A guest has one processor for now, and its timers, its disk and itself interrupt it.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod disk;
 mod interrupts;
 mod machine;
 pub mod start;
 
+pub use disk::{Disk, NoDisk, DISK_QUEUE};
 pub use interrupts::{Interface, Progress};
 pub use machine::{
-    Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE,
+    Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE, DISK_BASE, DISTRIBUTOR_BASE,
+    INTERFACE_BASE,
 };
 pub use odo_core_distributor::Offer;
+pub use odo_core_virtio_transport::Queue;

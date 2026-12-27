@@ -1,5 +1,5 @@
 {
-  "package": "http://ports.ubuntu.com/ubuntu-ports/pool/main/l/linux-signed/linux-image-6.8.0-31-generic_6.8.0-31.31_arm64.deb",
-  "sha256": "7d0168a6ea0ebc7263fed3cce3dc45153ddd4e0e4a4b2737f74f0bd72cbaa292",
-  "kernel": "./boot/vmlinuz-6.8.0-31-generic"
+  "package": "https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/l/linux-signed/linux-image-6.8.0-151-generic_6.8.0-151.151_arm64.deb",
+  "sha256": "5a61cf403a471cde9ce39ea75f9ef919dd7fc069160c0cecb668620ed6aad712",
+  "kernel": "./boot/vmlinuz-6.8.0-151-generic"
 }

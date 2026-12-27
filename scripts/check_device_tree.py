@@ -30,8 +30,12 @@ BINDINGS = "Documentation/devicetree/bindings"
 KEPT = ROOT / "rust/target/device-tree"
 LISTS = [ROOT / "scripts/device_tree_build_tools.txt", ROOT / "scripts/device_tree_tools.txt"]
 
-# The one thing the bindings may not know: Odo's own board.
+# What the bindings may not know: Odo's own board.
 BOARD = re.compile(r": /: failed to match any schema with compatible: \['odo,virtual-board'\]$")
+# What the bindings do not know, though every kernel that has restricted pools reads it on any
+# device (`of_dma_configure_id`): the disk names its pool.
+POOL = re.compile(r": virtio_mmio@a000000 \(virtio,mmio\): "
+                  r"memory-region: \[\[2\]\] is not of type 'object'$")
 # A value no binding allows, of the same length as the one it replaces, and what
 # the validator then says.
 RIGHT, WRONG = b"hvc\0", b"hvx\0"
@@ -110,7 +114,8 @@ def main() -> int:
         for tree in trees:
             said = messages(tools, schema, tree)
             # The validator read the tree only if it met the board's name.
-            if len(said) != 1 or not BOARD.search(said[0]):
+            boards = [line for line in said if BOARD.search(line)]
+            if len(boards) != 1 or not all(BOARD.search(line) or POOL.search(line) for line in said):
                 failures += 1
                 print(f"{tree.name}:", *(said or ["the validator said nothing"]), sep="\n  ")
         contents = trees[0].read_bytes()

@@ -7,8 +7,8 @@
 
 `guests/linux.json` pins a distribution's own kernel package by its hash.  Odo loads the
 kernel as a file and links none of it, as with the guest firmware (decision D24).  The
-initial file system holds one program, `odo-bench-init`, which checks memory, the clock and
-the timer from inside Linux, then restarts the machine the first time and switches it off the
+initial file system holds one program, `odo-bench-init`, which checks memory, the clock,
+the timer and the disk from inside Linux, then restarts the machine the first time and switches it off the
 second.  `odo-bench` stands in for the kernel at EL2 (decision D31).
 
 Needs `dpkg-deb`, QEMU, and a release build for the target (Tier 3 makes one).  The package is
@@ -81,6 +81,7 @@ def initial_file_system(program: bytes) -> bytes:
     """A cpio archive, in the form that Linux unpacks, with the program as `/init`."""
     archive = bytearray()
     files = [("dev", 0o40755, b"", 0, 0), ("proc", 0o40755, b"", 0, 0),
+             ("sys", 0o40755, b"", 0, 0),
              ("dev/console", 0o20600, b"", 5, 1), ("init", 0o100755, program, 0, 0),
              ("TRAILER!!!", 0, b"", 0, 0)]
     for number, (name, mode, content, major, minor) in enumerate(files, 1):

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The first and only program of the Linux that the bench runs as a guest.
 //!
-//! It checks that Linux has what it needs of the machine: memory, a clock, and a timer that
-//! interrupts.  Each check writes a line in the kernel's log, which the development console
+//! It checks that Linux has what it needs of the machine: memory, a clock, a timer that
+//! interrupts, and a disk that holds what was written before the machine restarted.  Each check writes a line in the kernel's log, which the development console
 //! shows.  Then it ends the machine as the command line asks.  A failed check ends this
 //! program instead, and Linux panics when its first program ends.
 
@@ -35,11 +35,15 @@ mod init {
     );
 
     // The numbers of the calls, for arm64.
+    const CONTROL: usize = 29;
     const MOUNT: usize = 40;
     const OPEN: usize = 56;
     const CLOSE: usize = 57;
     const READ: usize = 63;
     const WRITE: usize = 64;
+    const READ_AT: usize = 67;
+    const WRITE_AT: usize = 68;
+    const SYNC: usize = 82;
     const EXIT: usize = 93;
     const SLEEP: usize = 101;
     const CLOCK: usize = 113;
@@ -54,6 +58,7 @@ mod init {
     const HERE: usize = (-100_isize).cast_unsigned();
     const READ_ONLY: usize = 0;
     const WRITE_ONLY: usize = 1;
+    const READ_AND_WRITE: usize = 2;
     const SIGNAL_KILL: usize = 9;
     const SIGNAL_CHILD: usize = 17;
     /// What `reboot` wants to see first, and the two ends it is asked for.
@@ -241,6 +246,83 @@ mod init {
         words.iter().enumerate().all(|(n, word)| *word == value(n))
     }
 
+    /// The size of the disk, and of the piece of it that is read or written at once.
+    const DISK_SIZE: usize = 4 << 20;
+    const PIECE: usize = 1 << 14;
+
+    /// Word `n` of the disk before the first run, which the bench wrote.
+    const fn first_word(n: usize) -> usize {
+        n.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    }
+
+    /// The disk, and room for a piece of it.
+    struct Disk<'a> {
+        file: usize,
+        piece: &'a mut [u8; PIECE],
+    }
+
+    impl Disk<'_> {
+        /// Reads or writes the piece at an offset, and says how much of it was.
+        fn pass(&mut self, call_number: usize, at: usize) -> isize {
+            let piece = self.piece.as_mut_ptr().expose_provenance();
+            call(call_number, [self.file, piece, PIECE, at, 0, 0])
+        }
+
+        /// Whether the whole disk holds this, read from the device and not from what Linux
+        /// keeps of it.
+        fn holds(&mut self, word: fn(usize) -> usize) -> bool {
+            const FORGET: usize = 0x1261;
+            if call(CONTROL, [self.file, FORGET, 0, 0, 0, 0]) != 0 {
+                return false;
+            }
+            (0..DISK_SIZE).step_by(PIECE).all(|at| {
+                self.pass(READ_AT, at) == PIECE.cast_signed()
+                    && (at / 8..)
+                        .zip(self.piece.as_chunks().0)
+                        .all(|(n, bytes)| usize::from_le_bytes(*bytes) == word(n))
+            })
+        }
+
+        /// Fills the whole disk, and makes it last.
+        fn fill(&mut self, word: fn(usize) -> usize) -> bool {
+            (0..DISK_SIZE).step_by(PIECE).all(|at| {
+                for (n, bytes) in (at / 8..).zip(self.piece.as_chunks_mut().0) {
+                    *bytes = word(n).to_le_bytes();
+                }
+                self.pass(WRITE_AT, at) == PIECE.cast_signed()
+            }) && call(SYNC, [self.file, 0, 0, 0, 0, 0]) == 0
+        }
+
+        /// Its size, as Linux has it.
+        fn size(&self) -> usize {
+            const SIZE: usize = 0x8008_1272;
+            let mut size = 0_usize;
+            let to = (&raw mut size).expose_provenance();
+            call(CONTROL, [self.file, SIZE, to, 0, 0, 0]);
+            size
+        }
+    }
+
+    /// Checks the disk.  The first run writes it, and the second finds that.
+    fn check_disk(first_run: bool) {
+        check("it shows its devices", mount(c"sysfs", c"/sys"));
+        let mut room = [0; 64];
+        let name = read(c"/sys/block/vda/serial", &mut room);
+        check("the disk says its name", name == b"odo-bench-disk");
+        let mut disk = Disk {
+            file: open(c"/dev/vda", READ_AND_WRITE),
+            piece: &mut [0; PIECE],
+        };
+        check("the disk has its size", disk.size() == DISK_SIZE);
+        let second_word = |n| !first_word(n);
+        if first_run {
+            check("the disk holds what it came with", disk.holds(first_word));
+            check("it takes what is written", disk.fill(second_word));
+        }
+        check("the disk holds what was written", disk.holds(second_word));
+        call(CLOSE, [disk.file, 0, 0, 0, 0, 0]);
+    }
+
     /// Whether this program gets the processor back from one that never gives it up.
     fn preempts() -> bool {
         let child = call(CLONE, [SIGNAL_CHILD, 0, 0, 0, 0, 0]);
@@ -306,7 +388,9 @@ mod init {
         check("the timer ended it", timer_interrupts() >= interrupts + 10);
         check("the timer ends a busy program's turn", preempts());
 
-        let end = if told(stack, c"run=first") {
+        let first_run = told(stack, c"run=first");
+        check_disk(first_run);
+        let end = if first_run {
             RESTART
         } else {
             check(

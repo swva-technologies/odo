@@ -3,6 +3,18 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.12 — A disk for Linux on the test bench (WS-VM, D31)
+
+- Ubuntu's Linux reads a disk under Odo's monitor, writes all of it, and finds that again after a restart.
+- A guest's device tree can name a disk and its pool, the first 8 MiB of RAM.  `words_eq`, `read_words` and `valid_iff` are proved
+  again.  The longest tree has 4,232 bytes, from 3,876, and a word of its strings takes 54 instructions, from 45.
+- The monitor answers the disk's registers, and tells what serves it (the trait `Disk`) of the queue, of requests, and when to let
+  go.  Nothing that the guest starts from is in the pool.
+- `odo-bench` serves the disk with `odo-disk`, from its own memory.
+- The Linux that is tested is `6.8.0-151`, from `6.8.0-31`, which stops at the first device with a pool.  The package comes from
+  Ubuntu's archive of past days, which keeps it.
+- Four planted faults.  One more, tried by hand: a Linux that is not told of the pool gets nothing from the disk.
+
 ## v0.2.11 — A directory for each component's Lean: the last ones, and the rule (WS-VM)
 
 - `Manifest`, `Grant` and what was in `Odo.System` move into the layout of v0.2.5, so every module is in a unit.  Those that need

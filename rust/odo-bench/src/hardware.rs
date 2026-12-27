@@ -372,6 +372,49 @@ pub(crate) unsafe fn memory(address: u64, length: u64) -> &'static mut [u8] {
     unsafe { core::slice::from_raw_parts_mut(start, length) }
 }
 
+/// Some of the guest's RAM, for a device that serves the guest while it does not run.
+#[derive(Clone, Copy)]
+pub(crate) struct Window {
+    address: u64,
+    size: u64,
+}
+
+impl Window {
+    /// The `size` bytes at an address.
+    ///
+    /// # Safety
+    ///
+    /// They must be RAM, and nothing else may use them during a call of [`Self::read`] or
+    /// [`Self::write`].
+    pub(crate) const unsafe fn new(address: u64, size: u64) -> Self {
+        Self { address, size }
+    }
+
+    /// Copies bytes from an offset.
+    pub(crate) fn read(self, offset: u64, into: &mut [u8]) {
+        into.copy_from_slice(self.bytes(offset, into.len()));
+    }
+
+    /// Copies bytes to an offset.
+    pub(crate) fn write(self, offset: u64, from: &[u8]) {
+        self.bytes(offset, from.len()).copy_from_slice(from);
+    }
+
+    /// Bytes in the window, for the length of one call.  Anything outside of it ends the bench:
+    /// the cores let none pass.
+    fn bytes(self, offset: u64, length: usize) -> &'static mut [u8] {
+        let length = number(length);
+        if offset > self.size || length > self.size - offset {
+            stop(format_args!(
+                "bench: a device reached for {length} bytes at {offset:#x} of its window"
+            ));
+        }
+        // SAFETY: by the word of whoever made the window; both callers are done with the bytes
+        // when they return.
+        unsafe { memory(self.address + offset, length) }
+    }
+}
+
 /// Writes memory back past the caches and drops it from them, for a guest whose own caches
 /// are off.
 pub(crate) fn clean(memory: &mut [u8]) {
