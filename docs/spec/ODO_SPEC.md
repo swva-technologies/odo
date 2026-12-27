@@ -54,6 +54,7 @@ subvert its own monitor into misusing the authority it holds.
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
 | Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's are proved, linked and measured; the others are specified |
+| Windows on the screen | `odo-core-windows` | `Odo.Spec.Windows`, `Odo.Core.Windows`, `Odo.Refinement.Windows` | proved, linked and measured |
 | Screen, keyboard and pointer formats | — | `Odo.Spec.VirtioGpu`, `Odo.Spec.VirtioInput` | specified; no code yet |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
@@ -369,7 +370,15 @@ keyboard.  No two windows show the same name in the same color
 machine's own domain holds and that no other window names (`WellFormed.pictures_own`);
 the screen's program is given a share of it to read.  A window is refused where its
 machine's label does not let information flow to the screen, and hearing where the
-seat's label does not let it flow to the machine.  Nothing draws or hears yet.
+seat's label does not let it flow to the machine.
+
+`Odo.Spec.Windows` says who draws each pixel: Odo's bar, a window's frame, a machine's
+picture or the ground, by the window in front that covers it.  Every pixel has one owner
+(`pixel_has_one_owner`), and a machine's picture is seen only inside its own place, never in
+the bar, in a frame or over a window in front of it (`frame_is_ours`).  Every window is
+wholly on the screen, whatever place was wanted.  The core answers for a pixel and as much
+of the line to its right as the same one draws (`ask_correct`), so a line takes at most four
+answers for each window and one more (`goes_bounded`).  Nothing draws or hears yet.
 
 **Validation.**  The core checks one row at a time and the Rust face loops over
 the tables.  `validate_iff_wellFormed` covers the loops as they are written in

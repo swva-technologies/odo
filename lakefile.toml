@@ -98,6 +98,8 @@ roots = [
   "tests.WholeDistributorVectors",
   "tests.TimerVectors",
   "tests.WholeTimerVectors",
+  "tests.WindowsVectors",
+  "tests.WholeWindowsVectors",
   "tests.VirtioDeviceVectors",
   "tests.VirtioTransportVectors",
   "tests.WholeVirtioTransportVectors",

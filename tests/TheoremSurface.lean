@@ -1615,3 +1615,49 @@ example (h : start domains = .ok s) {d e : Nat} (hne : d ≠ e) {x y : Allotment
   runningUntypeds_disjoint h hne hx hy h₁ c₁ h₂ c₂ ha hb hu hv
 
 end GrantedUntypeds
+
+section Windows
+
+open Odo.Spec.Windows
+
+-- Every pixel is drawn by one: the bar, the first window that covers it, or the ground.
+example (windows : List Window) (x y : Nat) : ∃ o, Draws windows x y o ∧
+    ∀ other, Draws windows x y other → other = o :=
+  ⟨_, (pixel_has_one_owner windows x y _).mpr rfl, fun _ h => (pixel_has_one_owner _ _ _ _).mp h⟩
+example (windows : List Window) (x y machine column line : Nat) :
+    Draws windows x y (.picture machine column line) ↔ 24 ≤ y ∧ ∃ front w behind,
+      windows = front ++ w :: behind ∧
+      (∀ f ∈ front, ¬ ((f.place.x ≤ x + 4 ∧ x < f.place.x + f.place.width + 4) ∧
+        f.place.y ≤ y + 20 ∧ y < f.place.y + f.place.height + 4)) ∧
+      w.machine = machine ∧ ((w.place.x ≤ x ∧ x < w.place.x + w.place.width) ∧
+        w.place.y ≤ y ∧ y < w.place.y + w.place.height) ∧
+      x = w.place.x + column ∧ y = w.place.y + line := Iff.rfl
+-- No machine draws in the bar, a frame or a window in front of its own.
+example {windows : List Window} {x y machine column line : Nat}
+    (h : owner windows x y = .picture machine column line) :
+    24 ≤ y ∧ ∃ front w behind, windows = front ++ w :: behind ∧
+      (∀ f ∈ front, ¬ f.place.Covers x y) ∧ w.machine = machine ∧ w.place.Shows x y ∧
+      column < w.place.width ∧ line < w.place.height := frame_is_ours h
+-- A window that is opened, moved or raised is wholly on the screen, and the one in front is
+-- seen whole.
+example {d : Desk} (h : d.Kept) (machine x y width height : Nat) :
+    (d.open machine x y width height).Kept ∧ (d.move machine x y width height).Kept ∧
+      (d.raise machine).Kept ∧ (d.close machine).Kept :=
+  ⟨h.open .., h.move .., h.raise _, h.close _⟩
+example {s : Screen} {w : Window} (rest : List Window) (hf : w.place.Fits s) {x y : Nat}
+    (h : w.place.Covers x y) : x < s.width ∧ y < s.height ∧ owner (w :: rest) x y =
+      if w.place.Shows x y then .picture w.machine (x - w.place.x) (y - w.place.y)
+      else .frame w.machine := front_is_whole rest hf h
+-- The linked loop names the owner, and is right up to the column it gives.
+example {width x y : UInt64} (hw : width.toNat ≤ 4096) (hx : x.toNat < width.toNat)
+    (hy : y.toNat < 4096) {windows : List Window} {places : List UInt64}
+    (hp : places.map UInt64.toNat = windows.map (Refinement.Windows.number ·.place))
+    (hs : ∀ w ∈ windows, Refinement.Windows.Small w.place) :
+    let found := Refinement.Windows.ask width x y places
+    let last := found.1.toNat % 2 ^ 16
+    Refinement.Windows.named windows found = owner windows x.toNat y.toNat ∧ x.toNat < last ∧
+      last ≤ width.toNat ∧ (last = width.toNat ∨ last ∈ Refinement.Windows.ends windows) ∧
+      ∀ n, x.toNat + n < last → owner windows (x.toNat + n) y.toNat =
+        (owner windows x.toNat y.toNat).right n := Refinement.Windows.ask_correct hw hx hy hp hs
+
+end Windows

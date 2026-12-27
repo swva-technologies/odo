@@ -101,6 +101,7 @@ dependencies = [
  "odo-core-virtio-device",
  "odo-core-virtio-transport",
  "odo-core-virtqueue",
+ "odo-core-windows",
  "odo-kernel-loader",
  "odo-types",
 ]
@@ -190,6 +191,13 @@ dependencies = [
  "odo-core-memory-map",
  "odo-types",
  "odo-untrusted",
+]
+
+[[package]]
+name = "odo-core-windows"
+version = "0.2.16"
+dependencies = [
+ "odo-types",
 ]
 
 [[package]]

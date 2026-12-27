@@ -2,8 +2,8 @@
 
 The design behind decisions D28 and D29.  The rows are in the
 [workstream plan](ODO_VMM_WORKSTREAM_PLAN.md): VM16.17 to VM16.25 and VM17.8 to VM17.10.
-The formats of the devices are specified (VM16.17) and the manifest says who has a window (VM16.18);
-nothing else here is built.
+The formats of the devices are specified (VM16.17) the manifest says who has a window (VM16.18), and
+a proved core says who draws each pixel (VM16.19); nothing else here is built.
 
 ## 1. What the user gets
 

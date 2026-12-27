@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.2.16 — Which machines have a window, and which may hear the keyboard (WS-VM, VM16.18)
+## v0.2.16 — Which machines have a window, and who draws each pixel (WS-VM, VM16.18, VM16.19)
 
 - The manifest has two more tables: the desktop, which names the program that draws the screen and the one that hears the
   keyboard and the pointer, and the windows.  A window has its machine, a name, a color, a largest size, a number of picture
@@ -15,7 +15,11 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   is above every isolated VM, so the kernel would not have let it answer.  The plan is changed to match.
 - **The manifest's format changes.**  It starts with `ODOMNFT2` and twelve words.  `scripts/make_manifest.py` writes it, and
   `examples/two_guests.toml` has two windows.
-- Two planted faults.
+- New proved core `odo-core-windows`: the windows on the screen, and who draws a pixel and those to its right.  Every pixel has
+  one owner (`pixel_has_one_owner`), and a machine's picture is seen only inside its own place, never in the bar, in a frame or
+  over a window in front of it (`frame_is_ours`).  Every window is wholly on the screen, whatever place was wanted.
+- The target's test program holds the core to an instruction budget for a pixel behind 16 windows.
+- Four planted faults.
 
 ## v0.2.15 — What a guest's screen, keyboard and pointer say (WS-VM, VM16.17)
 

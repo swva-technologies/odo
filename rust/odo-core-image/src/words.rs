@@ -32,6 +32,7 @@ mod linked {
     include!(env!("ODO_CORE_TIMER_EXTERN"));
     include!(env!("ODO_CORE_VIRTIO_TRANSPORT_EXTERN"));
     include!(env!("ODO_CORE_VIRTQUEUE_EXTERN"));
+    include!(env!("ODO_CORE_WINDOWS_EXTERN"));
 }
 
 /// The words a vector gives, and zeros; a function ignores those it does not
@@ -76,7 +77,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 18] = [
+pub(crate) const CORES: [Core; 19] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -433,6 +434,20 @@ pub(crate) const CORES: [Core; 18] = [
         },
         // A buffer to write, after another.
         accepted: [0x7_0003_0000_1000, 0x2_0000_1000, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    },
+    Core {
+        name: "windows",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/windows.vectors")),
+        fewest: 18583,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(linked::odo_core_windows_screen(a, b)),
+            1 => Some(linked::odo_core_windows_place(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_windows_start(a, b)),
+            3 => Some(linked::odo_core_windows_look(a, b, c, d)),
+            _ => None,
+        },
+        // Places a window that fits.
+        accepted: [1280, 720, 100, 100, 640, 480, 0, 0, 0, 0, 0],
     },
 ];
 

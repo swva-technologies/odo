@@ -106,6 +106,10 @@ import Odo.Virtqueue.Impl
 import Odo.Virtqueue.Refinement
 import Odo.Virtqueue.Spec
 import Odo.Virtqueue.Theorems
+import Odo.Windows.Impl
+import Odo.Windows.Refinement
+import Odo.Windows.Spec
+import Odo.Windows.Theorems
 
 /-!
 # Odo
