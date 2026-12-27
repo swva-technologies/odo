@@ -26,6 +26,9 @@ pub trait Interface {
     /// Takes back an offer that the guest has not acknowledged.
     fn take_back(&mut self, interrupt: u32);
     /// Whether the virtual timer, which is hardware, holds its interrupt line up.
+    ///
+    /// Unless this said so, the timer must still end the guest's turn, or its wait, when it
+    /// fires: also if it fired just after this was asked.
     fn virtual_timer(&self) -> bool;
 }
 

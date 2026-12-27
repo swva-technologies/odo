@@ -62,6 +62,12 @@ pub(crate) fn begin() {
 fn enable(interrupt: u32, on: bool) {
     let register = if on { 0x100 } else { 0x180 };
     store(DISTRIBUTOR + register, 1 << interrupt);
+    // An emulated controller remembers a line that was up when it was switched on, also after
+    // the line drops.  Nothing here acknowledges it, so it would end every turn from then on.
+    // A line that is still up stays pending.
+    if on {
+        store(DISTRIBUTOR + 0x280, 1 << interrupt);
+    }
 }
 
 /// The addresses of the list registers.
@@ -126,12 +132,12 @@ pub(crate) fn virtual_timer() -> bool {
     read!("cntv_ctl_el0") & 7 == 5
 }
 
-/// Ends the guest's turn, or a wait, at a count, and when its virtual timer fires unless its
-/// line is up already.
-pub(crate) fn turn_ends_at(count: Option<u64>) {
+/// Ends the guest's turn, or a wait, at a count, and when its virtual timer fires unless the
+/// monitor was told that its line is up.
+pub(crate) fn turn_ends_at(count: Option<u64>, told: bool) {
     write!("cnthp_cval_el2", count.unwrap_or(u64::MAX));
     write!("cnthp_ctl_el2", u64::from(count.is_some()));
-    enable(VIRTUAL_TIMER, !virtual_timer());
+    enable(VIRTUAL_TIMER, !told);
 }
 
 /// Waits for what would end the guest's turn, and says whether anything can.

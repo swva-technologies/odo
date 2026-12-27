@@ -121,8 +121,11 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
     interrupts::begin();
     let mut machine = Machine::new(RAM_SIZE, true, unclaimed, read!("cntvoff_el2"))
         .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
-    let mut processor = Processor([0; 31]);
-    processor.0[0] = begin.tree.raw();
+    let mut processor = Processor {
+        registers: [0; 31],
+        timer: false,
+    };
+    processor.registers[0] = begin.tree.raw();
     write!("elr_el2", begin.entry.raw());
     // EL1 with its own stack pointer, and every interrupt masked.
     write!("spsr_el2", 0x3c5);
@@ -130,10 +133,16 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
     let mut waiting = Waiting::No;
     loop {
         let now = count();
+        // Read once: were it read again for the end of the turn, a timer that fires in
+        // between would be neither offered to the guest nor able to end its turn.
+        processor.timer = interrupts::virtual_timer();
         let delay = machine
             .settle(now, &mut processor)
             .unwrap_or_else(|why| stop(format_args!("bench: not settled: {why:?}")));
-        interrupts::turn_ends_at(delay.map(|ticks| now.saturating_add(ticks)));
+        interrupts::turn_ends_at(
+            delay.map(|ticks| now.saturating_add(ticks)),
+            processor.timer,
+        );
         if waiting != Waiting::No && !interrupts::offered() {
             if !interrupts::wait_for_end_of_turn() {
                 stop(format_args!("bench: the guest waits for nothing"));
@@ -141,11 +150,11 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
             continue;
         }
         if waiting == Waiting::InCall {
-            processor.0[0] = 0;
+            processor.registers[0] = 0;
             machine.woken();
         }
         waiting = Waiting::No;
-        match run(&mut processor.0) {
+        match run(&mut processor.registers) {
             Exit::Synchronous => {}
             Exit::Interrupt => continue,
             Exit::Other(vector) => {
@@ -166,7 +175,7 @@ fn guest(images: &Images<'_>, unclaimed: Unclaimed, work: &mut Work) -> (End, u6
                 }
                 advance(by);
             }
-            Reply::Return(value) => processor.0[0] = value,
+            Reply::Return(value) => processor.registers[0] = value,
             Reply::Hold => waiting = Waiting::InCall,
             Reply::Enter(entry) => {
                 write!("elr_el2", open(entry.pc));
@@ -200,7 +209,11 @@ fn advance(bytes: u8) {
 }
 
 /// The guest's processor.
-struct Processor(Registers);
+struct Processor {
+    registers: Registers,
+    /// Whether its virtual timer held its line up when the turn was last settled.
+    timer: bool,
+}
 
 impl Processor {
     /// The number of the general-purpose register that the exit's syndrome names.  31 is the
@@ -217,7 +230,7 @@ impl Processor {
 
     /// That register, unless it is the zero register.
     fn named(&mut self) -> Option<&mut u64> {
-        self.0.get_mut(Self::number())
+        self.registers.get_mut(Self::number())
     }
 }
 
@@ -237,7 +250,7 @@ impl Interface for Processor {
     }
 
     fn virtual_timer(&self) -> bool {
-        interrupts::virtual_timer()
+        self.timer
     }
 }
 
@@ -252,11 +265,11 @@ impl Exited for Processor {
     }
 
     fn operand(&self) -> Untrusted<u64> {
-        Untrusted::new(self.0.get(Self::number()).copied().unwrap_or(0))
+        Untrusted::new(self.registers.get(Self::number()).copied().unwrap_or(0))
     }
 
     fn call(&self) -> Call {
-        let [x0, x1, x2, x3, ..] = self.0.map(Untrusted::new);
+        let [x0, x1, x2, x3, ..] = self.registers.map(Untrusted::new);
         Call { x0, x1, x2, x3 }
     }
 
