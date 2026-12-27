@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.2.5 — Interrupts and timers for a guest on the test bench (WS-VM, D31)
+## v0.2.6 — Interrupts and timers for a guest on the test bench (WS-VM, D31)
 
 - The monitor offers a guest its interrupts: those of its two timers, and those the processor sends itself.  The proved
   distributor decides which, and `Machine::settle` takes back what no longer stands, offers what is most urgent and says when the
@@ -16,6 +16,21 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   check could not fail, because the guest left too often by itself.  Now it waits without leaving.
 - For seLe4n: a monitor must be able to ask how far a guest has got with an interrupt and to take one back.  Its plan has no call
   for either (a row in the debt register).
+
+## v0.2.5 — A directory for each component's Lean: the first thirteen (WS-VM)
+
+- What is specified, how it runs and what is proved of it now stand together.  A component is a directory, a unit, with up
+  to four files: `Spec`, `Impl`, `Refinement` and `Theorems`.  `tests/Layout.lean` describes the layout.
+- Moved: `Lanes`, `GuestMem`, `Decode`, `Exit`, `Exception`, `SystemRegister`, `Timer`, `Console`, `KernelImage`,
+  `DeviceTree`, `Board`, `KernelLoad` and `Sha256`.  Every declaration keeps its name, statement and proof, so
+  `Odo/Timer/Impl.lean` declares `Odo.Core.Timer`.  Five private declarations of the device tree became public.  The C of
+  the eight moved cores is the same.
+- `tests/ModuleAudit.lean` now holds each file to its imports: a `Spec` imports only `Spec`, and only a `Theorems` imports a
+  `Theorems`.  No specification reaches a core through other modules either.  The 41 modules that have not moved are on a
+  list that only shrinks.
+- New audit `tests/CompiledCode.lean`: all that an exported function reaches is in an `Impl` file, and no definition written
+  in a `Refinement` or `Theorems` file is compiled.  Those definitions are `noncomputable` now.
+- Fifteen more planted faults for the two audits.
 
 ## v0.2.4 — The monitor runs its first guest, on a test bench (WS-VM, D31)
 

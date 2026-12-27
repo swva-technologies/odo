@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/DeviceTree",
+        "Odo/DeviceTree/Impl",
         &[
             Function {
                 symbol: "odo_core_device_tree_length",

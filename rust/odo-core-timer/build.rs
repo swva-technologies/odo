@@ -8,7 +8,7 @@ use link::{link, Function};
 
 fn main() {
     link(
-        "Odo/Core/Timer",
+        "Odo/Timer/Impl",
         &[
             Function {
                 symbol: "odo_core_timer_count",

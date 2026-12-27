@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Odo.Spec.KernelImage
+import Odo.KernelImage.Spec
 import tests.WordVectors
 
 /-!

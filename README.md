@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.2.5-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.2.6-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,7 +13,7 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.2.5` |
+| Version | `0.2.6` |
 | Kernel | seLe4n, pinned by commit |
 | Memory allocators | [Cada](https://github.com/swva-technologies/cada)'s proved cores, pinned by commit; its slot pool is linked |
 | Gzip decoder | [Lean-gz](https://github.com/swva-technologies/lean-gz)'s proved core, pinned by commit; it unpacks a guest's kernel |
@@ -27,25 +27,29 @@ component, one monitor per guest, and is designed for two things: **security**
 
 Every component that decides on guest-controlled data is a **proved core**,
 written in Lean and linked into the Rust components, the way seLe4n builds
-its kernel:
+its kernel.  Each has a directory under `Odo/`, such as `Odo/Decode/`:
 
-1. a **specification** (`Odo/Spec/`) states what the component must do and
-   the invariants it keeps;
-2. the **core** (`Odo/Core/`) is the code that runs: total and
+1. a **specification** (`Spec.lean`) states what the component must do;
+2. the **core** (`Impl.lean`) is the code that runs: total and
    allocation-free;
-3. a **refinement proof** (`Odo/Refinement/`) shows the core meets its
-   specification.
+3. a **refinement proof** (`Refinement.lean`) shows the core meets its
+   specification;
+4. the **theorems** (`Theorems.lean`) are what else is proved, such as the
+   invariants the specification keeps.
+
+The modules are moving into this layout, one group at a time.  Those that have
+not moved yet are in `Odo/Spec/`, `Odo/Core/` and `Odo/Refinement/`.
 
 Rust carries everything else: the runtime, the drivers and the run loops.
 The first core decodes the syndrome of a guest's data abort
-(`Odo/Core/Decode.lean`).  It links against nothing, not even Lean's runtime,
+(`Odo/Decode/Impl.lean`).  It links against nothing, not even Lean's runtime,
 and runs on the bare-metal target.
 
 ## Layout
 
 ```
-Odo.lean, Odo/            Lean: Prelude, Spec, Core, Refinement, System
-tests/                    Lean audits: axioms, import graph, cited theorems, names; test vectors
+Odo.lean, Odo/            Lean: the prelude, a directory per component, System
+tests/                    Lean audits: axioms, imports, compiled code, cited theorems, names; test vectors
 rust/                     Cargo workspace: types, the cores' Rust faces, their test program
 firmware/                 the pin of the firmware a guest can boot with
 examples/                 a system description in its source form

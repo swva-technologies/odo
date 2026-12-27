@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.2.5`
+**Version:** `0.2.6`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -67,10 +67,13 @@ subvert its own monitor into misusing the authority it holds.
 | Monitor | `odo-monitor` | none; it asks the cores above | runs a guest with one processor, and interrupts from its timers and itself, on the test bench (D31); not on seLe4n |
 
 Every component that decides on guest-controlled input is a **proved core**,
-written in Lean and linked into the Rust components: a specification
-(`Odo/Spec/`), the core itself (`Odo/Core/`), a proof that it meets the
-specification (`Odo/Refinement/`) and a thin safe Rust face
-(`rust/odo-core-*`).
+written in Lean and linked into the Rust components: a specification, the core
+itself, a proof that it meets the specification and a thin safe Rust face
+(`rust/odo-core-*`).  A component's Lean is a directory under `Odo/` with the files
+`Spec`, `Impl`, `Refinement` and `Theorems`.  The modules that have not moved into this
+layout yet are in `Odo/Spec/`, `Odo/Core/` and `Odo/Refinement/`, and `tests/Layout.lean`
+lists them.  The table names Lean namespaces, which the move does not change: what
+`Odo/Timer/Impl.lean` declares is in `Odo.Core.Timer`.
 
 The virtual GIC's list registers and the device backends are planned as further
 proved cores; the schedule is the WS-VM plan in `docs/planning/`.
@@ -411,7 +414,9 @@ each start a new number; until a manager does (VM18.7), that is a registered deb
 - Lean: no `sorry`; no axioms beyond `propext`, `Classical.choice`,
   `Quot.sound` (`tests/AxiomAudit.lean`).
 - Lean: specifications do not import the code they specify, and only
-  `Odo.System` reaches the kernel (`tests/ModuleAudit.lean`); every theorem a
+  `Odo.System` reaches the kernel (`tests/ModuleAudit.lean`); all that an exported
+  function of a core reaches is in a file for cores, and none of it in a specification or
+  a proof (`tests/CompiledCode.lean`); every theorem a
   public claim cites is restated in `tests/TheoremSurface.lean`.
 - Rust: `unsafe` only to declare a linked core, in the bare-metal test
   program and the test bench, and in the runtime's entry and shared-memory modules

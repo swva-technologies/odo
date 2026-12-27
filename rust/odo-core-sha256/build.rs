@@ -22,7 +22,7 @@ const FUNCTIONS: [(&str, &[&str]); 7] = [
 
 fn main() {
     link(
-        "Odo/Core/Sha256",
+        "Odo/Sha256/Impl",
         &FUNCTIONS.map(|(symbol, parameters)| Function { symbol, parameters }),
     );
 }
