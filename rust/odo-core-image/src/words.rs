@@ -270,7 +270,7 @@ pub(crate) const CORES: [Core; 17] = [
     Core {
         name: "device tree",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
-        fewest: 16131,
+        fewest: 16094,
         call: |function, [a, b, c, d, e, f, g, ..]| match function {
             0 => Some(linked::odo_core_device_tree_length(a, b, c)),
             1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f, g)),
