@@ -49,3 +49,24 @@ mod tests {
         assert_eq!(VcpuId::from(3).raw(), 3);
     }
 }
+
+/// A machine's address on a network: 48 bits, the first byte on the wire the lowest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct LinkAddress(u64);
+
+impl LinkAddress {
+    /// The address with these bytes, in the order of the wire.
+    #[must_use]
+    pub const fn new(bytes: [u8; 6]) -> Self {
+        let mut word = [0; 8];
+        let (address, _) = word.split_at_mut(6);
+        address.copy_from_slice(&bytes);
+        Self(u64::from_le_bytes(word))
+    }
+
+    /// The address as a number.
+    #[must_use]
+    pub const fn raw(self) -> u64 {
+        self.0
+    }
+}

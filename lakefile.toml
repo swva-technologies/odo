@@ -98,6 +98,8 @@ roots = [
   "tests.WholeDisplayVectors",
   "tests.FocusVectors",
   "tests.WholeFocusVectors",
+  "tests.SwitchVectors",
+  "tests.WholeSwitchVectors",
   "tests.VirtioInputVectors",
   "tests.WholeVirtioInputVectors",
   "tests.DistributorVectors",

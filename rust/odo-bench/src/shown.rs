@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! What each Linux draws and hears, which the bench and the program in Linux must agree on.
+//! What each Linux draws and hears and its address on the network, which the bench and the program in Linux must agree on.
 //! Both include this file.
 
 /// What a Linux draws, and which keys it hears.  Two that run side by side differ in both.
@@ -30,6 +30,9 @@ pub(crate) const BESIDE: [Drawing; 2] = [
         other: true,
     },
 ];
+
+/// The addresses of the two that run side by side.
+pub(crate) const ADDRESSES: [[u8; 6]; 2] = [[2, 0x64, 0x6f, 0, 0, 1], [2, 0x64, 0x6f, 0, 0, 2]];
 
 /// The part that the second picture changes: its left, upper, right and lower edge, the last two
 /// outside of it.

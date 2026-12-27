@@ -10,8 +10,8 @@ use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Progress, Reply,
-    Unclaimed, CONSOLE_BASE, DISTRIBUTOR_BASE,
+    Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Particulars, Progress,
+    Reply, Unclaimed, CONSOLE_BASE, DISTRIBUTOR_BASE,
 };
 use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
 
@@ -83,8 +83,16 @@ type Said = (&'static str, Option<u64>, u8, Vec<u8>);
 
 /// What a new machine replies to one exit.
 fn reply(console: bool, unclaimed: Unclaimed, syndrome: u64, accessed: u64, operand: u64) -> Said {
-    let mut machine =
-        Machine::new(0x20_0000, 1, console, Devices::default(), 0, unclaimed, 0).unwrap();
+    let mut machine = Machine::new(
+        0x20_0000,
+        1,
+        console,
+        Devices::default(),
+        Particulars::default(),
+        unclaimed,
+        0,
+    )
+    .unwrap();
     let from = Processor {
         syndrome,
         accessed,
@@ -231,8 +239,18 @@ fn other_exits_are_the_guests_or_not_the_monitors() {
 
 #[test]
 fn ram_that_is_no_whole_page_is_refused() {
-    let machine =
-        |ram| Machine::new(ram, 1, true, Devices::default(), 0, Unclaimed::Abort, 0).map(|_| ());
+    let machine = |ram| {
+        Machine::new(
+            ram,
+            1,
+            true,
+            Devices::default(),
+            Particulars::default(),
+            Unclaimed::Abort,
+            0,
+        )
+        .map(|_| ())
+    };
     assert_eq!(machine(0x20_0000), Ok(()));
     assert_eq!(machine(0x20_0001), Err(OdoError::Misaligned));
     assert!(machine(0).is_err());
@@ -246,7 +264,7 @@ fn a_guest_has_one_to_four_processors() {
             processors,
             true,
             Devices::default(),
-            0,
+            Particulars::default(),
             Unclaimed::Abort,
             0,
         )

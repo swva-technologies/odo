@@ -18,6 +18,14 @@ fn main() {
                 symbol: "odo_core_device_block",
                 parameters: &["capacity", "kind", "sector", "readable", "writable"],
             },
+            Function {
+                symbol: "odo_core_device_network_send",
+                parameters: &["header", "readable", "writable"],
+            },
+            Function {
+                symbol: "odo_core_device_network_fits",
+                parameters: &["writable", "length"],
+            },
         ],
     );
 }

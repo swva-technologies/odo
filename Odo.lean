@@ -90,6 +90,10 @@ import Odo.Sha256.Impl
 import Odo.Sha256.Refinement
 import Odo.Sha256.Spec
 import Odo.Sha256.Theorems
+import Odo.Switch.Impl
+import Odo.Switch.Refinement
+import Odo.Switch.Spec
+import Odo.Switch.Theorems
 import Odo.SystemRegister.Impl
 import Odo.SystemRegister.Refinement
 import Odo.SystemRegister.Spec

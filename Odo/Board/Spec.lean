@@ -25,10 +25,11 @@ a guest with so many processors and so much RAM:
 | `interrupt-controller@8000000` | a `GICv2`: the distributor, and the processor's own half |
 | `timer` | the interrupts of the generic timer |
 | `serial@9000000` | the development console, if the guest has one |
-| `reserved-memory` | the disk's pool and the window's, if the guest has a disk or a window |
+| `reserved-memory` | the pools of the disk, the network device and the window, if the guest has them |
 | `virtio_mmio@a000000` | the disk, if the guest has one |
 | `virtio_mmio@a001000` | the screen, if the guest has a window |
 | `virtio_mmio@a002000`, `virtio_mmio@a003000` | the keyboard and the pointer, if it hears them |
+| `virtio_mmio@a004000` | the network device, if the guest has one |
 
 The names and values are the Devicetree Specification's and those of Linux's
 bindings.  The other virtio devices join the tree with the code that emulates them: a
@@ -36,9 +37,10 @@ guest is never told of a device that is not there.
 
 What serves the disk sees none of the guest's RAM but the disk's pool (decision D10).  The
 pool is the RAM's first 8 MiB, and the guest's driver copies through it what it reads
-and writes.  What serves the screen, the keyboard and the pointer sees only the window's
-pool, which begins where the disk's ends, also if there is no disk.  A guest keeps whole
-pictures there, so its size is the guest's own.  Nothing that the guest starts from is in a
+and writes.  What serves the network device sees only the 2 MiB after those, and what serves
+the screen, the keyboard and the pointer only the window's pool, which begins where the network
+device's ends.  Each pool is where it is also if there is no other.  A guest keeps whole pictures
+in the window's, so its size is the guest's own.  Nothing that the guest starts from is in a
 pool.
 
 The timer's binding wants four interrupts, in a fixed order.  The guest has the
@@ -56,6 +58,9 @@ def ramBase : Nat := 0x40000000
 /-- The size of the disk's pool, which begins where RAM does. -/
 def poolSize : Nat := 0x800000
 
+/-- The size of the network device's pool, which begins where the disk's ends. -/
+def networkPoolSize : Nat := 0x200000
+
 /-- What differs between guests. -/
 structure Guest where
   /-- How many processors it has. -/
@@ -72,6 +77,8 @@ structure Guest where
   console : Bool
   /-- Whether it has a disk. -/
   disk : Bool
+  /-- Whether it has a network device. -/
+  network : Bool
   /-- The size of its window's pool in bytes.  0 if it has no window. -/
   window : UInt64
   /-- Whether it hears the keyboard and the pointer. -/
@@ -81,9 +88,12 @@ structure Guest where
 /-- Whether it has a window. -/
 def Guest.shown (g : Guest) : Bool := g.window != 0
 
+/-- Whether it has any pool. -/
+def Guest.pooled (g : Guest) : Bool := g.disk || g.network || g.shown
+
 /-- Where its pools end.  Without any, that is where its RAM begins. -/
 def Guest.poolsEnd (g : Guest) : Nat :=
-  if g.disk || g.shown then ramBase + poolSize + g.window.toNat else ramBase
+  if g.pooled then ramBase + poolSize + networkPoolSize + g.window.toNat else ramBase
 
 /-- What the board can be. -/
 structure Guest.Valid (g : Guest) : Prop where
@@ -205,6 +215,9 @@ def diskPool : UInt32 := 2
 /-- What the tree calls the window's pool. -/
 def windowPool : UInt32 := 3
 
+/-- What the tree calls the network device's pool. -/
+def networkPool : UInt32 := 4
+
 /-- RAM that the guest's kernel keeps for devices: what the node's name says after the `@`,
 where it is, its size, and what the tree calls it. -/
 def pool (address : String) (start size : UInt64) (handle : UInt32) : Node :=
@@ -220,7 +233,12 @@ def reserved (g : Guest) : Node :=
     cells "#size-cells" [2],
     cells "ranges" []]
     ((if g.disk then [pool "40000000" (.ofNat ramBase) (.ofNat poolSize) diskPool] else []) ++
-      if g.shown then [pool "40800000" (.ofNat (ramBase + poolSize)) g.window windowPool] else [])
+      (if g.network then
+        [pool "40800000" (.ofNat (ramBase + poolSize)) (.ofNat networkPoolSize) networkPool]
+      else []) ++
+      if g.shown then
+        [pool "40a00000" (.ofNat (ramBase + poolSize + networkPoolSize)) g.window windowPool]
+      else [])
 
 /-- A virtio device: what its name says after the `@`, where its registers are, its
 interrupt, which is level-sensitive and active high, and its pool.  What serves it reads and
@@ -245,6 +263,9 @@ def keyboard : Node := virtio "a002000" 0x0a002000 3 windowPool
 /-- The pointer. -/
 def pointer : Node := virtio "a003000" 0x0a003000 4 windowPool
 
+/-- The network device. -/
+def network : Node := virtio "a004000" 0x0a004000 5 networkPool
+
 /-- The guest's device tree. -/
 def tree (g : Guest) : Node :=
   .mk [] [
@@ -254,9 +275,9 @@ def tree (g : Guest) : Node :=
     texts "model" ["Odo virtual board"],
     cells "interrupt-parent" [controllerHandle]]
     ([chosen g, memory g, processors g.processors, psci, controller, timer] ++
-      (if g.console then [console] else []) ++ (if g.disk || g.shown then [reserved g] else []) ++
+      (if g.console then [console] else []) ++ (if g.pooled then [reserved g] else []) ++
       (if g.disk then [disk] else []) ++ (if g.shown then [screen] else []) ++
-      if g.hears then [keyboard, pointer] else [])
+      (if g.hears then [keyboard, pointer] else []) ++ if g.network then [network] else [])
 
 /-- The device tree as the guest finds it in memory. -/
 def blob (g : Guest) : List UInt8 := (write (tree g)).flatMap bytes

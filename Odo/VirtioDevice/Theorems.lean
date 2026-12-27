@@ -76,6 +76,24 @@ theorem action_in_capacity {capacity readable writable : Nat} {bytes : List UInt
     | (rcases h with h | h <;> cases h; done)
     | (rename_i ht; rcases h with h | h <;> cases h <;> exact transfer_in_capacity ht)
 
+/-- A frame that a device takes is all in the buffers that its driver gave, after the header, and
+has a length that a frame can have. -/
+theorem sent_in_buffers {bytes : List UInt8} {readable writable length : Nat}
+    (h : networkAction bytes readable writable = .send length) :
+    networkHeader + length = readable ∧ shortestFrame ≤ length ∧ length ≤ longestFrame := by
+  unfold networkAction at h
+  split at h
+  · cases h
+  simp only at h
+  split at h
+  · cases h
+  split at h
+  · rename_i hs
+    cases h
+    unfold networkHeader shortestFrame at *
+    omega
+  · cases h
+
 /-- An accepted packet comes from the guest that sent it, and its length is a
 32-bit number. -/
 theorem parseSocket_sound {guest : Nat} {bytes : List UInt8} {p : SocketHeader}

@@ -3,8 +3,8 @@
 //! (`tests/WordVectors.lean`).
 
 use odo_core_decode::{Access, Width};
-use odo_core_virtio_device::{block, Block, BlockLimits, Configuration};
-use odo_types::Untrusted;
+use odo_core_virtio_device::{block, frame_fits, sent, Block, BlockLimits, Configuration, Sent};
+use odo_types::{LinkAddress, Untrusted};
 
 use crate::replay::Failure;
 
@@ -30,6 +30,7 @@ mod linked {
     include!(env!("ODO_CORE_MESSAGE_EXTERN"));
     include!(env!("ODO_CORE_POWER_EXTERN"));
     include!(env!("ODO_CORE_SHA256_EXTERN"));
+    include!(env!("ODO_CORE_SWITCH_EXTERN"));
     include!(env!("ODO_CORE_SYSTEM_REGISTER_EXTERN"));
     include!(env!("ODO_CORE_TIMER_EXTERN"));
     include!(env!("ODO_CORE_VIRTIO_INPUT_EXTERN"));
@@ -64,7 +65,7 @@ pub(crate) struct Core {
 /// The most instructions a call may cost.  This catches a core compiled badly.
 const BUDGET: u64 = 64;
 
-/// The same for a word of a guest's device tree, which has at most 1186 of them and is written
+/// The same for a word of a guest's device tree, which has at most 1248 of them and is written
 /// once, before the guest starts.
 const TREE_BUDGET: u64 = 128;
 
@@ -90,7 +91,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 22] = [
+pub(crate) const CORES: [Core; 23] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -310,18 +311,18 @@ pub(crate) const CORES: [Core; 22] = [
     Core {
         name: "device tree",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
-        fewest: 57866,
-        call: |function, [a, b, c, d, e, f, g, h, i, j, ..]| match function {
-            0 => Some(linked::odo_core_device_tree_length(a, b, c, d, e, f)),
+        fewest: 86163,
+        call: |function, [a, b, c, d, e, f, g, h, i, j, k]| match function {
+            0 => Some(linked::odo_core_device_tree_length(a, b, c, d, e, f, g)),
             1 => Some(linked::odo_core_device_tree_word(
-                a, b, c, d, e, f, g, h, i, j,
+                a, b, c, d, e, f, g, h, i, j, k,
             )),
-            2 => Some(linked::odo_core_device_tree_fits(a, b, c, d, e, f)),
+            2 => Some(linked::odo_core_device_tree_fits(a, b, c, d, e, f, g)),
             _ => None,
         },
         // A word of the strings, which the most comparisons come before.
         accepted: [
-            689,
+            751,
             8,
             61,
             0x1000_0000,
@@ -329,7 +330,7 @@ pub(crate) const CORES: [Core; 22] = [
             0x4212_3456,
             1,
             1,
-            0,
+            1,
             0,
             0,
         ],
@@ -418,7 +419,7 @@ pub(crate) const CORES: [Core; 22] = [
     Core {
         name: "virtio device",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/virtiodevice.vectors")),
-        fewest: 12888,
+        fewest: 17487,
         call: |function, [a, b, c, d, e, f, ..]| match function {
             0 => {
                 let [buffer_limit, buffer_count, block_size] =
@@ -441,6 +442,19 @@ pub(crate) const CORES: [Core; 22] = [
                 Block::Unsupported => 6,
                 Block::Read(_) | Block::Write(_) => return None,
             }),
+            2 => Some(match sent(Untrusted::new(a), b, c) {
+                Sent::Refuse => 0,
+                Sent::Drop => 1,
+                Sent::Frame(length) => length,
+            }),
+            3 => Some(frame_fits(a, b).into()),
+            4 => {
+                let [a0, a1, a2, a3, a4, a5, ..] = c.to_le_bytes();
+                let address = LinkAddress::new([a0, a1, a2, a3, a4, a5]);
+                let packet = u16::try_from(d).ok()?;
+                let configuration = Configuration::network(address, packet);
+                Some(configuration.read(a, width(b.trailing_zeros().into())))
+            }
             _ => None,
         },
         // Reads 8 sectors.
@@ -528,6 +542,18 @@ pub(crate) const CORES: [Core; 22] = [
         },
         // Writes that a key went down.
         accepted: [0, 1, 30, 1, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
+    },
+    Core {
+        name: "switch",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/switch.vectors")),
+        fewest: 22126,
+        call: |function, [a, b, c, d, e, f, g, ..]| match function {
+            0 => Some(linked::odo_core_switch_delivers(a, b, c, d, e, f, g)),
+            _ => None,
+        },
+        // Delivers a frame to its one receiver.
+        accepted: [2, 0, 1, 2, 4, 4, 2, 0, 0, 0, 0],
         budget: BUDGET,
     },
 ];

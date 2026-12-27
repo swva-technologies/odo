@@ -25,8 +25,10 @@ odo-disk = { workspace = true }
 odo-input = { workspace = true }
 odo-kernel-loader = { workspace = true }
 odo-monitor = { workspace = true }
+odo-network = { workspace = true }
 odo-screen = { workspace = true }
 odo-seat = { workspace = true }
+odo-switch = { workspace = true }
 odo-types = { workspace = true }
 odo-untrusted = { workspace = true }
 

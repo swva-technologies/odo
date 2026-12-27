@@ -32,8 +32,10 @@ dependencies = [
  "odo-input",
  "odo-kernel-loader",
  "odo-monitor",
+ "odo-network",
  "odo-screen",
  "odo-seat",
+ "odo-switch",
  "odo-types",
  "odo-untrusted",
 ]
@@ -138,6 +140,7 @@ dependencies = [
  "odo-core-message",
  "odo-core-power",
  "odo-core-sha256",
+ "odo-core-switch",
  "odo-core-system-register",
  "odo-core-timer",
  "odo-core-virtio-device",
@@ -195,6 +198,14 @@ name = "odo-core-sha256"
 version = "0.2.20"
 
 [[package]]
+name = "odo-core-switch"
+version = "0.2.20"
+dependencies = [
+ "odo-types",
+ "odo-untrusted",
+]
+
+[[package]]
 name = "odo-core-system-register"
 version = "0.2.20"
 dependencies = [
@@ -214,6 +225,7 @@ name = "odo-core-virtio-device"
 version = "0.2.20"
 dependencies = [
  "odo-core-decode",
+ "odo-types",
  "odo-untrusted",
 ]
 
@@ -309,6 +321,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "odo-network"
+version = "0.2.20"
+dependencies = [
+ "odo-buffers",
+ "odo-core-memory-map",
+ "odo-core-virtio-device",
+ "odo-core-virtqueue",
+ "odo-types",
+]
+
+[[package]]
 name = "odo-pool"
 version = "0.2.20"
 dependencies = [
@@ -348,6 +371,14 @@ dependencies = [
  "odo-core-focus",
  "odo-core-virtio-input",
  "odo-core-windows",
+ "odo-types",
+]
+
+[[package]]
+name = "odo-switch"
+version = "0.2.20"
+dependencies = [
+ "odo-core-switch",
  "odo-types",
 ]
 

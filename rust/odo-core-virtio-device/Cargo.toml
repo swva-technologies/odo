@@ -11,6 +11,7 @@ links = "odo_core_virtio_device"
 
 [dependencies]
 odo-core-decode = { workspace = true }
+odo-types = { workspace = true }
 odo-untrusted = { workspace = true }
 
 [lints]

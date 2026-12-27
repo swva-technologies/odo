@@ -1,0 +1,16 @@
+[package]
+name = "odo-switch"
+description = "A switch between machines: keeps each frame for the machines it may reach until they take it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-core-switch = { workspace = true }
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

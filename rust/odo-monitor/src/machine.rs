@@ -11,7 +11,7 @@ use odo_core_timer::Timer;
 use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
 
 use crate::interrupts::{place, Interface, Interrupts};
-use crate::virtio::{self, Backends, Virtio};
+use crate::virtio::{self, Backends, Particulars, Virtio};
 
 /// Where the distributor of the guest's interrupt controller is.
 pub const DISTRIBUTOR_BASE: Ipa = Ipa::new(0x0800_0000);
@@ -33,7 +33,7 @@ const DISTRIBUTOR: u32 = 1;
 const VIRTIO: u32 = 2;
 
 /// The regions a guest's address space can have: its RAM, the two devices and those of virtio.
-const REGIONS: usize = 7;
+const REGIONS: usize = 8;
 
 /// The interrupts of the virtual and the physical timer, which belong to the processor.
 const VIRTUAL_TIMER: u32 = 27;
@@ -142,8 +142,7 @@ pub struct Machine {
 
 impl Machine {
     /// A machine with `ram` bytes of RAM and so many processors, of which the first is on,
-    /// before its first instruction.  Its disk, if it is to have one, has `sectors` sectors of 512
-    /// bytes.  `start` is the system's count, from which the guest counts.
+    /// before its first instruction.  `particulars` is what its devices say of themselves.  `start` is the system's count, from which the guest counts.
     ///
     /// # Errors
     ///
@@ -155,7 +154,7 @@ impl Machine {
         processors: u32,
         console: bool,
         devices: Devices,
-        sectors: u64,
+        particulars: Particulars,
         unclaimed: Unclaimed,
         start: u64,
     ) -> Result<Self, OdoError> {
@@ -175,7 +174,7 @@ impl Machine {
         for ((slot, device), registers) in (VIRTIO..).zip(Virtio::ALL).zip(&mut virtio) {
             if device.is_in(devices) {
                 map.add(Use::Device(slot), device.registers(), virtio::SIZE)?;
-                *registers = Some(virtio::Registers::new(device, devices, sectors)?);
+                *registers = Some(virtio::Registers::new(device, devices, particulars)?);
             }
         }
         map.add(Use::Ram, RAM_BASE, ram)?;

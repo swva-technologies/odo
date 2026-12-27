@@ -15,7 +15,11 @@ import tests.WordVectors
 
 Prints inputs and the specification's answers, for `rust/odo-core-image`.  This file does not
 import the core.  Function 0 is a read of a disk's configuration, given by the offset, the
-width and the four limits, and 1 is what a disk does with a request.
+width and the four limits, 1 is what a disk does with a request, 2 what a network device does with a
+chain that its driver sends, given by the header's first 8 bytes and how many bytes there are to read
+and to write, 3 is whether a frame fits in a chain that its driver gave to receive one, and 4 a read
+of a network device's configuration, given by the offset, the width, the address and the longest
+packet.
 -/
 
 open Odo.Spec.VirtioDevice WordVectors
@@ -60,3 +64,24 @@ def main : IO Unit := do
         for readable in [0, 15, 16, 17, 528] do
           let w := [1, kind + high, 0, readable, writable].map UInt64.ofNat
           line 1 w (some (answer 1 (.ofNat (kind + high)) 0 (.ofNat readable) (.ofNat writable)))
+  -- Two frames of the least and the greatest length, and what is near them.
+  let sent := fun (header readable writable : UInt64) =>
+    let bytes := encode 8 header.toNat ++ encode 4 0
+    match networkAction (bytes.take readable.toNat) readable.toNat writable.toNat with
+    | .refuse => 0
+    | .drop => 1
+    | .send length => length
+  for w in around [0, 26, 0] ++ around [0xffff0000, 1530, 0] ++ around [0x100, 60, 0] do
+    if let [header, readable, writable] := w then
+      line 2 w (some (sent header readable writable))
+  for w in around [1530, 1518] ++ around [12, 0] do
+    if let [writable, length] := w then
+      line 3 w (some (networkFits writable.toNat length.toNat).toNat)
+  for (address, mtu) in [(0x0100006f6402, 1500), (2 ^ 48 - 1, 2 ^ 16 - 1),
+      (0x060504030201, 0x807)] do
+    let space := networkConfiguration (encode 6 address) true mtu
+    for width in [Width.byte, .half, .word, .double] do
+      for n in List.range 24 do
+        let offset := n * width.bytes
+        line 4 ([offset, width.bytes, address, mtu].map UInt64.ofNat)
+          (some (readConfiguration space offset width))

@@ -20,6 +20,7 @@ use odo_core_focus::{Keys, Listener, Said, Seat};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
+use odo_core_switch::{Port, Switch};
 use odo_core_system_register::TimerRegister;
 use odo_core_timer::Timer;
 use odo_core_virtio_input::{self as input, Event};
@@ -27,7 +28,7 @@ use odo_core_virtio_transport::{Device, Effect, Transport};
 use odo_core_virtqueue::{Chain, Rings, Virtqueue};
 use odo_core_windows::{Desk, Owner, Place};
 use odo_kernel_loader::{load, Beside, Work};
-use odo_types::{Ipa, Untrusted, VcpuId, VmId};
+use odo_types::{Ipa, LinkAddress, Untrusted, VcpuId, VmId};
 
 use crate::replay::Failure;
 
@@ -41,7 +42,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 14] = [
+pub(crate) const FACES: [Face; 15] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -97,6 +98,10 @@ pub(crate) const FACES: [Face; 14] = [
     Face {
         name: "whole input devices",
         replay: input_devices,
+    },
+    Face {
+        name: "whole switches",
+        replay: switches,
     },
 ];
 
@@ -458,8 +463,9 @@ fn loads() -> Result<usize, Failure> {
 fn trees() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholedevicetree.vectors"));
     let mut text = [0; 2048];
-    each(VECTORS, 211, |line| {
-        let [processors, ram_size, start, end, console, disk, window, hears] = line.take()?;
+    each(VECTORS, 259, |line| {
+        let [processors, ram_size, start, end, console, disk, network, window, hears] =
+            line.take()?;
         let command_line = text.get_mut(..line.size()?)?;
         for byte in command_line.iter_mut() {
             *byte = u8::try_from(line.next()?).ok()?;
@@ -472,6 +478,7 @@ fn trees() -> Result<usize, Failure> {
             console: console == 1,
             devices: Devices {
                 disk: disk == 1,
+                network: network == 1,
                 window,
                 hears: hears == 1,
             },
@@ -1168,5 +1175,36 @@ fn input_devices() -> Result<usize, Failure> {
             return Some(true);
         }
         Some(device.read(offset, width) == value)
+    })
+}
+
+/// Sends frames through switches, and says where they go.
+fn switches() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholeswitch.vectors"));
+    let address = |number: u64| {
+        let [a, b, c, d, e, f, ..] = number.to_le_bytes();
+        [a, b, c, d, e, f]
+    };
+    let mut switch = None;
+    each(VECTORS, 10280, |line| {
+        if line.next()? == 0 {
+            let ports: [u64; 8] = line.take()?;
+            let mut made = [Port {
+                address: LinkAddress::new([0; 6]),
+                flows: 0,
+            }; 4];
+            for (port, [number, flows]) in made.iter_mut().zip(ports.as_chunks().0) {
+                *port = Port {
+                    address: LinkAddress::new(address(*number)),
+                    flows: *flows,
+                };
+            }
+            switch = Some(Switch::new(made)?);
+            return Some(true);
+        }
+        let from = line.size()?;
+        let frame = line.take::<2>()?.map(address);
+        let receivers = switch.as_ref()?.receivers(from, Untrusted::new(frame));
+        Some(receivers.raw() == line.next()?)
     })
 }
