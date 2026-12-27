@@ -46,6 +46,11 @@ EXAMPLES = ("(cd rust && cargo build --locked --release --target "
 STOPS = ["bash", "-c", f"{EXAMPLES} && python3 scripts/check_component_stops.py"]
 BENCH = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
          "aarch64-unknown-none-softfloat -p odo-bench) && ./scripts/run_test_bench.sh"]
+LINUX = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
+         "aarch64-unknown-none-softfloat -p odo-bench) && python3 scripts/run_linux_guest.py"]
+LINUX_FETCH = ["python3", "scripts/run_linux_guest.py", "fetch"]
+LINUX_PIN = "guests/linux.json"
+LINUX_PACKAGE = "rust/target/linux-guest/package.deb"
 FORMATTING = ["bash", "-c", f"{EXAMPLES} && python3 scripts/check_component_formatting.py"]
 PRELUDE = "Odo/Prelude.lean"
 TYPES = "rust/odo-types/src/lib.rs"
@@ -718,8 +723,18 @@ CASES = [
      edit("Odo/DeviceTree/Impl.lean", "if console == 0 && 201 ≤ k", "if console == 1 && 201 ≤ k"),
      "device tree: Err(DiffersAt("),
     ("rust", "a guest that the bench expects to end otherwise", BENCH,
-     edit("rust/odo-bench/src/bare_metal.rs", "Unclaimed::Abort, End::Reset", "Unclaimed::Abort, End::Shutdown"),
+     edit("rust/odo-bench/src/bare_metal.rs", '(b"run=first", Unclaimed::Abort, End::Reset)',
+          '(b"run=first", Unclaimed::Abort, End::Shutdown)'),
      "bench: expected Shutdown"),
+    ("rust", "a Linux that restarts because it panicked and not because it was done", LINUX,
+     edit("rust/odo-bench/src/bin/odo-bench-init.rs", "        let end = if told(",
+          "        check(\"planted\", !told(stack, c\"run=first\"));\n        let end = if told("),
+     "ended with 0, and 1 of 2 runs passed their checks"),
+    ("rust", "a Linux package that is not the pinned one", LINUX_FETCH,
+     edit(LINUX_PIN, "7d0168a6ea0ebc72", "0" * 16), "and not the pinned one"),
+    ("rust", "a Linux package from elsewhere", LINUX_FETCH,
+     edit(LINUX_PIN, "ports.ubuntu.com", "ports.example.invalid"),
+     "linux guest: linux.json: wrong package"),
     ("rust", "a core's raw function called around its Rust face", SERVING,
      append(START, "\n/// Planted.\npub fn planted() -> u64 {\n"
             "    odo_core_message::linked::odo_core_message_detail(0)\n}\n"),
@@ -748,6 +763,10 @@ def copy_tree(dest: pathlib.Path, lane: str) -> None:
         # The fetched kernel is shared read-only: it is already built.
         shutil.copytree(ROOT / ".lake/build", dest / ".lake/build")
         (dest / ".lake/packages").symlink_to(ROOT / ".lake/packages")
+    if lane == "rust":
+        # Fetched once, below, and not for each case.
+        (dest / LINUX_PACKAGE).parent.mkdir(parents=True)
+        shutil.copy2(ROOT / LINUX_PACKAGE, dest / LINUX_PACKAGE)
 
 
 def run_case(case) -> str | None:
@@ -784,6 +803,8 @@ def main() -> int:
         subprocess.run([*BUILD], cwd=ROOT, check=True, capture_output=True)
     if "lean" in wanted:
         subprocess.run([*AUDIT], cwd=ROOT, check=True, capture_output=True)
+    if "rust" in wanted:
+        subprocess.run([*LINUX_FETCH], cwd=ROOT, check=True)
     cases = [c for c in CASES if c[0] in wanted]
     gates = {(c[0], tuple(c[2])) for c in cases}
     cases += [(lane, "unchanged tree", list(gate), None, "")

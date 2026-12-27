@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /* The guest as an arm64 `Image`.  It is linked for the start of the guest's RAM and kept
-   where the bench looks for a kernel's file, with the file's length in front.  QEMU puts
+   where the bench looks for a kernel's file, with a description in front.  QEMU puts
    each part at its load address. */
 ENTRY(_start)
 SECTIONS
 {
-  .lengths 0x47fff000 : AT(0x47fff000) { QUAD(__file_end - __image_start) QUAD(0) }
+  .files 0x47fff000 : AT(0x47fff000) { QUAD(__file_end - __image_start) QUAD(0) QUAD(0) }
   . = 0x40000000;
   __image_start = .;
   .text : AT(0x48000000) { KEEP(*(.text.start)) *(.text .text.*) }

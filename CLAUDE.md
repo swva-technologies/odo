@@ -37,7 +37,8 @@ plans in `docs/planning/`.
   it.  Report its faults to the maintainer; do not work around them here.
 - Build-time tooling (Python 3 standard library, shellcheck, Miri, and
   the device tree validator that `scripts/check_device_tree.py` pins by hash)
-  never links into Odo.
+  never links into Odo.  Nor does the Linux kernel that the test bench boots, a file
+  pinned by hash in `guests/linux.json`.
 
 ## Versioning (every PR after v0.1.0 bumps the patch version)
 
