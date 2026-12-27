@@ -83,6 +83,7 @@ pub(crate) extern "C" fn bench_main() -> ! {
             initramfs,
             initramfs_hash: &initramfs_hash,
             command_line,
+            console: true,
         };
         let (ended, exits) = guest(&images, unclaimed, &mut work);
         let _ = writeln!(Host, "bench: {ended:?} after {exits} exits");

@@ -23,11 +23,17 @@ a guest with so many processors and so much RAM:
 | `memory@40000000` | the RAM, one region from 1 GiB |
 | `cpus` | the processors, numbered from 0 as their `MPIDR_EL1` numbers them |
 | `psci` | that power calls are `HVC`s |
+| `interrupt-controller@8000000` | a `GICv2`: the distributor, and the processor's own half |
+| `timer` | the interrupts of the generic timer |
+| `serial@9000000` | the development console, if the guest has one |
 
 The names and values are the Devicetree Specification's and those of Linux's
-bindings.  The interrupt controller, the timer and the virtio devices join the
-tree with the code that emulates them: a guest is never told of a device that is
-not there.
+bindings.  The virtio devices join the tree with the code that emulates them: a
+guest is never told of a device that is not there.
+
+The timer's binding wants four interrupts, in a fixed order.  The guest has the
+second and the third, of the physical and the virtual timer.  The first and the
+last belong to exception levels it does not have.
 -/
 
 namespace Odo.Spec.Board
@@ -49,6 +55,8 @@ structure Guest where
   initramfsEnd : UInt64
   /-- The kernel's command line. -/
   commandLine : List UInt8
+  /-- Whether it has the development console. -/
+  console : Bool
   deriving DecidableEq, Repr
 
 /-- What the board can be. -/
@@ -125,14 +133,47 @@ def psci : Node :=
     texts "compatible" ["arm,psci-1.0", "arm,psci-0.2"],
     texts "method" ["hvc"]] []
 
+/-- What the tree calls the interrupt controller. -/
+def controllerHandle : UInt32 := 1
+
+/-- The interrupt controller. -/
+def controller : Node :=
+  .mk (text "interrupt-controller@8000000") [
+    texts "compatible" ["arm,gic-400"],
+    cells "#interrupt-cells" [3],
+    cells "interrupt-controller" [],
+    cells "reg" (halves 0x08000000 ++ halves 0x1000 ++ halves 0x08010000 ++ halves 0x2000),
+    cells "phandle" [controllerHandle]] []
+
+/-- One of each processor's own interrupts, by its number after the 16 that
+processors send each other: level-sensitive, active high, for every processor. -/
+def ownInterrupt (n : UInt32) : List UInt32 := [1, n, 0xff04]
+
+/-- The generic timer: it goes on while a processor waits. -/
+def timer : Node :=
+  .mk (text "timer") [
+    texts "compatible" ["arm,armv8-timer"],
+    cells "interrupts" ([13, 14, 11, 10].flatMap ownInterrupt),
+    cells "always-on" []] []
+
+/-- The development console.  The binding wants an interrupt.  The console only
+transmits, so it never raises it. -/
+def console : Node :=
+  .mk (text "serial@9000000") [
+    texts "compatible" ["arm,pl011", "arm,primecell"],
+    cells "reg" (halves 0x09000000 ++ halves 0x1000),
+    cells "interrupts" [0, 0, 4]] []
+
 /-- The guest's device tree. -/
 def tree (g : Guest) : Node :=
   .mk [] [
     cells "#address-cells" [2],
     cells "#size-cells" [2],
     texts "compatible" ["odo,virtual-board"],
-    texts "model" ["Odo virtual board"]]
-    [chosen g, memory g, processors g.processors, psci]
+    texts "model" ["Odo virtual board"],
+    cells "interrupt-parent" [controllerHandle]]
+    ([chosen g, memory g, processors g.processors, psci, controller, timer] ++
+      if g.console then [console] else [])
 
 /-- The device tree as the guest finds it in memory. -/
 def blob (g : Guest) : List UInt8 := (write (tree g)).flatMap bytes

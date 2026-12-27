@@ -21,7 +21,7 @@ mod linked {
 }
 
 /// No tree is longer than this, in bytes (`length_eq`).
-pub const LONGEST: usize = 3384;
+pub const LONGEST: usize = 3876;
 
 /// Where a guest's RAM begins.
 pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
@@ -53,18 +53,20 @@ pub struct Guest<'a> {
     pub initramfs: Range<Ipa>,
     /// The kernel's command line, without a zero at its end.
     pub command_line: &'a [u8],
+    /// Whether it has the development console.
+    pub console: bool,
 }
 
-/// How long the tree is, in bytes, for a guest with this many processors and this
-/// command line.  It does not depend on where anything is, so the tree can be
+/// How long the tree is, in bytes, for a guest with this many processors, this
+/// command line, and a console or none.  It does not depend on where anything is, so the tree can be
 /// given its place before it is written.
 ///
 /// # Errors
 ///
 /// [`Refusal::TooMany`].
-pub fn length(processors: u64, command_line: &[u8]) -> Result<usize, Refusal> {
+pub fn length(processors: u64, command_line: &[u8], console: bool) -> Result<usize, Refusal> {
     let text = u64::try_from(command_line.len()).map_err(|_| Refusal::TooMany)?;
-    match linked::odo_core_device_tree_length(processors, text) {
+    match linked::odo_core_device_tree_length(processors, text, console.into()) {
         0 => Err(Refusal::TooMany),
         length => usize::try_from(length).map_err(|_| Refusal::TooMany),
     }
@@ -82,9 +84,10 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
         ram_size,
         ref initramfs,
         command_line,
+        console,
     } = *guest;
     let (start, end) = (initramfs.start.raw(), initramfs.end.raw());
-    let length = length(processors, command_line)?;
+    let length = length(processors, command_line, console)?;
     if command_line.contains(&0) {
         return Err(Refusal::ZeroInCommandLine);
     }
@@ -95,7 +98,15 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
     let text = u64::try_from(command_line.len()).map_err(|_| Refusal::TooMany)?;
     let (words, _) = tree.as_chunks_mut::<4>();
     for (n, bytes) in (0..).zip(words) {
-        let word = linked::odo_core_device_tree_word(n, processors, text, ram_size, start, end);
+        let word = linked::odo_core_device_tree_word(
+            n,
+            processors,
+            text,
+            ram_size,
+            start,
+            end,
+            console.into(),
+        );
         *bytes = match u32::try_from(word) {
             Ok(word) => word.to_be_bytes(),
             // Past the 32-bit words, a place in the command line.
@@ -128,13 +139,14 @@ mod tests {
         ram_size: 0x1000_0000,
         initramfs: Ipa::new(0x4200_0000)..Ipa::new(0x4212_3456),
         command_line: b"console=hvc0",
+        console: true,
     };
 
     #[test]
     fn a_tree_has_its_header_and_its_length() {
         let mut buffer = [0x55; LONGEST];
         let tree = write(&GUEST, &mut buffer).unwrap();
-        assert_eq!(Ok(tree.len()), length(2, GUEST.command_line));
+        assert_eq!(Ok(tree.len()), length(2, GUEST.command_line, true));
         assert_eq!(tree[..4], [0xd0, 0x0d, 0xfe, 0xed]);
         assert_eq!(tree[4..8], u32::try_from(tree.len()).unwrap().to_be_bytes());
         assert!(tree.windows(13).any(|part| part == b"console=hvc0\0"));

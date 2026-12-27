@@ -581,7 +581,7 @@ CASES = [
      edit(LOAD, "layout.kernel)? != start", "layout.kernel)? > start"),
      "a_kernel_away_from_the_address_its_header_asks_for_is_refused ... FAILED"),
     ("rust", "a device tree whose processors all have the same number", REPLAY,
-     edit("Odo/Core/DeviceTree.lean", "else if k == 104 then i\n", "else if k == 104 then 0\n"),
+     edit("Odo/Core/DeviceTree.lean", "else if k == 108 then i\n", "else if k == 108 then 0\n"),
      "device tree: Err(DiffersAt("),
     ("rust", "a command line cut to whole words", REPLAY,
      edit("rust/odo-core-device-tree/src/lib.rs", "command_line.chunks(4)",
