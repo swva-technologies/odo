@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.2.10 — A directory for each component's Lean: the last ones, and the rule (WS-VM)
+## v0.2.11 — A directory for each component's Lean: the last ones, and the rule (WS-VM)
 
 - `Manifest`, `Grant` and what was in `Odo.System` move into the layout of v0.2.5, so every module is in a unit.  Those that need
   seLe4n's model are `Authority`, `Delivery`, `Grant` and `Manifest` of `Odo/System/`.  Every declaration keeps its name, statement
