@@ -34,6 +34,7 @@ members = [
     "odo-core-distributor",
     "odo-core-elf",
     "odo-core-exception",
+    "odo-core-extent",
     "odo-core-focus",
     "odo-core-image",
     "odo-core-kernel-image",
@@ -68,7 +69,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.3.9"
+version = "0.3.10"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/swva-technologies/odo"
@@ -89,6 +90,7 @@ odo-core-display = { path = "odo-core-display" }
 odo-core-distributor = { path = "odo-core-distributor" }
 odo-core-elf = { path = "odo-core-elf" }
 odo-core-exception = { path = "odo-core-exception" }
+odo-core-extent = { path = "odo-core-extent" }
 odo-core-focus = { path = "odo-core-focus" }
 odo-core-kernel-image = { path = "odo-core-kernel-image" }
 odo-core-manifest = { path = "odo-core-manifest" }

@@ -6,7 +6,7 @@ use std::process::Command;
 use std::{fs, io};
 
 use lean_sha256::digest;
-use odo_core_manifest::{Image, Manifest, Plan, Refusal, Table};
+use odo_core_manifest::{Image, Manifest, Part, Plan, Refusal, Table};
 
 /// Compiles the example with one line replaced, or gives nothing if the tool
 /// refuses it.
@@ -114,6 +114,16 @@ fn a_machines_plan_is_what_its_source_says() {
     };
     assert_eq!(manifest.plan(1), Some(blue));
     assert_eq!(manifest.plan(2), None);
+    // Red's disk is two parts of the one that program 3 serves, and blue has none.
+    assert_eq!(manifest.row(Table::Disks, 0), Some([3, 62_333_952]));
+    let part = |first, count| Part {
+        disk: 0,
+        first,
+        count,
+    };
+    let red = [part(2048, 8_388_608), part(41_943_040, 4_194_304)];
+    assert!(manifest.parts(0).eq(red));
+    assert_eq!(manifest.parts(1).count(), 0);
 }
 
 #[test]
@@ -163,6 +173,21 @@ fn a_system_that_breaks_a_rule_compiles_and_is_refused() {
             ("02:64:6f:00:00:01", "03:64:6f:00:00:01"),
             Refusal::Address,
         ),
+        (
+            "past the end",
+            ("sectors = 62333952", "sectors = 46137343"),
+            Refusal::ExtentRange,
+        ),
+        (
+            "twice",
+            ("first = 41943040", "first = 8390655"),
+            Refusal::SectorsShared,
+        ),
+        (
+            "seen",
+            ("server = \"red-disk\"", "server = \"blue-monitor\""),
+            Refusal::DiskAgainstFlow,
+        ),
     ] {
         let bytes = compile(name, Some(change)).unwrap().unwrap();
         assert_eq!(Manifest::new(&bytes).unwrap_err(), refusal, "{name}");
@@ -178,6 +203,13 @@ fn a_source_with_a_mistake_is_not_compiled() {
         ("address", ("02:64:6f:00:00:01", "02:64:6f:00:01")),
         ("unclaimed", ("unclaimed = \"end\"", "unclaimed = \"stop\"")),
         ("window", ("pictures = \"blue\"\n", "")),
+        (
+            "disk",
+            (
+                "of = \"card\", first = 2048",
+                "of = \"cards\", first = 2048",
+            ),
+        ),
         ("missing", ("file = \"Image\"", "file = \"image\"")),
     ] {
         assert_eq!(compile(name, Some(change)).unwrap(), None, "{name}");

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Two Linux on the test bench, for `scripts/bench_bundle.py`: side by side, each with two
-# processors, a disk, a window, a network device and random numbers.  They are of one domain, so frames flow both
+# processors, a part of one disk, a window, a network device and random numbers.  They are of one domain, so frames flow both
 # ways between them.  Addresses are those of QEMU's `virt` machine.
 
 # Everything that Linux prints, from its first moment, and a restart at once if it panics.
@@ -24,6 +24,11 @@ right-monitor = { domain = "bench", image = "bench", core = 2, priority = 100, b
 screen = { domain = "bench", image = "bench", core = 0, priority = 80, budget = 27000, period = 540000 }
 input = { domain = "bench", image = "bench", core = 0, priority = 150, budget = 27000, period = 540000 }
 
+# One disk, of which each has two parts, right's in the other order.  The init of each knows its parts
+# from what the bench wrote there.
+[disks]
+store = { server = "left-monitor", sectors = 16384 }
+
 [desktop]
 screen = "screen"
 input = "input"
@@ -33,7 +38,10 @@ monitor = "left-monitor"
 image = "kernel"
 initramfs = "files"
 console = true
-disk = true
+disk = [
+  { of = "store", first = 0, count = 3000 },
+  { of = "store", first = 9000, count = 5192 },
+]
 entropy = true
 network = "02:64:6f:00:00:01"
 vcpus = [
@@ -47,7 +55,10 @@ monitor = "right-monitor"
 image = "kernel"
 initramfs = "files"
 console = true
-disk = true
+disk = [
+  { of = "store", first = 14192, count = 2192 },
+  { of = "store", first = 3000, count = 6000 },
+]
 entropy = true
 network = "02:64:6f:00:00:02"
 vcpus = [
@@ -57,7 +68,7 @@ vcpus = [
 window = { name = "right", color = 0xf57900, width = 800, height = 600, slots = 4, hears = true }
 
 [[regions]]
-base = 0x4440_0000
+base = 0x4480_0000
 length = 0xc0_0000
 use = "shareable"
 owner = "left-monitor"

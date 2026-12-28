@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.3.9`
+**Version:** `0.3.10`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -55,6 +55,7 @@ subvert its own monitor into misusing the authority it holds.
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
+| Where a guest's sectors are on a disk that several share | `odo-core-extent` | `Odo.Spec.Extent`, `Odo.Core.Extent`, `Odo.Refinement.Extent` | proved, linked and measured |
 | The switch between guests | `odo-core-switch` | `Odo.Spec.Switch`, `Odo.Core.Switch`, `Odo.Refinement.Switch` | proved, linked and measured |
 | Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's, the network device's and the console's are proved, linked and measured; the socket's is specified |
 | A guest's screen device | `odo-core-display` | `Odo.Spec.Display`, `Odo.Core.Display`, `Odo.Refinement.Display` | proved, linked and measured |
@@ -354,8 +355,14 @@ store.  It reads each byte once, allocates nothing, and does a limited number at
 The monitor answers the registers of the disk, the screen, the keyboard, the pointer and the network device, from `0x0a000000` on and 4 KiB apart,
 from the proved transport, each confined to its pool,
 and their configurations from the devices' cores.  The trait `odo_monitor::Backends` is what it tells the one that serves a device: here
-are its queues, there are requests, let go.  A write that resets a device returns only when it has let go.  On the test bench the disk
-is 4 MiB of memory; on Odo components will serve the devices.
+are its queues, there are requests, let go.  A write that resets a device returns only when it has let go.  On Odo components will serve the devices.
+
+**A disk that several share.**  A machine's disk is one or more extents of a real disk, one after another (`Odo.Spec.Extent.locate`).
+What serves the disk asks the core for the place of each sector and touches no other: `odo_disk::Part` is a store of one guest's
+extents alone.  No request of a guest reaches a sector outside its own extents (`clientSector_in_extent`).  Whatever a guest writes, every other
+guest reads what it did before (`others_keep`), and the guest itself reads what it wrote (`fetch_store`).  On the test bench two
+Linux guests have two extents each of one disk of 8 MiB in memory, and check from the inside that theirs hold what they came with
+and then what was written.
 
 **A network.**  `Odo.Spec.Switch` is the switch between the machines.  Each has a port, with one address that Odo chose, and
 the ports from which frames may flow to which are fixed too.  `ofManifest` takes both from the manifest: a port for each machine
@@ -438,7 +445,7 @@ goes down only while the pointer is on that picture.  It is still told that a bu
 
 The manifest describes a whole system: programs, virtual machines and their
 virtual CPUs, memory, devices, interrupts and channels, the windows on the screen,
-and the hash of every image.  `Odo.Spec.Manifest` states its binary layout, the 39 reasons to refuse
+and the hash of every image.  `Odo.Spec.Manifest` states its binary layout, the 46 reasons to refuse
 one, and `policyOf`, the authority each program is meant to have.
 
 **Flows.**  Programs belong to domains, and a domain has one of the kernel's
@@ -471,7 +478,13 @@ that is kept (`windowPool_fits`), as Linux's driver needs.
 `Odo.Spec.GuestPlan` puts what the manifest says of one machine together, and `board_valid` proves that
 its board is one that a guest can have.  `odo_monitor::Board::of` makes both what the guest's device tree names
 and what the monitor answers from that one plan, so they cannot differ.  The manifest does not
-say which program serves a disk or carries the frames.
+say which program carries the frames.
+
+**Disks.**  A disk has a row with the program that serves it and how many sectors it has, and an extent has one with its machine, its
+disk, its first sector and how many there are.  No sector is in two extents, and all of a machine's are of one disk, so
+`Odo.Spec.Extent.ofManifest` gives each machine a disk of its own.  Information must be allowed to flow both ways between the domain
+of a machine and that of the program that serves its disk.  With the kernel's labels this means that they have the same one, so
+machines that must be apart need a disk and a program each (X10).
 
 **Time.**  The budgets on each core must fit in that core (`WellFormed.admitted`),
 so four cores can be used in full.  That is the manifest's rule: the kernel takes

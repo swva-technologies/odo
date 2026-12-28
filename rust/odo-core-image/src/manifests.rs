@@ -10,7 +10,7 @@ use crate::replay::Failure;
 const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholemanifest.vectors"));
 
 /// Fewer manifests than this means the generator lost some.
-pub(crate) const FEWEST: usize = 7072;
+pub(crate) const FEWEST: usize = 7449;
 
 /// And fewer machines' plans.
 const PLANS: usize = 6;
@@ -90,15 +90,15 @@ pub(crate) fn replay(
 }
 
 /// The words that say what a manifest has for a machine: three images, eleven more of its plan,
-/// and where its frames may go.
-type Planned = [u64; 30];
+/// where its frames may go, and what its disk is made of.
+type Planned = [u64; 36];
 
 /// Reads a machine's plan: the number of its manifest, its own, and the rest.
 fn plan(line: &str) -> Option<(usize, u64, Planned)> {
     let mut numbers = line.split(' ').map(|word| word.parse::<u64>().ok());
     let number = usize::try_from(numbers.next()??).ok()?;
     let machine = numbers.next()??;
-    let mut words = [0; 30];
+    let mut words = [0; 36];
     for word in &mut words {
         *word = numbers.next()??;
     }
@@ -123,8 +123,9 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         hears,
         common,
     } = manifest.plan(machine)?;
-    let mut words = [0; 30];
+    let mut words = [0; 36];
     let (images, rest) = words.split_at_mut(18);
+    let (rest, parts) = rest.split_at_mut(12);
     let named = [Some(kernel), initramfs, command_line];
     for (words, image) in images.as_chunks_mut().0.iter_mut().zip(named) {
         if let Some(Image { item, hash }) = image {
@@ -146,6 +147,16 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         common,
         manifest.flows(machine),
     ]);
+    let (about, parts) = parts.split_at_mut(2);
+    let mut disk = 0;
+    let mut count = 0_u64;
+    let mut places = parts.as_chunks_mut().0.iter_mut();
+    for part in manifest.parts(machine) {
+        *places.next()? = [part.first, part.count];
+        disk = part.disk;
+        count = count.checked_add(1)?;
+    }
+    about.copy_from_slice(&[count, disk]);
     Some(words)
 }
 

@@ -89,11 +89,27 @@ pub enum Refusal {
     /// A machine has no RAM, too little for the devices it has, or more than a
     /// guest's addresses reach.
     RamSize,
+    /// A row names a disk that is not there.
+    NoSuchDisk,
+    /// A disk has no sectors, or more than any has.
+    DiskSize,
+    /// An extent is empty or goes past the end of its disk.
+    ExtentRange,
+    /// A disk's server sees what a machine writes, or the machine what the
+    /// server does, where no flow is declared.
+    DiskAgainstFlow,
+    /// A machine has extents of two disks.
+    TwoDisks,
+    /// A sector is in two extents.
+    SectorsShared,
+    /// A machine that has a disk has no extent, or one that has none has an
+    /// extent.
+    DiskMissing,
 }
 
 impl Refusal {
     /// Every refusal, in the order of their codes.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 46] = [
         Self::Layout,
         Self::Label,
         Self::ForbiddenFlow,
@@ -133,6 +149,13 @@ impl Refusal {
         Self::Pool,
         Self::PoolMissing,
         Self::RamSize,
+        Self::NoSuchDisk,
+        Self::DiskSize,
+        Self::ExtentRange,
+        Self::DiskAgainstFlow,
+        Self::TwoDisks,
+        Self::SectorsShared,
+        Self::DiskMissing,
     ];
 
     /// The number the specification gives it.

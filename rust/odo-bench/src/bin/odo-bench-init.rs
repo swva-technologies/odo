@@ -411,7 +411,22 @@ mod init {
     const DISK_SIZE: usize = 4 << 20;
     const PIECE: usize = 1 << 14;
 
-    /// Word `n` of the disk before the first run, which the bench wrote.
+    /// Of the first part of the disk that each of two side by side has: its first sector and how
+    /// many it has.  Then the first sector of its second part.
+    const LEFT: (usize, usize, usize) = (0, 3000, 9000);
+    const RIGHT: (usize, usize, usize) = (14_192, 2192, 3000);
+
+    /// Word `n` of a disk of these two parts before the first run.
+    const fn first_of((first, count, second): (usize, usize, usize), n: usize) -> usize {
+        const WORDS: usize = 512 / 8;
+        if n < count * WORDS {
+            first_word(first * WORDS + n)
+        } else {
+            first_word((second - count) * WORDS + n)
+        }
+    }
+
+    /// Word `n` of the real disk before the first run, which the bench wrote.
     const fn first_word(n: usize) -> usize {
         n.wrapping_mul(0x9e37_79b9_7f4a_7c15)
     }
@@ -483,9 +498,14 @@ mod init {
         written.is_ok() && write(path, &[digit])
     }
 
-    /// Checks the disk, from this many processors.  The first run writes these words, and the second
-    /// finds them.
-    fn check_disk(first_run: bool, processors: usize, written: fn(usize) -> usize) {
+    /// Checks the disk, from this many processors.  The first run finds what it came with and writes
+    /// other words, and the second finds them.
+    fn check_disk(
+        first_run: bool,
+        processors: usize,
+        came_with: fn(usize) -> usize,
+        written: fn(usize) -> usize,
+    ) {
         let mut room = [0; 64];
         let name = read(c"/sys/block/vda/serial", &mut room);
         check("the disk says its name", name == b"odo-bench-disk");
@@ -499,7 +519,7 @@ mod init {
         };
         check("the disk has its size", disk.size() == DISK_SIZE);
         if first_run {
-            check("the disk holds what it came with", disk.holds(first_word));
+            check("the disk holds what it came with", disk.holds(came_with));
             check("it takes what is written", disk.fill(written));
         }
         check("the disk holds what was written", disk.holds(written));
@@ -1207,19 +1227,23 @@ mod init {
         let first_run = told(stack, c"run=first");
         if let Some((_, drawing)) = beside {
             // Each writes other words, so that either would find what the other wrote.
-            let written = if drawing.other {
-                |n| first_word(n).swap_bytes()
+            if drawing.other {
+                check_disk(
+                    true,
+                    2,
+                    |n| first_of(RIGHT, n),
+                    |n| first_word(n).swap_bytes(),
+                );
             } else {
-                |n| !first_word(n)
-            };
-            check_disk(true, 2, written);
+                check_disk(true, 2, |n| first_of(LEFT, n), |n| !first_word(n));
+            }
             check_random();
             check_desktop(drawing);
             check_network(drawing.other);
         } else {
             check_processors();
             let before = interrupts(DISK);
-            check_disk(first_run, PROCESSORS, |n| !first_word(n));
+            check_disk(first_run, PROCESSORS, first_word, |n| !first_word(n));
             check("each processor took its interrupts", took(DISK, before, 1));
             let answered = console_answers();
             check("what is typed at the console comes, all of it", answered);

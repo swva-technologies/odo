@@ -43,6 +43,8 @@ def sized (programs machines : Nat) : Manifest where
   channels := []
   desktops := []
   windows := []
+  disks := []
+  extents := []
 
 /-- `sized`, with this many domains and images. -/
 def stocked (domains images programs machines : Nat) : Manifest :=
@@ -196,6 +198,36 @@ def main : IO Unit := do
         line 15 [.ofNat count, machine, owner]
           (answer (tally machine.toNat count ⟨owner, ⟨0, 0, 0, 0⟩⟩))
     line 16 [.ofNat count] (answer (need (0 < count) .processors (.ok 0)))
+  for w in around [3, 0x40000000000000] do
+    if let [server, sectors] := w then
+      line 19 [4, server, sectors] (answer ((sized 4 0).disk 0 ⟨server, sectors⟩))
+  -- An extent of a disk of 1000 sectors, whose server has label `b`, for a machine of label `a`.
+  let stored := fun (a b machine disk first count sectors : UInt64) =>
+    let m := { labelled a b 0 with
+      machines := [⟨0, 0, 0, 0, 0, 0⟩]
+      disks := .replicate 2 ⟨1, sectors⟩ }
+    line 20 [1, 2, machine, disk, first, count, sectors, b, m.labelOf (m.keeper 1 machine)]
+      (answer (m.extent 0 ⟨machine, disk, first, count⟩))
+  for w in around [0, 1, 900, 100] do
+    if let [machine, disk, first, count] := w then stored 1 1 machine disk first count 1000
+  for (first, count) in [(0, 0x40000000000000), (1, 0x40000000000000), (0x3fffffffffffff, 1),
+      (0xffffffffffffffff, 2), (2, 0xffffffffffffffff)] do
+    stored 2 2 0 0 first count 0x40000000000000
+  for a in [0, 1, 2, 3] do
+    for b in [0, 1, 2, 3] do stored a b 0 0 0 1 1
+  -- Two extents that touch, in either order, of the same machine and disk or not.
+  for w in around [5, 6, 100, 50] do
+    if let [machine, disk, first, count] := w then
+      if first.toNat + count.toNat < 2 ^ 64 then
+        for (first', count') in [(150, 7), (90, 10), (0, 99), (120, 1), (0, 1000)] do
+          let (a, b) : Extent × Extent := (⟨machine, disk, first, count⟩, ⟨5, 6, first', count'⟩)
+          for (x, y) in [(a, b), (b, a)] do
+            line 21 [x.machine, x.disk, x.first, x.count, y.machine, y.disk, y.first, y.count]
+              (answer (separate 0 (x, y)))
+  for flags in [0, 15, 16, 17, 239, 255] do
+    for count in [0, 1, 2, 128] do
+      let m := { sized 0 0 with extents := .replicate count ⟨0, 0, 0, 0⟩ }
+      line 22 [flags, .ofNat count] (answer (m.stored 0 (⟨0, 0, 0, 0, flags, 0⟩, 0)))
   -- A machine with each set of devices, and the beginnings and ends of their pools.
   for flags in [0, 47, 16, 48, 64, 96, 128, 160, 208, 255] do
     for address in [0, 2] do
