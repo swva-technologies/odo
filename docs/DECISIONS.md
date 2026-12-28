@@ -11,7 +11,7 @@ D1 to D17 were decided by the owner on 2026-11-30, before this repository was
 started afresh; the restart changed none of them.  D18 to D20 were decided on
 2026-12-23, on the recommendation the
 [memory plan](planning/ODO_MEMORY_PLAN.md) sets out, and D21 and D22 on 2026-12-24.
-D23 was decided on 2026-12-25 and D24 to D30 on 2026-12-26.
+D23 was decided on 2026-12-25, D24 to D31 on 2026-12-26 and D32 on 2026-12-28.
 "Held by" names a gate or theorem that exists, or the phase that will add one.
 
 | ID | Question | Decided | Plan's default? | Held by |
@@ -47,4 +47,4 @@ D23 was decided on 2026-12-25 and D24 to D30 on 2026-12-26.
 | D29 | USB and Ethernet on a machine with a desktop | Native drivers of Odo's own.  The two share one window onto memory, so no guest holds either there; elsewhere D12 stands | yes | VM17.1, VM17.7 to VM17.10 |
 | D30 | Where the USB, Ethernet and SD card drivers live | In one first-party repository of their own, odo-drive, as libraries that know neither Odo nor seLe4n, for kinds of controller and not for one board; Odo pins one commit and keeps the policy | yes | X20; `scripts/check_dependency_policy.py`, when VM16.5 adds the pin |
 | D31 | Running guests before seLe4n can | The monitor is built against a small test-only stand-in for the kernel at EL2, `odo-bench`, under QEMU.  `unsafe` may live in that crate too.  It is in no release, and no claim about isolation rests on it.  It also boots a distribution's own Linux kernel, a file pinned by its hash of which nothing is linked | yes | `scripts/run_test_bench.sh`; `scripts/run_linux_guest.py`; `scripts/check_unsafe_census.py` |
-| D32 | NVMe disks | In the first release, on the external connector, beside the SD card.  The release waits for a test on a real board that the connector's bridge confines the disk; if it does not, the question comes back to the owner | yes | VM4.9, VM17.12, VM21.1; X20 |
+| D32 | NVMe disks | In the first release, on the external connector, beside the SD card.  The release waits for a test on a real board that the connector's bridge confines the disk; if it does not, the question comes back to the owner | no | VM4.9, VM17.12, VM21.1; X20 |

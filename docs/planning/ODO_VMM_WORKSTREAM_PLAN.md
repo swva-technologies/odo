@@ -19,7 +19,7 @@
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
 > D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot),
 > D25 (a manager's restart), D26 (the MIT license), D27 (a window for devices), D28 (a
-> desktop), D29 (native USB and Ethernet drivers on a desktop machine) D30 (the drivers'
+> desktop), D29 (native USB and Ethernet drivers on a desktop machine), D30 (the drivers'
 > own repository) and D31 (a test bench) on 2026-12-26, and D32 (NVMe disks) on 2026-12-28.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
