@@ -53,7 +53,7 @@ CADA_COMMIT = "baa72403d89b854d27ff601a677ad93ad8c8cd98"
 # The commit of Lean-gz that was reviewed, held the same way.
 LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 # The commit of Lean-sha256 that was reviewed, held the same way.
-LEAN_SHA256_COMMIT = "b7459e13b821a43fe927ce53b643c164b7ef1b73"
+LEAN_SHA256_COMMIT = "605911acb1f43183f86d6edebf260d7a529c5f29"
 # Lake package name -> (repository, the crates Odo may use, the one commit
 # allowed, or None where every use must only agree).
 FIRST_PARTY = {

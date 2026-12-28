@@ -47,7 +47,7 @@ rev = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 [[require]]
 name = "LeanSha256"
 git = "https://github.com/swva-technologies/lean-sha256"
-rev = "b7459e13b821a43fe927ce53b643c164b7ef1b73"
+rev = "605911acb1f43183f86d6edebf260d7a529c5f29"
 
 # The VMM's specifications, its proved cores (written in Lean) and the
 # refinement proofs between them.  Kernel-independent.

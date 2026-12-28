@@ -185,7 +185,7 @@ LEAN_BOOT_EARLIER = "80a3c3a6a6f2ec4dcac49cb22233234836afa508"
 LEAN_GZ = "https://github.com/swva-technologies/lean-gz"
 LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 LEAN_SHA256 = "https://github.com/swva-technologies/lean-sha256"
-LEAN_SHA256_COMMIT = "b7459e13b821a43fe927ce53b643c164b7ef1b73"
+LEAN_SHA256_COMMIT = "605911acb1f43183f86d6edebf260d7a529c5f29"
 
 
 def lake_package(name, **changes):
