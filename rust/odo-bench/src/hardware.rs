@@ -713,6 +713,50 @@ pub(crate) fn save(name: &CStr, content: Window) {
     }
 }
 
+/// A file on the host that is there already, open to be read and written.
+pub(crate) struct File(u64);
+
+impl File {
+    /// Opens it by its name, by `SYS_OPEN`.
+    pub(crate) fn open(name: &CStr) -> Option<Self> {
+        /// To read and write what is there, in binary.
+        const HOW: u64 = 3;
+        let name_at = number(name.as_ptr().cast::<u8>().expose_provenance());
+        let open = [name_at, HOW, number(name.count_bytes())];
+        let file = semihost(0x01, (&raw const open).cast());
+        (file != u64::MAX).then_some(Self(file))
+    }
+
+    /// Its length in bytes, by `SYS_FLEN`.
+    pub(crate) fn length(&self) -> Option<u64> {
+        let length = semihost(0x0c, (&raw const self.0).cast());
+        (length != u64::MAX).then_some(length)
+    }
+
+    /// Reads all of `into` from `at` on, by `SYS_SEEK` and `SYS_READ`.  Whether it could.
+    pub(crate) fn read(&mut self, at: u64, into: &mut [u8]) -> bool {
+        let place = into.as_mut_ptr().expose_provenance();
+        self.seek(at) && self.pass(0x06, place, into.len())
+    }
+
+    /// Writes all of `from` from `at` on, by `SYS_SEEK` and `SYS_WRITE`.  Whether it could.
+    pub(crate) fn write(&mut self, at: u64, from: &[u8]) -> bool {
+        let place = from.as_ptr().expose_provenance();
+        self.seek(at) && self.pass(0x05, place, from.len())
+    }
+
+    fn seek(&mut self, at: u64) -> bool {
+        let block = [self.0, at];
+        semihost(0x0a, (&raw const block).cast()) == 0
+    }
+
+    /// Passes these bytes.  The answer is how many are left.
+    fn pass(&mut self, operation: u64, place: usize, length: usize) -> bool {
+        let block = [self.0, number(place), number(length)];
+        semihost(operation, (&raw const block).cast()) == 0
+    }
+}
+
 /// Stops the machine with an exit code, by `SYS_EXIT`.
 pub(crate) fn finish(code: u64) -> ! {
     /// `ADP_Stopped_ApplicationExit`.
@@ -732,8 +776,9 @@ pub(crate) fn stop(why: fmt::Arguments<'_>) -> ! {
 /// Makes one semihosting call, and gives its answer.
 fn semihost(operation: u64, argument: *const u8) -> u64 {
     let answer;
-    // SAFETY: every caller passes an operation that only reads, through a pointer to a live
-    // local of the size the operation reads.  Those that such a local names itself are RAM.
+    // SAFETY: every caller passes a pointer to a live value of the size that the operation
+    // reads.  What such a value names itself is RAM, and is borrowed to be written if the
+    // operation writes it.
     unsafe {
         asm!("hlt #0xf000", inout("x0") operation => answer, in("x1") argument, options(nostack));
     }

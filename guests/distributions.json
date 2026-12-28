@@ -1,0 +1,6 @@
+{
+  "ubuntu": {
+    "image": "https://cloud-images.ubuntu.com/minimal/releases/noble/release-20261211/ubuntu-24.04-minimal-cloudimg-arm64.img",
+    "sha256": "7796da5675bf13d2a9b7308b51b655433c4d405b5740994c75bab60ecb72b200"
+  }
+}

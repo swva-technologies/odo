@@ -6,8 +6,9 @@
 
 SOURCE describes a system, as `scripts/make_manifest.py` reads it, and two things more: `runs`,
 which says for each run what to add to each machine, and `line`, which every kernel's command line
-begins with.  A run's own `line` is the rest of it.  Each whole line is an image of the bundle.  The bench does the runs in their order, each from a
-manifest of its own.  FILES is the directory that the images' files are in.
+begins with.  A run's own `line` is the rest of it, and a machine that is given none has no command
+line.  Each whole line is an image of the bundle.  The bench does the runs in their order, each from
+a manifest of its own.  FILES is the directory that the images' files are in.
 """
 
 import copy
@@ -20,6 +21,9 @@ import make_manifest
 
 # Where `odo-bench` looks for the bundle, and for the number that says which of its runs these are.
 BUNDLE, WANTED = 0x48000000, 0x47FFF000
+# Where a release build for the target leaves its programs.
+BUILT = (pathlib.Path(__file__).resolve().parent.parent
+         / "rust/target/aarch64-unknown-none-softfloat/release")
 
 
 def bundle(source: pathlib.Path, files: dict[str, bytes]) -> bytes:
@@ -35,6 +39,9 @@ def bundle(source: pathlib.Path, files: dict[str, bytes]) -> bytes:
     for run in runs:
         described, lines = copy.deepcopy(system), {}
         for machine, added in run.items():
+            if "line" not in added:
+                described["machines"][machine] |= added
+                continue
             image = f"{machine} line"
             lines[image] = (start + added["line"]).encode()
             described["images"][image] = {"item": len(contents), "file": image}
@@ -49,9 +56,14 @@ def bundle(source: pathlib.Path, files: dict[str, bytes]) -> bytes:
     return make_bundle.bundle([*zip(kinds, contents), *(("manifest", m) for m in manifests)])
 
 
-def loaded(path: pathlib.Path, wanted: int) -> list[str]:
-    """What has QEMU put a bundle where the bench looks, and say which runs these are."""
-    return ["-device", f"loader,file={path},addr={BUNDLE:#x},force-raw=on",
+def emulator(path: pathlib.Path, wanted: int) -> list[str]:
+    """The command that has QEMU run the bench, with a bundle where it looks for one and the number
+    that says which runs these are."""
+    return ["qemu-system-aarch64", "-machine", "virt,virtualization=on,gic-version=2",
+            "-cpu", "cortex-a76", "-smp", "4", "-m", "768M", "-nodefaults",
+            "-nographic", "-semihosting-config", "enable=on,target=native",
+            "-kernel", str(BUILT / "odo-bench"),
+            "-device", f"loader,file={path},addr={BUNDLE:#x},force-raw=on",
             "-device", f"loader,data={wanted},data-len=8,addr={WANTED:#x}"]
 
 

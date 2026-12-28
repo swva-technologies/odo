@@ -127,6 +127,11 @@ fn the_tree_names_the_devices_that_the_machine_has() {
         };
         assert!(says(&controller));
         assert_eq!(says(&console), has_console);
+        // The kernel is told to write there.
+        assert_eq!(
+            tree.windows(16).any(|w| w == b"/serial@9000000\0"),
+            has_console
+        );
         assert_eq!(says(&pool), devices.disk);
         assert_eq!(says(&network_pool), devices.network);
         assert_eq!(says(&window_pool), devices.window != 0);

@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
-//! The disk of a guest on the bench: `odo-disk` over a part of the bench's own RAM.
+//! The disk of a guest on the bench: `odo-disk` over a part of the bench's own RAM, or over a file
+//! on the host.
 //!
 //! On Odo a component of its own serves a disk, and the kernel maps it the disk's pool and
 //! nothing else of the guest.  Here the bench does, on whichever processor asked for it,
 //! while the guest's others may run.
+
+use core::ffi::CStr;
 
 use odo_core_device_tree::{POOL_SIZE, RAM_BASE};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_disk::{Failed, Store, NAME, SECTOR};
 use odo_monitor::{Machine, Queue, Virtio, QUEUE};
 
-use crate::hardware::{number, stop, Window};
+use crate::hardware::{number, stop, File, Window};
 use crate::queue::{Areas, Pool, SharedRings};
 
 /// The most requests done at once.
@@ -27,14 +30,14 @@ pub(crate) struct Disk {
 }
 
 impl Disk {
-    /// A disk whose sectors are `content`, for the guest that has this pool.
-    pub(crate) fn new(content: &'static mut [u8], pool: Window) -> Self {
+    /// A disk with these sectors, for the guest that has this pool.
+    pub(crate) fn new(sectors: Sectors, pool: Window) -> Self {
         let mut map = MemoryMap::new();
         if map.add(Use::Ram, RAM_BASE, POOL_SIZE).is_err() {
             stop(format_args!("bench: no pool"));
         }
         Self {
-            sectors: Sectors(content),
+            sectors,
             pool,
             map,
             serving: None,
@@ -42,10 +45,12 @@ impl Disk {
         }
     }
 
-    /// Makes it what it was before it was ever used.
+    /// Makes one in memory what it was before it was ever used.  A file is the host's to renew.
     pub(crate) fn renew(&mut self) {
-        for (n, word) in (0..).zip(self.sectors.0.as_chunks_mut().0) {
-            *word = first_word(n).to_le_bytes();
+        if let Sectors::Memory(content) = &mut self.sectors {
+            for (n, word) in (0..).zip(content.as_chunks_mut().0) {
+                *word = first_word(n).to_le_bytes();
+            }
         }
     }
 
@@ -102,21 +107,44 @@ impl Disk {
 }
 
 /// The disk's content.
-struct Sectors(&'static mut [u8]);
+pub(crate) enum Sectors {
+    Memory(&'static mut [u8]),
+    File {
+        file: File,
+        /// How many of them there are.
+        count: u64,
+    },
+}
 
 impl Sectors {
-    fn sector(&mut self, sector: u64) -> Result<&mut [u8; SECTOR], Failed> {
-        let (sectors, _) = self.0.as_chunks_mut();
-        usize::try_from(sector)
-            .ok()
-            .and_then(|sector| sectors.get_mut(sector))
-            .ok_or(Failed)
+    /// Those of a file on the host.
+    pub(crate) fn of_file(name: &CStr) -> Self {
+        let file = File::open(name);
+        let Some((length, file)) = file.and_then(|file| Some((file.length()?, file))) else {
+            stop(format_args!("bench: no file {name:?}"));
+        };
+        Self::File {
+            file,
+            count: length / number(SECTOR),
+        }
     }
+}
+
+/// The sector of a disk in memory.
+fn sector(content: &mut [u8], sector: u64) -> Result<&mut [u8; SECTOR], Failed> {
+    let (sectors, _) = content.as_chunks_mut();
+    usize::try_from(sector)
+        .ok()
+        .and_then(|sector| sectors.get_mut(sector))
+        .ok_or(Failed)
 }
 
 impl Store for Sectors {
     fn capacity(&self) -> u64 {
-        number(self.0.len() / SECTOR)
+        match self {
+            Self::Memory(content) => number(content.len() / SECTOR),
+            Self::File { count, .. } => *count,
+        }
     }
 
     fn name(&self) -> [u8; NAME] {
@@ -124,13 +152,25 @@ impl Store for Sectors {
     }
 
     fn read(&mut self, sector: u64, into: &mut [u8; SECTOR]) -> Result<(), Failed> {
-        *into = *self.sector(sector)?;
-        Ok(())
+        let done = match self {
+            Self::Memory(content) => {
+                *into = *self::sector(content, sector)?;
+                true
+            }
+            Self::File { file, .. } => file.read(sector * number(SECTOR), into),
+        };
+        done.then_some(()).ok_or(Failed)
     }
 
     fn write(&mut self, sector: u64, from: &[u8; SECTOR]) -> Result<(), Failed> {
-        *self.sector(sector)? = *from;
-        Ok(())
+        let done = match self {
+            Self::Memory(content) => {
+                *self::sector(content, sector)? = *from;
+                true
+            }
+            Self::File { file, .. } => file.write(sector * number(SECTOR), from),
+        };
+        done.then_some(()).ok_or(Failed)
     }
 
     fn flush(&mut self) -> Result<(), Failed> {

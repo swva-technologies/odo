@@ -25,7 +25,6 @@ are kept under rust/target/linux-guest, and so is what each printed the last tim
 `beside.log`, and a picture of the screen that the two shared, in `screen.png`.
 """
 
-import hashlib
 import io
 import json
 import pathlib
@@ -34,15 +33,15 @@ import struct
 import subprocess
 import sys
 import tarfile
-import urllib.request
 import zlib
 
 import bench_bundle
+from bench_bundle import BUILT
+from pinned_file import fetched
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PIN = ROOT / "guests/linux.json"
 KEPT = ROOT / "rust/target/linux-guest"
-BUILT = ROOT / "rust/target/aarch64-unknown-none-softfloat/release"
 SHAPES = {
     "package": r"https?://[a-z.]+\.ubuntu\.com/[A-Za-z0-9/._+-]+\.deb",
     "sha256": "[0-9a-f]{64}",
@@ -74,17 +73,8 @@ def pinned() -> dict[str, dict]:
 
 def package(name: str, pin: dict) -> pathlib.Path:
     """A pinned package, fetched unless it is there already."""
-    kept = KEPT / f"{name}.deb"
-    if kept.exists() and hashlib.sha256(kept.read_bytes()).hexdigest() == pin["sha256"]:
-        return kept
-    with urllib.request.urlopen(pin["package"], timeout=60) as answer:
-        content = answer.read()
-    got = hashlib.sha256(content).hexdigest()
-    if got != pin["sha256"]:
-        sys.exit(f"linux guest: the hash of the {name} package is {got}, and not the pinned one")
-    KEPT.mkdir(parents=True, exist_ok=True)
-    kept.write_bytes(content)
-    return kept
+    return fetched(KEPT / f"{name}.deb", pin["package"], pin["sha256"],
+                   f"linux guest, the {name} package")
 
 
 def contents(name: str, pin: dict) -> dict[str, bytes]:
@@ -155,10 +145,7 @@ def boot(name: str, files: dict[str, bytes]) -> None:
     files["odo-bench"] = (BUILT / "odo-bench").read_bytes()
     bundle = KEPT / f"{name}.bundle"
     bundle.write_bytes(bench_bundle.bundle(ROOT / f"guests/linux_{name}.toml", files))
-    command = ["qemu-system-aarch64", "-machine", "virt,virtualization=on,gic-version=2",
-               "-cpu", "cortex-a76", "-smp", "4", "-m", "768M", "-nodefaults",
-               "-nographic", "-semihosting-config", "enable=on,target=native",
-               "-kernel", str(BUILT / "odo-bench"), *bench_bundle.loaded(bundle, RUNS[name])]
+    command = bench_bundle.emulator(bundle, RUNS[name])
     log, screen = KEPT / f"{name}.log", KEPT / "screen"
     screen.unlink(missing_ok=True)
     with log.open("wb") as printed:

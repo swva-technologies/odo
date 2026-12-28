@@ -438,6 +438,7 @@ Reopening one changes the rows that cite it.
   the kernel still closes there. The monitor makes no kernel call itself. What it needs is a trait, which the bench implements now and
   seLe4n's calls later. The bench also boots Ubuntu 24.04's own kernel, pinned by its hash and loaded as a file,
   and that Linux loads the distribution's own drivers of a screen, a keyboard and a pointer. Two of them run side by side, each in a window, with a network between them.
+  It boots Ubuntu 24.04 from the distribution's own disk image too, through lean-boot (D24).
   *Alternatives:* the device cores first; small fixes only. *Changes:* `CLAUDE.md`, the unsafe census, VM12.
 
 ## 5. Architecture

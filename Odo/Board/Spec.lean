@@ -24,7 +24,7 @@ a guest with so many processors and so much RAM:
 | `psci` | that power calls are `HVC`s |
 | `interrupt-controller@8000000` | a `GICv2`: the distributor, and the processor's own half |
 | `timer` | the interrupts of the generic timer |
-| `serial@9000000` | the development console, if the guest has one |
+| `serial@9000000`, `uart-clock` | the development console, if the guest has one |
 | `reserved-memory` | the pools of the disk, the network device and the window, if the guest has them |
 | `virtio_mmio@a000000` | the disk, if the guest has one |
 | `virtio_mmio@a001000` | the screen, if the guest has a window |
@@ -42,6 +42,9 @@ the screen, the keyboard and the pointer only the window's pool, which begins wh
 device's ends.  Each pool is where it is also if there is no other.  A guest keeps whole pictures
 in the window's, so its size is the guest's own.  Nothing that the guest starts from is in a
 pool.
+
+A guest with a console is told in `chosen` that it is where to write.  A distribution that
+was made for no board in particular looks there.
 
 The timer's binding wants four interrupts, in a fixed order.  The guest has the
 second and the third, of the physical and the virtual timer.  The first and the
@@ -147,10 +150,11 @@ def halves (x : UInt64) : List UInt32 := [(x >>> 32).toUInt32, x.toUInt32]
 
 /-- What the kernel is given to start with. -/
 def chosen (g : Guest) : Node :=
-  .mk (text "chosen") [
+  .mk (text "chosen") ([
     cells "linux,initrd-start" (halves g.initramfsStart),
     cells "linux,initrd-end" (halves g.initramfsEnd),
-    ⟨text "bootargs", g.commandLine ++ [0]⟩] []
+    ⟨text "bootargs", g.commandLine ++ [0]⟩] ++
+    if g.console then [texts "stdout-path" ["/serial@9000000"]] else []) []
 
 /-- The RAM. -/
 def memory (g : Guest) : Node :=
@@ -201,13 +205,28 @@ def timer : Node :=
     cells "interrupts" ([13, 14, 11, 10].flatMap ownInterrupt),
     cells "always-on" []] []
 
+/-- What the tree calls the console's clock. -/
+def clockHandle : UInt32 := 5
+
+/-- The clock that the console's binding wants: 24 MHz, and always on.  Linux will not use the
+console without one.  Nothing depends on how fast it is, since the console has no line whose
+speed a guest could set. -/
+def clock : Node :=
+  .mk (text "uart-clock") [
+    texts "compatible" ["fixed-clock"],
+    cells "#clock-cells" [0],
+    cells "clock-frequency" [24000000],
+    cells "phandle" [clockHandle]] []
+
 /-- The development console.  The binding wants an interrupt.  The console only
 transmits, so it never raises it. -/
 def console : Node :=
   .mk (text "serial@9000000") [
     texts "compatible" ["arm,pl011", "arm,primecell"],
     cells "reg" (halves 0x09000000 ++ halves 0x1000),
-    cells "interrupts" [0, 0, 4]] []
+    cells "interrupts" [0, 0, 4],
+    cells "clocks" [clockHandle, clockHandle],
+    texts "clock-names" ["uartclk", "apb_pclk"]] []
 
 /-- What the tree calls the disk's pool. -/
 def diskPool : UInt32 := 2
@@ -275,11 +294,20 @@ def tree (g : Guest) : Node :=
     texts "model" ["Odo virtual board"],
     cells "interrupt-parent" [controllerHandle]]
     ([chosen g, memory g, processors g.processors, psci, controller, timer] ++
-      (if g.console then [console] else []) ++ (if g.pooled then [reserved g] else []) ++
+      (if g.console then [console, clock] else []) ++ (if g.pooled then [reserved g] else []) ++
       (if g.disk then [disk] else []) ++ (if g.shown then [screen] else []) ++
       (if g.hears then [keyboard, pointer] else []) ++ if g.network then [network] else [])
 
+/-- The names of every guest's properties.  A guest's tree holds all of them, whichever
+devices it has, so that each is at one place. -/
+def names : List (List UInt8) :=
+  ["#address-cells", "#size-cells", "compatible", "model", "interrupt-parent", "linux,initrd-start",
+    "linux,initrd-end", "bootargs", "device_type", "reg", "enable-method", "method",
+    "#interrupt-cells", "interrupt-controller", "phandle", "interrupts", "always-on", "ranges",
+    "dma-coherent", "memory-region", "stdout-path", "#clock-cells", "clock-frequency", "clocks",
+    "clock-names"].map text
+
 /-- The device tree as the guest finds it in memory. -/
-def blob (g : Guest) : List UInt8 := (write (tree g)).flatMap bytes
+def blob (g : Guest) : List UInt8 := (write names (tree g)).flatMap bytes
 
 end Odo.Spec.Board

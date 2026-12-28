@@ -4,7 +4,7 @@
 # machine.
 
 # Everything that Linux prints, from its first moment, and a restart at once if it panics.
-line = "earlycon=pl011,0x9000000 keep_bootcon loglevel=8 printk.devkmsg=on panic=-1 "
+line = "console=ttyAMA0 earlycon=pl011,0x9000000 loglevel=8 printk.devkmsg=on panic=-1 "
 
 [[runs]]
 linux = { line = "run=first" }

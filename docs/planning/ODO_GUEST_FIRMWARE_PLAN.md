@@ -45,7 +45,7 @@ machine it needs; G1 to G11 below are the numbers of that document's section 9.
 | G2. A queue outside the pool is accepted | Fixed (v0.2.2) | §3.1 | VM15.4 |
 | G3. Memory attributes and cleaning | Open; the mappings are planned in seLe4n, the cleaning is not possible today | §3.2 | VM12.8, VM15.4, X16 |
 | G4. Status reads 0 before the backend let go | Fixed in the transport (v0.2.2); holding the write is open | §3.3 | VM15.5 |
-| G5. `/chosen/stdout-path` | Open | §3.4 | VM16.3 |
+| G5. `/chosen/stdout-path` | Closed for the development console (v0.3.2); open for the virtio console | §3.4 | VM16.3 |
 | G6. The clock's type | Open | A PL031: lean-boot drives it, and Debian, Ubuntu and Fedora all build its Linux driver | VM16.11 |
 | G7. Block and console features, queue limits, empty slots | Open.  `Odo.Spec.VirtioDevice` has the fields, and nothing says which bits are offered | Block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; every queue takes at least 64 entries; an empty slot has no node | VM16.3, VM16.7 |
 | G8. The pool's size | Open: the manifest names the pool's region (v0.3.1), and the validator takes 8 MiB only | The size of that region, 64 MiB unless it says otherwise; that is the size lean-boot tried with all three distributions.  The firmware alone needs 276 KiB with one disk | VM15.4 |
@@ -178,6 +178,11 @@ distribution's boot loader's to give.  VM12.10's development UART takes the prop
 turns it on.  In the specification `chosen` gains one property, and the tree's proofs are run again.
 
 VM12.10's UART has the type `arm,pl011`, because lean-boot prints its debug console there.
+
+*Built (v0.3.2)* for that UART.  Two things showed when distributions were tried with it.  Debian's boot loader names no console on
+the kernel's command line, so without `stdout-path` its kernel is silent.  And Linux's driver of a PL011 refuses one
+without a clock, though this console has no line whose speed a clock could set.  The tree therefore has a fixed
+clock of 24 MHz beside the console, `uart-clock`, and the console names it as its `uartclk` and its `apb_pclk`.
 
 ### 3.5 The state at entry (G10)
 
@@ -356,8 +361,10 @@ while three machines and a build shared the host; the same run alone passed.
 
 ## 5. Starting it
 
-Nothing here can run yet: at the pinned commit seLe4n has no virtual processors (X1), and Odo has no
-monitor (VM12).  The order, once it can:
+On seLe4n nothing here can run yet: at the pinned commit it has no virtual processors (X1).  On the test bench (D31)
+Ubuntu 24.04 goes from the image that Canonical publishes to its login prompt since v0.3.2, with 512 MiB, two processors and the 8 MiB pool
+(`scripts/run_distribution.py`).  Nothing in lean-boot or in the image had to be changed.  Debian 13 and Fedora 45 follow with the
+window of §4.1.  The order on seLe4n:
 
 1. **Interrupts by level** (VM16.14).  Odo's virtio lines are level-triggered.  Since 0.10.0 lean-boot's own
    tests start all three distributions with such lines on QEMU, where a line stays up until it is acknowledged.  Odo's distributor is what gives a guest its levels, so the emulated board

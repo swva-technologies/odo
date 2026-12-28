@@ -17,12 +17,13 @@
 //! | `0x44000000` | the first guest's disk, and at 4 MiB, by its manifest, the pictures of its window |
 //! | `0x45000000` | those of the second |
 //! | `0x46000000` | what is on the screen |
-//! | `0x47fff000` | which of [`ENDS`] the runs are to have |
+//! | `0x47fff000` | which of [`WORKS`] the runs are to have |
 //! | `0x48000000` | the boot bundle, with a manifest for each run and what the guests start from |
 //! | `0x50000000` | the guests' RAM, where the manifests say |
 
 #![allow(unsafe_code)]
 
+use core::ffi::CStr;
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
@@ -30,7 +31,7 @@ use odo_core_device_tree::{NETWORK_POOL, NETWORK_POOL_SIZE, POOL_SIZE, RAM_BASE,
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
-use odo_kernel_loader::Work;
+use odo_kernel_loader::Work as Room;
 use odo_monitor::start::prepare;
 use odo_monitor::{
     Backends, Console, End, Exited, Interface, Machine, Offer, Progress, Queue, Reply, Virtio,
@@ -41,7 +42,7 @@ use odo_untrusted::open;
 
 use crate::described::{Described, Files, Run};
 use crate::desktop::{Desktop, SLOTS, SLOTS_SIZE};
-use crate::disk::Disk;
+use crate::disk::{Disk, Sectors};
 use crate::hardware::{
     check_stack, clean, count, finish, give, hold, identification, mark_stack, memory, put, read,
     run, start_processor, stop, write, Exit, Host, Lock, Registers, Signal, Window, MOST_GUESTS,
@@ -58,19 +59,37 @@ const STORAGE_SIZE: u64 = 0x100_0000;
 const DISK_SIZE: u64 = 0x40_0000;
 /// Where the screen's content is.
 const SCREEN: u64 = 0x4600_0000;
-/// Where the number is that says which of [`ENDS`] is wanted.
+/// Where the number is that says which of [`WORKS`] is wanted.
 const WANTED: u64 = 0x47ff_f000;
 /// Where the bundle is, and the most it can be.
 const BUNDLE: u64 = 0x4800_0000;
 const LONGEST_BUNDLE: u64 = 0x800_0000;
 
-/// How each run's guests must end: of `odo-bench-guest`, of Linux alone, and of two of them side by
-/// side.  Everything else about them is in the manifests.
-const ENDS: [&[&[End]]; 3] = [
-    &[&[End::Reset], &[End::Shutdown], &[End::Unclaimed]],
-    &[&[End::Reset], &[End::Shutdown]],
-    &[&[End::Shutdown, End::Shutdown]],
+/// What the bench can do: of `odo-bench-guest`, of Linux alone, of two of them side by side, and of
+/// a distribution on its own disk.
+const WORKS: [Work; 4] = [
+    Work::in_memory(&[&[End::Reset], &[End::Shutdown], &[End::Unclaimed]]),
+    Work::in_memory(&[&[End::Reset], &[End::Shutdown]]),
+    Work::in_memory(&[&[End::Shutdown, End::Shutdown]]),
+    Work {
+        ends: &[&[End::Shutdown]],
+        disk: Some(c"disk"),
+    },
 ];
+
+/// Some runs.  Everything else about their guests is in the manifests.
+struct Work {
+    /// How each run's guests must end.
+    ends: &'static [&'static [End]],
+    /// The file on the host that is the disk.  Without one, each guest has a disk in memory.
+    disk: Option<&'static CStr>,
+}
+
+impl Work {
+    const fn in_memory(ends: &'static [&'static [End]]) -> Self {
+        Self { ends, disk: None }
+    }
+}
 
 /// How many of the machine's processors a run needs: up to the last that a guest has.
 fn processors(run: &Run) -> u32 {
@@ -218,17 +237,17 @@ fn take_part(run: &Run, cpu: u32) {
 fn first() -> ! {
     // SAFETY: QEMU wrote the number, or nothing did, and nothing else is there.
     let wanted = unsafe { memory(WANTED, 8) };
-    let ends = wanted
+    let Work { ends, disk } = wanted
         .first_chunk()
         .and_then(|bytes| usize::try_from(u64::from_le_bytes(*bytes)).ok())
-        .and_then(|number| ENDS.get(number))
+        .and_then(|number| WORKS.get(number))
         .unwrap_or_else(|| stop(format_args!("bench: no such runs")));
     // SAFETY: QEMU wrote the bundle, and nothing else is there.
     let files = Files::new(unsafe { memory(BUNDLE, LONGEST_BUNDLE) });
     if files.runs().count() != ends.len() {
         stop(format_args!("bench: not a manifest for each run"));
     }
-    let mut work = Work::new();
+    let mut room = Room::new();
     let most = files.runs().map(|run| processors(&run)).max().unwrap_or(0);
     (1..most).for_each(start_processor);
     // A machine that restarts keeps its disk.  The first run has new machines.
@@ -250,7 +269,7 @@ fn first() -> ! {
             let mut served = kept
                 .take()
                 .take()
-                .unwrap_or_else(|| served(number, described));
+                .unwrap_or_else(|| served(number, described, *disk));
             if served.ram != described.ram {
                 stop(format_args!("bench: guest {number}'s RAM has moved"));
             }
@@ -258,7 +277,7 @@ fn first() -> ! {
                 served.disk.renew();
             }
             let beside = beside.then_some(number);
-            let begun = begin(described, number, beside, served, &files, &mut work);
+            let begun = begin(described, number, beside, served, &files, &mut room);
             *guest(number).take() = Some(begun);
         }
         *RUN.take() = run;
@@ -301,7 +320,7 @@ fn begin(
     beside: Option<usize>,
     mut served: Served,
     files: &Files,
-    work: &mut Work,
+    room: &mut Room,
 ) -> Guest {
     let &Described {
         board,
@@ -314,7 +333,7 @@ fn begin(
         // SAFETY: nothing else is there, and the guest does not run now.
         let ram = unsafe { memory(at, board.ram) };
         ram.fill(0);
-        let begin = prepare(&files.images(plan), &board, ram, work)
+        let begin = prepare(&files.images(plan), &board, ram, room)
             .unwrap_or_else(|why| stop(format_args!("bench: not started: {why:?}")));
         clean(ram);
         begin
@@ -357,11 +376,14 @@ fn begin(
 }
 
 /// What serves a guest's devices, before its first run.  To be called once for each.
-fn served(guest: usize, described: &Described) -> Served {
+fn served(guest: usize, described: &Described, file: Option<&CStr>) -> Served {
     let ram = described.ram;
     let storage = STORAGE + crate::hardware::number(guest) * STORAGE_SIZE;
-    // SAFETY: nothing else is there.
-    let content = unsafe { memory(storage, DISK_SIZE) };
+    let sectors = file.map_or_else(
+        // SAFETY: nothing else is there.
+        || Sectors::Memory(unsafe { memory(storage, DISK_SIZE) }),
+        Sectors::of_file,
+    );
     // SAFETY: the disk's pool is the start of the guest's RAM, which this program has a reference
     // to only before a run.  The devices are served and asked only during one.
     let disk_pool = unsafe { Window::new(ram, POOL_SIZE) };
@@ -384,7 +406,7 @@ fn served(guest: usize, described: &Described) -> Served {
     });
     Served {
         ram,
-        disk: Disk::new(content, disk_pool),
+        disk: Disk::new(sectors, disk_pool),
         network: Network::new(guest, network_pool),
         desktop,
     }
@@ -656,7 +678,8 @@ impl Exited for Processor {
     }
 }
 
-/// Prints what a guest prints, a line at a time, so that two guests' lines do not mix.
+/// Prints what a guest prints: at once if it is alone, since a prompt does not end its line,
+/// and a line at a time if there is another, so that their lines do not mix.
 struct Printer {
     /// Its number, if there is another.
     guest: Option<usize>,
@@ -679,19 +702,20 @@ impl Printer {
     /// Prints what there is of a line.
     fn end_line(&mut self) {
         let length = core::mem::take(&mut self.length);
-        if length == 0 {
+        let Some(guest) = self.guest.filter(|_| length != 0) else {
             return;
-        }
+        };
         let _taken = PRINTS.take();
-        if let Some(guest) = self.guest {
-            let _ = Host.write_fmt(format_args!("{}| ", guest + 1));
-        }
+        let _ = Host.write_fmt(format_args!("{}| ", guest + 1));
         self.line.iter().take(length).copied().for_each(put);
     }
 }
 
 impl Console for Printer {
     fn print(&mut self, byte: u8) {
+        let Some(_) = self.guest else {
+            return put(byte);
+        };
         if let Some(place) = self.line.get_mut(self.length) {
             *place = byte;
             self.length += 1;
