@@ -160,6 +160,7 @@ def boot(name: str, pin: dict[str, str]) -> None:
         disk = pathlib.Path(room) / "disk"
         subprocess.run(["qemu-img", "convert", "-O", "raw", str(image), str(disk)], check=True)
         seed_disk.add(disk, "cidata", SEED)
+        before = digest(disk)
         # The serial line of QEMU's machine is the other end of the guest's console.
         machine = subprocess.Popen([*bench_bundle.emulator(bundle, WORK), "-serial", "stdio"],
                                    cwd=room, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -170,9 +171,7 @@ def boot(name: str, pin: dict[str, str]) -> None:
             ended = machine.poll()
             machine.kill()
             machine.wait()
-        # It says 1 if they differ.
-        same = subprocess.run(["qemu-img", "compare", "-q", str(image), str(disk)],
-                              check=False).returncode
+        written = digest(disk) != before
     done = reached(log.read_bytes())
     # What the machine printed on its way comes first.
     missing = next((stage for stage in STAGES if stage not in done), missing)
@@ -181,7 +180,7 @@ def boot(name: str, pin: dict[str, str]) -> None:
             print(b"\n".join(file.read_bytes().splitlines()[-40:]).decode(errors="replace"))
         how = f"took over {SECONDS} seconds" if ended is None else f"ended with {ended}"
         sys.exit(f"distribution, {name}: the bench {how}; missing: {missing or 'nothing'}")
-    if same != 1:
+    if not written:
         sys.exit(f"distribution, {name}: what the machine wrote is not on its disk")
     print(f"distribution, {name}: {', '.join([*done, *asked])}, and it switches itself off")
 
