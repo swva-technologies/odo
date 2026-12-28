@@ -17,8 +17,9 @@ starts from with their hashes, its processors, its RAM and its devices.  `Plan.b
 board that the guest finds, so that who puts the images in RAM and who answers the guest's
 exits work from one description.
 
-A plan has one thing that no row of the manifest says: the size of the window's pool, which is
-the length of the region that begins where `Odo.Spec.Board` puts that pool.
+A plan has two things that no row of the manifest says: the size of the window's pool and that of
+the pool that a machine's devices have in common, if there is one.  Each is the length of the
+region that begins where `Odo.Spec.Board` puts that pool.
 -/
 
 namespace Odo.Spec.GuestPlan
@@ -49,6 +50,8 @@ structure Plan where
   window : Nat
   /-- Whether it hears the keyboard and the pointer. -/
   hears : Bool
+  /-- The size of the pool that its devices have in common in bytes, or 0 if each has its own. -/
+  common : Nat
   deriving DecidableEq, Repr
 
 /-- The image that a machine's field names, from 1 on.  0 names none. -/
@@ -68,6 +71,10 @@ def windowPool (m : Manifest) (i : Nat) : Nat :=
   if m.picturesOf i = 0 then 0
   else poolAt (Board.poolSize + Board.networkPoolSize) 0 (m.ramOf i)
 
+/-- The size of the pool that the devices of `k`, which is machine `i`, have in common. -/
+def commonPool (m : Manifest) (i : Nat) (k : Machine) : Nat :=
+  if k.common then poolAt 0 0 (m.ramOf i) else 0
+
 /-- The plan of machine `i`. -/
 def plan (m : Manifest) (i : Nat) : Option Plan :=
   match m.machines[i]? with
@@ -83,7 +90,8 @@ def plan (m : Manifest) (i : Nat) : Option Plan :=
       disk := k.disk
       address := k.address
       window := windowPool m i
-      hears := m.windows.any fun w => w.machine.toNat == i && w.hears == 1 }
+      hears := m.windows.any fun w => w.machine.toNat == i && w.hears == 1
+      common := commonPool m i k }
 
 /-- The board of a guest with this plan, whose initial file system is in RAM from `start` up to
 `stop`, and whose command line is `line`. -/
@@ -98,5 +106,6 @@ def Plan.board (p : Plan) (start stop : UInt64) (line : List UInt8) : Board.Gues
   network := p.address != 0
   window := .ofNat p.window
   hears := p.hears
+  common := .ofNat p.common
 
 end Odo.Spec.GuestPlan

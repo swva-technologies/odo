@@ -177,7 +177,7 @@ trait that offers what decision D8's message will carry, so it knows no kernel. 
 is, the guest takes an external abort or stops, by its configuration.  A guest that uses `SMC` finds it undefined.  Until
 seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too, with
 four processors, reads and writes a disk, draws on a screen and hears a keyboard and a pointer.  Two of them also run side by side,
-each with two processors, a disk and a window of its own.  The whole distribution starts from its own disk, through lean-boot, up to its login prompt.
+each with two processors, a disk and a window of its own.  The whole distribution starts from its own disk, through lean-boot, up to its login prompt, and so do Debian 13 and Fedora 45.
 
 A guest has one to four processors, and each may run while the monitor works for another.  The monitor takes one call at
 a time, about the processor that the call names.  Turning a processor on or off is a power call: the monitor says where it is to
@@ -232,21 +232,21 @@ so the guest must not start and its memory must be scrubbed.
 lean-boot, a UEFI firmware (D24).  Its image has a kernel's header, and Odo loads
 and measures it as a kernel.  It is guest code: the monitor does nothing for it that
 it does not do for any guest, and nothing Odo proves rests on it.
-`firmware/lean-boot.json` pins its commit and its hash.  On the test bench it boots Ubuntu 24.04 from
-the distribution's own disk image up to a login prompt.
+`firmware/lean-boot.json` pins its commit and its hash.  On the test bench it boots Ubuntu 24.04, Debian 13 and
+Fedora 45, each from the distribution's own disk image, up to a login prompt.
 
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors, power calls, a GICv2 at `0x08000000` with
 the processor's own half at `0x08010000`, the generic timer and, if the guest is to have them, the development console, a disk, a screen, and a keyboard and a pointer.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
-written.  The core gives the tree one word at a time and keeps nothing between
-two, at 108 instructions for a word of the strings; `words_eq` proves the words to
-be the specification's for every guest.  A tree has at most 5228 bytes.  The names of all properties that any guest's tree
+written, and the memory that it reserves.  The core gives the tree one word at a time and keeps nothing between
+two, at 180 instructions for a word of the strings; `words_eq` proves the words to
+be the specification's for every guest.  A tree has at most 5364 bytes.  The names of all properties that any guest's tree
 has are in every tree, so each is at one place whichever devices the guest has.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
-six trees in Tier 3.  They do not know that a virtio device can name a pool, though Linux reads it on any
-device, and the check allows that one message.  Other virtio devices join the tree with the code that emulates them.
+seven trees in Tier 3.  They do not know that a virtio device can name a pool or the bus that it reaches memory by, though Linux reads both on any
+device, and the check allows those messages.  Other virtio devices join the tree with the code that emulates them.
 
 A guest with the development console is told in `chosen` that it is where to write (`stdout-path`), and the console names a clock,
 because Linux does not use a PL011 without one.
@@ -256,6 +256,13 @@ A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel kee
 window has a pool from `0x40a00000` on, which its screen, its keyboard and its pointer share.  Its size is
 the board's to give, a multiple of 2 MiB up to 1 GiB, because it must hold every picture whole.  No
 initial file system lies in a pool (`Guest.Valid`), and the monitor places the kernel and the tree past them too.
+
+The kernels of Debian 13 and Fedora 45 do not know such pools.  A guest of theirs gets one **common pool** instead (D27): the first
+bytes of its RAM, whole pages up to 1 GiB.  The tree then says that the disk and the network device reach memory by a bus of their own
+whose `dma-ranges` is that pool, so the kernel puts their queues there and copies what lies elsewhere.  It reserves the pool,
+so that lean-boot loads nothing there; Linux started by it drops that reservation.  And it asks Linux to keep its area for
+large buffers beyond it.  The transport confines the devices to the common pool as it does to a pool of their own.
+A common pool is for a guest that starts with firmware, and such a guest has no window.
 
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
 machine.  The code keeps 32 interrupts to a bank of 13 words, because a guest
@@ -428,7 +435,8 @@ group is refused.
 
 A machine's RAM is its regions of memory put one after another, in the order of their addresses, from
 where a guest's RAM begins.  So it has no hole (`ram_covered`).  Each device has its pool where
-the board has it (`WellFormed.pool_there`), in a region that may be shared; and no other RAM is in
+the board has it (`WellFormed.pool_there`), in a region that may be shared, or the devices have one in common, the machine's first
+region (`WellFormed.common_there`); and no other RAM is in
 one, unless the machine is marked exposed (`WellFormed.shared_is_pool`).  The pool of a window holds every picture
 that is kept (`windowPool_fits`), as Linux's driver needs.
 

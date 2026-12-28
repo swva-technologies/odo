@@ -405,6 +405,7 @@ Reopening one changes the rows that cite it.
   instructions of the copy and a monitor on the data path; all of RAM; a rebuilt
   kernel. *Changes:* VM15.4, VM16.15; the
   [guest firmware plan](ODO_GUEST_FIRMWARE_PLAN.md) §4 has the measurements.
+  Built in v0.3.3, as the devices' *common pool*, and not together with a window on the desktop.
 
 - **D28. A desktop.** *Decided by the owner (2026-12-26):* the first release shows several VMs on one
   screen and shares one keyboard and mouse among them. Every part is a component of its own: a
@@ -438,7 +439,7 @@ Reopening one changes the rows that cite it.
   the kernel still closes there. The monitor makes no kernel call itself. What it needs is a trait, which the bench implements now and
   seLe4n's calls later. The bench also boots Ubuntu 24.04's own kernel, pinned by its hash and loaded as a file,
   and that Linux loads the distribution's own drivers of a screen, a keyboard and a pointer. Two of them run side by side, each in a window, with a network between them.
-  It boots Ubuntu 24.04 from the distribution's own disk image too, through lean-boot (D24).
+  It boots Ubuntu 24.04, Debian 13 and Fedora 45 from the distributions' own disk images too, through lean-boot (D24).
   *Alternatives:* the device cores first; small fixes only. *Changes:* `CLAUDE.md`, the unsafe census, VM12.
 
 ## 5. Architecture

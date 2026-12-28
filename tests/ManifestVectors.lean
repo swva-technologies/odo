@@ -113,7 +113,7 @@ def main : IO Unit := do
       (0x40000000000001, 0x40000000000001), (1, 1), (1, 3), (2, 3), (1, 1001)] do
     line 6 [0, 1, 0, 0, 0, budget, period]
       (answer ((sized 0 1).vcpu 0 ⟨0, ⟨0, 0, budget, period⟩⟩))
-  for w in around [2, 3, 1, 2, 1, 30, 0x20000000002] do
+  for w in around [2, 3, 1, 2, 1, 62, 0x20000000002] do
     if let [lowest, monitor, image, initramfs, commandLine, flags, address] := w then
       line 5 [lowest, 4, 2, monitor, image, initramfs, commandLine, flags, address]
         (answer ((stocked 0 2 4 0).machine lowest.toNat
@@ -197,7 +197,7 @@ def main : IO Unit := do
           (answer (tally machine.toNat count ⟨owner, ⟨0, 0, 0, 0⟩⟩))
     line 16 [.ofNat count] (answer (need (0 < count) .processors (.ok 0)))
   -- A machine with each set of devices, and the beginnings and ends of their pools.
-  for flags in [0, 15, 16, 31] do
+  for flags in [0, 15, 16, 31, 32, 47, 48, 63] do
     for address in [0, 2] do
       for pictures in [0, 0x1000, 0x400000] do
         let k : Machine := ⟨0, 0, 0, 0, flags, address⟩

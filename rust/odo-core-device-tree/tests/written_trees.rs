@@ -26,6 +26,7 @@ fn trees_are_written() {
             network: true,
             window: 0x100_0000,
             hears: true,
+            common: 0,
         },
     };
     let least = Guest {
@@ -53,10 +54,21 @@ fn trees_are_written() {
             network,
             window,
             hears: false,
+            common: 0,
+        },
+        ..usual.clone()
+    };
+    let common = Guest {
+        ram_size: 0x4000_0000,
+        initramfs: Ipa::new(0x4300_0000)..Ipa::new(0x4312_3456),
+        devices: Devices {
+            common: 0x240_0000,
+            ..with(true, true, 0).devices
         },
         ..usual.clone()
     };
     for (name, guest) in [
+        ("common", &common),
         ("least", &least),
         ("most", &most),
         ("usual", &usual),

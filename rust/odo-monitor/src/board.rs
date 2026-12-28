@@ -55,6 +55,7 @@ impl Board {
                 network: plan.address != 0,
                 window: plan.window,
                 hears: plan.hears,
+                common: plan.common,
             },
             address: LinkAddress::new(*address),
             unclaimed: if plan.ends {
