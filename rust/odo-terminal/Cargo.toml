@@ -1,0 +1,20 @@
+[package]
+name = "odo-terminal"
+description = "A virtio console: carries what is typed to a guest, and what the guest writes from it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-buffers = { workspace = true }
+odo-core-memory-map = { workspace = true }
+odo-core-virtqueue = { workspace = true }
+
+[dev-dependencies]
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

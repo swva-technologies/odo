@@ -588,6 +588,48 @@ example (address : UInt64) (mtu : UInt16) (h : address.toNat < 2 ^ 48) :
         mtu.toNat ++ Spec.VirtioDevice.encode 4 0 :=
   Refinement.VirtioDevice.space_networkWords address mtu h
 
+-- A console's configuration is the specification's.
+example (columns rows : UInt16) :
+    Refinement.VirtioDevice.space (Refinement.VirtioDevice.consoleWords columns rows) =
+      Spec.VirtioDevice.consoleConfiguration columns.toNat rows.toNat ++
+        Spec.VirtioDevice.encode 4 0 :=
+  Refinement.VirtioDevice.space_consoleWords columns rows
+
+-- A guest's clock answers as its specification does, and once set it goes on from there.
+example (offset now ahead : UInt64) : (Core.Clock.read offset now ahead).toNat =
+    Spec.Clock.read offset.toNat now.toNat ahead.toNat :=
+  Refinement.Clock.read_eq_spec offset now ahead
+example (offset value now ahead : UInt64) : (Core.Clock.write offset value now ahead).toNat =
+    Spec.Clock.write offset.toNat value.toNat now.toNat ahead.toNat :=
+  Refinement.Clock.write_eq_spec offset value now ahead
+example (value now ahead passed : Nat) :
+    Spec.Clock.read 0 (now + passed) (Spec.Clock.write 8 value now ahead) =
+      (value + passed) % 2 ^ 32 := Spec.Clock.read_after_set value now ahead passed
+
+-- What a guest takes between two counts costs no more than the ticks between them and a burst.
+example (r : Spec.Allowance.Rate) {last : Nat} (requests : List (Nat × Nat)) (first whole : Nat)
+    (h : whole ≤ first + r.burst) (ordered : Spec.Allowance.Ordered first last requests) :
+    (r.run whole requests).1 * r.cost + max first whole ≤ last + r.burst :=
+  Spec.Allowance.run_bounded r requests first whole h ordered
+-- One that waits as long as it is told has something then, and not before.
+example {r : Spec.Allowance.Rate} (h : 0 < r.cost ∧ r.cost ≤ r.burst) (now whole ticks : Nat) :
+    0 < r.left (now + ticks) whole ↔ r.delay now whole ≤ ticks :=
+  Spec.Allowance.delay_correct h now whole ticks
+-- The linked code gives what the specification does, and keeps what the next call needs.
+example {now whole cost burst : UInt64} (wanted : UInt64)
+    (hn : now.toNat + burst.toNat < 2 ^ 64) (hw : whole.toNat ≤ now.toNat + burst.toNat) :
+    let r : Spec.Allowance.Rate := ⟨cost.toNat, burst.toNat⟩
+    let granted := Core.Allowance.grant now whole wanted cost burst
+    let next := Core.Allowance.after now whole granted cost
+    granted.toNat = r.grant now.toNat whole.toNat wanted.toNat ∧
+      next.toNat = r.after now.toNat whole.toNat (r.grant now.toNat whole.toNat wanted.toNat) ∧
+      next.toNat ≤ now.toNat + burst.toNat := Refinement.Allowance.take_eq_spec wanted hn hw
+example {now whole cost burst : UInt64} (hn : now.toNat + burst.toNat + cost.toNat < 2 ^ 64)
+    (hw : whole.toNat ≤ now.toNat + burst.toNat) :
+    (Core.Allowance.delay now whole cost burst).toNat =
+      Spec.Allowance.Rate.delay ⟨cost.toNat, burst.toNat⟩ now.toNat whole.toNat :=
+  Refinement.Allowance.delay_eq_spec hn hw
+
 -- A socket packet carries the address of the guest that sent it.
 example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
     (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :
