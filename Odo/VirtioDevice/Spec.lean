@@ -190,6 +190,39 @@ def parseNetwork (bytes : List UInt8) : Except Refusal Unit :=
   else if number bytes 0 1 = 0 ∧ number bytes 1 1 = 0 then .ok ()
   else .error .notOffered
 
+/-- The shortest frame that a device takes, which is only the two addresses and the type, and the
+longest: 1500 bytes after those and the mark of a virtual network. -/
+def shortestFrame : Nat := 14
+
+/-- The longest. -/
+def longestFrame : Nat := 1518
+
+/-- What a network device does with a chain of buffers that its driver sends. -/
+inductive NetworkAction where
+  /-- Nothing: there is no header, it uses what was not offered, or the driver gave a buffer to
+  write.  So the driver is broken. -/
+  | refuse
+  /-- Give the chain back, and forget what is in it: no frame has that length. -/
+  | drop
+  /-- Take the frame of this many bytes that follows the header. -/
+  | send (length : Nat)
+  deriving DecidableEq, Repr
+
+/-- What a device does with a chain that its driver sends.  `bytes` is its copy of the header,
+from the first of the `readable` bytes. -/
+def networkAction (bytes : List UInt8) (readable writable : Nat) : NetworkAction :=
+  match parseNetwork bytes with
+  | .error _ => .refuse
+  | .ok () =>
+    let length := readable - networkHeader
+    if writable ≠ 0 then .refuse
+    else if shortestFrame ≤ length ∧ length ≤ longestFrame then .send length
+    else .drop
+
+/-- Whether a frame and its header fit in a chain that the driver gave to receive one.  A device
+offers no way to split a frame over several. -/
+def networkFits (writable length : Nat) : Bool := decide (networkHeader + length ≤ writable)
+
 /-- The header of a packet the guest receives: no offload, in one buffer. -/
 def networkReceived : List UInt8 := encode 10 0 ++ encode 2 1
 

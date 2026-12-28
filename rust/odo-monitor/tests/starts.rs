@@ -7,6 +7,7 @@
     reason = "clippy.toml allows them in tests, and that covers only the #[test] functions"
 )]
 
+use odo_core_device_tree::{NETWORK_POOL, NETWORK_POOL_SIZE, WINDOW_POOL};
 use odo_core_sha256::digest;
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Begin, Images, Refusal};
@@ -87,19 +88,21 @@ fn the_images_and_the_tree_are_where_the_guest_looks() {
 
 #[test]
 fn the_tree_names_the_devices_that_the_machine_has() {
-    // The `reg` of the interrupt controller, the console, the disk and the disk's pool.
+    // The `reg` of the interrupt controller, the console, the devices and their pools.
     let controller = [DISTRIBUTOR_BASE.raw(), 0x1000, INTERFACE_BASE.raw(), 0x2000];
     let console = [CONSOLE_BASE.raw(), 0x1000];
     let registers = Virtio::ALL.map(|device| [device.registers().raw(), 0x1000]);
     let interrupts = Virtio::ALL.map(|device| device.interrupt() - 32);
     let pool = [RAM_BASE, POOL];
-    let window_pool = [RAM_BASE + POOL, WINDOW];
-    for shape in 0..12 {
+    let network_pool = [NETWORK_POOL.raw(), NETWORK_POOL_SIZE];
+    let window_pool = [WINDOW_POOL.raw(), WINDOW];
+    for shape in 0..24 {
         let has_console = shape & 1 != 0;
         let devices = Devices {
             disk: shape & 2 != 0,
-            window: if shape < 4 { 0 } else { WINDOW },
-            hears: shape >= 8,
+            network: shape & 4 != 0,
+            window: if shape < 8 { 0 } else { WINDOW },
+            hears: shape >= 16,
         };
         let (begin, ram) = start(|images| {
             images.console = has_console;
@@ -114,9 +117,16 @@ fn the_tree_names_the_devices_that_the_machine_has() {
         assert!(says(&controller));
         assert_eq!(says(&console), has_console);
         assert_eq!(says(&pool), devices.disk);
+        assert_eq!(says(&network_pool), devices.network);
         assert_eq!(says(&window_pool), devices.window != 0);
         let shown = devices.window != 0;
-        let has = [devices.disk, shown, devices.hears, devices.hears];
+        let has = [
+            devices.disk,
+            shown,
+            devices.hears,
+            devices.hears,
+            devices.network,
+        ];
         for ((registers, interrupt), has) in registers.iter().zip(interrupts).zip(has) {
             assert_eq!(says(registers), has);
             // A shared interrupt, its number, and that it is level-sensitive and active high.
@@ -132,8 +142,17 @@ fn the_tree_names_the_devices_that_the_machine_has() {
 
 #[test]
 fn nothing_the_guest_starts_from_is_in_a_pool() {
-    for (window, end) in [(0, POOL), (WINDOW, POOL + WINDOW)] {
-        let (begin, ram) = start(|images| images.devices.window = window);
+    let network_end = POOL + NETWORK_POOL_SIZE;
+    for (network, window, end) in [
+        (false, 0, network_end),
+        (true, 0, network_end),
+        (false, WINDOW, network_end + WINDOW),
+        (true, WINDOW, network_end + WINDOW),
+    ] {
+        let (begin, ram) = start(|images| {
+            images.devices.network = network;
+            images.devices.window = window;
+        });
         assert_eq!(begin.unwrap().entry.raw(), RAM_BASE + end);
         let pools = usize::try_from(end).unwrap();
         assert!(ram[..pools].iter().all(|byte| *byte == 0x11));

@@ -16,8 +16,9 @@ Prints guests, and the device tree the specification gives each, for
 `rust/odo-core-image`.  This file does not import the core.  A line is decimal
 numbers: how many processors; the RAM's size; the addresses where the initial
 file system begins and ends; 1 if it has a console and 0 if not, and the same for a
-disk; the size of its window's pool; 1 if it hears the keyboard and 0 if not; the length of the command line and its bytes; then 0 if there is no such guest,
-or 1, the number of 32-bit words in the tree and those words.
+disk and a network device; the size of its window's pool; 1 if it hears the keyboard and 0 if not;
+the length of the command line and its bytes; then 0 if there is no such guest, or 1,
+the number of 32-bit words in the tree and those words.
 -/
 
 open Odo.Spec.Board
@@ -29,7 +30,7 @@ def say (g : Guest) : IO Unit :=
       1 :: words.length :: words.map UInt32.toNat
     else [0]
   IO.println (" ".intercalate ((g.processors :: g.ramSize.toNat :: g.initramfsStart.toNat ::
-    g.initramfsEnd.toNat :: g.console.toNat :: g.disk.toNat ::
+    g.initramfsEnd.toNat :: g.console.toNat :: g.disk.toNat :: g.network.toNat ::
     g.window.toNat :: g.hears.toNat :: g.commandLine.length ::
     g.commandLine.map UInt8.toNat ++ answer).map toString))
 
@@ -39,14 +40,19 @@ def line (n : Nat) : List UInt8 := (List.range n).map fun i => .ofNat (1 + i * 3
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
   let g : Guest := ⟨2, 0x10000000, 0x42000000, 0x42123456, text "console=hvc0 root=/dev/vda",
-    true, true, 0x1000000, true⟩
+    true, true, true, 0x1000000, true⟩
   for processors in List.range 10 do
     for n in List.range 10 do
       say { g with
         processors := processors, commandLine := line n, console := n % 3 = 0, disk := n % 2 = 0,
-        window := .ofNat (n / 4 * 0x400000), hears := n == 9 }
+        network := n % 5 < 2, window := .ofNat (n / 4 * 0x400000), hears := n == 9 }
   for n in [100, 2045, 2046, 2047, 2048] do
     say { g with processors := 8, commandLine := line n }
+  -- Every choice of devices.
+  for n in List.range 24 do
+    say { g with
+      console := n % 2 = 0, disk := n / 2 % 2 = 0, network := n / 4 % 2 = 0,
+      window := if n < 8 then 0 else 0x1000000, hears := n < 16 && 8 ≤ n }
   -- A zero anywhere in the command line.
   for i in List.range g.commandLine.length do
     say { g with commandLine := g.commandLine.set i 0 }
@@ -55,12 +61,12 @@ def main : IO Unit := do
     say { g with ramSize := ram }
   for (start, stop) in [(0x40000000, 0x40000000), (0x3fffffff, 0x40000000), (0, 0),
       (0x40000000, 0x50000000), (0x50000000, 0x50000000), (0x4fffffff, 0x50000001),
-      (0x42000001, 0x42000000), (0x42000000, 0xffffffffffffffff), (0x40800000, 0x40800000),
-      (0x407fffff, 0x40800000), (0x417fffff, 0x41800000), (0x41800000, 0x41800000)] do
-    for disk in [false, true] do
+      (0x42000001, 0x42000000), (0x42000000, 0xffffffffffffffff), (0x40a00000, 0x40a00000),
+      (0x409fffff, 0x40a00000), (0x419fffff, 0x41a00000), (0x41a00000, 0x41a00000)] do
+    for (disk, network) in [(false, false), (true, false), (false, true)] do
       for window in [0, 0x1000000] do
         say { g with
-          initramfsStart := start, initramfsEnd := stop, disk := disk,
+          initramfsStart := start, initramfsEnd := stop, disk := disk, network := network,
           window := window, hears := false }
   -- A window's pool of every kind of size, and a guest that hears without a window.
   for window in [0, 1, 0x1000, 0x100000, 0x200000, 0x300000, 0x3fe00000, 0x40000000, 0x40200000,

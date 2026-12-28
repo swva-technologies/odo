@@ -7,14 +7,15 @@
     reason = "clippy.toml allows it in tests, and that covers only the #[test] functions"
 )]
 
+use odo_core_device_tree::{NETWORK_POOL, WINDOW_POOL};
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Backends, Console, Devices, Exited, Interface, Machine, Offer, Progress, Queue, Reply,
-    Unclaimed, Virtio, DISTRIBUTOR_BASE, QUEUES,
+    Backends, Console, Devices, Exited, Interface, Machine, Offer, Particulars, Progress, Queue,
+    Reply, Unclaimed, Virtio, DISTRIBUTOR_BASE, QUEUES,
 };
-use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
+use odo_types::{Ipa, LinkAddress, OdoError, Untrusted, VcpuId};
 
 const RAM: u64 = 0x4000_0000;
 const POOL: u64 = 0x80_0000;
@@ -112,12 +113,26 @@ impl Backends for Record {
 
 const ALL: Devices = Devices {
     disk: true,
+    network: true,
     window: WINDOW,
     hears: true,
 };
 
+const PARTICULARS: Particulars = Particulars {
+    sectors: SECTORS,
+    address: LinkAddress::new([2, 0x64, 0x6f, 1, 2, 3]),
+};
+
 fn machine(devices: Devices) -> Result<Machine, OdoError> {
-    Machine::new(0x200_0000, 1, false, devices, SECTORS, Unclaimed::Abort, 0)
+    Machine::new(
+        0x200_0000,
+        1,
+        false,
+        devices,
+        PARTICULARS,
+        Unclaimed::Abort,
+        0,
+    )
 }
 
 /// The guest's driver of one device, its machine and what serves it.
@@ -254,6 +269,7 @@ fn each_device_says_what_it_is() {
         (Virtio::Screen, 16, [64, 64]),
         (Virtio::Keyboard, 18, [64, 64]),
         (Virtio::Pointer, 18, [64, 64]),
+        (Virtio::Network, 1, [64, 64]),
     ] {
         let mut guest = Guest::new(device);
         assert_eq!(guest.load(8), id);
@@ -270,6 +286,23 @@ fn the_screen_is_one_and_never_changes() {
     guest.store(0x104, 1);
     let words = [0x100, 0x104, 0x108, 0x10c].map(|at| guest.load(at));
     assert_eq!(words, [0, 0, 1, 0]);
+}
+
+#[test]
+fn a_network_device_says_its_address_and_how_long_a_packet_can_be() {
+    let mut guest = Guest::new(Virtio::Network);
+    // The address, that the link is up, one pair of queues, and the longest packet.
+    let expected = [0x016f_6402, 0x0001_0302, 1500 << 16 | 1, 0];
+    for _ in [false, true] {
+        let words = [0x100, 0x104, 0x108, 0x10c].map(|at| guest.load(at));
+        assert_eq!(words, expected);
+        // It is not the guest's to change.
+        guest.store(0x100, 0xffff_ffff);
+        guest.store_byte(0x103, 0xff);
+    }
+    // It offers these alone: no sums, no segments and no control queue.
+    let features = guest.agree();
+    assert_eq!(features & 0xff_ffff, 1 << 3 | 1 << 5 | 1 << 16);
 }
 
 #[test]
@@ -295,15 +328,23 @@ fn a_driver_asks_the_keyboard_and_the_pointer_what_they_are() {
 fn a_guest_has_registers_only_of_its_devices() {
     let none = Devices::default();
     let disk = Devices { disk: true, ..none };
+    let network = Devices {
+        network: true,
+        ..none
+    };
     let window = Devices {
         window: WINDOW,
         ..none
     };
     for (devices, has) in [
-        (none, [false; 4]),
-        (disk, [true, false, false, false]),
-        (window, [false, true, false, false]),
-        (Devices { disk: false, ..ALL }, [false, true, true, true]),
+        (none, [false; 5]),
+        (disk, [true, false, false, false, false]),
+        (window, [false, true, false, false, false]),
+        (network, [false, false, false, false, true]),
+        (
+            Devices { disk: false, ..ALL },
+            [false, true, true, true, true],
+        ),
     ] {
         for (device, has) in Virtio::ALL.into_iter().zip(has) {
             let reply = Guest::with(devices, device).exit(device.registers().raw(), None);
@@ -315,7 +356,7 @@ fn a_guest_has_registers_only_of_its_devices() {
 
 #[test]
 fn a_machine_has_room_for_its_pools_and_hears_only_with_a_window() {
-    for (window, fits) in [(0x180_0000, true), (0x1a0_0000, false), (u64::MAX, false)] {
+    for (window, fits) in [(0x160_0000, true), (0x180_0000, false), (u64::MAX, false)] {
         let devices = Devices { window, ..ALL };
         assert_eq!(machine(devices).is_ok(), fits, "{window:#x}");
     }
@@ -325,7 +366,7 @@ fn a_machine_has_room_for_its_pools_and_hears_only_with_a_window() {
 
 #[test]
 fn a_device_of_the_window_is_confined_to_the_windows_pool() {
-    let window = RAM + POOL;
+    let window = WINDOW_POOL.raw();
     for device in [Virtio::Screen, Virtio::Keyboard, Virtio::Pointer] {
         let mut guest = Guest::new(device);
         let features = guest.agree();
@@ -352,6 +393,25 @@ fn a_device_of_the_window_is_confined_to_the_windows_pool() {
         guest.store(0x70, 0);
         assert_eq!(guest.told.0.last(), Some(&Told::Release(device)));
     }
+}
+
+#[test]
+fn the_network_device_is_confined_to_its_own_pool() {
+    let pool = NETWORK_POOL.raw();
+    let mut guest = Guest::new(Virtio::Network);
+    let features = guest.agree();
+    assert_eq!(features >> 32, 3);
+    let end = WINDOW_POOL.raw();
+    for at in [RAM, pool - 0x1000, pool - 0x100, end - 0x100, end] {
+        assert!(!guest.enable(at), "{at:#x}");
+    }
+    let (first, second) = (pool, end - 0x1000);
+    assert!(guest.enable_one(0, first));
+    assert!(guest.enable_one(1, second));
+    guest.store(0x70, 15);
+    let queues = [Some(queue(first)), Some(queue(second))];
+    let told = Told::Start(Virtio::Network, features, queues);
+    assert_eq!(guest.told.0, [told]);
 }
 
 #[test]
@@ -428,10 +488,10 @@ fn an_answer_and_a_fault_interrupt_the_driver_until_it_knows() {
         let targets = distributor + 0x800 + u64::from(interrupt & !3);
         guest.store_at(targets, 1 << (8 * (interrupt % 4)));
         guest.agree();
-        guest.enable(if device == Virtio::Disk {
-            RAM
-        } else {
-            RAM + POOL
+        guest.enable(match device {
+            Virtio::Disk => RAM,
+            Virtio::Network => NETWORK_POOL.raw(),
+            Virtio::Screen | Virtio::Keyboard | Virtio::Pointer => WINDOW_POOL.raw(),
         });
         guest.store(0x70, 15);
         assert_eq!(guest.offered(), []);

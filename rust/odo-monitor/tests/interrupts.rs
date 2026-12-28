@@ -13,8 +13,8 @@ use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Progress, Reply,
-    Unclaimed, DISTRIBUTOR_BASE,
+    Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Particulars, Progress,
+    Reply, Unclaimed, DISTRIBUTOR_BASE,
 };
 use odo_types::{Ipa, Untrusted, VcpuId};
 
@@ -116,7 +116,7 @@ impl Guest {
             processors,
             false,
             Devices::default(),
-            0,
+            Particulars::default(),
             Unclaimed::Abort,
             0,
         )

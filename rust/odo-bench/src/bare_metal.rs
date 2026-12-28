@@ -6,7 +6,8 @@
 //! its loop.  The monitor, the devices and what the processors tell each other are one
 //! [`Guest`], and a processor takes that for as long as it needs the monitor.  So the monitor
 //! does one thing at a time, as the server of a guest will on Odo.  Two guests run side by side
-//! on processors of their own, and share only the `workplace`.
+//! on processors of their own, and share only the `workplace`
+//! and the switch in `network`.
 //!
 //! The RAM of QEMU's machine, 768 MiB from `0x40000000`, holds:
 //!
@@ -27,7 +28,7 @@
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
-use odo_core_device_tree::{POOL_SIZE, RAM_BASE, WINDOW_POOL};
+use odo_core_device_tree::{NETWORK_POOL, NETWORK_POOL_SIZE, POOL_SIZE, RAM_BASE, WINDOW_POOL};
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_sha256::{digest, Digest};
@@ -35,10 +36,10 @@ use odo_core_system_register::IdRegister;
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Images};
 use odo_monitor::{
-    Backends, Console, Devices, End, Exited, Interface, Machine, Offer, Progress, Queue, Reply,
-    Unclaimed, Virtio, INTERFACE_BASE, MOST_PROCESSORS, QUEUES,
+    Backends, Console, Devices, End, Exited, Interface, Machine, Offer, Particulars, Progress,
+    Queue, Reply, Unclaimed, Virtio, INTERFACE_BASE, MOST_PROCESSORS, QUEUES,
 };
-use odo_types::{Ipa, Untrusted, VcpuId};
+use odo_types::{Ipa, LinkAddress, Untrusted, VcpuId};
 use odo_untrusted::open;
 
 use crate::desktop::{Desktop, SLOTS_SIZE};
@@ -48,7 +49,8 @@ use crate::hardware::{
     run, start_processor, stop, write, Exit, Host, Lock, Registers, Signal, Window, MOST_GUESTS,
 };
 use crate::interrupts;
-use crate::shown::{ALONE, BESIDE};
+use crate::network::{self, Network};
+use crate::shown::{ADDRESSES, ALONE, BESIDE};
 use crate::workplace::{Workplace, FRAME, WORKPLACE};
 
 /// Where the first guest's storage is, and how far the second's is from it.  Its disk's content
@@ -85,14 +87,16 @@ macro_rules! linux {
 /// How much RAM a guest has.
 const RAM_SIZE: u64 = 0x1000_0000;
 
-/// The devices of Linux.  Its window's pool has room for four pictures that fill the screen.
+/// The devices of Linux that runs beside another.  Alone, it has no network.  Its window's pool has room for four pictures that fill the screen.
 const EVERY_DEVICE: Devices = Devices {
     disk: true,
+    network: true,
     window: 0x100_0000,
     hears: true,
 };
 const NO_DEVICE: Devices = Devices {
     disk: false,
+    network: false,
     window: 0,
     hears: false,
 };
@@ -118,11 +122,14 @@ const fn small(command_line: &'static [u8], unclaimed: Unclaimed, end: End) -> P
     }
 }
 
-/// A run of Linux with `odo-bench-init`.
-const fn linux(command_line: &'static [u8], processors: u32, end: End) -> Plan {
+/// A run of Linux with `odo-bench-init`, with a network or without.
+const fn linux(command_line: &'static [u8], processors: u32, network: bool, end: End) -> Plan {
     Plan {
         processors,
-        devices: EVERY_DEVICE,
+        devices: Devices {
+            network,
+            ..EVERY_DEVICE
+        },
         command_line,
         unclaimed: Unclaimed::Abort,
         end,
@@ -141,12 +148,12 @@ const RUNS: [&[Run]; 3] = [
         &[small(b"run=stopped", Unclaimed::Stop, End::Unclaimed)],
     ],
     &[
-        &[linux(linux!("run=first"), 4, End::Reset)],
-        &[linux(linux!("run=second"), 4, End::Shutdown)],
+        &[linux(linux!("run=first"), 4, false, End::Reset)],
+        &[linux(linux!("run=second"), 4, false, End::Shutdown)],
     ],
     &[&[
-        linux(linux!("run=left"), 2, End::Shutdown),
-        linux(linux!("run=right"), 2, End::Shutdown),
+        linux(linux!("run=left"), 2, true, End::Shutdown),
+        linux(linux!("run=right"), 2, true, End::Shutdown),
     ]],
 ];
 
@@ -174,6 +181,7 @@ struct Guest {
 /// What serves the guest's devices.
 struct Served {
     disk: Disk,
+    network: Network,
     desktop: Desktop,
 }
 
@@ -181,7 +189,7 @@ impl Served {
     /// Does some of what waits.  Whether more may wait.
     fn serve(&mut self, machine: &mut Machine) -> bool {
         // Each has its turn, also when the other has more.
-        self.disk.serve(machine) | self.desktop.serve(machine)
+        self.disk.serve(machine) | self.network.serve(machine) | self.desktop.serve(machine)
     }
 }
 
@@ -190,6 +198,7 @@ impl Backends for Served {
         match (device, queues) {
             (Virtio::Disk, [Some(queue), _]) => self.disk.start(features, &queue),
             (Virtio::Disk, _) => {}
+            (Virtio::Network, _) => self.network.start(features, queues),
             _ => self.desktop.start(device, features, queues),
         }
     }
@@ -197,6 +206,7 @@ impl Backends for Served {
     fn notify(&mut self, device: Virtio, _: usize) {
         match device {
             Virtio::Disk => self.disk.notify(),
+            Virtio::Network => self.network.notify(),
             _ => self.desktop.notify(device),
         }
     }
@@ -204,6 +214,7 @@ impl Backends for Served {
     fn release(&mut self, device: Virtio) {
         match device {
             Virtio::Disk => self.disk.release(),
+            Virtio::Network => self.network.release(),
             _ => self.desktop.release(device),
         }
     }
@@ -310,6 +321,7 @@ fn first() -> ! {
         }
         let firsts = firsts.get(..run.len()).unwrap_or_default();
         let has_windows = run.iter().all(|plan| plan.devices.window != 0);
+        network::begin(firsts);
         *WORKPLACE.take() = has_windows.then(|| Workplace::new(frame, firsts));
         for (number, (plan, first)) in run.iter().zip(firsts).enumerate() {
             let served = every_served.get_mut(number).and_then(Option::take);
@@ -403,12 +415,23 @@ fn begin(
     );
     // What the last run left in the queues, or on the screen, is not this one's.
     served.disk.release();
+    served.network.release();
     let drawing = beside.and_then(|number| BESIDE.get(number));
     served.desktop.clear(*drawing.unwrap_or(&ALONE));
     let start = count();
-    let sectors = served.disk.capacity();
+    let address = ADDRESSES.get(number).copied().unwrap_or_default();
+    let particulars = Particulars {
+        sectors: served.disk.capacity(),
+        address: LinkAddress::new(address),
+    };
     let machine = Machine::new(
-        RAM_SIZE, processors, true, devices, sectors, unclaimed, start,
+        RAM_SIZE,
+        processors,
+        true,
+        devices,
+        particulars,
+        unclaimed,
+        start,
     )
     .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
     let mut starts = [None; MOST_PROCESSORS];
@@ -440,13 +463,17 @@ fn served(guest: usize) -> Served {
     // SAFETY: the disk's pool is the start of the guest's RAM, which this program has a reference
     // to only before a run.  The devices are served and asked only during one.
     let disk_pool = unsafe { Window::new(ram, POOL_SIZE) };
-    let window_pool = ram + (WINDOW_POOL.raw() - RAM_BASE.raw());
-    // SAFETY: the window's pool is in the guest's RAM too, after the disk's.
+    let [network_pool, window_pool] =
+        [NETWORK_POOL, WINDOW_POOL].map(|pool| ram + (pool.raw() - RAM_BASE.raw()));
+    // SAFETY: the network device's pool is in the guest's RAM too, after the disk's.
+    let network_pool = unsafe { Window::new(network_pool, NETWORK_POOL_SIZE) };
+    // SAFETY: and the window's is after that.
     let window_pool = unsafe { Window::new(window_pool, EVERY_DEVICE.window) };
     // SAFETY: nothing else is there.
     let slots = unsafe { Window::new(storage + DISK_SIZE, SLOTS_SIZE) };
     Served {
         disk: Disk::new(content, disk_pool),
+        network: Network::new(guest, network_pool),
         desktop: Desktop::new(guest, slots, window_pool),
     }
 }

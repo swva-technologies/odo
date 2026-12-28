@@ -265,10 +265,10 @@ theorem tree_valid {g : Guest} (h : g.Valid) : (tree g).Valid := by
   obtain ⟨p1, p8⟩ := h.processors
   constructor
   · intro name hn
-    have key : ∀ (n : Fin 8) (c d s i : Bool),
-        ∀ m ∈ (tree (sample (n + 1) c d s i)).tokens.filterMap nodeName, (0 : UInt8) ∉ m := by
+    have key : ∀ (n : Fin 8) (c d l s i : Bool),
+        ∀ m ∈ (tree (sample (n + 1) c d l s i)).tokens.filterMap nodeName, (0 : UInt8) ∉ m := by
       decide +kernel
-    have := key ⟨g.processors - 1, by omega⟩ g.console g.disk g.shown g.hears
+    have := key ⟨g.processors - 1, by omega⟩ g.console g.disk g.network g.shown g.hears
     rw [show g.processors - 1 + 1 = g.processors by omega,
       ← bare_node, ← sample_bare, bare_node] at this
     exact this name (List.mem_filterMap.mpr ⟨.beginNode name, hn, rfl⟩)

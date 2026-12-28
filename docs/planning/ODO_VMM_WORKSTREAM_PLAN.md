@@ -437,7 +437,7 @@ Reopening one changes the rows that cite it.
   `unsafe` may live in it. It is part of no release, isolates nothing, and no claim rests on it: a row whose check is a guest under
   the kernel still closes there. The monitor makes no kernel call itself. What it needs is a trait, which the bench implements now and
   seLe4n's calls later. The bench also boots Ubuntu 24.04's own kernel, pinned by its hash and loaded as a file,
-  and that Linux loads the distribution's own drivers of a screen, a keyboard and a pointer. Two of them run side by side, each in a window.
+  and that Linux loads the distribution's own drivers of a screen, a keyboard and a pointer. Two of them run side by side, each in a window, with a network between them.
   *Alternatives:* the device cores first; small fixes only. *Changes:* `CLAUDE.md`, the unsafe census, VM12.
 
 ## 5. Architecture
@@ -614,7 +614,8 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   specifications and VM2's way to link a core. They are the cores of VM12.1 to
   VM12.3, VM12.5 to VM12.9, VM13.1, VM13.2, VM13.4, VM14.3 and VM15.1 to VM15.3,
   taken in that order; VM15.8's tests come with VM15.2. The core of VM16.7, a disk's
-  requests, follows them, so that Linux can use a disk on the test bench (D31). What is left of each
+  requests, follows them, so that Linux can use a disk on the test bench (D31), and so does that of VM16.8, the
+  switch, with VM16.9's network device, so that two Linux can talk there. What is left of each
   row, the shell that uses its core on a running guest, stays in its phase, and
   the row closes there. This takes
   the time VM11.4 to VM11.8 and VM11.11 spend waiting for seLe4n (X9, X13,
@@ -622,7 +623,7 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   be written ahead in the same way, in their order.
 - **The shells of VM12 and VM13 may run ahead of the kernel on the test bench** (D31), in their
   order, and so may what VM14.3 to VM14.5 and VM14.7 need of the monitor, and what serves a
-  guest's devices, draws the windows and says who hears in VM16.7 and VM16.23 to VM16.25. Each row still closes with a guest under seLe4n.
+  guest's devices, draws the windows and says who hears in VM16.7, VM16.8, VM16.9 and VM16.23 to VM16.25. Each row still closes with a guest under seLe4n.
 - **Within VM16**, the device groups (console, entropy, block, network,
   socket, clock and watchdog, desktop) may run in parallel once VM15 is closed. Rows
   inside a group are sequential.
@@ -936,7 +937,7 @@ a gate with Linux as the guest.
 | VM16.5 | Block: the SD host driver (X20) as a component, with the addresses it hands the controller computed by a core. It keeps odo-drive's duties C1 to C11. It starts with the slot fixed at 3.3 volts, which by C11 needs a card whose signals are at that level. Signals at 1.8 volts wait for odo-drive's test on a real board; then C11 has the component switch the slot as the driver says, and Odo decides who holds the registers of those pins, which serve other things too | VM15, X18, X20 | `transferAddresses_in_driverRegion`: every address written to the controller lies in the driver's own region | L |
 | VM16.6 | Block: the disk service. Each client VM is given extents by the manifest | VM16.5 | `clientSector_in_extent`: no request reaches outside its client's extents | M |
 | VM16.7 | Block: virtio-blk (read, write, flush, capacity, block size and request limits; at least 64 entries a queue; discard as *stretch*) | VM16.6 | Linux mounts its root file system | M |
-| VM16.8 | Network: the virtual switch core. A bounded address table, ports and the flows the manifest permits between them | VM15 | `forward_respects_flows`; table growth is bounded | L |
+| VM16.8 | Network: the virtual switch core. A port for each machine with one address that Odo chose, and the flows the manifest permits between them. It learns no address, so it has no table to fill | VM15 | `forward_respects_flows`; `waiting_bounded`: no port keeps more frames than its room | L |
 | VM16.9 | Network: virtio-net without offloads | VM16.8 | two VMs exchange packets | M |
 | VM16.10 | Socket: virtio-vsock between VMs and to native services, limited to the manifest's flows | VM15 | a connection the manifest does not permit is refused | L |
 | VM16.11 | Clock: a time service over the firmware's real-time clock, and a real-time clock device for guests, a PL031 | VM15 | a guest's wall clock is correct at boot | M |

@@ -367,12 +367,12 @@ example {g : Spec.Board.Guest} (h : g.Valid) :
 example {g : Spec.Board.Guest} (h : g.Valid) :
     (Refinement.DeviceTree.lengthOf g).toNat =
       4 * (Spec.DeviceTree.write (Spec.Board.tree g)).length ∧
-      (Refinement.DeviceTree.lengthOf g).toNat ≤ 4744 := Refinement.DeviceTree.length_eq h
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 4992 := Refinement.DeviceTree.length_eq h
 example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
     (hc : g.commandLine.length < 2 ^ 64) :
     g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧
       Core.DeviceTree.fits g.ramSize g.initramfsStart g.initramfsEnd g.disk.toUInt64
-        g.window g.hears.toUInt64 = 1 ∧
+        g.network.toUInt64 g.window g.hears.toUInt64 = 1 ∧
       (0 : UInt8) ∉ g.commandLine := Refinement.DeviceTree.valid_iff hp hc
 
 -- The core that hands a guest an exception does what the processor would.
@@ -560,6 +560,29 @@ example (words : List UInt64) (offset : UInt64) (width : Spec.Decode.Width)
 -- The words that the monitor gives a screen's driver are the configuration that is specified.
 example : Refinement.VirtioDevice.space Refinement.VirtioDevice.screenWords =
     Spec.VirtioGpu.configuration false := Refinement.VirtioDevice.space_screenWords
+
+-- What a guest sends is a frame of a frame's size that its buffers hold, or it does not leave.
+example {bytes : List UInt8} {readable writable length : Nat}
+    (h : Spec.VirtioDevice.networkAction bytes readable writable = .send length) :
+    12 + length = readable ∧ 14 ≤ length ∧ length ≤ 1518 := Spec.VirtioDevice.sent_in_buffers h
+-- The linked code reads a packet's header, and says whether a frame fits, as the specification
+-- does; and a network device's configuration is the specification's.
+example (header readable writable : UInt64) (bytes : List UInt8)
+    (length : bytes.length = min 12 readable.toNat)
+    (first : header.toNat = Spec.VirtioDevice.number bytes 0 8) :
+    Refinement.VirtioDevice.networkAnswer
+        (Core.VirtioDevice.networkSend header readable writable) =
+      Spec.VirtioDevice.networkAction bytes readable.toNat writable.toNat :=
+  Refinement.VirtioDevice.network_eq_spec header readable writable bytes length first
+example (writable length : UInt64) :
+    Core.VirtioDevice.networkFits writable length =
+      if Spec.VirtioDevice.networkFits writable.toNat length.toNat then 1 else 0 :=
+  Refinement.VirtioDevice.networkFits_eq_spec writable length
+example (address : UInt64) (mtu : UInt16) (h : address.toNat < 2 ^ 48) :
+    Refinement.VirtioDevice.space (Refinement.VirtioDevice.networkWords address mtu) =
+      Spec.VirtioDevice.networkConfiguration (Spec.VirtioDevice.encode 6 address.toNat) true
+        mtu.toNat ++ Spec.VirtioDevice.encode 4 0 :=
+  Refinement.VirtioDevice.space_networkWords address mtu h
 
 -- A socket packet carries the address of the guest that sent it.
 example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
@@ -1795,3 +1818,54 @@ example {before now : List UInt64} {b n : Held} (hb : Refinement.Focus.Keeps bef
   Refinement.Focus.say_correct hb hn
 
 end Focus
+
+section Switch
+
+open Odo.Spec.Switch
+
+-- A frame goes only where frames may flow, never back, and only under its sender's address.
+example {s : Switch} {i j destination source : Nat} (h : j ∈ s.receivers i destination source) :
+    s.flows i j = true ∧ j ≠ i := forward_respects_flows h
+example {s : Switch} {i j destination source : Nat} (h : j ∈ s.receivers i destination source) :
+    s.addresses[i]? = some source := source_is_the_senders h
+-- One for a single machine reaches that one alone.
+example {s : Switch} {i j destination source : Nat} (single : isGroup destination = false)
+    (h : j ∈ s.receivers i destination source) : s.addresses[j]? = some destination :=
+  only_the_addressee single h
+example {s : Switch} (v : s.Valid) {i destination source : Nat}
+    (single : isGroup destination = false) {j k : Nat} (hj : j ∈ s.receivers i destination source)
+    (hk : k ∈ s.receivers i destination source) : j = k := at_most_one v single hj hk
+-- And an honest frame arrives.
+example {s : Switch} {i j destination source address : Nat} (other : i ≠ j)
+    (flow : s.flows i j = true) (honest : s.addresses[i]? = some source)
+    (there : s.addresses[j]? = some address)
+    (meant : isGroup destination = true ∨ destination = address) :
+    j ∈ s.receivers i destination source := reaches other flow honest there meant
+-- After any run, a port has what it would have if only those had sent from whom frames may flow.
+example (s : Switch) (room j : Nat) (waiting : Waiting) (steps : List Step) :
+    s.run room waiting steps j = s.run room waiting (steps.filter (s.concerns j)) j :=
+  heard_from_flows_only s room j waiting steps
+example {s : Switch} {room : Nat} {waiting : Waiting} (h : ∀ j, (waiting j).length ≤ room)
+    (steps : List Step) (j : Nat) : (s.run room waiting steps j).length ≤ room :=
+  waiting_bounded h steps j
+example {s : Switch} {room : Nat} {waiting : Waiting} {steps : List Step} {j : Nat} {frame : Frame}
+    (h : frame ∈ s.run room waiting steps j) :
+    frame ∈ waiting j ∨ ∃ i, .send i frame ∈ steps ∧ s.flows i j = true ∧
+      s.addresses[i]? = some frame.source := heard_was_sent h
+-- The switch that a manifest permits never sends against its labels.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {ports : List Port}
+    {i j destination source : Nat}
+    (h : j ∈ (ofDomains m.domains ports).receivers i destination source) :
+    ∃ a b c d, ports[i]? = some a ∧ ports[j]? = some b ∧ m.domains[a.domain]? = some c ∧
+      m.domains[b.domain]? = some d ∧ Spec.Manifest.flowsTo c.label d.label = true :=
+  forward_respects_labels w h
+-- The linked code answers as the specification does.
+example {s : Switch} {flows i j own address destination source : UInt64}
+    (hj : j.toNat < 64) (hf : flows.toNat.testBit j.toNat = s.flows i.toNat j.toNat)
+    (hi : s.addresses[i.toNat]? = some own.toNat)
+    (ha : s.addresses[j.toNat]? = some address.toNat) :
+    Core.Switch.delivers flows i j own address destination source =
+      if s.delivers i.toNat j.toNat destination.toNat source.toNat then 1 else 0 :=
+  Refinement.Switch.delivers_correct hj hf hi ha
+
+end Switch

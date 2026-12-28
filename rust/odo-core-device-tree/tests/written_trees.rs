@@ -23,6 +23,7 @@ fn trees_are_written() {
         console: true,
         devices: Devices {
             disk: true,
+            network: true,
             window: 0x100_0000,
             hears: true,
         },
@@ -38,7 +39,7 @@ fn trees_are_written() {
     let most = Guest {
         processors: 8,
         ram_size: 0x7f_c000_0000,
-        initramfs: Ipa::new(0x8080_0000)..Ipa::new(0x80_0000_0000),
+        initramfs: Ipa::new(0x80a0_0000)..Ipa::new(0x80_0000_0000),
         command_line: longest.as_bytes(),
         devices: Devices {
             window: 0x4000_0000,
@@ -46,9 +47,10 @@ fn trees_are_written() {
         },
         ..usual
     };
-    let with = |disk, window| Guest {
+    let with = |disk, network, window| Guest {
         devices: Devices {
             disk,
+            network,
             window,
             hears: false,
         },
@@ -58,8 +60,9 @@ fn trees_are_written() {
         ("least", &least),
         ("most", &most),
         ("usual", &usual),
-        ("disk", &with(true, 0)),
-        ("window", &with(false, 0x100_0000)),
+        ("disk", &with(true, false, 0)),
+        ("network", &with(false, true, 0)),
+        ("window", &with(false, false, 0x100_0000)),
     ] {
         let mut buffer = [0; LONGEST];
         let tree = write(guest, &mut buffer).unwrap();

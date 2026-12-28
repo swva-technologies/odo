@@ -21,7 +21,7 @@ mod linked {
 }
 
 /// No tree is longer than this, in bytes (`length_eq`).
-pub const LONGEST: usize = 4744;
+pub const LONGEST: usize = 4992;
 
 /// Where a guest's RAM begins.
 pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
@@ -30,8 +30,14 @@ pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
 /// disk.  It begins at [`RAM_BASE`].
 pub const POOL_SIZE: u64 = 0x80_0000;
 
-/// Where the pool of the guest's window begins, also in a guest without a disk.
-pub const WINDOW_POOL: Ipa = Ipa::new(0x4080_0000);
+/// Where the pool of the network device begins, also in a guest without a disk.
+pub const NETWORK_POOL: Ipa = Ipa::new(0x4080_0000);
+
+/// Its size.
+pub const NETWORK_POOL_SIZE: u64 = 0x20_0000;
+
+/// Where the pool of the guest's window begins, also in a guest without the other two.
+pub const WINDOW_POOL: Ipa = Ipa::new(0x40a0_0000);
 
 /// Why a guest's tree is not written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +78,8 @@ pub struct Guest<'a> {
 pub struct Devices {
     /// Whether it has a disk.
     pub disk: bool,
+    /// Whether it has a network device.
+    pub network: bool,
     /// The size of its window's pool in bytes, or 0 if it has no window.
     pub window: u64,
     /// Whether it hears the keyboard and the pointer.
@@ -83,7 +91,7 @@ impl Devices {
     /// the RAM begins.  For a window that no guest can have, the answer means nothing.
     #[must_use]
     pub const fn pools_end(self) -> Ipa {
-        if self.disk || self.window != 0 {
+        if self.disk || self.network || self.window != 0 {
             Ipa::new(WINDOW_POOL.raw().saturating_add(self.window))
         } else {
             RAM_BASE
@@ -107,6 +115,7 @@ pub fn length(
     let text = u64::try_from(command_line.len()).map_err(|_| Refusal::TooMany)?;
     let Devices {
         disk,
+        network,
         window,
         hears,
     } = devices;
@@ -115,6 +124,7 @@ pub fn length(
         text,
         console.into(),
         disk.into(),
+        network.into(),
         window,
         hears.into(),
     ) {
@@ -140,6 +150,7 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
     } = *guest;
     let Devices {
         disk,
+        network,
         window,
         hears,
     } = devices;
@@ -148,8 +159,15 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
     if command_line.contains(&0) {
         return Err(Refusal::ZeroInCommandLine);
     }
-    if linked::odo_core_device_tree_fits(ram_size, start, end, disk.into(), window, hears.into())
-        != 1
+    if linked::odo_core_device_tree_fits(
+        ram_size,
+        start,
+        end,
+        disk.into(),
+        network.into(),
+        window,
+        hears.into(),
+    ) != 1
     {
         return Err(Refusal::Memory);
     }
@@ -166,6 +184,7 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
             end,
             console.into(),
             disk.into(),
+            network.into(),
             window,
             hears.into(),
         );
@@ -204,6 +223,7 @@ mod tests {
         console: true,
         devices: Devices {
             disk: true,
+            network: true,
             window: 0x100_0000,
             hears: true,
         },
@@ -269,8 +289,8 @@ mod tests {
         );
         let ram_size = 0x200_0000;
         assert_eq!(refusal(Guest { ram_size, ..GUEST }), Some(Refusal::Memory));
-        // An initial file system in the disk's pool, which no guest without a disk has.
-        let initramfs = Ipa::new(0x407f_ffff)..Ipa::new(0x4080_0000);
+        // An initial file system in the network device's pool, which no guest without a device has.
+        let initramfs = Ipa::new(0x409f_ffff)..Ipa::new(0x40a0_0000);
         let mut guest = Guest { initramfs, ..GUEST };
         assert_eq!(refusal(guest.clone()), Some(Refusal::Memory));
         guest.devices = Devices::default();
@@ -279,6 +299,7 @@ mod tests {
         for (window, hears) in [(0x10_0000, false), (0x4020_0000, false), (0, true)] {
             guest.devices = Devices {
                 disk: false,
+                network: false,
                 window,
                 hears,
             };

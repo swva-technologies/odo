@@ -37,4 +37,4 @@ pub use machine::{
 pub use odo_core_device_tree::Devices;
 pub use odo_core_distributor::Offer;
 pub use odo_core_virtio_transport::Queue;
-pub use virtio::{Backends, NoBackends, Virtio, QUEUE, QUEUES};
+pub use virtio::{Backends, NoBackends, Particulars, Virtio, QUEUE, QUEUES};

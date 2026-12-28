@@ -1,0 +1,19 @@
+[package]
+name = "odo-network"
+description = "A virtio network device: moves frames between a guest's two queues and a switch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-buffers = { workspace = true }
+odo-core-memory-map = { workspace = true }
+odo-core-virtio-device = { workspace = true }
+odo-core-virtqueue = { workspace = true }
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

@@ -4,8 +4,8 @@
 //! It checks that Linux has what it needs of the machine: memory, a clock, four processors
 //! that go off and on and interrupt each other, a timer for each, a disk that holds what
 //! was written before the machine restarted, a screen, and a keyboard and a pointer that say what
-//! the guest is to hear.  Of two that run side by side each checks its disk, its screen and what it
-//! hears.  Each check writes a line in the kernel's log,
+//! the guest is to hear.  Of two that run side by side each checks its disk, its screen, what it
+//! hears and that it can talk with the other, under no address but its own.  Each check writes a line in the kernel's log,
 //! which the development console shows.  Then it ends the machine as the command line asks.
 //! A failed check ends this program instead, and Linux panics when its first program ends.
 
@@ -30,7 +30,7 @@ mod init {
     use core::panic::PanicInfo;
     use core::ptr::{with_exposed_provenance, with_exposed_provenance_mut};
 
-    use crate::shown::{place, Drawing, ALONE, BESIDE, CHANGED, POINTED};
+    use crate::shown::{place, Drawing, ADDRESSES, ALONE, BESIDE, CHANGED, POINTED};
 
     // Linux starts a program with its arguments on the stack.
     global_asm!(
@@ -61,6 +61,11 @@ mod init {
     const KILL: usize = 129;
     const REBOOT: usize = 142;
     const GETPID: usize = 172;
+    const SOCKET: usize = 198;
+    const BIND: usize = 200;
+    const LISTEN: usize = 201;
+    const ACCEPT: usize = 202;
+    const CONNECT: usize = 203;
     const CLONE: usize = 220;
     const MMAP: usize = 222;
     const WAIT: usize = 260;
@@ -799,6 +804,225 @@ mod init {
         check("a part of the picture changes", picture.change());
     }
 
+    /// How many bytes go each way in a stream.
+    const STREAM: usize = 1 << 20;
+
+    /// The network, as one of two guests that run side by side has it.
+    struct Network {
+        /// It is the second of two.
+        other: bool,
+        /// A socket for frames of a kind that nothing else here uses.
+        frames: usize,
+    }
+
+    impl Network {
+        /// The kind.
+        const KIND: u16 = 0x88b5;
+
+        /// Gives the network device an address and turns it on.
+        fn new(other: bool) -> Option<Self> {
+            const SET_ADDRESS: usize = 0x8916;
+            const SET_FLAGS: usize = 0x8914;
+            const GET_NUMBER: usize = 0x8933;
+            const UP: [u8; 2] = [1, 0];
+            const PACKETS: usize = 17;
+            const RAW: usize = 3;
+            let number = if other { 2 } else { 1 };
+            let datagrams = call(SOCKET, [2, 2, 0, 0, 0, 0]).cast_unsigned();
+            let mut wanted = [0; 40];
+            let (name, value) = wanted.split_at_mut(16);
+            name.get_mut(..4)?.copy_from_slice(b"eth0");
+            let value = value.first_chunk_mut::<16>()?;
+            *value = Self::place(number);
+            if !control(datagrams, SET_ADDRESS, &mut wanted) {
+                return None;
+            }
+            wanted.get_mut(16..18)?.copy_from_slice(&UP);
+            if !control(datagrams, SET_FLAGS, &mut wanted)
+                || !control(datagrams, GET_NUMBER, &mut wanted)
+            {
+                return None;
+            }
+            call(CLOSE, [datagrams, 0, 0, 0, 0, 0]);
+            let device = *wanted.get(16..)?.first_chunk::<4>()?;
+            let kind = Self::KIND.to_be();
+            let how = RAW | READ_WITHOUT_WAITING;
+            let frames = call(SOCKET, [PACKETS, how, kind.into(), 0, 0, 0]).cast_unsigned();
+            // The family, the kind, the device, and no address.
+            let mut from = [0_u8; 20];
+            from.get_mut(..2)?.copy_from_slice(&17_u16.to_le_bytes());
+            from.get_mut(2..4)?.copy_from_slice(&kind.to_le_bytes());
+            from.get_mut(4..8)?.copy_from_slice(&device);
+            let at = from.as_ptr().expose_provenance();
+            let bound = call(BIND, [frames, at, from.len(), 0, 0, 0]) == 0;
+            bound.then_some(Self { other, frames })
+        }
+
+        /// Where a guest listens, as Linux's calls have it: the family, a port and `10.0.0.x`.
+        const fn place(number: u8) -> [u8; 16] {
+            [2, 0, 0x1f, 0x90, 10, 0, 0, number, 0, 0, 0, 0, 0, 0, 0, 0]
+        }
+
+        /// A stream between the two: the first waits for the second, which may come long after it.
+        fn stream(&self) -> Option<usize> {
+            let place = Self::place(1);
+            let at = place.as_ptr().expose_provenance();
+            let socket = || call(SOCKET, [2, 1, 0, 0, 0, 0]).cast_unsigned();
+            if !self.other {
+                let listener = socket();
+                let listens = call(BIND, [listener, at, place.len(), 0, 0, 0]) == 0
+                    && call(LISTEN, [listener, 1, 0, 0, 0, 0]) == 0;
+                let stream = call(ACCEPT, [listener, 0, 0, 0, 0, 0]);
+                return usize::try_from(stream).ok().filter(|_| listens);
+            }
+            let begin = now();
+            while now() - begin < 60_000 * MILLISECOND {
+                let stream = socket();
+                if call(CONNECT, [stream, at, place.len(), 0, 0, 0]) == 0 {
+                    return Some(stream);
+                }
+                call(CLOSE, [stream, 0, 0, 0, 0, 0]);
+                sleep(50 * MILLISECOND);
+            }
+            None
+        }
+
+        /// Sends frames under an address that is not its own, and then one under its own, until
+        /// both guests have had one from the other.  Whether no false one came.
+        fn frames_are_honest(&self, stream: usize) -> bool {
+            const NOBODY: [u8; 6] = [2, 0x64, 0x6f, 0, 0, 9];
+            let [own, peer] = if self.other {
+                let [first, second] = ADDRESSES;
+                [second, first]
+            } else {
+                ADDRESSES
+            };
+            let mut heard = false;
+            let mut answered = false;
+            let begin = now();
+            while now() - begin < 60_000 * MILLISECOND {
+                // As nobody, as the one that is to get it, and as itself.
+                for (source, genuine) in [(NOBODY, 0), (peer, 0), (own, 1)] {
+                    let mut frame = [0_u8; 60];
+                    let start = [&peer[..], &source, &Self::KIND.to_be_bytes(), &[genuine]];
+                    let mut places = frame.iter_mut();
+                    for byte in start.into_iter().flatten() {
+                        if let Some(place) = places.next() {
+                            *place = *byte;
+                        }
+                    }
+                    let at = frame.as_ptr().expose_provenance();
+                    call(WRITE, [self.frames, at, frame.len(), 0, 0, 0]);
+                }
+                if answered {
+                    return true;
+                }
+                let mut frame = [0_u8; 64];
+                let at = frame.as_mut_ptr().expose_provenance();
+                while call(READ, [self.frames, at, frame.len(), 0, 0, 0]) > 0 {
+                    let from: Option<&[u8]> = frame.get(6..12);
+                    if from != Some(&peer) || frame.get(14) != Some(&1) {
+                        say(format_args!("init: a frame from {from:x?}"));
+                        return false;
+                    }
+                    heard = true;
+                }
+                if heard {
+                    // It says so, and waits until the other does.
+                    let mut byte = [0_u8; 1];
+                    let at = byte.as_mut_ptr().expose_provenance();
+                    answered = call(WRITE, [stream, at, 1, 0, 0, 0]) == 1
+                        && call(READ, [stream, at, 1, 0, 0, 0]) == 1;
+                    if !answered {
+                        return false;
+                    }
+                }
+                sleep(10 * MILLISECOND);
+            }
+            false
+        }
+    }
+
+    /// Word `n` of what one of the two sends.
+    fn sent_word(other: bool, n: usize) -> usize {
+        if other {
+            first_word(n)
+        } else {
+            first_word(n).swap_bytes()
+        }
+    }
+
+    /// Sends a whole stream.
+    fn sends(stream: usize, other: bool) -> bool {
+        let mut piece = [0_u8; PIECE];
+        (0..STREAM).step_by(PIECE).all(|at| {
+            for (n, bytes) in (at / 8..).zip(piece.as_chunks_mut().0) {
+                *bytes = sent_word(other, n).to_le_bytes();
+            }
+            let mut rest = &piece[..];
+            while !rest.is_empty() {
+                let from = rest.as_ptr().expose_provenance();
+                let sent = call(WRITE, [stream, from, rest.len(), 0, 0, 0]);
+                match usize::try_from(sent).ok().and_then(|sent| rest.get(sent..)) {
+                    Some(left) if sent > 0 => rest = left,
+                    _ => return false,
+                }
+            }
+            true
+        })
+    }
+
+    /// Whether a whole stream comes as the other sent it.
+    fn receives(stream: usize, other: bool) -> bool {
+        let mut piece = [0_u8; PIECE];
+        (0..STREAM).step_by(PIECE).all(|at| {
+            let mut length = 0;
+            while let Some(rest) = piece.get_mut(length..).filter(|rest| !rest.is_empty()) {
+                let to = rest.as_mut_ptr().expose_provenance();
+                let more = call(READ, [stream, to, rest.len(), 0, 0, 0]);
+                match usize::try_from(more) {
+                    Ok(more @ 1..) => length += more,
+                    _ => return false,
+                }
+            }
+            (at / 8..)
+                .zip(piece.as_chunks().0)
+                .all(|(n, bytes)| usize::from_le_bytes(*bytes) == sent_word(other, n))
+        })
+    }
+
+    /// Checks the network between this guest and the other.
+    fn check_network(other: bool) {
+        let mut room = [0; 32];
+        let address = read(c"/sys/class/net/eth0/address", &mut room);
+        let expected: &[u8] = if other {
+            b"02:64:6f:00:00:02\n"
+        } else {
+            b"02:64:6f:00:00:01\n"
+        };
+        check("the network device has its address", address == expected);
+        let longest = read(c"/sys/class/net/eth0/mtu", &mut room);
+        check("and says how long a packet can be", longest == b"1500\n");
+        let Some(network) = Network::new(other) else {
+            fail(format_args!("no network"));
+        };
+        let Some(stream) = network.stream() else {
+            fail(format_args!("the other guest does not answer"));
+        };
+        // One way at a time, so that a stream that comes back cannot pass for the other's.
+        let passed = if other {
+            receives(stream, false) && sends(stream, true)
+        } else {
+            sends(stream, false) && receives(stream, true)
+        };
+        check(
+            "a mebibyte goes to the other guest, and another comes",
+            passed,
+        );
+        let honest = network.frames_are_honest(stream);
+        check("no frame comes under a false address", honest);
+    }
+
     /// Whether this program gets the processor back from one that never gives it up.
     fn preempts() -> bool {
         let Some(child) = start(|| loop {
@@ -900,6 +1124,7 @@ mod init {
             };
             check_disk(true, 2, written);
             check_desktop(drawing);
+            check_network(drawing.other);
         } else {
             check_processors();
             let before = interrupts(DISK);

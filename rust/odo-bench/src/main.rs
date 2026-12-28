@@ -22,6 +22,8 @@ mod hardware;
 #[cfg(target_os = "none")]
 mod interrupts;
 #[cfg(target_os = "none")]
+mod network;
+#[cfg(target_os = "none")]
 mod queue;
 #[cfg(target_os = "none")]
 mod shown;

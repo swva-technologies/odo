@@ -203,6 +203,36 @@ noncomputable def screenWords : List UInt64 := [0, 1]
 theorem space_screenWords : space screenWords = Odo.Spec.VirtioGpu.configuration false := by
   decide +kernel
 
+/-- The words that hold a network device's configuration: its address, that the link is up, one
+pair of queues, and the longest packet. -/
+noncomputable def networkWords (address : UInt64) (mtu : UInt16) : List UInt64 :=
+  [address ||| (0x1000000000000 : UInt64), (1 : UInt64) ||| mtu.toUInt64 <<< 16]
+
+/-- Those words are the configuration that the specification gives. -/
+theorem space_networkWords (address : UInt64) (mtu : UInt16) (h : address.toNat < 2 ^ 48) :
+    space (networkWords address mtu) =
+      networkConfiguration (encode 6 address.toNat) true mtu.toNat ++ encode 4 0 := by
+  have hm := mtu.toNat_lt
+  have h1 : (address ||| (0x1000000000000 : UInt64)).toNat = address.toNat + 256 ^ 6 * 1 := by
+    rw [UInt64.toNat_or, show (0x1000000000000 : UInt64).toNat = 2 ^ 48 * 1 from rfl, Nat.or_comm,
+      ← Nat.two_pow_add_eq_or_of_lt h]
+    omega
+  have h2 : ((1 : UInt64) ||| mtu.toUInt64 <<< 16).toNat =
+      1 + 256 ^ 2 * (mtu.toNat + 256 ^ 2 * 0) := by
+    rw [UInt64.toNat_or, UInt64.toNat_shiftLeft, UInt16.toNat_toUInt64,
+      show (16 : UInt64).toNat % 64 = 16 from rfl, show (1 : UInt64).toNat = 1 from rfl,
+      Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega), Nat.or_comm, Nat.mul_comm,
+      ← Nat.two_pow_add_eq_or_of_lt (by omega)]
+    omega
+  have hl : (encode 6 address.toNat).length = 6 := encode_length _ _
+  simp only [space, networkWords, networkConfiguration, List.flatMap_cons, List.flatMap_nil,
+    List.append_nil, h1, h2]
+  rw [← encode_append 6 2 _ _ h, ← encode_append 2 6 _ _ (by decide),
+    ← encode_append 2 4 _ _ hm, List.take_append_of_le_length (by omega),
+    List.take_of_length_le (by omega)]
+  simp only [List.append_assoc]
+  rfl
+
 /-! ## Block requests -/
 
 /-- Reads the word the core answers a request with. -/
@@ -286,5 +316,78 @@ theorem block_eq_spec (capacity kind sector readable writable : UInt64) (bytes :
     · have hb : ¬writable.toNat - 1 = blockName := fun e => h (this.mpr e)
       simp [h, hb, action]
   | 2 | 3 | 5 | 6 | 7 | n + 9 => simp [action]
+
+/-! ## Packets -/
+
+/-- Reads the word the core answers a chain with. -/
+noncomputable def networkAnswer (answer : UInt64) : NetworkAction :=
+  match answer.toNat with
+  | 0 => .refuse
+  | 1 => .drop
+  | length => .send length
+
+/-- **Refinement**, for a chain that the driver sends.  `bytes` is the device's copy of the
+header, and the core gets its first 8 bytes. -/
+theorem network_eq_spec (header readable writable : UInt64) (bytes : List UInt8)
+    (length : bytes.length = min networkHeader readable.toNat)
+    (first : header.toNat = number bytes 0 8) :
+    networkAnswer (Core.VirtioDevice.networkSend header readable writable) =
+      networkAction bytes readable.toNat writable.toNat := by
+  have hh : (header &&& 0xffff == 0) = decide (number bytes 0 1 = 0 ∧ number bytes 1 1 = 0) := by
+    have h2 : number bytes 0 8 % 2 ^ 16 = number bytes 0 2 := number_prefix bytes 2 6 0
+    have h3 : number bytes 0 2 = number bytes 0 1 + 256 * number bytes 1 1 := by simp [number]
+    rw [word_eq_iff, and_ones _ _ 16 rfl, first, h2, h3, decide_eq_decide,
+      show (0 : UInt64).toNat = 0 from rfl]
+    omega
+  have hw : (writable != 0) = decide (writable.toNat ≠ 0) := by
+    rw [bne, word_eq_iff, ← decide_not]; rfl
+  unfold Core.VirtioDevice.networkSend networkAction parseNetwork
+  rw [length]
+  simp only [bne, hh, UInt64.lt_iff_toNat_lt]
+  by_cases hr : readable.toNat < 12
+  · rw [ite_eq_left (show min networkHeader readable.toNat < networkHeader by
+      unfold networkHeader; omega)]
+    simp [hr, networkAnswer]
+  rw [ite_eq_right (show ¬min networkHeader readable.toNat < networkHeader by
+    unfold networkHeader; omega)]
+  have header : (readable - 12).toNat = readable.toNat - networkHeader :=
+    UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (Nat.le_of_not_lt hr))
+  by_cases hz : number bytes 0 1 = 0 ∧ number bytes 1 1 = 0
+  · rw [ite_eq_left hz]
+    by_cases h0 : writable.toNat = 0
+    · have h0' : (writable == 0) = true := by rw [word_eq_iff]; simpa using h0
+      simp only [UInt64.le_iff_toNat_le, header, h0', h0, hz, UInt64.reduceToNat, shortestFrame,
+        longestFrame]
+      split
+      · rename_i hx; simp [hr] at hx
+      · by_cases hs : 14 ≤ readable.toNat - networkHeader ∧ readable.toNat - networkHeader ≤ 1518
+        · simp only [hs, and_self, decide_true, Bool.and_self, ite_true, networkAnswer, header]
+          generalize readable.toNat - networkHeader = l at hs
+          match l, hs with
+          | l + 2, _ => rfl
+        · have : ¬((decide (14 ≤ readable.toNat - networkHeader) &&
+              decide (readable.toNat - networkHeader ≤ 1518)) = true) := by simpa using hs
+          rw [ite_eq_right this, ite_eq_right (by simp)]
+          exact (ite_eq_right hs).symm
+    · have h0' : (writable == 0) = false := by rw [word_eq_iff]; simpa using h0
+      simp [h0', h0, networkAnswer]
+  · rw [ite_eq_right hz]
+    simp [hz, networkAnswer]
+
+/-- **Refinement**, for a frame that a guest receives. -/
+theorem networkFits_eq_spec (writable length : UInt64) :
+    Core.VirtioDevice.networkFits writable length =
+      if networkFits writable.toNat length.toNat then 1 else 0 := by
+  unfold Core.VirtioDevice.networkFits networkFits networkHeader
+  by_cases h : 12 ≤ writable.toNat
+  · have h' : (12 : UInt64) ≤ writable := UInt64.le_iff_toNat_le.mpr h
+    simp only [h', decide_true, Bool.true_and, UInt64.le_iff_toNat_le,
+      UInt64.toNat_sub_of_le _ _ h', UInt64.reduceToNat]
+    congr 1
+    simp only [decide_eq_true_eq, eq_iff_iff]
+    omega
+  · have h' : ¬(12 : UInt64) ≤ writable := fun e => h (UInt64.le_iff_toNat_le.mp e)
+    have : ¬12 + length.toNat ≤ writable.toNat := by omega
+    simp [h', this]
 
 end Odo.Refinement.VirtioDevice

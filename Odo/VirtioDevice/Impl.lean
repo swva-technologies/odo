@@ -48,4 +48,19 @@ def block (capacity kind sector readable writable : UInt64) : UInt64 :=
     else if kind == 8 then if writable == 21 then 4 else 5
     else 6
 
+/-- What a network device does with a chain that its driver sends.  `header` is the header's
+first 8 bytes, which mean nothing if `readable` is less than 12.
+
+The answer is 0 to refuse it, 1 to drop what is in it, and else the frame's length. -/
+@[export odo_core_device_network_send]
+def networkSend (header readable writable : UInt64) : UInt64 :=
+  if readable < 12 || header &&& 0xffff != 0 || writable != 0 then 0
+  else if 14 ≤ readable - 12 && readable - 12 ≤ 1518 then readable - 12
+  else 1
+
+/-- 1 if a frame and its header fit in a chain that the driver gave to receive one. -/
+@[export odo_core_device_network_fits]
+def networkFits (writable length : UInt64) : UInt64 :=
+  if 12 ≤ writable && length ≤ writable - 12 then 1 else 0
+
 end Odo.Core.VirtioDevice
