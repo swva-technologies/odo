@@ -16,6 +16,38 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   `tests/TheoremSurface.lean` restates the theorems that Odo relies on.
 - Seven new planted faults.  The two about the hash core and its loops moved with the code.
 
+## v0.3.6 — A console, a clock and random numbers for guests: the cores and services (WS-VM, VM16.3, VM16.4 and VM16.11 ahead of the kernel)
+
+- `odo-core-clock`, a real-time clock that a guest reads and sets, of the type that lean-boot and Linux drive (PL031).  It keeps one word, how far its guest
+  is ahead of the host, and has no alarm.  Proved: `read_eq_spec`, `write_eq_spec`, and that a clock that was set goes on from there
+  (`read_after_set`).
+- `odo-core-allowance`, how much of a scarce thing each guest may take.  Proved: whatever a guest asks for, it gets no more than its rate and one burst
+  (`run_bounded`), and one that waits as long as it is told gets something (`delay_correct`).  It keeps one word for each guest.
+- `odo-entropy`, a virtio entropy device that gives no more random bytes than the allowance, and none twice.  Where the bytes come from is a trait: the
+  test bench will take the host's, and the Pi 5's generator is odo-drive's to drive.  It gives a buffer back when it is full: the driver of Ubuntu
+  24.04's kernel (6.8.0-151) waits for ever after a part of one that was not.
+- `odo-terminal`, a virtio console that carries typed text in and text out, a limited number of bytes at a time.  Its configuration is proved
+  (`space_consoleWords`).
+- None of them allocates.  No guest's board has them yet; that is the next step.
+- Eight new planted faults.
+
+## v0.3.5 — Cada v0.19.2: grants set aside fewer ids and slots, and merge as little as they can (WS-MM)
+
+- Cada is pinned at `c0c61df` (v0.19.2), for Cargo and Lake.  It delivers the three things Odo asked for, now needs Y12 to Y14 of
+  the memory plan.  Its Lean files have the same layout as Odo's, so the imports changed and no name did.
+- **What `ask` promises changes.**  A demand that needs merges used to set aside two ids and two slots for every split the tree
+  still had room for.  It now sets them aside for Cada's `mostSplits`: the exact number when no merge is needed, and otherwise
+  at most what lies between the largest free block and each block wanted.  `ask_accepts_iff` and `ask_accepts_iff_counted` name that number, so demands that were refused
+  for want of ids or slots are admitted.  `splitsFor` and `splitsFor_runs` are gone.
+- `next` goes for the block that needs the fewest merges (Cada's `planCheapest`).  A merge gives its two ids and two slots back
+  at once.
+- No other promise about grants changes.  `split_has_room`, `admitted_step`, `admitted_finishes` and `returnAll_restores` hold as before.
+- The module audit knows Cada's new layout: a `Spec` may import the `Spec` files of Cada's units and nothing else of Cada.  Three
+  more cases in `scripts/test_gates.py`.
+- `tests/TheoremSurface.lean` restates what Cada v0.19.2 adds.
+- The memory plan uses the additions: a block's number names its capability's slot (MM3.3, MM6.1), and a manager that restarts
+  gives Cada all its untypeds, divided ones too (`from_all_blocks`, §4.8), so the loss of a divided block's capability is seen.
+
 ## v0.3.4 — odo-drive has a driver for NVMe disks (WS-VM, X20, documents only)
 
 - Need X20 is met at odo-drive `399f4cd` (its v0.1.17), for the SD card, Ethernet, USB and NVMe disks, on emulated machines and

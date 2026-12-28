@@ -589,6 +589,48 @@ example (address : UInt64) (mtu : UInt16) (h : address.toNat < 2 ^ 48) :
         mtu.toNat ++ Spec.VirtioDevice.encode 4 0 :=
   Refinement.VirtioDevice.space_networkWords address mtu h
 
+-- A console's configuration is the specification's.
+example (columns rows : UInt16) :
+    Refinement.VirtioDevice.space (Refinement.VirtioDevice.consoleWords columns rows) =
+      Spec.VirtioDevice.consoleConfiguration columns.toNat rows.toNat ++
+        Spec.VirtioDevice.encode 4 0 :=
+  Refinement.VirtioDevice.space_consoleWords columns rows
+
+-- A guest's clock answers as its specification does, and once set it goes on from there.
+example (offset now ahead : UInt64) : (Core.Clock.read offset now ahead).toNat =
+    Spec.Clock.read offset.toNat now.toNat ahead.toNat :=
+  Refinement.Clock.read_eq_spec offset now ahead
+example (offset value now ahead : UInt64) : (Core.Clock.write offset value now ahead).toNat =
+    Spec.Clock.write offset.toNat value.toNat now.toNat ahead.toNat :=
+  Refinement.Clock.write_eq_spec offset value now ahead
+example (value now ahead passed : Nat) :
+    Spec.Clock.read 0 (now + passed) (Spec.Clock.write 8 value now ahead) =
+      (value + passed) % 2 ^ 32 := Spec.Clock.read_after_set value now ahead passed
+
+-- What a guest takes between two counts costs no more than the ticks between them and a burst.
+example (r : Spec.Allowance.Rate) {last : Nat} (requests : List (Nat × Nat)) (first whole : Nat)
+    (h : whole ≤ first + r.burst) (ordered : Spec.Allowance.Ordered first last requests) :
+    (r.run whole requests).1 * r.cost + max first whole ≤ last + r.burst :=
+  Spec.Allowance.run_bounded r requests first whole h ordered
+-- One that waits as long as it is told has something then, and not before.
+example {r : Spec.Allowance.Rate} (h : 0 < r.cost ∧ r.cost ≤ r.burst) (now whole ticks : Nat) :
+    0 < r.left (now + ticks) whole ↔ r.delay now whole ≤ ticks :=
+  Spec.Allowance.delay_correct h now whole ticks
+-- The linked code gives what the specification does, and keeps what the next call needs.
+example {now whole cost burst : UInt64} (wanted : UInt64)
+    (hn : now.toNat + burst.toNat < 2 ^ 64) (hw : whole.toNat ≤ now.toNat + burst.toNat) :
+    let r : Spec.Allowance.Rate := ⟨cost.toNat, burst.toNat⟩
+    let granted := Core.Allowance.grant now whole wanted cost burst
+    let next := Core.Allowance.after now whole granted cost
+    granted.toNat = r.grant now.toNat whole.toNat wanted.toNat ∧
+      next.toNat = r.after now.toNat whole.toNat (r.grant now.toNat whole.toNat wanted.toNat) ∧
+      next.toNat ≤ now.toNat + burst.toNat := Refinement.Allowance.take_eq_spec wanted hn hw
+example {now whole cost burst : UInt64} (hn : now.toNat + burst.toNat + cost.toNat < 2 ^ 64)
+    (hw : whole.toNat ≤ now.toNat + burst.toNat) :
+    (Core.Allowance.delay now whole cost burst).toNat =
+      Spec.Allowance.Rate.delay ⟨cost.toNat, burst.toNat⟩ now.toNat whole.toNat :=
+  Refinement.Allowance.delay_eq_spec hn hw
+
 -- A socket packet carries the address of the guest that sent it.
 example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
     (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :
@@ -1061,6 +1103,167 @@ example (hs : s.Invariant) {leaves : List Leaf}
 example {t : State} (hs : s.Invariant) (ht : t.Invariant) (hc : s.config = t.config)
     (hl : s.live.Perm t.live) (hf : s.free.Perm t.free) : s = t := eq_of_leaves hs ht hc hl hf
 
+-- One take, by `plan` or towards a chosen block, makes at most `maxOrder - k` splits, whatever
+-- the kernel answers, and never both a split and a merge.
+example {κ : Type} (call : κ → Step → κ × Bool) (k fuel : Nat) (x : κ) (hs : s.Invariant) :
+    let d := drive call k fuel x s
+    d.trace.countP (·.isSplit) ≤ s.config.maxOrder - k ∧
+      (d.trace.countP (·.isSplit) = 0 ∨ merges d.trace = 0) := drive_few_splits call k fuel x hs
+example {κ : Type} (call : κ → Step → κ × Bool) (b : Block) (fuel : Nat) (x : κ)
+    (hs : s.Invariant) :
+    let d := driveAt call b fuel x s
+    d.trace.countP (·.isSplit) ≤ s.config.maxOrder - b.order ∧
+      (d.trace.countP (·.isSplit) = 0 ∨ merges d.trace = 0) := driveAt_splits call b fuel x hs
+
+-- `cheapest` needs no memory between the calls to the kernel. Where no merge is needed, its
+-- step is `plan`'s. After a step towards its block that is not the take, asking again names the
+-- same block, with one merge less if there was one to make.
+example (hs : s.Invariant) {k : Nat} {b : Block} (h : cheapest s k = .ok (b, 0)) :
+    stepAt s b = plan s k := cheapest_plan hs h
+example (hs : s.Invariant) {k n : Nat} {b : Block} {step : Step}
+    (h : cheapest s k = .ok (b, n)) (hst : stepAt s b = .ok step)
+    (hc : commit s step = .ok s') (hno : ∀ c, step ≠ .take c) :
+    cheapest s' k = .ok (b, n - 1) := cheapest_stays hs h hst hc hno
+
+-- `planCheapest` is both calls in one. It refuses when `plan` does. The loop that asks it before
+-- every step is the loop towards the block that `cheapest` names at the start.
+example (k : Nat) : planCheapest s k =
+    match cheapest s k with
+    | .ok (b, _) => stepAt s b
+    | .error r => .error r := rfl
+example (hs : s.Invariant) (k : Nat) (r : Refusal) :
+    planCheapest s k = .error r ↔ plan s k = .error r := planCheapest_refuses_iff hs k r
+example {κ : Type} (call : κ → Step → κ × Bool) (k fuel : Nat) (x : κ) :
+    driveBy plan call k fuel x s = drive call k fuel x s := (drive_eq_driveBy call k fuel x s).symm
+example {κ : Type} (call : κ → Step → κ × Bool) (fuel : Nat) (x : κ) (hs : s.Invariant)
+    {k n : Nat} {b : Block} (h : cheapest s k = .ok (b, n)) :
+    driveBy planCheapest call k fuel x s = driveAt call b fuel x s :=
+  driveCheapest_eq call fuel x hs h
+
+-- So what is said of `drive` holds for that loop: the bound on splits, `fits`, `splits`, and
+-- any relation with a kernel.
+example {κ : Type} (call : κ → Step → κ × Bool) (k fuel : Nat) (x : κ) (hs : s.Invariant) :
+    let d := driveBy planCheapest call k fuel x s
+    d.trace.countP (·.isSplit) ≤ s.config.maxOrder - k ∧
+      (d.trace.countP (·.isSplit) = 0 ∨ merges d.trace = 0) :=
+  driveCheapest_few_splits call k fuel x hs
+example {κ : Type} (call : κ → Step → κ × Bool) (x : κ) (hs : s.Invariant) {d : Demand}
+    {rest : List Demand} (hd : ∀ e ∈ rest, e.order ≤ d.order) (h : fits s (d :: rest) = .ok ()) :
+    let r := driveBy planCheapest call d.order (s.config.stepBound d.order) x s
+    r.state.Invariant ∧
+      ((∃ b, r.result = .ok b ∧ b.order = d.order ∧ r.state.live.Perm (b :: s.live) ∧
+          fits r.state rest = .ok ()) ∨
+        ∃ step, r.result = .error (.failed step) ∧ r.state.live = s.live ∧
+          fits r.state (d :: rest) = .ok ()) := fits_driveCheapest call x hs hd h
+example {κ : Type} (call : κ → Step → κ × Bool) (x : κ) (hs : s.Invariant) {d : Demand}
+    {rest : List Demand} {n : Nat} (h : splits s (d :: rest) = .ok n) :
+    let r := driveBy planCheapest call d.order (s.config.stepBound d.order) x s
+    (∀ step ∈ r.trace, ∀ p, step ≠ .merge p) ∧ ∃ m, r.state.nodes + m = s.nodes + n ∧
+      ((∃ b, r.result = .ok b ∧ b.order = d.order ∧ splits r.state rest = .ok m) ∨
+        ∃ step, r.result = .error (.failed step) ∧ splits r.state (d :: rest) = .ok m) :=
+  splits_driveCheapest call x hs h
+example {κ : Type} (call : κ → Step → κ × Bool) (R : State → κ → Prop)
+    (accepted : ∀ {s s' x x' step}, s.Invariant → R s x → commit s step = .ok s' →
+      call x step = (x', true) → R s' x')
+    (refused : ∀ {s x x' step}, s.Invariant → R s x → call x step = (x', false) → R s x')
+    (k fuel : Nat) {x : κ} (hs : s.Invariant) (h : R s x) :
+    R (driveBy planCheapest call k fuel x s).state
+      (driveBy planCheapest call k fuel x s).kernel :=
+  driveCheapest_simulates call R accepted refused k hs h
+
+-- `mostSplits` is a number of splits that is always enough. It is `splits` where that accepts.
+-- Otherwise it is at most what can still be divided, and at most `maxOrder - order` over the
+-- demands: exactly, it counts from the largest free block and not from the largest root.
+example (ds : List Demand) : mostSplits s ds =
+    match splits s ds with
+    | .ok n => n
+    | .error _ => min (s.config.maxNodes - s.nodes)
+        (ds.map fun d => s.free.foldr (fun b m => max b.order m) 0 - d.order).sum := rfl
+example (hs : s.Invariant) (ds : List Demand) :
+    match splits s ds with
+    | .ok n => mostSplits s ds = n
+    | .error _ => mostSplits s ds ≤ s.config.maxNodes - s.nodes ∧
+        mostSplits s ds ≤ (ds.map fun d => s.config.maxOrder - d.order).sum := mostSplits_le hs ds
+
+-- `splitsLeft` counts the splits that taking the demands one after the other makes. The number is
+-- enough for it with either loop, and the demands may be in any order.
+example (next : State → Nat → Except Refusal Step) (d : Demand) (rest : List Demand) :
+    splitsLeft next s [] = 0 ∧ splitsLeft next s (d :: rest) =
+      let r := driveBy next (fun _ _ => ((), true)) d.order (s.config.stepBound d.order) () s
+      r.trace.countP (·.isSplit) + splitsLeft next r.state rest := ⟨rfl, rfl⟩
+example (hs : s.Invariant) (ds : List Demand) :
+    splitsLeft plan s ds ≤ mostSplits s ds ∧ splitsLeft planCheapest s ds ≤ mostSplits s ds :=
+  splitsLeft_le hs ds
+
+-- It stays enough whatever the kernel answers. If `n` is enough for the list, then after one
+-- take, which made some splits, the rest `m` of `n` is enough for the rest of the list. After a
+-- failure of the kernel the demand is still on the list. `made` leaves out the refused step.
+example {κ : Type} (call : κ → Step → κ × Bool) (x : κ) (hs : s.Invariant) {d : Demand}
+    {rest : List Demand} {n : Nat} (h : splitsLeft plan s (d :: rest) ≤ n) :
+    let r := drive call d.order (s.config.stepBound d.order) x s
+    r.state.Invariant ∧ ∃ m, r.made.countP (·.isSplit) + m = n ∧
+      match r.result with
+      | .error (.failed _) => splitsLeft plan r.state (d :: rest) ≤ m
+      | _ => splitsLeft plan r.state rest ≤ m := enough_drive call x hs h
+example {κ : Type} (call : κ → Step → κ × Bool) (x : κ) (hs : s.Invariant) {d : Demand}
+    {rest : List Demand} {n : Nat} (h : splitsLeft planCheapest s (d :: rest) ≤ n) :
+    let r := driveBy planCheapest call d.order (s.config.stepBound d.order) x s
+    r.state.Invariant ∧ ∃ m, r.made.countP (·.isSplit) + m = n ∧
+      match r.result with
+      | .error (.failed _) => splitsLeft planCheapest r.state (d :: rest) ≤ m
+      | _ => splitsLeft planCheapest r.state rest ≤ m := enough_driveCheapest call x hs h
+
+-- Every block that a tree over these roots can have, divided or not, has a number. Two blocks
+-- never share one, and the numbers are exactly those below `2 * maxNodes` and the number of
+-- roots. The number depends on the roots and the smallest order alone.
+example (b : Block) : c.Places b ↔
+    b.Aligned ∧ c.minOrder ≤ b.order ∧ ∃ r ∈ c.roots, b.Inside r := Iff.rfl
+example (hc : c.Valid) {a b : Block} (ha : c.Places a) (hb : c.Places b)
+    (h : c.number a = c.number b) : a = b := number_inj hc ha hb h
+example {b : Block} (hb : c.Places b) : c.number b < 2 * c.maxNodes + c.roots.length :=
+  number_lt hb
+example (hc : c.Valid) {n : Nat} (hn : n < 2 * c.maxNodes + c.roots.length) :
+    ∃ b, c.Places b ∧ c.number b = n := number_onto hc hn
+example (hs : s.Invariant) : (s.blocks.map s.config.number).Nodup := s.numbers_nodup hs
+example (hs : s.Invariant) {b : Block} (hb : b ∈ s.blocks) :
+    s.config.number b < 2 * s.config.maxNodes + s.roots.length := s.number_lt hs hb
+
+-- In root `r` it is the number of all blocks of the roots before `r`, then of the larger blocks
+-- of `r`, and then of those of its order below it.
+example (m : Nat) (b r : Block) (rest : List Block) : numberFrom m b (r :: rest) =
+    if b.Inside r then 2 ^ (r.order - b.order) - 1 + (b.offset - r.offset) / 2 ^ b.order
+    else 2 ^ (r.order - m + 1) - 1 + numberFrom m b rest := rfl
+example (b : Block) : c.number b = numberFrom c.minOrder b c.roots := rfl
+
+-- The halves of a block that can be divided have neighbouring numbers.
+example (hc : c.Valid) {b : Block} (hb : c.Places b) (hm : c.minOrder < b.order) :
+    c.number b.upper = c.number b.lower + 1 := number_halves hc hb hm
+example (hs : s.Invariant) {b : Block} (hb : b ∈ s.blocks) (hm : s.minOrder < b.order) :
+    s.config.number b.upper = s.config.number b.lower + 1 := s.number_halves hs hb hm
+
+-- A tree can also be made again from all its blocks, divided ones too. A list is accepted exactly
+-- when some tree over the roots has these blocks, each of them once. So one that lacks a divided
+-- block is refused, although its leaves cover the roots.
+example (c : Config) (list : List Leaf) :
+    (∃ s, fromAllBlocks c list = .ok s) ↔
+      ∃ s : State, s.Invariant ∧ s.config = c ∧ s.blocks.Perm (list.map (·.block)) :=
+  fromAllBlocks_accepts_iff c list
+
+-- The new tree has these blocks. Its live blocks are the leaves marked held, and its free blocks
+-- the other leaves. A leaf is a block of the list that no other one is inside of, and how a
+-- divided block is marked does not matter.
+example {list : List Leaf} (h : fromAllBlocks c list = .ok s) :
+    s.Invariant ∧ s.config = c ∧ s.blocks.Perm (list.map (·.block)) ∧
+      (∀ b, b ∈ s.live ↔ ⟨b, true⟩ ∈ list ∧ ∀ l ∈ list, l.block.Inside b → l.block = b) ∧
+      (∀ b, b ∈ s.free ↔ ⟨b, false⟩ ∈ list ∧ ∀ l ∈ list, l.block.Inside b → l.block = b) :=
+  fromAllBlocks_spec h
+
+-- The blocks of a tree, in any order, give that tree back, if its live blocks are marked held
+-- and its free blocks are not.
+example (hs : s.Invariant) {list : List Leaf} (hb : s.blocks.Perm (list.map (·.block)))
+    (hl : ∀ b ∈ s.live, ⟨b, true⟩ ∈ list) (hf : ∀ b ∈ s.free, ⟨b, false⟩ ∈ list) :
+    fromAllBlocks s.config list = .ok s := fromAllBlocks_blocks hs hb hl hf
+
 end GrantTree
 
 section GrantTreeThatRuns
@@ -1144,6 +1347,38 @@ example (n : UInt64) (c : Leaves n) {s : BlockTree.State} (hs : s.Invariant)
     (hl : (listed c.mem n.toNat).Perm s.leaves) :
     (rebuildAll n c p).mem.read 0 = 0 ∧ (rebuildAll n c p).state = s :=
   rebuild_restores n c p hs hp hl
+
+-- The next step towards the cheapest block, in one call that keeps nothing.
+example (o : UInt64) : (planCheapest p o).state = p.state ∧
+    BlockTree.planCheapest p.state o.toNat = (planCheapest p o).stepReply := planCheapest_eq p o
+
+-- The number of splits that is always enough. It refuses nothing.
+example (c : Wanted) {ds : List BlockTree.Demand} (h : Tallies c ds) :
+    (mostSplitsAll p c).toNat = BlockTree.mostSplits p.state ds := mostSplits_eq p c h
+
+-- The number of a block, or all ones for what cannot be a block of the tree.
+example (off ord : UInt64) :
+    (if numberAt p off ord = 0xffffffffffffffff then none else some (numberAt p off ord).toNat) =
+      if p.state.config.Places ⟨off.toNat, ord.toNat⟩ then
+        some (p.state.config.number ⟨off.toNat, ord.toNat⟩) else none := number_eq p off ord
+
+-- The same from all blocks, divided ones too, listed in the same way.
+example (n : UInt64) (c : Leaves n) {cfg : BlockTree.Config}
+    (hp : BlockTree.start cfg = .ok p.state) :
+    match BlockTree.fromAllBlocks cfg (listed c.mem n.toNat) with
+    | .ok s => (rebuildBlocks n c p).mem.read 0 = 0 ∧ (rebuildBlocks n c p).state = s
+    | .error .gap => (rebuildBlocks n c p).mem.read 0 = 7
+    | .error _ => (rebuildBlocks n c p).mem.read 0 = 4 := by
+  have h := rebuildBlocks_eq n c p hp
+  unfold Rebuilt at h
+  split at h <;> simp_all
+example (n : UInt64) (c : Leaves n) {s : BlockTree.State} (hs : s.Invariant)
+    (hp : BlockTree.start s.config = .ok p.state)
+    (hb : s.blocks.Perm ((listed c.mem n.toNat).map (·.block)))
+    (hl : ∀ b ∈ s.live, ⟨b, true⟩ ∈ listed c.mem n.toNat)
+    (hf : ∀ b ∈ s.free, ⟨b, false⟩ ∈ listed c.mem n.toNat) :
+    (rebuildBlocks n c p).mem.read 0 = 0 ∧ (rebuildBlocks n c p).state = s :=
+  rebuildBlocks_restores n c p hs hp hb hl hf
 
 end GrantTreeThatRuns
 
@@ -1618,14 +1853,16 @@ example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {fi
 -- A demand is refused only when it has to be, also when blocks are already granted.
 example {r : Reserve} (h : r.Invariant) (hp : r.pending = []) (needs : List Need) :
     (∃ r', r.ask needs = .ok r') ↔
-      (needs.map Need.ids).sum + 2 * splitsFor r.tree (demands needs) ≤ r.ids ∧
-      (needs.map Need.slots).sum + 2 * splitsFor r.tree (demands needs) ≤ r.slots ∧
+      (needs.map Need.ids).sum +
+        2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.ids ∧
+      (needs.map Need.slots).sum +
+        2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.slots ∧
       (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
       ∃ blocks : List Cada.Block, blocks.map (·.order) = needs.map (·.order) ∧
         blocks.Pairwise Cada.Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b :=
   Reserve.ask_accepts_iff h hp needs
 
--- `splitsFor` is the exact number of splits when `tidy` has no merge to name.
+-- That is the exact number of splits when `tidy` has no merge to name.
 example {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
     (ht : r.tidy = .error .nothingToMerge) (needs : List Need) :
     (∃ r', r.ask needs = .ok r') ↔
@@ -1636,24 +1873,14 @@ example {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
 -- With nothing granted, that is a count of bytes.
 example {r : Reserve} (h : r.Invariant) (hg : r.grants = []) (hp : r.pending = [])
     (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
-      r.tree.blocks.length + (needs.map Need.ids).sum + 2 * splitsFor r.tree (demands needs) ≤
-        r.allotment.ids ∧
-      r.tree.blocks.length + (needs.map Need.slots).sum + 2 * splitsFor r.tree (demands needs) ≤
-        r.allotment.slots ∧
+      r.tree.blocks.length + (needs.map Need.ids).sum +
+        2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.allotment.ids ∧
+      r.tree.blocks.length + (needs.map Need.slots).sum +
+        2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.allotment.slots ∧
       (∀ n ∈ needs, r.allotment.memory.minOrder ≤ n.order) ∧
       ∀ k, ((needs.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum ≤
         ((r.allotment.memory.roots.filter (k ≤ ·.order)).map (2 ^ ·.order)).sum :=
   Reserve.ask_accepts_iff_counted h hg hp needs
-
--- Cada's compiled calls make that count of splits.
-example (p : Cada.Core.BlockTree.BlockTree) (wanted : Cada.Core.BlockTree.Wanted)
-    {ds : List Cada.BlockTree.Demand} (h : Cada.Core.BlockTree.Tallies wanted ds) :
-    splitsFor p.state ds =
-      if (Cada.Core.BlockTree.splitsAll p wanted).toNat < 2 ^ 63 then
-        (Cada.Core.BlockTree.splitsAll p wanted).toNat
-      else (Cada.Core.BlockTree.mostDividedAll p).toNat -
-        (Cada.Core.BlockTree.dividedAll p).toNat :=
-  Refinement.Grant.splitsFor_runs p wanted h
 
 -- Cada's compiled block tree can hold the memory of every domain.
 example (h : start domains = .ok s) (reqs : List (Nat × Request)) {d : Nat} {r : Reserve}

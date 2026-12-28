@@ -53,6 +53,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         "WholeSwitch",
         "Distributor",
         "WholeDistributor",
+        "Clock",
+        "Allowance",
+        "WholeAllowance",
         "Timer",
         "WholeTimer",
         "VirtioDevice",
@@ -79,7 +82,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // Where each core's build script wrote the declaration of its functions.
     for core in [
+        "ODO_CORE_ALLOWANCE",
         "ODO_CORE_BUNDLE",
+        "ODO_CORE_CLOCK",
         "ODO_CORE_DEVICE_TREE",
         "ODO_CORE_DISPLAY",
         "ODO_CORE_DISTRIBUTOR",

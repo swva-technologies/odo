@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "cada-pool"
-version = "0.15.1"
-source = "git+https://github.com/swva-technologies/cada?rev=baa72403d89b854d27ff601a677ad93ad8c8cd98#baa72403d89b854d27ff601a677ad93ad8c8cd98"
+version = "0.19.2"
+source = "git+https://github.com/swva-technologies/cada?rev=c0c61df79a2d3de85c1f1604c3439961c239885c#c0c61df79a2d3de85c1f1604c3439961c239885c"
 
 [[package]]
 name = "lean-gz"
@@ -63,10 +63,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "odo-core-allowance"
+version = "0.3.7"
+
+[[package]]
 name = "odo-core-bundle"
 version = "0.3.7"
 dependencies = [
  "odo-core-elf",
+]
+
+[[package]]
+name = "odo-core-clock"
+version = "0.3.7"
+dependencies = [
+ "odo-untrusted",
 ]
 
 [[package]]
@@ -131,7 +142,9 @@ name = "odo-core-image"
 version = "0.3.7"
 dependencies = [
  "lean-gz",
+ "odo-core-allowance",
  "odo-core-bundle",
+ "odo-core-clock",
  "odo-core-console",
  "odo-core-decode",
  "odo-core-device-tree",
@@ -277,6 +290,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "odo-entropy"
+version = "0.3.7"
+dependencies = [
+ "odo-buffers",
+ "odo-core-allowance",
+ "odo-core-memory-map",
+ "odo-core-virtqueue",
+ "odo-types",
+]
+
+[[package]]
 name = "odo-input"
 version = "0.3.7"
 dependencies = [
@@ -381,6 +405,16 @@ name = "odo-switch"
 version = "0.3.7"
 dependencies = [
  "odo-core-switch",
+ "odo-types",
+]
+
+[[package]]
+name = "odo-terminal"
+version = "0.3.7"
+dependencies = [
+ "odo-buffers",
+ "odo-core-memory-map",
+ "odo-core-virtqueue",
  "odo-types",
 ]
 

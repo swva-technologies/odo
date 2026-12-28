@@ -4,10 +4,10 @@
 > **Status**: the live status is the workstream index in
 > `docs/REGISTERED_DEBT.md`.
 > **Baseline**: Odo `v0.1.0` (`8fe2600`), seLe4n `v0.37.177` (`b0d3c8f`),
-> Cada `baa72403d89b854d27ff601a677ad93ad8c8cd98` (`v0.15.1`). Cada is the new
+> Cada `c0c61df79a2d3de85c1f1604c3439961c239885c` (`v0.19.2`). Cada is the new
 > name of Topomalloc.
 > **Homes**: `Odo` for every MM row. The two proved allocator primitives are
-> Cada's (§6, needs Y1 to Y4 and Y7 to Y11) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
+> Cada's (§6, needs Y1 to Y4 and Y7 to Y14) and the kernel rows are seLe4n's WS-VZ (Y5, Y6).
 > **Rows**: phases MM1–MM7, numbered in the order they are implemented. A row
 > consumes only lower-numbered MM rows, and the WS-VM rows and outside needs
 > its *Needs* cell names. §7 says where each phase sits in WS-VM's schedule.
@@ -105,10 +105,13 @@ No number in this plan is a speed claim. MM7 sets budgets from measurements.
   a kernel call.
 - **Dividing memory costs objects.** Every block of a tree, divided or not, is an
   untyped with an id and a slot of its own, so a split makes two objects and a merge
-  ends two. A demand is admitted with the ids and slots of every split it can need.
-  That is `splits`' exact count, unless merges must come first; then it is all that the
-  tree still has room for (`most_divided` less `divided`), and merging in idle time
-  first brings back the exact count.
+  ends two. A demand is admitted with the ids and slots of the most splits it can need
+  (`most_splits`, Y12). That is the exact count, unless merges must come first; then it
+  is no more than the tree has room for, and no more than each demand's own way down from
+  the largest free block. Merging in idle time first brings back the exact count.
+- **A demand makes the fewest merges it can.** Every step goes towards the block that
+  needs the fewest (`plan_cheapest`, Y12). It is asked afresh before each step, so a
+  step that the kernel refuses, or a restart, leaves nothing to remember.
 
 ### 4.2 Slot pools
 
@@ -205,12 +208,12 @@ where Odo keeps it.
 | No handle outlives its pool: none is kept after a new pool starts in the same memory. A slot retires after as many releases as its pool's range has generations, 2^48 for the whole range | the pool in the runtime (MM4.1) |
 | `take_many(k)` may return fewer than `k` | request tables (MM4.3) |
 | `take_run(n)` needs `n` free slots in one aligned group of 64, and `n` within the batch limit the pool started with | the slot table: its limit is set at the start, and a table that must always have a run is kept for runs of one length (MM4.2) |
-| `splits` refuses when merges must come first, although `fits` says yes | `ask` then sets aside all that the tree has room for (MM2.3); the manager merges between VMs (MM6.4) |
+| `splits` refuses when merges must come first, although `fits` says yes. `most_splits` refuses nothing, and its answer is then enough but can be more than is used | `ask` sets aside what `most_splits` answers (MM2.3); the manager merges between VMs (MM6.4) |
 | The heap's `free` takes an offset, and cannot tell an old owner from a new one at the same offset | an allocation is an owned value that freeing consumes (MM5.3) |
 | The heap's pages are at least 512 bytes | the region (MM5.2) |
 | A yes from `fits` holds while the blocks are taken largest first and nothing else is taken. Splits, merges and a step the kernel refuses do not change it | run-time admission: the demand it admitted is finished or given up before the reserve admits another (MM6.3) |
 | `plan_merge` changes nothing: make the kernel call, then commit the step. Merging early is optional, and a small request may then need splits again | the manager, between VMs (MM6.4) |
-| `fits`, `splits`, `divided`, `plan_merge`, `take_run`, `release_all` and `next_used` can pass over the whole tree or pool, so none is called on a guest exit or an I/O path | the gate over the linked call graph (MM4.5) |
+| `fits`, `splits`, `most_splits`, `plan_cheapest`, `divided`, `plan_merge`, `take_run`, `release_all` and `next_used` can pass over the whole tree or pool, so none is called on a guest exit or an I/O path | the gate over the linked call graph (MM4.5) |
 | `release_all` ends every handle issued before it, but only in a pool whose memory is kept. A process that lost its pool's memory must not accept handles it issued before | the backend, when a client VM goes away (MM4.3); one that restarts takes no old handle, because each start has a number and a ticket carries it (MM4.1) |
 | A tree is lost with the memory of the process that held it | the manager, which rebuilds it from the kernel's answers and not from a record of its own (§4.8, MM6.5) |
 | `release` and `release_all` let a held slot be taken again at once, and `release_all` leaves a closed slot closed. A slot whose buffer a device may still write is closed instead | the backend (§4.7, MM4.3) |
@@ -284,15 +287,16 @@ survive it. For each untyped among them the kernel says where the memory starts,
 and whether anything was carved from it (X17). No call says so today.
 
 1. **Read.** The manager asks about each of its slots. Only these calls are made.
-2. **Sort.** An untyped that contains another one was divided, so it is not a leaf. The others are
-   the leaves. A leaf from which something was carved is held, and any other is free. The free
-   ones count too: without them a divided block would look whole, or a lost capability would
-   go unnoticed.
-3. **Check and build.** Cada's `from_blocks` (Y9) takes the leaves of one reserve. It
-   accepts them only if each is aligned, inside a root and no smaller than the smallest block, no
-   two share a byte, and together they cover the roots. The tree it builds has exactly those
-   blocks, so it is the tree the manager lost. The leaves may come in any order, and the tree's
-   own memory is enough. The check is that the list forms a tree, not that it is true: which
+2. **Mark.** An untyped from which something was carved is marked held, and any other free. The
+   manager need not find out which ones were divided: how a divided block is marked does not
+   matter. All of them count, the free ones too, so that a lost capability does not go
+   unnoticed.
+3. **Check and build.** Cada's `from_all_blocks` (Y14) takes all the untypeds of one reserve,
+   divided ones too. It accepts them exactly when some tree over the roots has these blocks, each
+   of them once. The tree it builds has exactly those blocks, so it is the tree the manager
+   lost. A list that lacks a divided block is refused, although its leaves cover the roots;
+   `from_blocks` (Y9), which takes the leaves alone, cannot see that. The blocks may come in
+   any order, and the tree's own memory is enough. The check is that the list forms a tree, not that it is true: which
    blocks are held is the kernel's answer alone. Cada gives the manager one `Block` for each
    held leaf, and the manager keeps no other for the same memory.
 4. **Count.** Every untyped has one id and one slot, and a VM's own come from its row in the
@@ -341,7 +345,7 @@ Columns and sizes are the WS-VM plan's.
 |---|---|---|---|---|
 | MM3.1 | The manifest states each domain's reserve, and `wellFormed` gains one conjunct per resource, each with a named refusal | MM2.5, VM11.2 | a negative manifest for each conjunct (VM11.10) | M |
 | MM3.2 | Placement in the validator, from Cada's `place` | MM3.1, Y3 | `placement_complete`: a manifest is refused for memory only when no placement exists | M |
-| MM3.3 | The plan core emits the split, retype and map calls in batches at the kernel's fan-out limit, and pre-sizes every slot table | MM3.2, VM11.4 | the call count equals the bound of MM2.5 | M |
+| MM3.3 | The plan core emits the split, retype and map calls in batches at the kernel's fan-out limit, and pre-sizes every slot table. The capability of a block lies in the slot that the block's number names (Y13) | MM3.2, Y13, VM11.4 | the call count equals the bound of MM2.5 | M |
 | MM3.4 | Refinement: running the plan on seLe4n's model yields the granted untypeds and no others | MM3.3, VM11.5, Y6 | `bootGrants_refine`, cited by T5 | L |
 
 ### MM4 — Slot pools in components
@@ -367,11 +371,11 @@ Columns and sizes are the WS-VM plan's.
 
 | Row | Work | Needs | Done when | Size |
 |---|---|---|---|---|
-| MM6.1 | Destroy returns the VM's grants: revoke, reset, commit, one bounded step at a time, resumable by the manager, also by one that has restarted (MM6.5). A pool that a device may write is reset only after its backend has let go of it (§4.7) | MM3.4, MM4.3, VM18.6 | a stop at any step resumes to the same final state; no reset of a pool comes before its backend's answer | M |
+| MM6.1 | Destroy returns the VM's grants: revoke, reset, commit, one bounded step at a time, resumable by the manager, also by one that has restarted (MM6.5). A pool that a device may write is reset only after its backend has let go of it (§4.7). A block's number names the slot of its capability (Y13), so no table maps one to the other | MM3.4, Y13, MM4.3, VM18.6 | a stop at any step resumes to the same final state; no reset of a pool comes before its backend's answer | M |
 | MM6.2 | Refinement of the return against seLe4n's revoke and reset | MM6.1 | `returnedGrant_unreachable`, used by `destroyedVm_unreachable` | L |
-| MM6.3 | Templates draw from their own reserve. Cada's `fits` and `splits` answer `ask` in the code that runs, before the first kernel call and with other VMs' blocks already granted | MM6.2, VM18.8 | `managerPreservesConfinement` covers grants; the code admits exactly what `ask` admits (`takeAll_iff_fits`, `fits_eq`, `splitsFor_runs`, which rests on Y8) | M |
+| MM6.3 | Templates draw from their own reserve. Cada's `fits` and `most_splits` answer `ask` in the code that runs, and `plan_cheapest` answers `next`, before the first kernel call and with other VMs' blocks already granted | MM6.2, Y12, VM18.8 | `managerPreservesConfinement` covers grants; the code admits exactly what `ask` admits (`fits_eq`, `mostSplits_eq`) and takes the steps that `next` names (`planCheapest_eq`) | M |
 | MM6.4 | Soak: create, run and destroy at mixed sizes. Between VMs the manager makes the merges that Cada's `plan_merge` names, one kernel call each | MM6.3, VM18.10 | bytes, ids, slots and the largest free order all return to their boot values | M |
-| MM6.5 | The manager restarts (§4.8): the supervisor starts it again, at most as often as the manifest allows. The manager reads its untypeds from the kernel, rebuilds each reserve with Cada's `from_blocks`, and goes on. A reserve that is refused is revoked and starts fresh | MM6.4, Y9, X13, X17 | `rebuild_restores`: from the untypeds of a reserve that Odo's calls can reach, the rebuild gives that reserve's tree and grants; `rebuild_reads`: it changes no kernel object unless the check fails; MM6.4's soak with the manager killed at every step, in which no running VM stops; the supervisor is a program of its own that links no loader, validator or plan; it stops at its limit; a planted lost, doubled and misplaced capability is refused; an audit over `vmIsolation` finds no use of the rebuild | L |
+| MM6.5 | The manager restarts (§4.8): the supervisor starts it again, at most as often as the manifest allows. The manager reads its untypeds from the kernel, rebuilds each reserve with Cada's `from_all_blocks`, and goes on. A reserve that is refused is revoked and starts fresh | MM6.4, Y14, X13, X17 | `rebuild_restores`: from the untypeds of a reserve that Odo's calls can reach, the rebuild gives that reserve's tree and grants; `rebuild_reads`: it changes no kernel object unless the check fails; MM6.4's soak with the manager killed at every step, in which no running VM stops; the supervisor is a program of its own that links no loader, validator or plan; it stops at its limit; a planted lost, doubled and misplaced capability is refused; an audit over `vmIsolation` finds no use of the rebuild | L |
 
 ### MM7 — Budgets
 
@@ -383,7 +387,7 @@ Columns and sizes are the WS-VM plan's.
 
 ## 6. What the plan needs from outside
 
-Cada has delivered every need asked of it, Y1 to Y4 and Y7 to Y11, and the commit this plan
+Cada has delivered every need asked of it, Y1 to Y4 and Y7 to Y14, and the commit this plan
 names has them all. Every statement it promises is in its `lean/CadaAudit/Surface.lean`.
 
 | ID | Need | Where | Needed by |
@@ -395,10 +399,13 @@ names has them all. Every statement it promises is in its `lean/CadaAudit/Surfac
 | Y5 | 2 MiB frames for guest and native mappings, cleared in bounded units | seLe4n WS-VZ, Odo VM6.11 to VM6.13 | VM12 |
 | Y6 | Disjointness of untypeds at every nesting depth | seLe4n debt rows 24 and 27 | MM3.4 |
 | Y7 | Theorems that Odo's isolation theorem can apply (D21): importable from Y1's library under seLe4n's exact Lean toolchain; covering every run of operations from the initial state, which `start_spec` and `exec_invariant` do together; in plain numbers (offset and order), so they join to seLe4n's untyped regions, with the owner of each block kept by Odo (MM2.2); with the refinement theorem that ties each to the compiled core exported beside it; and resting on `propext`, `Classical.choice` and `Quot.sound` alone | Cada: `Cada.BlockTree`, `Cada.Pool`, `Cada.Heap` and the refinement theorems of each core | MM2.6 |
-| Y8 | A theorem that `most_divided` answers the specification's `Config.maxNodes`, so that the count `ask` falls back on is proved for the code that runs. The core computes it, for a started tree | Cada: `Cada.Core.BlockTree.mostDivided_eq`, `cada-tree` | MM6.3 |
-| Y9 | `from_blocks`: a tree built from the list of its leaves, each held or free. It accepts a list exactly when the blocks are aligned, inside the roots, no smaller than the smallest block, pairwise disjoint and cover the roots. The tree has exactly those blocks, and the leaves of any reachable tree give that tree back. Delivered in v0.15.1 as `fromBlocks_accepts_iff`, `fromBlocks_spec` and `fromBlocks_leaves`, and for the core as `rebuild_eq` and `rebuild_restores` | Cada: `Cada.BlockTree`, `cada-tree` | MM6.5 |
+| Y8 | A theorem that `most_divided` answers the specification's `Config.maxNodes`, so that the most blocks a tree can have are proved for the code that runs. The core computes it, for a started tree | Cada: `Cada.Core.BlockTree.mostDivided_eq`, `cada-tree` | MM3.3, which sizes slot tables by it |
+| Y9 | `from_blocks`: a tree built from the list of its leaves, each held or free. It accepts a list exactly when the blocks are aligned, inside the roots, no smaller than the smallest block, pairwise disjoint and cover the roots. The tree has exactly those blocks, and the leaves of any reachable tree give that tree back. Delivered in v0.15.1 as `fromBlocks_accepts_iff`, `fromBlocks_spec` and `fromBlocks_leaves`, and for the core as `rebuild_eq` and `rebuild_restores` | Cada: `Cada.BlockTree`, `cada-tree` | none now: MM6.5 uses Y14 |
 | Y10 | The pool's name inside the proved core: a call by name and handle is refused unless the name is the pool's, and no call changes the name. Delivered in v0.15.0 as `other_name_stale` and `named_run_eq`; `odo-pool` uses it | Cada: `Cada.Core.Pool`, `cada-pool` | MM4.4, whose tables of two clients must refuse each other's tickets |
 | Y11 | The sizes of a pool, a tree and a heap as `const` functions, so that a program without an allocator sizes its memory by Cada's own answer. Delivered in v0.15.0 as `words`; `odo-pool` sizes its memory by the pool's | Cada: `cada-pool`, `cada-tree`, `cada-heap` | MM3.3 and MM5.2 |
+| Y12 | `most_splits`: a number of splits that is always enough for a demand that fits, and the exact one when no merge is needed. `plan_cheapest`: the next step on the way with the fewest merges, which keeps nothing between two steps, so it can stand where `plan` does. Delivered in v0.19.2 as `mostSplits_le`, `splitsLeft_le`, `enough_driveCheapest`, `fits_driveCheapest` and `cheapest_stays`, and for the core as `mostSplits_eq` and `planCheapest_eq` | Cada: `Cada.BlockTree`, `cada-tree` | the grant specification (MM2.2, MM2.3) uses both; MM6.3 |
+| Y13 | A number for every block that a tree over given roots can have, divided or not: no two share one, and the numbers have no gaps. It depends on the roots and the smallest block alone. Delivered in v0.19.2 as `number_inj`, `number_lt`, `number_onto` and `number_halves`, and for the core as `number_eq` | Cada: `Cada.BlockTree`, `cada-tree` | MM3.3, MM6.1 |
+| Y14 | `from_all_blocks`: a tree built from the list of all its blocks, divided ones too, which refuses a list that lacks one. Delivered in v0.19.2 as `fromAllBlocks_accepts_iff`, `fromAllBlocks_spec` and `fromAllBlocks_blocks`, and for the core as `rebuildBlocks_eq` and `rebuildBlocks_restores` | Cada: `Cada.BlockTree`, `cada-tree` | MM6.5 |
 
 The capability slot table (VM10.2) was written before Cada's pool, over a fixed
 array of its own, and MM4.2 replaces that.

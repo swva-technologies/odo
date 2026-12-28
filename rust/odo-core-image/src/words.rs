@@ -8,7 +8,8 @@ use odo_types::{LinkAddress, Untrusted};
 
 use crate::replay::Failure;
 
-// A crate that nothing else here names, whose linked functions are wanted.
+// Crates that nothing else here names, whose linked functions are wanted.
+use odo_core_clock as _;
 use odo_core_exception as _;
 use odo_core_message as _;
 use odo_core_system_register as _;
@@ -17,7 +18,9 @@ use odo_core_system_register as _;
 /// replays of whole faces reach the ones not called here.
 #[allow(unsafe_code, dead_code)]
 mod linked {
+    include!(env!("ODO_CORE_ALLOWANCE_EXTERN"));
     include!(env!("ODO_CORE_BUNDLE_EXTERN"));
+    include!(env!("ODO_CORE_CLOCK_EXTERN"));
     include!(env!("ODO_CORE_DEVICE_TREE_EXTERN"));
     include!(env!("ODO_CORE_DISPLAY_EXTERN"));
     include!(env!("ODO_CORE_DISTRIBUTOR_EXTERN"));
@@ -90,7 +93,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 22] = [
+pub(crate) const CORES: [Core; 24] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -411,7 +414,7 @@ pub(crate) const CORES: [Core; 22] = [
     Core {
         name: "virtio device",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/virtiodevice.vectors")),
-        fewest: 17487,
+        fewest: 17775,
         call: |function, [a, b, c, d, e, f, ..]| match function {
             0 => {
                 let [buffer_limit, buffer_count, block_size] =
@@ -445,6 +448,11 @@ pub(crate) const CORES: [Core; 22] = [
                 let address = LinkAddress::new([a0, a1, a2, a3, a4, a5]);
                 let packet = u16::try_from(d).ok()?;
                 let configuration = Configuration::network(address, packet);
+                Some(configuration.read(a, width(b.trailing_zeros().into())))
+            }
+            5 => {
+                let [columns, rows] = [u16::try_from(c).ok()?, u16::try_from(d).ok()?];
+                let configuration = Configuration::console(columns, rows);
                 Some(configuration.read(a, width(b.trailing_zeros().into())))
             }
             _ => None,
@@ -559,6 +567,33 @@ pub(crate) const CORES: [Core; 22] = [
         },
         // Delivers a frame to its one receiver.
         accepted: [2, 0, 1, 2, 4, 4, 2, 0, 0, 0, 0, 0],
+        budget: BUDGET,
+    },
+    Core {
+        name: "clock",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/clock.vectors")),
+        fewest: 9657,
+        call: |function, [a, b, c, d, ..]| match function {
+            0 => Some(linked::odo_core_clock_write(a, b, c, d)),
+            1 => Some(linked::odo_core_clock_read(a, b, c)),
+            _ => None,
+        },
+        // Reads the time.
+        accepted: [0, 1_800_000_000, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
+    },
+    Core {
+        name: "allowance",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/allowance.vectors")),
+        fewest: 24567,
+        call: |function, [a, b, c, d, e, ..]| match function {
+            0 => Some(linked::odo_core_allowance_after(a, b, c, d)),
+            1 => Some(linked::odo_core_allowance_grant(a, b, c, d, e)),
+            2 => Some(linked::odo_core_allowance_delay(a, b, c, d)),
+            _ => None,
+        },
+        // Gives some of what is wanted.
+        accepted: [5000, 5100, 64, 100, 1000, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
 ];

@@ -12,11 +12,19 @@ import Odo.Focus.Refinement
 import Odo.Focus.Spec
 import Odo.Focus.Theorems
 import Odo.Prelude
+import Odo.Allowance.Impl
+import Odo.Allowance.Refinement
+import Odo.Allowance.Spec
+import Odo.Allowance.Theorems
 import Odo.Board.Spec
 import Odo.Bundle.Impl
 import Odo.Bundle.Refinement
 import Odo.Bundle.Spec
 import Odo.Bundle.Theorems
+import Odo.Clock.Impl
+import Odo.Clock.Refinement
+import Odo.Clock.Spec
+import Odo.Clock.Theorems
 import Odo.Console.Impl
 import Odo.Console.Refinement
 import Odo.Console.Spec
@@ -55,7 +63,6 @@ import Odo.Exception.Theorems
 import Odo.Exit.Refinement
 import Odo.Exit.Spec
 import Odo.Exit.Theorems
-import Odo.Grant.Refinement
 import Odo.Grant.Spec
 import Odo.Grant.Theorems
 import Odo.GuestMem.Refinement

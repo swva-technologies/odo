@@ -49,7 +49,7 @@ RUST_DIR = ROOT / "rust"
 LAKE_MANIFEST = ROOT / "lake-manifest.json"
 # The commit of Cada that was reviewed.  Moving to another one changes this line,
 # `lakefile.toml` and `rust/Cargo.toml` together.
-CADA_COMMIT = "baa72403d89b854d27ff601a677ad93ad8c8cd98"
+CADA_COMMIT = "c0c61df79a2d3de85c1f1604c3439961c239885c"
 # The commit of Lean-gz that was reviewed, held the same way.
 LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 # The commit of Lean-sha256 that was reviewed, held the same way.
@@ -68,8 +68,8 @@ GIT_SOURCE = re.compile(r"git\+([^?#]+)\?rev=([0-9a-f]{40})(?:#([0-9a-f]{40}))?"
 # Who may open what a guest chose: the cores' faces, and the test bench, which stands in
 # for the kernel and so holds the guest's registers.
 OPENERS = {
-    "odo-types", "odo-bench", "odo-core-console", "odo-core-decode", "odo-core-display",
-    "odo-core-distributor", "odo-core-exception", "odo-core-memory-map", "odo-core-message",
+    "odo-types", "odo-bench", "odo-core-clock", "odo-core-console", "odo-core-decode",
+    "odo-core-display", "odo-core-distributor", "odo-core-exception", "odo-core-memory-map", "odo-core-message",
     "odo-core-power", "odo-core-switch", "odo-core-system-register", "odo-core-timer",
     "odo-core-virtio-device", "odo-core-virtio-input", "odo-core-virtio-transport", "odo-core-virtqueue", "odo-pool",
 }

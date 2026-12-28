@@ -32,8 +32,8 @@ the compiled modules:
   proved allocators (the library `Cada`, not the others in its package),
   Lean-gz's proved decoder (the library `LeanGz`, likewise), Lean-sha256's proved hash (the
   library `LeanSha256`, likewise) and seLe4n.  A `Spec` may import only what the three
-  specify (`Cada.Spec`, `LeanGz.Spec`, and a `Spec` file of `LeanSha256`), not their code
-  or their proofs.
+  specify, not their code or their proofs: the `Spec` files of Cada's units, `LeanGz.Spec`,
+  and a `Spec` file of `LeanSha256`.
 * **Coverage.**  Every file under `Odo/` is a module this audit loaded.  An
   unimported module would otherwise escape this audit and the axiom audit.
 
@@ -66,6 +66,16 @@ def refusedImport? : Place → Place → Option String
   | .unit r _, .unit s _ =>
     if mayImport r s then none else some s!"which {r.file} may not import"
 
+/-- Whether a module of Cada, Lean-gz or Lean-sha256 holds only a specification.  Cada has units as Odo
+does, and a unit's directory can hold more units, so what counts is the first name that is
+a file's.  Anything unknown is refused. -/
+def isLibrarySpec (module : Name) : Bool :=
+  match module.components.map (·.toString) with
+  | "LeanGz" :: file :: _ => file == "Spec"
+  | "Cada" :: path => path.findSome? Role.ofString? == some .spec
+  | "LeanSha256" :: path => path.getLast? == some "Spec"
+  | _ => false
+
 run_cmd do
   let env ← getEnv
   let names := env.header.moduleNames
@@ -93,9 +103,7 @@ run_cmd do
     for imp in imports do
       unless allowedLibraries.contains imp.getRoot do
         violations := violations.push s!"{name}: imports {imp}, of a library Odo may not use"
-      if isSpec && ((imp.getRoot == `LeanGz && !(`LeanGz.Spec).isPrefixOf imp) ||
-          (imp.getRoot == `LeanSha256 && !(imp matches .str _ "Spec")) ||
-          (imp.getRoot == `Cada && !(`Cada.Spec).isPrefixOf imp)) then
+      if isSpec && (imp.getRoot == `LeanGz || imp.getRoot == `Cada || imp.getRoot == `LeanSha256) && !isLibrarySpec imp then
         violations := violations.push s!"{name}: imports {imp}, which is not a specification"
       if imp.getRoot == `Odo then
         match place? imp with

@@ -39,7 +39,7 @@ subvert its own monitor into misusing the authority it holds.
 |---|---|---|---|
 | Typed identifiers, errors | `odo-types` | `Odo.Prelude` | present |
 | Component runtime: entry, stop, capability slots, shared memory, event loop, trace | `odo-rt` | none; it decides nothing about a guest | present; no component uses it yet |
-| Slot pools | `odo-pool` | Cada's `Cada.Core.Pool`, `Cada.Refinement.Pool` | proved in Cada and linked; the runtime's capability slots stand on it |
+| Slot pools | `odo-pool` | Cada's `Cada.Pool.Impl`, `Cada.Pool.Refinement` | proved in Cada and linked; the runtime's capability slots stand on it |
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
 | Guest address map, access resolution and device lookup | `odo-core-memory-map` | `Odo.Spec.MemoryMap`, `Odo.Core.MemoryMap`, `Odo.Refinement.MemoryMap` | proved, linked and measured |
 | Generic timer | `odo-core-timer` | `Odo.Spec.Timer`, `Odo.Core.Timer`, `Odo.Refinement.Timer` | proved, linked and measured |
@@ -49,18 +49,21 @@ subvert its own monitor into misusing the authority it holds.
 | The guest's board and its device tree | `odo-core-device-tree` | `Odo.Spec.DeviceTree`, `Odo.Spec.Board`, `Odo.Core.DeviceTree`, `Odo.Refinement.DeviceTree` | proved, linked and measured |
 | Interrupt distributor (GICv2) | `odo-core-distributor` | `Odo.Spec.Distributor`, `Odo.Core.Distributor`, `Odo.Refinement.Distributor` | proved, linked and measured |
 | Interrupt delivery (GICv2) | `odo-core-distributor` | `Odo.Spec.Delivery`, `Odo.Core.Distributor`, `Odo/Delivery/Refinement.lean` | proved, linked and measured |
+| A guest's real-time clock | `odo-core-clock` | `Odo.Spec.Clock`, `Odo.Core.Clock`, `Odo.Refinement.Clock` | proved, linked and measured |
+| How much of a scarce thing a guest takes | `odo-core-allowance` | `Odo.Spec.Allowance`, `Odo.Core.Allowance`, `Odo.Refinement.Allowance` | proved, linked and measured |
 | Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
 | The switch between guests | `odo-core-switch` | `Odo.Spec.Switch`, `Odo.Core.Switch`, `Odo.Refinement.Switch` | proved, linked and measured |
-| Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's and the network device's are proved, linked and measured; the others are specified |
+| Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's, the network device's and the console's are proved, linked and measured; the socket's is specified |
 | A guest's screen device | `odo-core-display` | `Odo.Spec.Display`, `Odo.Core.Display`, `Odo.Refinement.Display` | proved, linked and measured |
 | Windows on the screen | `odo-core-windows` | `Odo.Spec.Windows`, `Odo.Core.Windows`, `Odo.Refinement.Windows` | proved, linked and measured |
 | Who hears the keyboard | `odo-core-focus` | `Odo.Spec.Focus`, `Odo.Core.Focus`, `Odo.Refinement.Focus` | proved, linked and measured |
 | A guest's keyboard and pointer | `odo-core-virtio-input` | `Odo.Spec.VirtioInput`, `Odo.Core.VirtioInput`, `Odo.Refinement.VirtioInput` | proved, linked and measured |
 | Screen commands | — | `Odo.Spec.VirtioGpu` | specified; `odo-core-display` reads them |
 | What serves a guest's devices | `odo-disk`, `odo-network`, `odo-screen`, `odo-input` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
+| What serves a guest's console and gives it random bytes | `odo-terminal`, `odo-entropy` | none; they ask the cores above | tested on the host; no guest has them yet |
 | What draws the windows and the bar, and what chooses the window that hears | `odo-compositor`, `odo-seat` | none; they ask the cores of the windows and the focus | on the test bench (D31); not on seLe4n |
 | What keeps the frames that wait for a guest | `odo-switch` | none; it asks the core of the switch | on the test bench (D31); not on seLe4n |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
@@ -370,6 +373,22 @@ that leaves work to do, has room to write or no whole header shows a broken driv
 copy.  `odo-switch` keeps a limited number of frames for each machine.  Neither allocates.  There is no way to the outside yet
 (VM17.7).
 
+**A console, a clock and random numbers** are written and tested, and no guest's board has them yet.
+
+The console carries bytes both ways and looks at none of them.  `odo-terminal` takes at most 4096 bytes from one chain, and what is typed
+waits until the guest gives it room.
+
+The clock is a PL031 without an alarm (`Odo.Spec.Clock`).  What it keeps is how far its guest is ahead of the host, so a guest that
+sets its clock changes nobody else's, and the clock goes on from what was set (`read_after_set`).  It counts 32 bits of seconds, which
+end in the year 2106.
+
+Random bytes come from hardware that makes them slowly for all guests, so `odo-entropy` gives each guest no more than its allowance
+(`Odo.Spec.Allowance`): one byte every so many ticks, and a limited number at once.  Whatever a guest asks for, and however often it
+starts its device again, what it gets between two moments costs at most the ticks between them and one burst (`run_bounded`).  If all the
+allowances together are no more than the hardware makes, no guest can take another's.  A guest that had its share is served again
+after exactly as long as it takes for there to be a byte (`delay_correct`).  A byte is given once and then forgotten.  A guest gets its buffer back when that is full, however long it takes: a
+device may give it back sooner, but some drivers then stop (Ubuntu 24.04's at 6.8.0-151).
+
 **A screen, a keyboard and a pointer** are served on the test bench only.  `Odo.Spec.VirtioGpu` has the commands of
 `virtio-gpu` without 3D, for one screen and pictures of four bytes a pixel.  `parse` gives the one command that some bytes
 stand for, or one of the standard's errors (`parse_bytes`, `parse_valid`, `refusal_is_an_error`).
@@ -505,8 +524,10 @@ nothing (`abort_unchanged`), and an admitted demand can always be finished
 **Divided memory.**  Every block of a domain's tree, divided or not, is an untyped
 object in the kernel with an id and a slot of its own, so a split makes two objects
 and a merge ends two.  A demand is admitted with two ids and two slots set aside for
-every split it can need (`splitsFor`), so the kernel is never asked for a split
-without room for its halves (`split_has_room`).
+the most splits it can need, which is Cada's `mostSplits`, so the kernel is never asked
+for a split without room for its halves (`split_has_room`).  A merge gives two of each
+back at once.  Each step goes towards the block that needs the fewest merges, by Cada's
+`planCheapest`.
 
 **Safety.**  After any calls by any domains, valid or not, no two granted blocks
 share a byte (`grants_disjoint`), and a domain's bytes, ids and slots add up to its
@@ -525,12 +546,14 @@ already granted.  With no demand waiting, `ask_accepts_iff` says that one is adm
 exactly when its ids and slots are left, with those of the splits it can need, and some
 arrangement of its blocks is free.  Once `tidy` has no merge to name, that number of
 splits is the exact one (`ask_accepts_iff_tidy`).  When merges must come first, it is
-every split the tree still has room for.
+enough but can be high: it is at most the splits that the tree has room for, and at most
+those between the largest free block and each block wanted.
 With nothing granted, `ask_accepts_iff_counted` says the same by counting bytes.
 
 **The code.**  `tree_runs` proves that calls of Cada's compiled block tree can bring
-it to every memory state a reserve reaches, and `splitsFor_runs` that its compiled
-calls count the splits as `ask` does.  No Odo program holds reserves yet.
+it to every memory state a reserve reaches.  Cada proves that its compiled `fits`,
+`most_splits` and `plan_cheapest` answer as the functions that `ask` and `next` use
+(`fits_eq`, `mostSplits_eq`, `planCheapest_eq`).  No Odo program holds reserves yet.
 
 **In the kernel's terms.**  `grantedUntypeds_disjoint` applies Cada's theorem and
 concludes in the form of seLe4n's own `untypedRegionsDisjoint`: kernel untypeds that

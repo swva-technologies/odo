@@ -42,6 +42,8 @@ MIRI = ["./scripts/check_undefined_behavior.sh"]
 MONITOR = ["cargo", "test", "--locked", "-p", "odo-monitor"]
 DISK = ["cargo", "test", "--locked", "-p", "odo-disk"]
 NETWORK = ["cargo", "test", "--locked", "-p", "odo-network"]
+TERMINAL = ["cargo", "test", "--locked", "-p", "odo-terminal"]
+ENTROPY = ["cargo", "test", "--locked", "-p", "odo-entropy"]
 SWITCH = ["cargo", "test", "--locked", "-p", "odo-switch"]
 SCREEN = ["cargo", "test", "--locked", "-p", "odo-screen"]
 INPUT = ["cargo", "test", "--locked", "-p", "odo-input"]
@@ -74,7 +76,7 @@ MACHINE = "rust/odo-monitor/src/machine.rs"
 OFFERS = "rust/odo-monitor/src/interrupts.rs"
 BOARD = "rust/odo-monitor/src/board.rs"
 LOAD = "rust/odo-kernel-loader/src/lib.rs"
-CADA_HEAP = ".lake/packages/Cada/lean/Cada/Refinement/Heap.lean"
+CADA_HEAP = ".lake/packages/Cada/lean/Cada/Heap/Refinement.lean"
 LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Theorems/RoundTrip.lean"
 LEAN_SHA256_PROOF = ".lake/packages/LeanSha256/lean/LeanSha256/Hash/Theorems.lean"
 
@@ -176,7 +178,7 @@ def extra_package(packages):
 
 
 CADA = "https://github.com/swva-technologies/cada"
-CADA_COMMIT = "baa72403d89b854d27ff601a677ad93ad8c8cd98"
+CADA_COMMIT = "c0c61df79a2d3de85c1f1604c3439961c239885c"
 LEAN_BOOT = "https://github.com/swva-technologies/lean-boot"
 LEAN_BOOT_COMMIT = "7222794c0ebe07feedf3882f55293d73aea39c95"
 LEAN_BOOT_IMAGE = "b16a4dbc367fd31151687e1543094a4f73f9f4dfb82e874fb4f429c45ded2b34"
@@ -470,8 +472,16 @@ CASES = [
           planted_module("Odo.Planted.Refinement", "LeanSha256Audit.Layout")),
      "Odo.Planted.Refinement: imports LeanSha256Audit.Layout, of a library Odo may not use"),
     ("lean", "a specification importing Cada's theorems", MODULES,
-     planted_module("Odo.Planted.Spec", "Cada.Theorems.Division"),
-     "Odo.Planted.Spec: imports Cada.Theorems.Division, which is not a specification"),
+     planted_module("Odo.Planted.Spec", "Cada.BlockTree.Theorems"),
+     "Odo.Planted.Spec: imports Cada.BlockTree.Theorems, which is not a specification"),
+    ("lean", "a specification importing a part of Cada's code", MODULES,
+     planted_module("Odo.Planted.Spec", "Cada.Pool.Impl.State"),
+     "Odo.Planted.Spec: imports Cada.Pool.Impl.State, which is not a specification"),
+    ("lean", "a specification importing all of Cada", MODULES,
+     planted_module("Odo.Planted.Spec", "Cada"),
+     "Odo.Planted.Spec: imports Cada, which is not a specification"),
+    ("lean", "a specification importing a unit's within a unit of Cada", MODULES,
+     planted_module("Odo.Planted.Spec", "Cada.BlockTree.Number.Spec"), ""),
     ("lean", "a module in no unit", MODULES,
      planted_module("Odo.Planted", "Odo.Prelude"), "Odo.Planted: outside the layout"),
     ("lean", "a unit's file of a fifth kind", MODULES,
@@ -912,6 +922,33 @@ CASES = [
      edit("rust/odo-network/src/lib.rs", "    to.write(memory, &RECEIVED);\n    to.write(memory, frame);\n    u32::try_from(to.passed())",
           "    to.write(memory, &RECEIVED);\n    let header = to.passed();\n    to.write(memory, frame);\n    u32::try_from(to.passed().saturating_sub(header))"),
      "frames_come_in_order_behind_a_header ... FAILED"),
+    ("rust", "a clock that a guest sets by writing to the time", REPLAY,
+     edit("Odo/Clock/Impl.lean", "if offset == 8 then", "if offset ≤ 8 then"),
+     "clock: Err(DiffersAt("),
+    ("rust", "a guest that is given more than its allowance", REPLAY,
+     edit("Odo/Allowance/Impl.lean", "then (burst - owed) / cost", "then burst / cost"),
+     "allowance: Err(DiffersAt("),
+    ("rust", "an allowance that forgets what was taken", REPLAY,
+     edit("rust/odo-core-allowance/src/lib.rs", "after(now, self.whole, granted, cost)",
+          "after(now, self.whole, granted.min(1), cost)"),
+     "whole allowances: Err(DiffersAt("),
+    ("rust", "random bytes that two guests get", ENTROPY,
+     edit("rust/odo-entropy/src/lib.rs", "            supply.pass(count);\n", ""),
+     "each_byte_is_given_once ... FAILED"),
+    ("rust", "a guest whose random bytes are not counted", ENTROPY,
+     edit("rust/odo-entropy/src/lib.rs", "allowance.take(now, left.min(there))",
+          "allowance.take(now, 1).max(left.min(there))"),
+     "a_greedy_guest_gets_its_allowance_and_waits ... FAILED"),
+    ("rust", "random bytes in a buffer that is given back too soon", ENTROPY,
+     edit("rust/odo-entropy/src/lib.rs", "if self.filled >= room {", "if self.filled > 0 {"),
+     "a_buffer_that_is_filled_in_pieces_is_whole ... FAILED"),
+    ("rust", "typed text that is lost where it does not fit", TERMINAL,
+     edit("rust/odo-terminal/src/lib.rs", "typed.pass(usize::try_from(written).unwrap_or(usize::MAX));",
+          "typed.pass(typed.waiting().len());"),
+     "what_is_typed_fills_the_buffers_and_the_rest_waits ... FAILED"),
+    ("rust", "a guest whose one line of text never ends", TERMINAL,
+     edit("rust/odo-terminal/src/lib.rs", "size.min(LONGEST_TEXT)", "size"),
+     "a_chain_without_end_gives_no_more_than_the_longest_text ... FAILED"),
     ("rust", "a full inbox that loses what waits and not what comes", SWITCH,
      edit("rust/odo-switch/src/lib.rs", "        if self.count >= F {\n            return;\n",
           "        if self.count >= F {\n            self.pass();\n"),

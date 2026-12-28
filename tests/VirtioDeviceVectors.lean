@@ -17,9 +17,9 @@ Prints inputs and the specification's answers, for `rust/odo-core-image`.  This 
 import the core.  Function 0 is a read of a disk's configuration, given by the offset, the
 width and the four limits, 1 is what a disk does with a request, 2 what a network device does with a
 chain that its driver sends, given by the header's first 8 bytes and how many bytes there are to read
-and to write, 3 is whether a frame fits in a chain that its driver gave to receive one, and 4 a read
-of a network device's configuration, given by the offset, the width, the address and the longest
-packet.
+and to write, 3 is whether a frame fits in a chain that its driver gave to receive one, 4 a read of
+a network device's configuration, given by the offset, the width, the address and the longest
+packet, and 5 one of a console's, given by the offset, the width, the columns and the rows.
 -/
 
 open Odo.Spec.VirtioDevice WordVectors
@@ -84,4 +84,11 @@ def main : IO Unit := do
       for n in List.range 24 do
         let offset := n * width.bytes
         line 4 ([offset, width.bytes, address, mtu].map UInt64.ofNat)
+          (some (readConfiguration space offset width))
+  for (columns, rows) in [(80, 24), (2 ^ 16 - 1, 0x0102), (0x0304, 2 ^ 16 - 1)] do
+    let space := consoleConfiguration columns rows
+    for width in [Width.byte, .half, .word, .double] do
+      for n in List.range 24 do
+        let offset := n * width.bytes
+        line 5 ([offset, width.bytes, columns, rows].map UInt64.ofNat)
           (some (readConfiguration space offset width))

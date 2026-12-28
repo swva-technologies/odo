@@ -24,7 +24,9 @@ members = [
     "odo-bench",
     "odo-buffers",
     "odo-compositor",
+    "odo-core-allowance",
     "odo-core-bundle",
+    "odo-core-clock",
     "odo-core-console",
     "odo-core-decode",
     "odo-core-device-tree",
@@ -48,6 +50,7 @@ members = [
     "odo-core-virtqueue",
     "odo-core-windows",
     "odo-disk",
+    "odo-entropy",
     "odo-input",
     "odo-kernel-loader",
     "odo-monitor",
@@ -57,6 +60,7 @@ members = [
     "odo-screen",
     "odo-seat",
     "odo-switch",
+    "odo-terminal",
     "odo-types",
     "odo-untrusted",
 ]
@@ -75,7 +79,9 @@ rust-version = "1.94"
 [workspace.dependencies]
 odo-buffers = { path = "odo-buffers" }
 odo-compositor = { path = "odo-compositor" }
+odo-core-allowance = { path = "odo-core-allowance" }
 odo-core-bundle = { path = "odo-core-bundle" }
+odo-core-clock = { path = "odo-core-clock" }
 odo-core-console = { path = "odo-core-console" }
 odo-core-decode = { path = "odo-core-decode" }
 odo-core-device-tree = { path = "odo-core-device-tree" }
@@ -98,6 +104,7 @@ odo-core-virtio-transport = { path = "odo-core-virtio-transport" }
 odo-core-virtqueue = { path = "odo-core-virtqueue" }
 odo-core-windows = { path = "odo-core-windows" }
 odo-disk = { path = "odo-disk" }
+odo-entropy = { path = "odo-entropy" }
 odo-input = { path = "odo-input" }
 odo-kernel-loader = { path = "odo-kernel-loader" }
 odo-monitor = { path = "odo-monitor" }
@@ -107,10 +114,11 @@ odo-rt = { path = "odo-rt" }
 odo-screen = { path = "odo-screen" }
 odo-seat = { path = "odo-seat" }
 odo-switch = { path = "odo-switch" }
+odo-terminal = { path = "odo-terminal" }
 odo-types = { path = "odo-types" }
 odo-untrusted = { path = "odo-untrusted" }
 # The commits `lakefile.toml` pins; the dependency gate fails if they differ.
-cada-pool = { git = "https://github.com/swva-technologies/cada", rev = "baa72403d89b854d27ff601a677ad93ad8c8cd98" }
+cada-pool = { git = "https://github.com/swva-technologies/cada", rev = "c0c61df79a2d3de85c1f1604c3439961c239885c" }
 lean-gz = { git = "https://github.com/swva-technologies/lean-gz", rev = "e53c6394cfa57f515b3234de3e56d9bb303a5332" }
 lean-sha256 = { git = "https://github.com/swva-technologies/lean-sha256", rev = "605911acb1f43183f86d6edebf260d7a529c5f29" }
 sele4n-abi = { git = "https://github.com/hatter6822/seLe4n", rev = "9f2b7b95982ab6bd43f77ab14b6496c4d24f9e9f" }
