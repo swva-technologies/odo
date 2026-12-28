@@ -21,5 +21,5 @@ bundle="${files}/small.bundle"
 python3 "${root}/scripts/bench_bundle.py" "${root}/guests/small.toml" "${bundle}" "${files}"
 exec timeout 60 qemu-system-aarch64 -machine virt,virtualization=on,gic-version=2 \
   -cpu cortex-a76 -smp 4 -m 768M -nodefaults -nographic \
-  -semihosting-config enable=on,target=native \
+  -semihosting-config enable=on,target=native -rtc base=2027-01-15T08:00:00 \
   -kernel "${built}/odo-bench" -device "loader,file=${bundle},addr=0x48000000,force-raw=on"

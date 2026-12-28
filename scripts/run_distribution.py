@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Boot a distribution from its own disk under Odo's monitor on the test bench.
+"""Boot a distribution from its own disk under Odo's monitor on the test bench, and log in.
 
-    scripts/run_distribution.py          # each of them, up to its login prompt
+    scripts/run_distribution.py          # each of them
     scripts/run_distribution.py ubuntu   # this one
     scripts/run_distribution.py pins     # only checks that each pin has its form
 
 `guests/distributions.json` pins the image that a distribution publishes for its disk, and
-`guests/NAME.toml` describes the machine.  Nothing in the image is changed before the machine
-starts, and Odo knows nothing of what is in it.  The bench loads lean-boot, the guest's firmware
-(decision D24), as it loads a kernel.  lean-boot finds the boot loader on the disk, that finds the
-kernel, and so on.  This program reads what they print, ends the machine at the login prompt, and
-looks whether the machine wrote to its disk.
+`guests/NAME.toml` describes the machine.  Odo knows nothing of what is in the image, and nothing in
+it is changed before the machine starts, but that one small partition is added.  Such an image has
+no user who can log in, and the partition gives its user a password (`scripts/seed_disk.py`).
+
+The bench loads lean-boot, the guest's firmware (decision D24), as it loads a kernel.  lean-boot
+finds the boot loader on the disk, that finds the kernel, and so on.  This program reads what they
+print.  At the login prompt it types, as somebody at the guest's console would: it logs in, asks the
+machine for what only its devices can tell, and switches it off.
 
 Needs QEMU and its `qemu-img`, a release build for the target, and the firmware that
 `scripts/check_guest_firmware.py build` leaves (Tier 3 makes both).  The images are kept under
-rust/target/distributions, and so is what each printed the last time, in `NAME.log`.
+rust/target/distributions, and so is what each printed the last time, in `NAME.log`, and what was
+on its console, in `NAME.console`.
 """
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -28,6 +33,7 @@ import time
 
 import bench_bundle
 import check_guest_firmware
+import seed_disk
 from pinned_file import digest, fetched
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -40,7 +46,7 @@ SHAPES = {
 }
 # What the bench knows this work by.
 WORK = 3
-# What must be printed, in this order.  The last is the prompt, whose line does not end.
+# What the firmware and the kernel must print, in this order.
 STAGES = {
     "the firmware starts": rb"^lean-boot \d",
     "it starts the disk's boot loader": rb"\\EFI\\BOOT\\BOOTAA64\.EFI starts",
@@ -48,9 +54,39 @@ STAGES = {
     "the kernel has both processors": rb"smp: Brought up 1 node, 2 CPUs",
     "the kernel mounts the disk": rb"\(vda\d+\): mounted filesystem|"
                                   rb"\(device vda\d+\): first mount of filesystem",
-    "a login prompt": rb"^\w+ login: ",
 }
-SECONDS = 300
+# Whoever logs in, as the small partition says it.
+USER = "odo"
+# What must be on the console, in this order, and what is typed after each.  A line that is typed is
+# on the console too, so no answer may look like the command that asks for it.
+ASKED = {
+    "a login prompt": (rb"^\S+ login: ", USER),
+    "it asks for the password": (rb"^Password: ", USER),
+    "a shell": (rb"[$] ", "echo size: $(stty size)"),
+    "its console has a size": (rb"size: 24 80\r", "echo random: $(cat /sys/class/misc/hw_random/"
+                               "rng_current) $(sudo head -c 5000 /dev/hwrng | wc -c)"),
+    "random numbers come from their device": (
+        rb"random: virtio_rng\.0 5000\r",
+        "echo clock: $(cat /sys/class/rtc/rtc0/name) $(date -u +%Y-%m-%d)"),
+    "the time comes from its clock": (rb"clock: rtc-pl031 \S+ 2027-01-15\r", "sudo poweroff"),
+}
+# Ubuntu's image has no driver for the clock; it is in a package that the image leaves out.
+CLOCKLESS = {"ubuntu": {"it answers without a clock's driver": (rb"clock: \d{4}-", "sudo poweroff")}}
+# Its machine has no random numbers, and `guests/fedora.toml` says why.
+WITHOUT_RANDOM = {"fedora"}
+# What a distribution's `cloud-init` finds on the partition: who may log in, that there is no
+# network to wait for, and to do nothing else, which takes a minute or two here.
+SEED = {
+    "meta-data": b"instance-id: odo\n",
+    "user-data": f"#cloud-config\nusers:\n  - name: {USER}\n    plain_text_passwd: {USER}\n"
+                 "    lock_passwd: false\n    shell: /bin/bash\n"
+                 "    sudo: ALL=(ALL) NOPASSWD:ALL\n"
+                 "cloud_init_modules: [users_groups]\n"
+                 "cloud_config_modules: []\ncloud_final_modules: []\n".encode(),
+    "network-config": b"version: 2\nethernets:\n  none:\n    match: {name: none}\n"
+                      b"    optional: true\n",
+}
+SECONDS = 480
 
 
 def pinned() -> dict[str, dict[str, str]]:
@@ -84,39 +120,70 @@ def reached(printed: bytes) -> list[str]:
     return done
 
 
+def talk(machine: subprocess.Popen, asked: dict[str, tuple[bytes, str]], kept: pathlib.Path) -> str:
+    """Types at the machine's console, and gives what did not appear there, or nothing.  When all did
+    it waits for the machine to end."""
+    end = time.monotonic() + SECONDS
+    text, at, waiting = b"", 0, list(asked)
+    os.set_blocking(machine.stdout.fileno(), False)
+    while time.monotonic() < end:
+        ended = machine.poll() is not None
+        text += machine.stdout.read() or b""
+        kept.write_bytes(text)
+        found = re.compile(asked[waiting[0]][0], re.MULTILINE).search(text, at) if waiting else None
+        if found is not None:
+            machine.stdin.write(asked[waiting.pop(0)][1].encode() + b"\r")
+            machine.stdin.flush()
+            at = found.end()
+        elif ended:
+            break
+        else:
+            time.sleep(0.2)
+    return waiting[0] if waiting else "" if machine.poll() is not None else "it switches itself off"
+
+
 def boot(name: str, pin: dict[str, str]) -> None:
     image = fetched(KEPT / f"{name}.img", pin["image"], pin["sha256"], f"distribution, {name}")
     built = bench_bundle.BUILT / "odo-bench"
     bundle, log = KEPT / f"{name}.bundle", KEPT / f"{name}.log"
     bundle.write_bytes(bench_bundle.bundle(
         ROOT / f"guests/{name}.toml", {"odo-bench": built.read_bytes(), "lean-boot.img": firmware()}))
+    asked = dict(ASKED)
+    if name in CLOCKLESS:
+        asked.popitem()
+        asked |= CLOCKLESS[name]
+    if name in WITHOUT_RANDOM:
+        _, typed = asked.pop("random numbers come from their device")
+        asked["its console has a size"] = (asked["its console has a size"][0], typed)
     with tempfile.TemporaryDirectory(dir=KEPT) as room, log.open("wb") as printed:
         # The bench opens the file `disk` where it runs.
         disk = pathlib.Path(room) / "disk"
         subprocess.run(["qemu-img", "convert", "-O", "raw", str(image), str(disk)], check=True)
-        machine = subprocess.Popen(bench_bundle.emulator(bundle, WORK), cwd=room,
-                                   stdin=subprocess.DEVNULL, stdout=printed,
-                                   stderr=subprocess.STDOUT)
-        end = time.monotonic() + SECONDS
-        while machine.poll() is None and time.monotonic() < end:
-            time.sleep(0.5)
-            if len(reached(log.read_bytes())) == len(STAGES):
-                break
-        ended = machine.poll()
-        machine.kill()
-        machine.wait()
+        seed_disk.add(disk, "cidata", SEED)
+        # The serial line of QEMU's machine is the other end of the guest's console.
+        machine = subprocess.Popen([*bench_bundle.emulator(bundle, WORK), "-serial", "stdio"],
+                                   cwd=room, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=printed)
+        try:
+            missing = talk(machine, asked, KEPT / f"{name}.console")
+        finally:
+            ended = machine.poll()
+            machine.kill()
+            machine.wait()
         # It says 1 if they differ.
         same = subprocess.run(["qemu-img", "compare", "-q", str(image), str(disk)],
                               check=False).returncode
     done = reached(log.read_bytes())
-    missing = [stage for stage in STAGES if stage not in done]
-    if missing:
-        print(b"\n".join(log.read_bytes().splitlines()[-60:]).decode(errors="replace"))
+    # What the machine printed on its way comes first.
+    missing = next((stage for stage in STAGES if stage not in done), missing)
+    if missing or ended != 0:
+        for file in (log, KEPT / f"{name}.console"):
+            print(b"\n".join(file.read_bytes().splitlines()[-40:]).decode(errors="replace"))
         how = f"took over {SECONDS} seconds" if ended is None else f"ended with {ended}"
-        sys.exit(f"distribution, {name}: the bench {how} before this: {missing[0]}")
+        sys.exit(f"distribution, {name}: the bench {how}; missing: {missing or 'nothing'}")
     if same != 1:
         sys.exit(f"distribution, {name}: what the machine wrote is not on its disk")
-    print(f"distribution, {name}: {', '.join(done)}; and it wrote to its disk")
+    print(f"distribution, {name}: {', '.join([*done, *asked])}, and it switches itself off")
 
 
 def main() -> int:

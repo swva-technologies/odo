@@ -11,7 +11,7 @@ use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
     Board, Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Progress, Reply,
-    Unclaimed, CONSOLE_BASE, DISTRIBUTOR_BASE,
+    Unclaimed, CLOCK_BASE, CONSOLE_BASE, DISTRIBUTOR_BASE,
 };
 use odo_types::{Ipa, LinkAddress, OdoError, Untrusted, VcpuId};
 
@@ -67,6 +67,9 @@ impl Exited for Processor {
     fn count(&self) -> u64 {
         1000
     }
+    fn time(&self) -> u64 {
+        1_800_000_000
+    }
 }
 
 #[derive(Default)]
@@ -86,6 +89,8 @@ const BOARD: Board = Board {
     devices: Devices {
         disk: false,
         network: false,
+        terminal: false,
+        entropy: false,
         window: 0,
         hears: false,
         common: 0,
@@ -165,6 +170,31 @@ fn the_interrupt_controller_answers_its_registers() {
     );
     // It ends after a page.
     assert_eq!(usual(LOAD, distributor + 0x1000, 0).0, "enter");
+}
+
+#[test]
+fn every_guest_has_a_clock_of_its_own_to_set() {
+    let clock = CLOCK_BASE.raw();
+    assert_eq!(
+        reply(false, Unclaimed::Abort, LOAD, clock, 0),
+        ("resume", Some(1_800_000_000), 4, vec![])
+    );
+    let mut machines = [0; 2].map(|_| Machine::new(&BOARD, 0, 0).unwrap());
+    let mut exit = |machine: usize, syndrome, accessed, operand| {
+        let from = Processor {
+            syndrome,
+            accessed,
+            operand,
+        };
+        let (cpu, mut printed) = (VcpuId::new(0), Printed::default());
+        match machines[machine].answer(cpu, &from, &mut printed, &mut NoBackends) {
+            Reply::Resume { value, advance: 4 } => value,
+            _ => None,
+        }
+    };
+    assert_eq!(exit(0, LOAD | STORE, clock + 8, 7), None);
+    assert_eq!(exit(0, LOAD, clock, 0), Some(7));
+    assert_eq!(exit(1, LOAD, clock, 0), Some(1_800_000_000));
 }
 
 #[test]

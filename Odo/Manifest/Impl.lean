@@ -91,7 +91,7 @@ namespace Odo.Core.Manifest
   need (decide (monitor < programs)) 8 <| need (decide (lowest ≤ monitor)) 14 <|
   need (decide (image < images) && decide (initramfs ≤ images) &&
     decide (commandLine ≤ images)) 7 <|
-  need (decide (flags < 64)) 15 <|
+  need (decide (flags < 256)) 15 <|
   need (decide (address < 0x1000000000000) && address &&& 1 == 0) 34 (monitor + 1)
 
 /-- One virtual CPU. -/
@@ -201,6 +201,15 @@ this half is zero from there on, and so is the half `after` it. -/
 /-- Whether the devices of a machine with these flags have one pool in common. -/
 @[inline] def common (flags : UInt64) : Bool := flags &&& 32 == 32
 
+/-- Whether a machine with these flags and this address has a virtio device beside those of its
+window. -/
+@[inline] def served (flags address : UInt64) : Bool :=
+  flags &&& 16 == 16 || address != 0 || flags &&& 64 == 64 || flags &&& 128 == 128
+
+/-- Nothing that is there begins at `place` in the `length` bytes from `offset` on. -/
+@[inline] def without (there : Bool) (place offset length : UInt64) : Bool :=
+  !there || decide (place < offset) || decide (offset + length ≤ place)
+
 /-- One region, when the RAM of `machine` is put together, of which there are `offset` bytes
 already.  `flags` and `address` are the machine's, and `pictures` is the length of the region
 for its window's pictures. -/
@@ -209,23 +218,27 @@ for its window's pictures. -/
   if guest == 1 && owner == machine && decide (use < 2) then
     need (decide (length ≤ 0x7fc0000000) && decide (offset ≤ 0x7fc0000000 - length)) 39 <|
     need (use != 1 ||
-      if common flags then offset == 0 && (flags &&& 16 == 16 || address != 0) &&
-        pictures == 0 && decide (length ≤ 0x40000000)
+      if common flags then offset == 0 && served flags address && pictures == 0 &&
+        decide (length ≤ 0x40000000)
       else (offset == 0 && flags &&& 16 == 16 && length == 0x800000) ||
         (offset == 0x800000 && address != 0 && length == 0x200000) ||
-        (offset == 0xa00000 && pictures != 0 && decide (pictures ≤ length) &&
+        (offset == 0xa00000 && flags &&& 64 == 64 && length == 0x200000) ||
+        (offset == 0xc00000 && flags &&& 128 == 128 && length == 0x200000) ||
+        (offset == 0xe00000 && pictures != 0 && decide (pictures ≤ length) &&
           length &&& 0x1fffff == 0 && decide (length ≤ 0x40000000))) 37 <|
     need (use != 0 ||
       if common flags then decide (0 < offset)
       else (flags &&& 16 != 16 || decide (0 < offset)) &&
-        (address == 0 || decide (0x800000 < offset) || decide (offset + length ≤ 0x800000)) &&
-        (pictures == 0 || decide (0xa00000 < offset) || decide (offset + length ≤ 0xa00000))) 38
+        without (address != 0) 0x800000 offset length &&
+        without (flags &&& 64 == 64) 0xa00000 offset length &&
+        without (flags &&& 128 == 128) 0xc00000 offset length &&
+        without (pictures != 0) 0xe00000 offset length) 38
       (offset + length)
   else offset
 
 /-- So many bytes are enough RAM for the machine. -/
 @[export odo_core_manifest_enough] def enough (size flags address pictures : UInt64) : UInt64 :=
-  need (decide (0 < size) && (common flags || (flags &&& 16 != 16 && address == 0 && pictures == 0) ||
-    decide (0xa00000 < size))) 39 0
+  need (decide (0 < size) && (common flags || (!served flags address && pictures == 0) ||
+    decide (0xe00000 < size))) 39 0
 
 end Odo.Core.Manifest

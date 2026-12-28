@@ -43,13 +43,16 @@ use odo_untrusted::open;
 use crate::described::{Described, Files, Run};
 use crate::desktop::{Desktop, SLOTS, SLOTS_SIZE};
 use crate::disk::{Disk, Sectors};
+use crate::entropy::Entropy;
 use crate::hardware::{
     check_stack, clean, count, finish, give, hold, identification, mark_stack, memory, put, read,
-    run, start_processor, stop, write, Exit, Host, Lock, Registers, Signal, Window, MOST_GUESTS,
+    run, start_processor, stop, ticks_per_second, time, write, Exit, Host, Lock, Registers, Serial,
+    Signal, Window, MOST_GUESTS,
 };
 use crate::interrupts;
 use crate::network::{self, Network};
 use crate::shown::{ALONE, BESIDE};
+use crate::terminal::{Person, Terminal};
 use crate::workplace::{Workplace, FRAME, WORKPLACE};
 
 /// Where the content of the first guest's disk is, and how far the second's is from it.  The disk
@@ -81,7 +84,8 @@ const WORKS: [Work; 4] = [
 struct Work {
     /// How each run's guests must end.
     ends: &'static [&'static [End]],
-    /// The file on the host that is the disk.  Without one, each guest has a disk in memory.
+    /// The file on the host that is the disk.  Without one, each guest has a disk in memory, and
+    /// nobody on the host types at its console.
     disk: Option<&'static CStr>,
 }
 
@@ -122,19 +126,29 @@ struct Served {
     ram: u64,
     disk: Disk,
     network: Network,
+    terminal: Terminal,
+    entropy: Entropy,
     /// Its window, if it has one.
     desktop: Option<Desktop>,
 }
 
 impl Served {
-    /// Does some of what waits.  Whether more may wait.
-    fn serve(&mut self, machine: &mut Machine) -> bool {
+    /// Does some of what waits.  Whether more may wait, and in how many ticks something else will.
+    fn serve(&mut self, machine: &mut Machine) -> (bool, Option<u64>) {
         // Each has its turn, also when the other has more.
         let shown = self
             .desktop
             .as_mut()
             .is_some_and(|desktop| desktop.serve(machine));
-        self.disk.serve(machine) | self.network.serve(machine) | shown
+        let (filled, wait) = self.entropy.serve(machine);
+        let more = self.disk.serve(machine)
+            | self.network.serve(machine)
+            | self.terminal.serve(machine)
+            | filled
+            | shown;
+        // Nothing interrupts the bench when somebody types on the host.
+        let look = self.terminal.is_open().then(|| ticks_per_second() / 200);
+        (more, wait.into_iter().chain(look).min())
     }
 }
 
@@ -142,8 +156,10 @@ impl Backends for Served {
     fn start(&mut self, device: Virtio, features: u64, queues: [Option<Queue>; QUEUES]) {
         match (device, queues) {
             (Virtio::Disk, [Some(queue), _]) => self.disk.start(features, &queue),
-            (Virtio::Disk, _) => {}
             (Virtio::Network, _) => self.network.start(features, queues),
+            (Virtio::Terminal, _) => self.terminal.start(features, queues),
+            (Virtio::Entropy, [Some(queue), _]) => self.entropy.start(features, &queue),
+            (Virtio::Disk | Virtio::Entropy, _) => {}
             _ => {
                 if let Some(desktop) = &mut self.desktop {
                     desktop.start(device, features, queues);
@@ -156,6 +172,8 @@ impl Backends for Served {
         match device {
             Virtio::Disk => self.disk.notify(),
             Virtio::Network => self.network.notify(),
+            Virtio::Terminal => self.terminal.notify(),
+            Virtio::Entropy => self.entropy.notify(),
             _ => {
                 if let Some(desktop) = &mut self.desktop {
                     desktop.notify(device);
@@ -168,6 +186,8 @@ impl Backends for Served {
         match device {
             Virtio::Disk => self.disk.release(),
             Virtio::Network => self.network.release(),
+            Virtio::Terminal => self.terminal.release(),
+            Virtio::Entropy => self.entropy.release(),
             _ => {
                 if let Some(desktop) = &mut self.desktop {
                     desktop.release(device);
@@ -349,6 +369,8 @@ fn begin(
     // What the last run left in the queues, or on the screen, is not this one's.
     served.disk.release();
     served.network.release();
+    served.terminal.release();
+    served.entropy.release();
     let drawing = beside.and_then(|number| BESIDE.get(number));
     if let Some(desktop) = &mut served.desktop {
         desktop.clear(*drawing.unwrap_or(&ALONE));
@@ -406,10 +428,21 @@ fn served(guest: usize, described: &Described, file: Option<&CStr>) -> Served {
     let (base, disk_pool) = pool(devices.disk_pool());
     let disk = Disk::new(sectors, base, disk_pool);
     let (base, network_pool) = pool(devices.network_pool());
+    let network = Network::new(guest, base, network_pool);
+    let person = if file.is_some() {
+        Person::Host(Serial::open())
+    } else {
+        Person::Mirror
+    };
+    let (base, terminal_pool) = pool(devices.terminal_pool());
+    let terminal = Terminal::new(person, base, terminal_pool);
+    let (base, entropy_pool) = pool(devices.entropy_pool());
     Served {
         ram,
         disk,
-        network: Network::new(guest, base, network_pool),
+        network,
+        terminal,
+        entropy: Entropy::new(base, entropy_pool),
         desktop,
     }
 }
@@ -518,7 +551,8 @@ impl Processor {
             guest.machine.arrived(id);
             self.doing = Doing::Running;
         }
-        if guest.served.serve(&mut guest.machine) {
+        let (more, wait) = guest.served.serve(&mut guest.machine);
+        if more {
             interrupts::call(guest.first + self.number);
         }
         let now = count();
@@ -533,6 +567,7 @@ impl Processor {
             guest.starts.get(index(other)).is_some_and(Option::is_some)
                 || guest.machine.is_due(other)
         });
+        let delay = delay.into_iter().chain(wait).min();
         interrupts::turn_ends_at(delay.map(|ticks| now.saturating_add(ticks)), self.timer);
         if matches!(self.doing, Doing::Waiting | Doing::Suspended) && interrupts::offered() {
             if self.doing == Doing::Suspended {
@@ -677,6 +712,10 @@ impl Exited for Processor {
 
     fn count(&self) -> u64 {
         count()
+    }
+
+    fn time(&self) -> u64 {
+        time()
     }
 }
 

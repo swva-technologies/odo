@@ -113,7 +113,7 @@ def main : IO Unit := do
       (0x40000000000001, 0x40000000000001), (1, 1), (1, 3), (2, 3), (1, 1001)] do
     line 6 [0, 1, 0, 0, 0, budget, period]
       (answer ((sized 0 1).vcpu 0 ⟨0, ⟨0, 0, budget, period⟩⟩))
-  for w in around [2, 3, 1, 2, 1, 62, 0x20000000002] do
+  for w in around [2, 3, 1, 2, 1, 254, 0x20000000002] do
     if let [lowest, monitor, image, initramfs, commandLine, flags, address] := w then
       line 5 [lowest, 4, 2, monitor, image, initramfs, commandLine, flags, address]
         (answer ((stocked 0 2 4 0).machine lowest.toNat
@@ -197,18 +197,19 @@ def main : IO Unit := do
           (answer (tally machine.toNat count ⟨owner, ⟨0, 0, 0, 0⟩⟩))
     line 16 [.ofNat count] (answer (need (0 < count) .processors (.ok 0)))
   -- A machine with each set of devices, and the beginnings and ends of their pools.
-  for flags in [0, 15, 16, 31, 32, 47, 48, 63] do
+  for flags in [0, 47, 16, 48, 64, 96, 128, 160, 208, 255] do
     for address in [0, 2] do
-      for pictures in [0, 0x1000, 0x400000] do
+      for pictures in [0, 0x400000] do
         let k : Machine := ⟨0, 0, 0, 0, flags, address⟩
-        for size in [0, 1, 0x1000, 0xa00000, 0xa00001, 0x10000000] do
+        for size in [0, 1, 0x1000, 0xe00000, 0xe00001, 0x10000000] do
           line 18 [.ofNat size, flags, address, pictures]
             (answer (need (k.Enough pictures size) .ramSize (.ok 0)))
         for use in [0, 1] do
           for offset in [0, 0x1000, 0x7ff000, 0x800000, 0x801000, 0x9ff000, 0xa00000, 0xa01000,
-              0x7fbffff000] do
+              0xbff000, 0xc00000, 0xc01000, 0xdff000, 0xe00000, 0xe01000, 0x7fbffff000] do
             for length in [0x1000, 0x200000, 0x201000, 0x400000, 0x800000, 0x801000, 0xa00000,
-                0xa01000, 0x40000000, 0x40200000, 0x7fbf600000, 0x7fc0000000, 0x7fc0001000] do
+                0xc00000, 0xe00000, 0xe01000, 0x40000000, 0x40200000, 0x7fbf200000,
+                0x7fc0000000, 0x7fc0001000] do
               line 17 [.ofNat offset, 1, flags, address, pictures, length, use, 1, 1]
                 (answer (piece k 1 pictures offset ⟨0, length, use, 1, 1⟩))
   -- What is not the machine's RAM.

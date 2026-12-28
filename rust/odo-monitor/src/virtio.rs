@@ -40,6 +40,13 @@ const OF_DISK: u64 = 1 << 1 | 1 << 2 | 1 << 6 | 1 << 9;
 /// up.  It takes no work off the driver, so nothing in a packet's header is to be done.
 const OF_NETWORK: u64 = 1 << 3 | 1 << 5 | 1 << 16;
 
+/// That of the console: it says how large the screen is that it is typed to at.
+const OF_TERMINAL: u64 = 1;
+
+/// The size of that screen, which is what terminals have had since the first ones.
+const COLUMNS: u16 = 80;
+const ROWS: u16 = 24;
+
 /// The bytes in the longest packet that the network device takes: those of a frame after its two
 /// addresses, its type and the mark of a virtual network.
 const LONGEST_PACKET: u16 = 1500;
@@ -58,16 +65,23 @@ pub enum Virtio {
     Pointer,
     /// Its network device, with a queue for frames that it receives, and one for those it sends.
     Network,
+    /// The console that it is typed to at, with a queue for what it receives, and one for what it
+    /// sends.
+    Terminal,
+    /// Its source of random numbers, with one queue, for buffers to fill.
+    Entropy,
 }
 
 impl Virtio {
     /// All of them, in the order of their registers and their interrupts.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Disk,
         Self::Screen,
         Self::Keyboard,
         Self::Pointer,
         Self::Network,
+        Self::Terminal,
+        Self::Entropy,
     ];
 
     /// Its place in that order.
@@ -78,6 +92,8 @@ impl Virtio {
             Self::Keyboard => 2,
             Self::Pointer => 3,
             Self::Network => 4,
+            Self::Terminal => 5,
+            Self::Entropy => 6,
         }
     }
 
@@ -90,10 +106,13 @@ impl Virtio {
             Self::Keyboard => Ipa::new(0x0a00_2000),
             Self::Pointer => Ipa::new(0x0a00_3000),
             Self::Network => Ipa::new(0x0a00_4000),
+            Self::Terminal => Ipa::new(0x0a00_5000),
+            Self::Entropy => Ipa::new(0x0a00_6000),
         }
     }
 
-    /// Its interrupt.  The first of those that no processor owns is the console's.
+    /// Its interrupt.  The first of those that no processor owns is the
+    /// development console's.
     #[must_use]
     pub const fn interrupt(self) -> u32 {
         match self {
@@ -102,6 +121,8 @@ impl Virtio {
             Self::Keyboard => 35,
             Self::Pointer => 36,
             Self::Network => 37,
+            Self::Terminal => 38,
+            Self::Entropy => 39,
         }
     }
 
@@ -112,6 +133,8 @@ impl Virtio {
             Self::Screen => devices.window != 0,
             Self::Keyboard | Self::Pointer => devices.hears,
             Self::Network => devices.network,
+            Self::Terminal => devices.terminal,
+            Self::Entropy => devices.entropy,
         }
     }
 }
@@ -147,8 +170,10 @@ impl Backends for NoBackends {
 #[derive(Clone, Debug)]
 enum Configuration {
     Fixed(fixed::Configuration<3>),
-    Network(fixed::Configuration<2>),
+    Short(fixed::Configuration<2>),
     Input(input::Configuration),
+    /// It has none, and reads as zeros.
+    Empty,
 }
 
 /// One device as the guest's driver sees it.
@@ -174,6 +199,8 @@ impl Registers {
             Virtio::Screen => (16, COMMON, [QUEUE_LIMIT; QUEUES]),
             Virtio::Keyboard | Virtio::Pointer => (18, COMMON, [QUEUE_LIMIT; QUEUES]),
             Virtio::Network => (1, COMMON | OF_NETWORK, [QUEUE_LIMIT; QUEUES]),
+            Virtio::Terminal => (3, COMMON | OF_TERMINAL, [QUEUE_LIMIT; QUEUES]),
+            Virtio::Entropy => (4, COMMON, [QUEUE_LIMIT, 0]),
         };
         let fixed = Device {
             id,
@@ -185,6 +212,8 @@ impl Registers {
         let (pool, size) = match device {
             Virtio::Disk => devices.disk_pool(),
             Virtio::Network => devices.network_pool(),
+            Virtio::Terminal => devices.terminal_pool(),
+            Virtio::Entropy => devices.entropy_pool(),
             Virtio::Screen | Virtio::Keyboard | Virtio::Pointer => devices.window_pool(),
         };
         let configuration = match device {
@@ -203,8 +232,10 @@ impl Registers {
                 Configuration::Input(input::Configuration::new(input::Kind::Pointer))
             }
             Virtio::Network => {
-                Configuration::Network(fixed::Configuration::network(address, LONGEST_PACKET))
+                Configuration::Short(fixed::Configuration::network(address, LONGEST_PACKET))
             }
+            Virtio::Terminal => Configuration::Short(fixed::Configuration::console(COLUMNS, ROWS)),
+            Virtio::Entropy => Configuration::Empty,
         };
         Ok(Self {
             device,
@@ -217,8 +248,9 @@ impl Registers {
     pub(crate) fn read(&self, offset: u64, width: Width) -> u64 {
         match (offset.checked_sub(CONFIGURATION), &self.configuration) {
             (Some(offset), Configuration::Fixed(space)) => space.read(offset, width),
-            (Some(offset), Configuration::Network(space)) => space.read(offset, width),
+            (Some(offset), Configuration::Short(space)) => space.read(offset, width),
             (Some(offset), Configuration::Input(space)) => space.read(offset, width),
+            (Some(_), Configuration::Empty) => 0,
             (None, _) => self.transport.read(Untrusted::new(offset), width),
         }
     }

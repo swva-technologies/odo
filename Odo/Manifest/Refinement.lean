@@ -530,6 +530,14 @@ theorem block_iff (a : UInt64) : a &&& 0x1fffff = 0 ↔ a.toNat % 0x200000 = 0 :
   rw [← UInt64.toNat_inj, UInt64.toNat_and]
   exact iff_of_eq (congrArg (· = 0) (Nat.and_two_pow_sub_one_eq_mod _ 21))
 
+private theorem without_iff {b : Bool} {place o l : UInt64}
+    (sum : (o + l).toNat = o.toNat + l.toNat) :
+    Core.Manifest.without b place o l = true ↔
+      (b = true → Without place.toNat o.toNat l.toNat) := by
+  unfold Core.Manifest.without Without
+  rw [← sum, ← UInt64.lt_iff_toNat_lt, ← UInt64.le_iff_toNat_le]
+  cases b <;> simp
+
 /-- **Refinement**, for a region of a machine's RAM. -/
 theorem piece_agrees (k : Machine) (c i p : UInt64) (r : Region) (hc : c.toNat ≤ mostRam) :
     Agrees (Core.Manifest.piece c i k.flags k.address p r.length r.use r.guest r.owner)
@@ -561,22 +569,29 @@ theorem piece_agrees (k : Machine) (c i p : UInt64) (r : Region) (hc : c.toNat �
         rw [UInt64.toNat_add]; omega
       refine need_agrees ?_ rfl fun _ => need_agrees ?_ rfl fun _ => ⟨sum, by omega⟩
       · unfold Machine.Pool
-        rw [show Core.Manifest.common k.flags = k.common from rfl]
+        rw [show Core.Manifest.common k.flags = k.common from rfl,
+          show Core.Manifest.served k.flags k.address = k.served from rfl]
         cases k.common <;>
           simp only [Bool.false_eq_true, ite_true, ite_false, Bool.or_eq_true, Bool.and_eq_true,
             bne_iff_ne, beq_iff_eq, ne_eq, block_iff] <;>
           simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, Machine.OwnPool,
-            Machine.CommonPool, Machine.disk, Machine.network, Odo.Spec.Board.poolSize,
-            Odo.Spec.Board.networkPoolSize, Odo.Spec.Board.mostCommon, bne_iff_ne, ne_eq,
+            Machine.CommonPool, Machine.disk, Machine.network, Machine.terminal, Machine.entropy,
+            Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize,
+            Odo.Spec.Board.terminalPoolSize, Odo.Spec.Board.entropyPoolSize,
+            Odo.Spec.Board.terminalPlace, Odo.Spec.Board.entropyPlace,
+            Odo.Spec.Board.windowPlace, Odo.Spec.Board.mostCommon, bne_iff_ne, ne_eq,
             beq_iff_eq, ← UInt64.toNat_inj, UInt64.reduceToNat] <;>
           grind
       · unfold Machine.Private
         rw [show Core.Manifest.common k.flags = k.common from rfl]
         cases k.common <;>
           simp only [Bool.false_eq_true, ite_true, ite_false, Bool.or_eq_true, Bool.and_eq_true,
-            bne_iff_ne, beq_iff_eq, ne_eq, decide_eq_true_eq, UInt64.le_iff_toNat_le,
-            UInt64.lt_iff_toNat_lt, sum, Machine.disk, Machine.network, Odo.Spec.Board.poolSize,
-            Odo.Spec.Board.networkPoolSize, ← UInt64.toNat_inj, UInt64.reduceToNat] <;>
+            bne_iff_ne, beq_iff_eq, ne_eq, decide_eq_true_eq, UInt64.lt_iff_toNat_lt,
+            without_iff sum, Machine.disk, Machine.network, Machine.terminal, Machine.entropy,
+            Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize,
+            Odo.Spec.Board.terminalPoolSize, Odo.Spec.Board.entropyPoolSize,
+            Odo.Spec.Board.terminalPlace, Odo.Spec.Board.entropyPlace,
+            Odo.Spec.Board.windowPlace, ← UInt64.toNat_inj, UInt64.reduceToNat] <;>
           grind
   · rw [ite_eq_right h, ite_eq_right (by
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, UInt64.lt_iff_toNat_lt]
@@ -589,10 +604,13 @@ theorem enough_agrees (k : Machine) (s p : UInt64) :
     Agrees (Core.Manifest.enough s k.flags k.address p)
       (need (k.Enough p s.toNat) .ramSize (.ok 0)) := by
   refine need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
-  rw [show Core.Manifest.common k.flags = k.common from rfl]
-  simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, ne_eq,
-    decide_eq_true_eq, UInt64.lt_iff_toNat_lt, Machine.Enough, Machine.disk, Machine.network,
-    Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize, ← UInt64.toNat_inj, UInt64.reduceToNat]
+  rw [show Core.Manifest.common k.flags = k.common from rfl,
+    show Core.Manifest.served k.flags k.address = k.served from rfl]
+  simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, ne_eq, decide_eq_true_eq,
+    UInt64.lt_iff_toNat_lt, Machine.Enough, Odo.Spec.Board.windowPlace,
+    Odo.Spec.Board.entropyPlace, Odo.Spec.Board.terminalPlace, Odo.Spec.Board.poolSize,
+    Odo.Spec.Board.networkPoolSize, Odo.Spec.Board.terminalPoolSize,
+    Odo.Spec.Board.entropyPoolSize, ← UInt64.toNat_inj, UInt64.reduceToNat]
   grind
 
 /-! ## The loops -/

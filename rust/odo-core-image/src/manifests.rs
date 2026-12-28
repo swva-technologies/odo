@@ -10,7 +10,7 @@ use crate::replay::Failure;
 const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholemanifest.vectors"));
 
 /// Fewer manifests than this means the generator lost some.
-pub(crate) const FEWEST: usize = 6184;
+pub(crate) const FEWEST: usize = 7072;
 
 /// And fewer machines' plans.
 const PLANS: usize = 6;
@@ -89,16 +89,16 @@ pub(crate) fn replay(
     Ok(count)
 }
 
-/// The words that say what a manifest has for a machine: three images, ten more of its plan,
+/// The words that say what a manifest has for a machine: three images, eleven more of its plan,
 /// and where its frames may go.
-type Planned = [u64; 28];
+type Planned = [u64; 30];
 
 /// Reads a machine's plan: the number of its manifest, its own, and the rest.
 fn plan(line: &str) -> Option<(usize, u64, Planned)> {
     let mut numbers = line.split(' ').map(|word| word.parse::<u64>().ok());
     let number = usize::try_from(numbers.next()??).ok()?;
     let machine = numbers.next()??;
-    let mut words = [0; 28];
+    let mut words = [0; 30];
     for word in &mut words {
         *word = numbers.next()??;
     }
@@ -116,12 +116,14 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         console,
         ends,
         disk,
+        terminal,
+        entropy,
         address,
         window,
         hears,
         common,
     } = manifest.plan(machine)?;
-    let mut words = [0; 28];
+    let mut words = [0; 30];
     let (images, rest) = words.split_at_mut(18);
     let named = [Some(kernel), initramfs, command_line];
     for (words, image) in images.as_chunks_mut().0.iter_mut().zip(named) {
@@ -136,6 +138,8 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         console.into(),
         ends.into(),
         disk.into(),
+        terminal.into(),
+        entropy.into(),
         address,
         window,
         hears.into(),

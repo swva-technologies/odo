@@ -370,10 +370,10 @@ pub(crate) fn wait() {
     unsafe { asm!("dsb sy", "wfi", options(nostack)) };
 }
 
-/// Reads a register of the interrupt controller.
+/// Reads a register of a device of QEMU's machine.
 pub(crate) fn load(address: u64) -> u32 {
     let value;
-    // SAFETY: only `interrupts` calls this, with addresses of the controller's registers,
+    // SAFETY: only `interrupts` and this module call this, with addresses of devices' registers,
     // and no such register is memory that Rust knows of.
     unsafe { asm!("ldr {:w}, [{}]", out(reg) value, in(reg) address, options(nostack)) };
     value
@@ -383,6 +383,50 @@ pub(crate) fn load(address: u64) -> u32 {
 pub(crate) fn store(address: u64, value: u32) {
     // SAFETY: as for `load`.
     unsafe { asm!("str {:w}, [{}]", "dsb sy", in(reg) value, in(reg) address, options(nostack)) };
+}
+
+/// The time now by the machine's clock, in seconds since the beginning of 1970.
+pub(crate) fn time() -> u64 {
+    /// The count of the real-time clock of QEMU's machine.
+    const CLOCK: u64 = 0x0901_0000;
+    load(CLOCK).into()
+}
+
+/// How many ticks the system counts in a second.
+pub(crate) fn ticks_per_second() -> u64 {
+    read!("cntfrq_el0")
+}
+
+/// The serial line of QEMU's machine, whose other end is on the host.
+pub(crate) struct Serial {
+    /// Where its registers are.
+    base: u64,
+}
+
+impl Serial {
+    /// Turns it on.
+    pub(crate) fn open() -> Self {
+        // Eight bits, with room for some bytes, then both directions on.
+        let base = 0x0900_0000;
+        store(base + 0x2c, 0x70);
+        store(base + 0x30, 0x301);
+        Self { base }
+    }
+
+    /// The next byte that came, if there is one.
+    pub(crate) fn get(&mut self) -> Option<u8> {
+        let empty = load(self.base + 0x18) & 1 << 4 != 0;
+        // Above the byte is what went wrong with it.
+        (!empty).then(|| load(self.base).to_le_bytes()[0])
+    }
+
+    /// Sends a byte, once there is room for it.
+    pub(crate) fn put(&mut self, byte: u8) {
+        while load(self.base + 0x18) & 1 << 5 != 0 {
+            core::hint::spin_loop();
+        }
+        store(self.base, byte.into());
+    }
 }
 
 /// The system's count.

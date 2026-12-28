@@ -21,6 +21,8 @@ monitor = "monitor"
 image = "firmware"
 console = true
 disk = true
+terminal = true
+entropy = true
 # Its kernel does not know a pool of one device.
 common_pool = true
 vcpus = [

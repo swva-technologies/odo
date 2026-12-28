@@ -3,10 +3,11 @@
 //!
 //! It checks that Linux has what it needs of the machine: memory, a clock, four processors
 //! that go off and on and interrupt each other, a timer for each, a disk that holds what
-//! was written before the machine restarted, a screen, and a keyboard and a pointer that say what
-//! the guest is to hear.  Of two that run side by side each checks its disk, its screen, what it
-//! hears and that it can talk with the other, under no address but its own.  Each check writes a line in the kernel's log,
-//! which the development console shows.  Then it ends the machine as the command line asks.
+//! was written before the machine restarted, a console at which somebody types, random numbers, a
+//! screen, and a keyboard and a pointer that say what the guest is to hear.  Of two that run side
+//! by side each checks its disk, its random numbers, its screen, what it hears and that it can
+//! talk with the other, under no address but its own.  Each check writes a line in the kernel's
+//! log, which the development console shows.  Then it ends the machine as the command line asks.
 //! A failed check ends this program instead, and Linux panics when its first program ends.
 
 #![cfg_attr(target_os = "none", no_std, no_main)]
@@ -1026,6 +1027,85 @@ mod init {
         check("no frame comes under a false address", honest);
     }
 
+    /// How much goes over the console, and how much of it at once.
+    const TEXT: usize = 1 << 15;
+    const LINE: usize = 1 << 11;
+
+    /// Whether whoever is at the console types back all that this program writes there, turned
+    /// over, as the bench does.
+    fn console_answers() -> bool {
+        const SET_MODE: usize = 0x5402;
+        const SIZE: usize = 0x5413;
+        let file = open(c"/dev/hvc0", READ_AND_WRITE);
+        // No byte means anything, none is shown again, and a read waits for one: the four words
+        // that say how, the kind of line, and the characters.
+        let mode = [0_u32, 0, 0x8b0, 0, 0, 1 << 24, 0, 0, 0];
+        let set = |request, at: *const u8| {
+            call(CONTROL, [file, request, at.expose_provenance(), 0, 0, 0]) == 0
+        };
+        if !set(SET_MODE, mode.as_ptr().cast()) {
+            return false;
+        }
+        let mut size = [0_u16; 4];
+        if !set(SIZE, size.as_mut_ptr().cast()) || size != [24, 80, 0, 0] {
+            return false;
+        }
+        let byte = |n: usize| {
+            let word = first_word(n / 8).to_le_bytes();
+            word.get(n % 8).copied().unwrap_or(0)
+        };
+        let mut line = [0_u8; LINE];
+        (0..TEXT).step_by(LINE).all(|at| {
+            for (n, place) in (at..).zip(&mut line) {
+                *place = byte(n);
+            }
+            goes_whole(WRITE, file, &mut line)
+                && goes_whole(READ, file, &mut line)
+                && (at..).zip(&line).all(|(n, back)| *back == !byte(n))
+        })
+    }
+
+    /// Reads or writes all of this, however many calls it takes.
+    fn goes_whole(number: usize, file: usize, bytes: &mut [u8]) -> bool {
+        let mut done = 0;
+        while let Some(rest) = bytes.get_mut(done..).filter(|rest| !rest.is_empty()) {
+            let at = rest.as_mut_ptr().expose_provenance();
+            match usize::try_from(call(number, [file, at, rest.len(), 0, 0, 0])) {
+                Ok(more @ 1..) => done += more,
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    /// Checks the device that gives random numbers.
+    fn check_random() {
+        const DRIVER: &CStr = c"/virtio-rng.ko.zst";
+        /// What the guest may take at once, and then in a second.
+        const AT_ONCE: usize = 4096;
+        const PER_SECOND: u64 = 16_384;
+        check("Linux knows the source of random numbers", load(DRIVER));
+        let file = open(c"/dev/hwrng", READ_ONLY);
+        let mut bytes = [0_u8; 4 * AT_ONCE];
+        let begin = now();
+        let came = goes_whole(READ, file, &mut bytes);
+        let took = now() - begin;
+        call(CLOSE, [file, 0, 0, 0, 0, 0]);
+        check("they come, however many it asks for", came);
+        // Of these many, each value of a byte comes 64 times, give or take 8.
+        let mut counts = [0_u32; 256];
+        for byte in &bytes {
+            if let Some(count) = counts.get_mut(usize::from(*byte)) {
+                *count += 1;
+            }
+        }
+        let even = counts.iter().all(|count| (16..160).contains(count));
+        check("no value is much more frequent than others", even);
+        let rest = u64::try_from(bytes.len() - AT_ONCE).unwrap_or(0);
+        let least = rest * 1000 * MILLISECOND / PER_SECOND;
+        check("and no faster than they may", took >= least * 9 / 10);
+    }
+
     /// Whether this program gets the processor back from one that never gives it up.
     fn preempts() -> bool {
         let Some(child) = start(|| loop {
@@ -1126,6 +1206,7 @@ mod init {
                 |n| !first_word(n)
             };
             check_disk(true, 2, written);
+            check_random();
             check_desktop(drawing);
             check_network(drawing.other);
         } else {
@@ -1133,6 +1214,9 @@ mod init {
             let before = interrupts(DISK);
             check_disk(first_run, PROCESSORS, |n| !first_word(n));
             check("each processor took its interrupts", took(DISK, before, 1));
+            let answered = console_answers();
+            check("what is typed at the console comes, all of it", answered);
+            check_random();
             check_desktop(ALONE);
         }
         let end = if first_run {

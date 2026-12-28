@@ -80,7 +80,7 @@ theorem windowPool_fits {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine
     windowPool m i % 0x200000 = 0 ∧ windowPool m i ≤ 0x40000000 ∧
       (m.picturesOf i).toNat ≤ windowPool m i ∧
       (m.picturesOf i ≠ 0 →
-        Board.poolSize + Board.networkPoolSize + windowPool m i ≤ lengthOf (m.ramOf i)) := by
+        Board.windowPlace + windowPool m i ≤ lengthOf (m.ramOf i)) := by
   unfold windowPool
   by_cases h0 : m.picturesOf i = 0
   · simp [h0]
@@ -90,14 +90,15 @@ theorem windowPool_fits {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine
       · rfl
       · obtain ⟨_, _, _, _, _, h, _⟩ := w.common_there hk hc
         exact absurd h h0
-    obtain ⟨b, r, t, e, h1, h2, h3⟩ := w.pool_there hk hc (.inr (.inr ⟨rfl, h0⟩))
+    obtain ⟨b, r, t, e, h1, h2, h3⟩ := w.pool_there hk hc (.inr (.inr (.inr (.inr ⟨rfl, h0⟩))))
     have pos : ∀ x ∈ b, 0 < x.length.toNat := fun x hx =>
       (w.regions x (mem_ramOf (e ▸ List.mem_append_left _ hx))).2.2.2.2.1
     have size : lengthOf (m.ramOf i) = lengthOf b + r.length.toNat + lengthOf t := by
       rw [e]; simp [lengthOf]; omega
     rw [size, e, poolAt_eq 0 (by omega) h2 pos]
-    unfold Machine.OwnPool Board.poolSize Board.networkPoolSize at h3
-    unfold Board.poolSize Board.networkPoolSize at *
+    unfold Machine.OwnPool at h3
+    simp only [Board.windowPlace, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
+      Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at *
     omega
 
 /-- **The common pool is what a board can have**: whole pages, at most 1 GiB, and only of a
@@ -105,7 +106,7 @@ machine with a device and without a window. -/
 theorem commonPool_fits {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine}
     (hk : m.machines[i]? = some k) :
     commonPool m i k % 4096 = 0 ∧ commonPool m i k ≤ Board.mostCommon ∧
-      (commonPool m i k ≠ 0 → (k.disk = true ∨ k.network = true) ∧ windowPool m i = 0) := by
+      (commonPool m i k ≠ 0 → k.served = true ∧ windowPool m i = 0) := by
   unfold commonPool
   cases hc : k.common
   · exact ⟨rfl, Nat.zero_le _, fun h => absurd rfl h⟩
@@ -164,10 +165,6 @@ theorem board_valid {m : Manifest} (w : m.WellFormed) {i : Nat} {p : Plan}
     · intro hne
       simp only [Plan.board, ne_eq, ← UInt64.toNat_inj, shared] at hne ⊢
       obtain ⟨hd, hw⟩ := c3 hne
-      refine ⟨?_, by rw [hw]; rfl⟩
-      rcases hd with hd | hd
-      · rw [hd]; rfl
-      · unfold Machine.network at hd
-        rw [hd, Bool.or_true]
+      exact ⟨hd, by rw [hw]; rfl⟩
 
 end Odo.Spec.GuestPlan

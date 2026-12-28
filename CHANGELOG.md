@@ -3,6 +3,25 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.3.7 — A test logs in to Ubuntu, Debian and Fedora: a console, a clock and random numbers on the guest's board (WS-VM, VM16.3, VM16.4 and VM16.11 ahead of the kernel)
+
+- Every guest has a clock at `0x09010000`.  `terminal = true` in a machine's description gives it a console that it is typed to at, and `entropy = true`
+  random numbers: flags 6 and 7 of the manifest, whose format stays `ODOMNFT3`.  Each has a pool of 2 MiB, or its place in the common pool.
+- **A window's pool begins at `0x40e00000`** instead of `0x40a00000`, after those of the two new devices, so a description with a window has to be changed.
+- The device tree has the three nodes, and its core is proved again (`words_eq`, `read_words`, `length_eq`, `valid_iff`).  So are the validator and
+  the guests' plans (`pool_there`, `common_there`, `board_valid`).  A word of the tree costs 210 instructions instead of 180; a tree is written once, before
+  its guest starts.  The longest is 5984 bytes.
+- `scripts/run_distribution.py` logs in to the three distributions at the guest's console.  It checks the console's size, 5000 random bytes from the device,
+  and the time from the clock, and switches the machine off.  Fedora's machine has no random numbers on the bench (see below).  Ubuntu's image has no driver for the clock, so there it does not look at the time.
+- The published images have no user who can log in.  `scripts/seed_disk.py` adds a partition of 1 MiB to the copy of the disk, and the image's own `cloud-init`
+  makes a user from it.  Nothing else in the image is changed.
+- With random numbers from the firmware on, a distribution's kernel puts itself at a random address and separates its page tables from its programs'
+  (KASLR and KPTI).  It starts more slowly on the emulator for it, so each may now take 8 minutes.  Fedora then gave up on its disk, for
+  which it waits 45 seconds, so its machine on the bench goes without random numbers.  What this costs on a Raspberry Pi 5 is not measured.
+- `odo-bench-init` checks from inside Linux that 32 KiB typed back at the console come whole, and that random numbers come no faster than they may.
+  `odo-bench-guest` reads and sets the clock.
+- Six new planted faults.
+
 ## v0.3.6 — A console, a clock and random numbers for guests: the cores and services (WS-VM, VM16.3, VM16.4 and VM16.11 ahead of the kernel)
 
 - `odo-core-clock`, a real-time clock that a guest reads and sets, of the type that lean-boot and Linux drive (PL031).  It keeps one word, how far its guest

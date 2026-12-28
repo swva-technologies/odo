@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+odo-core-clock = { workspace = true }
 odo-core-console = { workspace = true }
 odo-core-decode = { workspace = true }
 odo-core-device-tree = { workspace = true }
