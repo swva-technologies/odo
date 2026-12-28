@@ -22,8 +22,8 @@
 #![deny(clippy::arithmetic_side_effects)]
 
 use lean_gz::{Answer, Decoder, WORK_WORDS};
+use lean_sha256::{digest, Digest};
 use odo_core_kernel_image::{place, Layout, Lengths, HEADER_LENGTH};
-use odo_core_sha256::{digest, Digest};
 use odo_types::Ipa;
 
 /// The room in which a kernel's first bytes are unpacked.

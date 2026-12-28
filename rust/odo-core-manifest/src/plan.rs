@@ -9,7 +9,7 @@ use crate::{answer, linked, Manifest, Refusal, Table};
 pub struct Image {
     /// Its position in the boot bundle.
     pub item: u64,
-    /// The SHA-256 that it must have, as `odo-core-sha256` gives it.
+    /// The SHA-256 that it must have, as `lean-sha256` gives it.
     pub hash: [u64; 4],
 }
 

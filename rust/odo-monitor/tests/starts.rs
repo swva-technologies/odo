@@ -7,11 +7,11 @@
     reason = "clippy.toml allows them in tests, and that covers only the #[test] functions"
 )]
 
+use lean_sha256::digest;
 use odo_core_device_tree::{
     ENTROPY_POOL, ENTROPY_POOL_SIZE, NETWORK_POOL, NETWORK_POOL_SIZE, TERMINAL_POOL,
     TERMINAL_POOL_SIZE, WINDOW_POOL,
 };
-use odo_core_sha256::digest;
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Begin, File, Images, Refusal};
 use odo_monitor::{

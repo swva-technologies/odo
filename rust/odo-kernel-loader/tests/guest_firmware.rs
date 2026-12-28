@@ -3,7 +3,7 @@
 //!
 //! `scripts/check_guest_firmware.py build` makes the image and runs this test.
 
-use odo_core_sha256::Digest;
+use lean_sha256::Digest;
 use odo_kernel_loader::{load, Beside, Loaded, Refusal, Work};
 use odo_types::Ipa;
 

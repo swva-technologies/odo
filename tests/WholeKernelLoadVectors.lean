@@ -68,8 +68,8 @@ def gzipRuns (bytes : List UInt8) : List UInt8 :=
 
 /-- The hash of a file, as the manifest holds it. -/
 def hashOf (file : List UInt8) : List UInt64 :=
-  let digest := Odo.Spec.Sha256.digest file
-  (List.range 4).map digest.manifestWord
+  let digest := LeanSha256.Spec.digest file
+  (List.range 4).map digest.word
 
 /-! ## Cases -/
 

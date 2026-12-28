@@ -3,7 +3,7 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.3.7 — A test logs in to Ubuntu, Debian and Fedora: a console, a clock and random numbers on the guest's board (WS-VM, VM16.3, VM16.4 and VM16.11 ahead of the kernel)
+## v0.3.8 — A test logs in to Ubuntu, Debian and Fedora: a console, a clock and random numbers on the guest's board (WS-VM, VM16.3, VM16.4 and VM16.11 ahead of the kernel)
 
 - Every guest has a clock at `0x09010000`.  `terminal = true` in a machine's description gives it a console that it is typed to at, and `entropy = true`
   random numbers: flags 6 and 7 of the manifest, whose format stays `ODOMNFT3`.  Each has a pool of 2 MiB, or its place in the common pool.
@@ -22,6 +22,19 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   `odo-bench-guest` reads and sets the clock.
 - Six new planted faults.
 - `CLAUDE.md` says how pull requests are stacked, so that one that merges makes no conflict in the next.
+
+## v0.3.7 — SHA-256 comes from Lean-sha256, which lean-boot uses too (WS-VM)
+
+- Decision D33: Lean-sha256 is a first-party dependency, pinned to one commit (its version 0.3.0, which has no trusted load or store), as Cada and Lean-gz are.  Odo and lean-boot
+  each had a copy of the same specification, functions and proofs, and Odo's copy is now that repository.
+- `Odo/Sha256`, `odo-core-sha256` and their vectors are gone.  `lean-sha256` has the same `digest` and `digest_of`, from the same
+  Lean code.  Its own checks replay the same vectors on the host and the target, hold the same budget of 80 instructions a byte,
+  and add NIST's published test files.
+- What `Odo.KernelLoad` promises is the same.  It now names `LeanSha256.Spec.digest`, whose `State.word` was `manifestWord`.
+- The dependency gate accepts the crate `lean-sha256` and the Lake package `LeanSha256` at that commit and no other.  The axiom
+  audit covers the library, the module audit lets a specification import only what it specifies, and
+  `tests/TheoremSurface.lean` restates the theorems that Odo relies on.
+- Seven new planted faults.  The two about the hash core and its loops moved with the code.
 
 ## v0.3.6 — A console, a clock and random numbers for guests: the cores and services (WS-VM, VM16.3, VM16.4 and VM16.11 ahead of the kernel)
 

@@ -14,9 +14,11 @@ dependency graph of every target and platform, and fails unless every package is
 * one of seLe4n's userspace crates, fetched from the seLe4n repository at
   an exact commit,
 * one of Cada's proved allocator cores (decision D19), fetched from the Cada
-  repository at CADA_COMMIT, or
+  repository at CADA_COMMIT,
 * Lean-gz's proved gzip decoder (decision D23), fetched from the Lean-gz
-  repository at LEAN_GZ_COMMIT.
+  repository at LEAN_GZ_COMMIT, or
+* Lean-sha256's proved hash (decision D33), fetched from the Lean-sha256
+  repository at LEAN_SHA256_COMMIT.
 
 A package it cannot classify is refused (fail closed).  What each package
 declares is held to the same list, because Cargo leaves out of the graph a
@@ -28,11 +30,11 @@ re-exports the type alone, and the Rust face of each proved core.  A new
 core's face is added to OPENERS.
 
 The Lean side gets the same treatment from `lake-manifest.json` (Lake's own
-resolved lock file, read as JSON): the only Lake packages are seLe4n, Cada and
-Lean-gz, and all must be there.  Each is required by Odo itself and pinned to
+resolved lock file, read as JSON): the only Lake packages are seLe4n, Cada,
+Lean-gz and Lean-sha256, and all must be there.  Each is required by Odo itself and pinned to
 the commit its Rust crates are, so the Rust and Lean views of the kernel are
-always one kernel, and the allocator and the decoder Odo proves things about are
-the ones it links.
+always one kernel, and the allocator, the decoder and the hash Odo proves things about
+are the ones it links.
 `tests/ModuleAudit.lean` holds what Odo's modules may import from them.
 """
 
@@ -50,6 +52,8 @@ LAKE_MANIFEST = ROOT / "lake-manifest.json"
 CADA_COMMIT = "c0c61df79a2d3de85c1f1604c3439961c239885c"
 # The commit of Lean-gz that was reviewed, held the same way.
 LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
+# The commit of Lean-sha256 that was reviewed, held the same way.
+LEAN_SHA256_COMMIT = "605911acb1f43183f86d6edebf260d7a529c5f29"
 # Lake package name -> (repository, the crates Odo may use, the one commit
 # allowed, or None where every use must only agree).
 FIRST_PARTY = {
@@ -58,6 +62,7 @@ FIRST_PARTY = {
     "Cada": ("https://github.com/swva-technologies/cada",
              {"cada-pool", "cada-tree", "cada-heap"}, CADA_COMMIT),
     "LeanGz": ("https://github.com/swva-technologies/lean-gz", {"lean-gz"}, LEAN_GZ_COMMIT),
+    "LeanSha256": ("https://github.com/swva-technologies/lean-sha256", {"lean-sha256"}, LEAN_SHA256_COMMIT),
 }
 GIT_SOURCE = re.compile(r"git\+([^?#]+)\?rev=([0-9a-f]{40})(?:#([0-9a-f]{40}))?")
 # Who may open what a guest chose: the cores' faces, and the test bench, which stands in

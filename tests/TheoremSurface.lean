@@ -9,6 +9,7 @@
 
 import Cada
 import LeanGz
+import LeanSha256
 import Odo
 import Odo.System
 
@@ -851,23 +852,24 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {p : Spec.Gues
     (h5 : (0 : UInt8) ∉ line) : (p.board start stop line).Valid :=
   Spec.GuestPlan.board_valid w hp h1 h2 h3 h4 h5
 
--- The core's loops compute the hash the standard defines, its tables included.
+-- What Odo relies on of Lean-sha256 (decision D33): the core's loops compute the hash the
+-- standard defines, its tables included.
 example {load : Nat → UInt64} {m : List UInt8} (hm : m.length < 2 ^ 61)
     (hload : ∀ i j, j < 8 → ∀ h : 8 * i + j < m.length,
       (load i).toNat / 2 ^ (8 * (7 - j)) % 256 = m[8 * i + j].toNat) :
-    Refinement.Sha256.hash load (.ofNat m.length) =
-      [0, 1, 2, 3].map (Spec.Sha256.digest m).manifestWord :=
-  Refinement.Sha256.sha256_eq_spec hload hm
-example : ((Spec.Sha256.primesBelow 312).zip Spec.Sha256.constants).all (fun (p, k) =>
+    LeanSha256.Refinement.hash load (.ofNat m.length) =
+      [0, 1, 2, 3].map (LeanSha256.Spec.digest m).word :=
+  LeanSha256.Refinement.sha256_eq_spec hload hm
+example : ((LeanSha256.Spec.primesBelow 312).zip LeanSha256.Spec.constants).all (fun (p, k) =>
     (List.range 7).any fun whole =>
       let n := whole * 2 ^ 32 + k.toNat
       n ^ 3 ≤ p * 2 ^ 96 ∧ p * 2 ^ 96 < (n + 1) ^ 3) = true :=
-  Spec.Sha256.constants_eq_cubeRoots.2.2
-example : ((Spec.Sha256.primesBelow 20).zip Spec.Sha256.initial.words).all (fun (p, k) =>
+  LeanSha256.Spec.constants_eq_cubeRoots.2.2
+example : ((LeanSha256.Spec.primesBelow 20).zip LeanSha256.Spec.initial.words).all (fun (p, k) =>
     (List.range 5).any fun whole =>
       let n := whole * 2 ^ 32 + k.toNat
       n ^ 2 ≤ p * 2 ^ 64 ∧ p * 2 ^ 64 < (n + 1) ^ 2) = true :=
-  Spec.Sha256.initial_eq_squareRoots.2
+  LeanSha256.Spec.initial_eq_squareRoots.2
 
 -- The manifest's rules are the kernel's.
 example (a b : UInt64) (ha : a.toNat < 4) (hb : b.toNat < 4) : (a &&& b == a) =
@@ -1715,7 +1717,7 @@ example (base : ram.base.toNat % 4096 = 0) (size : ram.size.toNat % 4096 = 0)
 
 -- What a file with the manifest's hash is, and what a kernel of a file is.
 example : HasHash file hash ↔ file.length < 2 ^ 61 ∧
-    (List.range 4).map (Spec.Sha256.digest file).manifestWord = hash := Iff.rfl
+    (List.range 4).map (LeanSha256.Spec.digest file).word = hash := Iff.rfl
 example {kernel : List UInt8} {room : Nat} (gzip : file.take 2 = [0x1f, 0x8b]) :
     IsKernelOf kernel file room ↔
       LeanGz.gunzip room file = ⟨kernel.toArray, .ok file.length⟩ := by
@@ -1725,7 +1727,7 @@ example {kernel : List UInt8} {room : Nat} (plain : file.take 2 ≠ [0x1f, 0x8b]
   simp [IsKernelOf, isGzip, plain]
 
 -- The steps accept what the specification accepts, and refuse the rest for its reason.
-example (real : Real ram) (hload : Refinement.Sha256.Loads load file) :
+example (real : Real ram) (hload : LeanSha256.Spec.Loads load file) :
     (run ram hash load file initramfs tree m).answer =
       match Spec.KernelLoad.load ram hash file initramfs.toNat tree.toNat with
       | .ok l => .ok (l.layout, l.kernel.length)
@@ -1733,7 +1735,7 @@ example (real : Real ram) (hload : Refinement.Sha256.Loads load file) :
 
 -- 1 and 2.  An accepted file has the manifest's hash, RAM holds the kernel it is, and the
 -- layout is what Linux's boot protocol asks for that kernel.
-example (real : Real ram) (hload : Refinement.Sha256.Loads load file)
+example (real : Real ram) (hload : LeanSha256.Spec.Loads load file)
     (h : (run ram hash load file initramfs tree m).answer = .ok (l, length)) :
     HasHash file hash ∧ ∃ kernel : List UInt8, kernel.length = length ∧
       IsKernelOf kernel file (ram.size.toNat - l.kernel) ∧
@@ -1743,7 +1745,7 @@ example (real : Real ram) (hload : Refinement.Sha256.Loads load file)
 
 -- 3.  Accepted or refused, only RAM from the kernel's address on changes, the decoder's
 -- 3128 words and the 65,600 bytes for the kernel's first ones.
-example (real : Real ram) (hload : Refinement.Sha256.Loads load file) :
+example (real : Real ram) (hload : LeanSha256.Spec.Loads load file) :
     let after := (run ram hash load file initramfs tree m).after
     (∀ p, after.ram p ≠ m.ram p → ∃ l, early ram file initramfs.toNat tree.toNat = .ok l ∧
       l.kernel ≤ p ∧ p < ram.size.toNat) ∧
@@ -1751,13 +1753,13 @@ example (real : Real ram) (hload : Refinement.Sha256.Loads load file) :
   confined real hload
 
 -- 4.  Around an accepted kernel, RAM is as it was.
-example (real : Real ram) (hload : Refinement.Sha256.Loads load file)
+example (real : Real ram) (hload : LeanSha256.Spec.Loads load file)
     (h : (run ram hash load file initramfs tree m).answer = .ok (l, length)) {p : Nat}
     (hp : p < l.kernel ∨ l.kernel + length ≤ p) :
     (run ram hash load file initramfs tree m).after.ram p = m.ram p := frame real hload h hp
 
 -- 5.  Each of the two decodes is bounded.
-example (real : Real ram) (hload : Refinement.Sha256.Loads load file) :
+example (real : Real ram) (hload : LeanSha256.Spec.Loads load file) :
     let o := run ram hash load file initramfs tree m
     o.peekRounds ≤ 1024 * file.length + 4 * 64 + 8192 ∧
       o.unpackRounds ≤ 1024 * file.length + 4 * ram.size.toNat + 8192 := bounded real hload

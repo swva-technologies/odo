@@ -13,8 +13,13 @@ version = "0.7.0"
 source = "git+https://github.com/swva-technologies/lean-gz?rev=e53c6394cfa57f515b3234de3e56d9bb303a5332#e53c6394cfa57f515b3234de3e56d9bb303a5332"
 
 [[package]]
+name = "lean-sha256"
+version = "0.3.0"
+source = "git+https://github.com/swva-technologies/lean-sha256?rev=605911acb1f43183f86d6edebf260d7a529c5f29#605911acb1f43183f86d6edebf260d7a529c5f29"
+
+[[package]]
 name = "odo-bench"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-buffers",
  "odo-compositor",
@@ -46,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "odo-buffers"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-memory-map",
  "odo-core-virtqueue",
@@ -54,7 +59,7 @@ dependencies = [
 
 [[package]]
 name = "odo-compositor"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-windows",
  "odo-types",
@@ -62,46 +67,46 @@ dependencies = [
 
 [[package]]
 name = "odo-core-allowance"
-version = "0.3.7"
+version = "0.3.8"
 
 [[package]]
 name = "odo-core-bundle"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-elf",
 ]
 
 [[package]]
 name = "odo-core-clock"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-console"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-decode"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-device-tree"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-types",
 ]
 
 [[package]]
 name = "odo-core-display"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-memory-map",
  "odo-untrusted",
@@ -109,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-distributor"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-decode",
  "odo-types",
@@ -118,18 +123,18 @@ dependencies = [
 
 [[package]]
 name = "odo-core-elf"
-version = "0.3.7"
+version = "0.3.8"
 
 [[package]]
 name = "odo-core-exception"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-focus"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-virtio-input",
  "odo-types",
@@ -137,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-image"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "lean-gz",
  "odo-core-allowance",
@@ -156,7 +161,6 @@ dependencies = [
  "odo-core-memory-map",
  "odo-core-message",
  "odo-core-power",
- "odo-core-sha256",
  "odo-core-switch",
  "odo-core-system-register",
  "odo-core-timer",
@@ -171,21 +175,21 @@ dependencies = [
 
 [[package]]
 name = "odo-core-kernel-image"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-types",
 ]
 
 [[package]]
 name = "odo-core-manifest"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
- "odo-core-sha256",
+ "lean-sha256",
 ]
 
 [[package]]
 name = "odo-core-memory-map"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-decode",
  "odo-types",
@@ -194,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-message"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-decode",
  "odo-types",
@@ -203,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-power"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-memory-map",
  "odo-types",
@@ -211,12 +215,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "odo-core-sha256"
-version = "0.3.7"
-
-[[package]]
 name = "odo-core-switch"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-types",
  "odo-untrusted",
@@ -224,14 +224,14 @@ dependencies = [
 
 [[package]]
 name = "odo-core-system-register"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-core-timer"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-system-register",
  "odo-untrusted",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-virtio-device"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-decode",
  "odo-types",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-virtio-input"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-decode",
  "odo-core-virtio-device",
@@ -257,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-virtio-transport"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-decode",
  "odo-core-memory-map",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "odo-core-virtqueue"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-memory-map",
  "odo-types",
@@ -276,14 +276,14 @@ dependencies = [
 
 [[package]]
 name = "odo-core-windows"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-types",
 ]
 
 [[package]]
 name = "odo-disk"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-buffers",
  "odo-core-memory-map",
@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "odo-entropy"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-buffers",
  "odo-core-allowance",
@@ -305,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "odo-input"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-buffers",
  "odo-core-focus",
@@ -317,18 +317,19 @@ dependencies = [
 
 [[package]]
 name = "odo-kernel-loader"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "lean-gz",
+ "lean-sha256",
  "odo-core-kernel-image",
- "odo-core-sha256",
  "odo-types",
 ]
 
 [[package]]
 name = "odo-monitor"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
+ "lean-sha256",
  "odo-core-clock",
  "odo-core-console",
  "odo-core-decode",
@@ -339,7 +340,6 @@ dependencies = [
  "odo-core-manifest",
  "odo-core-memory-map",
  "odo-core-power",
- "odo-core-sha256",
  "odo-core-system-register",
  "odo-core-timer",
  "odo-core-virtio-device",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "odo-network"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-buffers",
  "odo-core-memory-map",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "odo-pool"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "cada-pool",
  "odo-types",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "odo-rt"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-decode",
  "odo-core-message",
@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "odo-screen"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-buffers",
  "odo-core-display",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "odo-seat"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-focus",
  "odo-core-virtio-input",
@@ -406,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "odo-switch"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-core-switch",
  "odo-types",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "odo-terminal"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-buffers",
  "odo-core-memory-map",
@@ -424,14 +424,14 @@ dependencies = [
 
 [[package]]
 name = "odo-types"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "odo-untrusted",
 ]
 
 [[package]]
 name = "odo-untrusted"
-version = "0.3.7"
+version = "0.3.8"
 
 [[package]]
 name = "sele4n-abi"

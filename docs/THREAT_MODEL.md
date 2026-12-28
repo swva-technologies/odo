@@ -55,6 +55,8 @@ Odo keeps one guest's blocks from another; it does not show that a disk returns 
   correct.
 - The Rust around each proved core makes the calls the proofs assume, in their
   order.  That is reviewed and tested, not proved.
+- For Lean-sha256's hash (D33): that its specification says what FIPS 180-4 means, by review and by
+  NIST's test files, and that its Rust loops are the ones proved, by review and replay.
 - For Lean-gz's decoder (D23), as its hand-back lists: that its specification says what
   RFC 1951 and RFC 1952 mean, by review and comparison with zlib; the loads and stores in
   its `Core/Memory.lean`, each one line of C beside a Lean definition; that a C pointer
@@ -77,5 +79,5 @@ Odo keeps one guest's blocks from another; it does not show that a disk returns 
 | A compromised monitor | One monitor per guest, holding only that guest's capabilities |
 | A guest is debugged without its owner's choice | Off unless the VM's row in the manifest asks (D22); a monitor already holds its guest's memory and registers, so a debugged VM gives its monitor nothing new, and gives other VMs nothing |
 | Resource exhaustion by a guest | Fixed capacities and explicit `CapacityExhausted` errors; memory reserved per domain, so one VM's use is neither a limit on nor visible to another (WS-MM, to be built); scheduling budgets are the kernel's |
-| Supply chain | No third-party crates or Lean packages (gated); seLe4n pinned by commit, and Cada's allocator cores and Lean-gz's decoder each held to one; CI actions pinned by SHA; toolchain archives, the Linux kernel and the distributions' disk images that the test bench boots, pinned by SHA-256 |
+| Supply chain | No third-party crates or Lean packages (gated); seLe4n pinned by commit, and Cada's allocator cores and Lean-gz's decoder and Lean-sha256's hash each held to one; CI actions pinned by SHA; toolchain archives, the Linux kernel and the distributions' disk images that the test bench boots, pinned by SHA-256 |
 | Spec/code drift (false assurance) | The running core is the proved Lean code, so there is no second copy of it to drift.  The Rust around a core, which loops over a table or makes several calls, is not that code: the proofs cover a Lean form of it, and replaying the specification's answers through the whole Rust face holds the two together; axiom audit |

@@ -78,6 +78,7 @@ BOARD = "rust/odo-monitor/src/board.rs"
 LOAD = "rust/odo-kernel-loader/src/lib.rs"
 CADA_HEAP = ".lake/packages/Cada/lean/Cada/Heap/Refinement.lean"
 LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Theorems/RoundTrip.lean"
+LEAN_SHA256_PROOF = ".lake/packages/LeanSha256/lean/LeanSha256/Hash/Theorems.lean"
 
 
 def edit(path, old, new):
@@ -185,6 +186,8 @@ LEAN_BOOT_IMAGE = "b16a4dbc367fd31151687e1543094a4f73f9f4dfb82e874fb4f429c45ded2
 LEAN_BOOT_EARLIER = "80a3c3a6a6f2ec4dcac49cb22233234836afa508"
 LEAN_GZ = "https://github.com/swva-technologies/lean-gz"
 LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
+LEAN_SHA256 = "https://github.com/swva-technologies/lean-sha256"
+LEAN_SHA256_COMMIT = "605911acb1f43183f86d6edebf260d7a529c5f29"
 
 
 def lake_package(name, **changes):
@@ -355,6 +358,17 @@ CASES = [
      lake_package("LeanGz", url="https://example.invalid/lean-gz"), "'LeanGz': third-party"),
     ("hygiene", "the Lean library LeanGz brought in by another package", DEPENDENCIES,
      lake_package("LeanGz", inherited=True), "'LeanGz': brought in by another package"),
+    ("hygiene", "Lean-sha256's hash is accepted at the pin", SAVED_METADATA,
+     cada_crates("lean-sha256", rev=LEAN_SHA256_COMMIT, url=LEAN_SHA256), ""),
+    ("hygiene", "Lean-sha256's test program", SAVED_METADATA,
+     cada_crates("lean-sha256-test", rev=LEAN_SHA256_COMMIT, url=LEAN_SHA256),
+     "lean-sha256-test: third-party dependency"),
+    ("hygiene", "Lean-sha256's hash at another commit", SAVED_METADATA,
+     cada_crates("lean-sha256", rev="0" * 40, url=LEAN_SHA256),
+     "LeanSha256 is not at the one commit allowed"),
+    ("hygiene", "the Lean library LeanSha256 at another commit", DEPENDENCIES,
+     lake_package("LeanSha256", rev="0" * 40, inputRev="0" * 40),
+     "LeanSha256 is not at the one commit allowed"),
     ("hygiene", "firmware from an earlier commit under the pinned hash", FIRMWARE,
      edit(FIRMWARE_PIN, LEAN_BOOT_COMMIT, LEAN_BOOT_EARLIER),
      f"guest firmware: {LEAN_BOOT_EARLIER} states another image"),
@@ -411,6 +425,11 @@ CASES = [
           edit(LEAN_GZ_PROOF, "    (h : bytes.length ≤ capacity) :\n    gunzip capacity",
                "    (h : bytes.length ≤ capacity) (_ : rest = []) :\n    gunzip capacity")),
      "tests/TheoremSurface.lean"),
+    ("lean", "a cited theorem of Lean-sha256's weakened", AUDIT,
+     both(editable("LeanSha256"),
+          edit(LEAN_SHA256_PROOF, "theorem constants_eq_cubeRoots :",
+               "theorem constants_eq_cubeRoots (_ : constants.length = 64) :")),
+     "tests/TheoremSurface.lean"),
     ("lean", "a specification importing the kernel", MODULES,
      planted_module("Odo.Planted.Spec", "SeLe4n.Prelude"),
      "Odo.Planted.Spec: reaches seLe4n outside Odo.System"),
@@ -445,6 +464,13 @@ CASES = [
     ("lean", "a specification importing Lean-gz's code", MODULES,
      planted_module("Odo.Planted.Spec", "LeanGz.Core.Gzip"),
      "Odo.Planted.Spec: imports LeanGz.Core.Gzip, which is not a specification"),
+    ("lean", "a specification importing Lean-sha256's code", MODULES,
+     planted_module("Odo.Planted.Spec", "LeanSha256.Hash.Impl"),
+     "Odo.Planted.Spec: imports LeanSha256.Hash.Impl, which is not a specification"),
+    ("lean", "a module importing Lean-sha256's other library", MODULES,
+     both(editable("LeanSha256"),
+          planted_module("Odo.Planted.Refinement", "LeanSha256Audit.Layout")),
+     "Odo.Planted.Refinement: imports LeanSha256Audit.Layout, of a library Odo may not use"),
     ("lean", "a specification importing Cada's theorems", MODULES,
      planted_module("Odo.Planted.Spec", "Cada.BlockTree.Theorems"),
      "Odo.Planted.Spec: imports Cada.BlockTree.Theorems, which is not a specification"),
@@ -605,12 +631,6 @@ CASES = [
     ("rust", "a guest that goes on after an access that is to end it", BENCH,
      edit(BOARD, "unclaimed: if plan.ends {", "unclaimed: if plan.ends && plan.disk {"),
      "bench: expected Unclaimed"),
-    ("rust", "a hash core that pads with the length in bytes", REPLAY,
-     edit("Odo/Sha256/Impl.lean", "== 7 then length <<< 3", "== 7 then length"),
-     "sha256: Err(DiffersAt("),
-    ("rust", "a hash loop that stops extending the schedule early", REPLAY,
-     edit("rust/odo-core-sha256/src/lib.rs", "if step < 24 {", "if step < 23 {"),
-     "left: Err(DiffersAt("),
     ("rust", "unsafe code that allows itself", CENSUS,
      both(edit(TYPES, "#![forbid(unsafe_code)]\n", ""),
           append(TYPES, "\n/// Planted.\n#[allow(unsafe_code)]\npub fn planted() {\n"

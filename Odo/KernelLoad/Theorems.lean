@@ -541,7 +541,7 @@ variable {ram : Region} {hash : List UInt64} {load : Nat → UInt64} {file : Lis
   {initramfs tree : UInt64} {m : Memory}
 
 /-- What an accepted file went through. -/
-theorem accepted (real : Real ram) (hload : Sha256.Loads load file) {l : Layout} {length : Nat}
+theorem accepted (real : Real ram) (hload : LeanSha256.Spec.Loads load file) {l : Layout} {length : Nat}
     (h : (run ram hash load file initramfs tree m).answer = .ok (l, length)) :
     let filled := fill file l.kernel (ram.size.toNat - l.kernel) (look file m).2.1
     HasHash file hash ∧ (run ram hash load file initramfs tree m).after = filled.2.1 ∧
@@ -582,7 +582,7 @@ theorem accepted (real : Real ram) (hload : Sha256.Loads load file) {l : Layout}
 RAM from the kernel's address on holds exactly what `LeanGz.gunzip` makes of it, or the
 file itself if it is not a gzip member.  The layout is what Linux's boot protocol asks for a
 kernel with that header and that length. -/
-theorem right_bytes (real : Real ram) (hload : Sha256.Loads load file) {l : Layout} {length : Nat}
+theorem right_bytes (real : Real ram) (hload : LeanSha256.Spec.Loads load file) {l : Layout} {length : Nat}
     (h : (run ram hash load file initramfs tree m).answer = .ok (l, length)) :
     HasHash file hash ∧ ∃ kernel : List UInt8, kernel.length = length ∧
       IsKernelOf kernel file (ram.size.toNat - l.kernel) ∧
@@ -599,7 +599,7 @@ theorem right_bytes (real : Real ram) (hload : Sha256.Loads load file) {l : Layo
 address the kernel is unpacked to on, and inside the region.  Before there is such an
 address they change none.  Of the rest they change only the decoder's 3128 words and the
 room for the first bytes. -/
-theorem confined (real : Real ram) (hload : Sha256.Loads load file) :
+theorem confined (real : Real ram) (hload : LeanSha256.Spec.Loads load file) :
     let after := (run ram hash load file initramfs tree m).after
     (∀ p, after.ram p ≠ m.ram p → ∃ l, early ram file initramfs.toNat tree.toNat = .ok l ∧
       l.kernel ≤ p ∧ p < ram.size.toNat) ∧
@@ -640,7 +640,7 @@ theorem early_kernel {l : Loaded} (h : Spec.KernelLoad.load ram hash file initra
 
 /-- **Frame.**  After a file is accepted, RAM before the kernel's first byte and past its
 last is as it was. -/
-theorem frame (real : Real ram) (hload : Sha256.Loads load file) {l : Layout} {length : Nat}
+theorem frame (real : Real ram) (hload : LeanSha256.Spec.Loads load file) {l : Layout} {length : Nat}
     (h : (run ram hash load file initramfs tree m).answer = .ok (l, length)) {p : Nat}
     (hp : p < l.kernel ∨ l.kernel + length ≤ p) :
     (run ram hash load file initramfs tree m).after.ram p = m.ram p := by
@@ -656,7 +656,7 @@ theorem frame (real : Real ram) (hload : Sha256.Loads load file) {l : Layout} {l
 
 /-- **Bounded.**  Each of the two decodes goes round a bounded number of times: for each byte
 of the file, for each byte that may come out, and a fixed number. -/
-theorem bounded (real : Real ram) (hload : Sha256.Loads load file) :
+theorem bounded (real : Real ram) (hload : LeanSha256.Spec.Loads load file) :
     let o := run ram hash load file initramfs tree m
     o.peekRounds ≤ 1024 * file.length + 4 * headerBytes + 8192 ∧
       o.unpackRounds ≤ 1024 * file.length + 4 * ram.size.toNat + 8192 := by
