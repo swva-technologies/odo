@@ -549,7 +549,7 @@ pub(crate) const CORES: [Core; 23] = [
         vectors: include_str!(concat!(env!("OUT_DIR"), "/switch.vectors")),
         fewest: 22126,
         call: |function, [a, b, c, d, e, f, g, ..]| match function {
-            0 => Some(linked::odo_core_switch_delivers(a, b, c, d, e, f, g)),
+            1 => Some(linked::odo_core_switch_delivers(a, b, c, d, e, f, g)),
             _ => None,
         },
         // Delivers a frame to its one receiver.

@@ -33,11 +33,11 @@ def main : IO Unit := do
   let everyone := 0xffffffffffff
   for w in around [2, 0, 1, a, b, b, a] ++ around [1, 1, 0, b, a, everyone, b] do
     if let [flows, i, j, own, address, destination, source] := w then
-      line 0 w (some (answer flows i j own address destination source))
+      line 1 w (some (answer flows i j own address destination source))
   -- Every pair of ports, with frames that may flow to one of them alone.
   for i in List.range 66 do
     for j in List.range 66 do
       for bit in [j % 64, (j + 1) % 64] do
         let w := [2 ^ bit, i, j].map UInt64.ofNat ++ [a, b, b, a]
         if let [flows, i, j, own, address, destination, source] := w then
-          line 0 w (some (answer flows i j own address destination source))
+          line 1 w (some (answer flows i j own address destination source))
