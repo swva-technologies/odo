@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.3.0`
+**Version:** `0.3.1`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -340,7 +340,9 @@ are its queues, there are requests, let go.  A write that resets a device return
 is 4 MiB of memory; on Odo components will serve the devices.
 
 **A network.**  `Odo.Spec.Switch` is the switch between the machines.  Each has a port, with one address that Odo chose, and
-the ports from which frames may flow to which are fixed too: `ofDomains` takes them from the flows that the manifest declares.
+the ports from which frames may flow to which are fixed too.  `ofManifest` takes both from the manifest: a port for each machine
+that has a network device, and the flows that its domain declares.  A well-formed manifest gives no two of them one address
+(`ofManifest_valid`).
 The switch learns nothing from what it carries, so it has no table that a machine could fill, and what one machine sends never
 changes where another's frames go.  A frame goes out only at ports that frames may flow to from where it came in, and never back
 (`forward_respects_flows`, `forward_respects_labels`); only if it gives the sending port's address as its own
@@ -354,7 +356,7 @@ The network device offers its address, that the link is up, and packets of up to
 that leaves work to do, has room to write or no whole header shows a broken driver, and what is no frame by its length is dropped
 (`network_eq_spec`, `sent_in_buffers`).  `odo-network` copies a frame out of the guest's memory once, and the switch decides about that
 copy.  `odo-switch` keeps a limited number of frames for each machine.  Neither allocates.  There is no way to the outside yet
-(VM17.7), and the manifest does not name a machine's address yet.
+(VM17.7).
 
 **A screen, a keyboard and a pointer** are served on the test bench only.  `Odo.Spec.VirtioGpu` has the commands of
 `virtio-gpu` without 3D, for one screen and pictures of four bytes a pixel.  `parse` gives the one command that some bytes
@@ -396,7 +398,7 @@ goes down only while the pointer is on that picture.  It is still told that a bu
 
 The manifest describes a whole system: programs, virtual machines and their
 virtual CPUs, memory, devices, interrupts and channels, the windows on the screen,
-and the hash of every image.  `Odo.Spec.Manifest` states its binary layout, the 33 reasons to refuse
+and the hash of every image.  `Odo.Spec.Manifest` states its binary layout, the 39 reasons to refuse
 one, and `policyOf`, the authority each program is meant to have.
 
 **Flows.**  Programs belong to domains, and a domain has one of the kernel's
@@ -412,6 +414,23 @@ no two overlap.  Only programs can be given a share, so a guest never sees
 another guest's memory (D5), and a machine's private memory is shared only if it
 is marked exposed (D10).  A device that masters the bus is never a machine's
 (D12).
+
+**What a guest is started from.**  A machine's row names its kernel, its initial file system and its
+command line, each an image with its hash.  It says whether the guest has a disk and the development
+console, the address of its network device if it has one, and whether an access to an address where
+nothing is ends the guest or is only refused.  Two machines never have the same address, and one of a
+group is refused.
+
+A machine's RAM is its regions of memory put one after another, in the order of their addresses, from
+where a guest's RAM begins.  So it has no hole (`ram_covered`).  Each device has its pool where
+the board has it (`WellFormed.pool_there`), in a region that may be shared; and no other RAM is in
+one, unless the machine is marked exposed (`WellFormed.shared_is_pool`).  The pool of a window holds every picture
+that is kept (`windowPool_fits`), as Linux's driver needs.
+
+`Odo.Spec.GuestPlan` puts what the manifest says of one machine together, and `board_valid` proves that
+its board is one that a guest can have.  `odo_monitor::Board::of` makes both what the guest's device tree names
+and what the monitor answers from that one plan, so they cannot differ.  The manifest does not
+say which program serves a disk or carries the frames.
 
 **Time.**  The budgets on each core must fit in that core (`WellFormed.admitted`),
 so four cores can be used in full.  That is the manifest's rule: the kernel takes
@@ -445,7 +464,7 @@ bench only, into memory that no screen shows.
 
 **Validation.**  The core checks one row at a time and the Rust face loops over
 the tables.  `validate_iff_wellFormed` covers the loops as they are written in
-Lean; the Rust loops are the same by review, and by 5,292 manifests replayed on
+Lean; the Rust loops are the same by review, and by 6,178 manifests replayed on
 the host and on the target, among them one for every reason to refuse.
 
 **Images.**  The manifest names each image by its SHA-256 hash, the only

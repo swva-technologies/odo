@@ -35,7 +35,7 @@ def sized (programs machines : Nat) : Manifest where
   domains := []
   images := []
   programs := .replicate programs ⟨0, 0, ⟨0, 0, 0, 0⟩⟩
-  machines := .replicate machines ⟨0, 0, 0⟩
+  machines := .replicate machines ⟨0, 0, 0, 0, 0, 0⟩
   vcpus := []
   regions := []
   shares := []
@@ -77,7 +77,7 @@ with two.  Programs 0 to 2 are of the domains 0 to 2. -/
 def shown (region width height slots use guest length owner : UInt64) : IO Unit :=
   let m : Manifest := { sized 0 0 with
     programs := (List.range 3).map fun d => ⟨.ofNat d, 0, ⟨0, 0, 0, 0⟩⟩
-    machines := [⟨1, 0, 0⟩]
+    machines := [⟨1, 0, 0, 0, 0, 0⟩]
     regions := .replicate 2 ⟨0, length, use, guest, owner⟩ }
   line 12 [2, region, width, height, slots, use, guest, length, m.domainOf owner.toNat, 1]
     (answer (m.pictures 0 ⟨0, region, 0, 0, 0, width, height, slots, 0⟩))
@@ -113,10 +113,11 @@ def main : IO Unit := do
       (0x40000000000001, 0x40000000000001), (1, 1), (1, 3), (2, 3), (1, 1001)] do
     line 6 [0, 1, 0, 0, 0, budget, period]
       (answer ((sized 0 1).vcpu 0 ⟨0, ⟨0, 0, budget, period⟩⟩))
-  for w in around [2, 3, 1, 2] do
-    if let [lowest, monitor, image, flags] := w then
-      line 5 [lowest, 4, 2, monitor, image, flags]
-        (answer ((stocked 0 2 4 0).machine lowest.toNat ⟨monitor, image, flags⟩))
+  for w in around [2, 3, 1, 2, 1, 30, 0x20000000002] do
+    if let [lowest, monitor, image, initramfs, commandLine, flags, address] := w then
+      line 5 [lowest, 4, 2, monitor, image, initramfs, commandLine, flags, address]
+        (answer ((stocked 0 2 4 0).machine lowest.toNat
+          ⟨monitor, image, initramfs, commandLine, flags, address⟩))
   for w in around [0x5000, 0x6000, 0x2000, 1, 1, 2] do
     if let [lowest, base, length, use, guest, owner] := w then
       line 7 [lowest, 2, 3, base, length, use, guest, owner]
@@ -137,7 +138,7 @@ def main : IO Unit := do
           for guest in [0, 1] do
             for flags in if guest = 1 then [0, 1, 2, 3] else [0] do
               let m := { labelled a b 2 with
-                machines := [⟨0, 0, flags⟩]
+                machines := [⟨0, 0, 0, 0, flags, 0⟩]
                 regions := .replicate 3 ⟨0, 0, use, guest, 0⟩ }
               for (lowest, region, program) in [(0x201, 2, 1), (0x202, 2, 1), (0, 3, 1),
                   (0, 0, 4), (0x101, 1, 3)] do
@@ -186,3 +187,32 @@ def main : IO Unit := do
   for w in around [0x676e6f6c, 0x656d616e, 0xff, 4, 0x676e6f6c, 0x656d616e, 0xfe, 5] do
     if let [a, b, c, r, a', b', c', r'] := w then
       line 13 w (answer (alike 0 (⟨0, r, a, b, c, 0, 0, 0, 0⟩, ⟨1, r', a', b', c', 0, 0, 0, 0⟩)))
+  for w in around [2, 4] do
+    if let [address, other] := w then
+      line 14 w (answer (apart 0 (⟨0, 0, 0, 0, 0, address⟩, ⟨0, 0, 0, 0, 0, other⟩)))
+  for count in [0, 1, 2, 3, 4] do
+    for w in around [1, 1] do
+      if let [machine, owner] := w then
+        line 15 [.ofNat count, machine, owner]
+          (answer (tally machine.toNat count ⟨owner, ⟨0, 0, 0, 0⟩⟩))
+    line 16 [.ofNat count] (answer (need (0 < count) .processors (.ok 0)))
+  -- A machine with each set of devices, and the beginnings and ends of their pools.
+  for flags in [0, 15, 16, 31] do
+    for address in [0, 2] do
+      for pictures in [0, 0x1000, 0x400000] do
+        let k : Machine := ⟨0, 0, 0, 0, flags, address⟩
+        for size in [0, 1, 0x1000, 0xa00000, 0xa00001, 0x10000000] do
+          line 18 [.ofNat size, flags, address, pictures]
+            (answer (need (k.Enough pictures size) .ramSize (.ok 0)))
+        for use in [0, 1] do
+          for offset in [0, 0x1000, 0x7ff000, 0x800000, 0x801000, 0x9ff000, 0xa00000, 0xa01000,
+              0x7fbffff000] do
+            for length in [0x1000, 0x200000, 0x201000, 0x400000, 0x800000, 0x801000, 0xa00000,
+                0xa01000, 0x40000000, 0x40200000, 0x7fbf600000, 0x7fc0000000, 0x7fc0001000] do
+              line 17 [.ofNat offset, 1, flags, address, pictures, length, use, 1, 1]
+                (answer (piece k 1 pictures offset ⟨0, length, use, 1, 1⟩))
+  -- What is not the machine's RAM.
+  for w in around [0, 1, 1] do
+    if let [use, guest, owner] := w then
+      line 17 [0x1000, 1, 0, 0, 0, 0x1000, use, guest, owner]
+        (answer (piece ⟨0, 0, 0, 0, 0, 0⟩ 1 0 0x1000 ⟨0, 0x1000, use, guest, owner⟩))

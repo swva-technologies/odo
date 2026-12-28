@@ -118,6 +118,91 @@ theorem owned_eq_ok {m : Manifest} {g o : UInt64} {rest : Except Refusal Nat} {n
     m.owned g o rest = .ok n ↔ m.Owned g o ∧ rest = .ok n := by
   simp [Manifest.owned, Manifest.Owned, need_eq_ok, and_assoc]
 
+/-- Counting gives the number of the machine's virtual CPUs, if they are not too many. -/
+theorem tally_fold (i : Nat) (vs : List Vcpu) (c n : Nat) (hc : c ≤ mostProcessors) :
+    vs.foldlM (tally i) c = .ok n ↔
+      n = c + (vs.filter (·.machine.toNat == i)).length ∧ n ≤ mostProcessors := by
+  induction vs generalizing c with
+  | nil => simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, List.filter_nil,
+      List.length_nil]; omega
+  | cons v vs ih =>
+    rw [List.foldlM_cons, bind_eq_ok]
+    by_cases h : v.machine.toNat = i
+    · simp only [tally, h, ite_true, need_eq_ok, Except.ok.injEq, List.filter_cons,
+        beq_self_eq_true, List.length_cons]
+      constructor
+      · rintro ⟨a, ⟨h1, rfl⟩, h2⟩
+        have := (ih _ (by omega)).mp h2; omega
+      · rintro ⟨h1, h2⟩
+        exact ⟨c + 1, ⟨by omega, rfl⟩, (ih _ (by omega)).mpr (by omega)⟩
+    · have hb : (v.machine.toNat == i) = false := by simpa using h
+      simp only [tally, h, ite_false, Except.ok.injEq, List.filter_cons, hb,
+        Bool.false_eq_true, exists_eq_left']
+      exact ih c hc
+
+/-- What holds at each place of a list that begins with a row. -/
+theorem forall_places_cons {Q : Nat → Region → Prop} (a : Region) (l : List Region) (c : Nat) :
+    (∀ before r after, a :: l = before ++ r :: after → Q (c + lengthOf before) r) ↔
+      Q c a ∧ ∀ before r after, l = before ++ r :: after →
+        Q (c + a.length.toNat + lengthOf before) r := by
+  constructor
+  · refine fun h => ⟨h [] a l rfl, fun b r t e => ?_⟩
+    have := h (a :: b) r t (by rw [e]; rfl)
+    simpa [lengthOf, Nat.add_assoc] using this
+  · rintro ⟨h1, h2⟩ b r t e
+    cases b with
+    | nil => obtain ⟨rfl, _⟩ := List.cons.inj e; exact h1
+    | cons x b =>
+      obtain ⟨rfl, e'⟩ := List.cons.inj e
+      simpa [lengthOf, Nat.add_assoc] using h2 b r t e'
+
+/-- What a machine's RAM asks of each region of it, `offset` bytes from its start. -/
+def Fitting (k : Machine) (pictures : UInt64) (offset : Nat) (r : Region) : Prop :=
+  (r.use = 1 → k.Pool pictures offset r.length.toNat) ∧
+    (r.use = 0 → k.Private pictures offset r.length.toNat)
+
+/-- Putting RAM together gives its size, if every region is where it may be. -/
+theorem piece_fold (k : Machine) (i : Nat) (p : UInt64) (rs : List Region) (c n : Nat)
+    (hc : c ≤ mostRam) :
+    let own := rs.filter fun r => decide (r.IsRamOf i)
+    rs.foldlM (piece k i p) c = .ok n ↔ n = c + lengthOf own ∧ n ≤ mostRam ∧
+      ∀ before r after, own = before ++ r :: after → Fitting k p (c + lengthOf before) r := by
+  induction rs generalizing c with
+  | nil => simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, List.filter_nil,
+      lengthOf, List.map_nil, List.sum_nil, List.nil_eq, List.append_eq_nil_iff, reduceCtorEq,
+      and_false, false_implies, implies_true, and_true]; omega
+  | cons r rs ih =>
+    rw [List.foldlM_cons, bind_eq_ok]
+    by_cases h : r.IsRamOf i
+    · simp only [piece, h, ite_true, need_eq_ok, Except.ok.injEq, List.filter_cons,
+        decide_true]
+      rw [forall_places_cons (Q := Fitting k p)]
+      have sum : ∀ l, lengthOf (r :: l) = r.length.toNat + lengthOf l := fun l => by
+        simp [lengthOf]
+      rw [sum]
+      constructor
+      · rintro ⟨a, ⟨h1, h2, h3, rfl⟩, h4⟩
+        obtain ⟨g1, g2, g3⟩ := (ih _ h1).mp h4
+        exact ⟨by omega, g2, ⟨h2, h3⟩, g3⟩
+      · rintro ⟨h1, h2, ⟨h3, h4⟩, h5⟩
+        exact ⟨_, ⟨by omega, h3, h4, rfl⟩, (ih _ (by omega)).mpr ⟨by omega, h2, h5⟩⟩
+    · simp only [piece, h, ite_false, Except.ok.injEq, List.filter_cons, decide_false,
+        Bool.false_eq_true, exists_eq_left']
+      exact ih c hc
+
+/-- What a machine is checked for as its guest finds it. -/
+theorem guest_eq_ok (m : Manifest) (c : Nat) (x : Machine × Nat) (n : Nat) :
+    m.guest c x = .ok n ↔ ((0 < m.processorsOf x.2 ∧ m.processorsOf x.2 ≤ mostProcessors) ∧
+      m.RamFits x.2 x.1) ∧ n = 0 := by
+  simp only [Manifest.guest, bind_eq_ok, need_eq_ok, Except.ok.injEq,
+    tally_fold _ _ _ _ (Nat.zero_le _), piece_fold _ _ _ _ _ _ (Nat.zero_le _), Nat.zero_add]
+  unfold Manifest.processorsOf Manifest.RamFits Manifest.ramOf Fitting
+  constructor
+  · rintro ⟨_, ⟨rfl, h2⟩, _, ⟨h3, _⟩, _, ⟨rfl, h5, h6⟩, h7, h8⟩
+    exact ⟨⟨⟨h3, h2⟩, h5, h7, h6⟩, h8.symm⟩
+  · rintro ⟨⟨⟨h3, h2⟩, h5, h7, h6⟩, h8⟩
+    exact ⟨_, ⟨rfl, h2⟩, _, ⟨h3, rfl⟩, _, ⟨rfl, h5, h6⟩, h7, h8.symm⟩
+
 /-- **The checks are exact**: a manifest passes them if and only if it is well
 formed. -/
 theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := by
@@ -140,8 +225,10 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     (by intro c x n; simp [Manifest.program, need_eq_ok, run_eq_ok, and_assoc]) m.programs 0
     kept_zero
   have h5 := pass_ordered (step := m.machine)
-    (P := fun k => k.monitor.toNat < m.programs.length ∧ k.image.toNat < m.images.length ∧
-      k.flags.toNat < 4)
+    (P := fun k => k.monitor.toNat < m.programs.length ∧
+      (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
+        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 32 ∧
+      k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0)
     (first := fun k => k.monitor.toNat) (last := fun k => k.monitor.toNat + 1)
     (by intro c x n; simp only [Manifest.machine, need_eq_ok, Except.ok.injEq]; grind)
     (by intros; exact Nat.le_succ _) m.machines 0
@@ -211,12 +298,19 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     (by intro c x n; simp only [alike, need_eq_ok, Except.ok.injEq]; grind)
     (laterPairs m.windows) 0
   rw [forall_laterPairs] at h14
+  have h15 := pass_each (step := apart)
+    (P := fun x => x.1.address ≠ 0 → x.1.address ≠ x.2.address)
+    (by intro c x n; simp only [apart, need_eq_ok, Except.ok.injEq]; grind)
+    (laterPairs m.machines) 0
+  rw [forall_laterPairs] at h15
+  have h16 := pass_each (guest_eq_ok m) m.machines.zipIdx 0
+  simp only [Prod.forall, List.mem_zipIdx_iff_getElem?] at h16
   simp only [Nat.zero_le, and_true, Nat.succ_le_iff] at h3 h5 h7 h8 h9 h10 h12
   unfold Manifest.check
   simp only [bind_eq_ok]
   constructor
   · rintro ⟨n, _, c1, _, c2, _, c3, u, c4, _, c5, v, c6, _, c7, _, c8, _, c9, _, c10, _, c11, _, c12, _,
-      c13, _, c14, _⟩
+      c13, _, c14, _, c15, _, c16, _⟩
     obtain ⟨p1, p2, p3⟩ := h4.1 u c4
     obtain ⟨q1, q2, q3⟩ := (h6 u p2).1 v c6
     have fits : ∀ core : UInt64,
@@ -240,7 +334,8 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     exact ⟨h1.mp ⟨_, c1⟩, h2.mp ⟨_, c2⟩, i1, i2, p1, k1, k2, q1, fits,
       fun r hr => (r1 r hr).1, fun r hr => (r1 r hr).2, r2, s1, s2, t1, t2, e1, e2,
       h11.mp ⟨_, c11⟩, (h12.mp ⟨_, c12⟩).1, (h12.mp ⟨_, c12⟩).2, h13.mp ⟨_, c13⟩,
-      h14.mp ⟨_, c14⟩⟩
+      h14.mp ⟨_, c14⟩, h15.mp ⟨_, c15⟩, fun i k h => (h16.mp ⟨_, c16⟩ k i h).1,
+      fun i k h => (h16.mp ⟨_, c16⟩ k i h).2⟩
   · intro w
     obtain ⟨_, c1⟩ := h1.mpr w.labels
     obtain ⟨_, c2⟩ := h2.mpr w.flows
@@ -260,8 +355,10 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     obtain ⟨_, c12⟩ := h12.mpr ⟨w.windows, w.windowsOnce⟩
     obtain ⟨_, c13⟩ := h13.mpr w.pictures
     obtain ⟨_, c14⟩ := h14.mpr w.windowsApart
+    obtain ⟨_, c15⟩ := h15.mpr w.addressesOnce
+    obtain ⟨_, c16⟩ := h16.mpr fun k i h => ⟨w.processors i k h, w.ram i k h⟩
     exact ⟨_, _, c1, _, c2, _, c3, _, c4, _, c5, _, c6, _, c7, _, c8, _, c9, _, c10,
-      _, c11, _, c12, _, c13, _, c14, rfl⟩
+      _, c11, _, c12, _, c13, _, c14, _, c15, _, c16, rfl⟩
 
 noncomputable instance (m : Manifest) : Decidable m.WellFormed :=
   match h : m.check with
@@ -407,6 +504,64 @@ theorem Manifest.WellFormed.pictures_own {m : Manifest} (w : m.WellFormed) {i : 
   · rcases pairwise_ne w.windowsApart ha hb hne with h' | h'
     · exact h' (.inr h)
     · exact h' (.inr h.symm)
+
+/-- **A machine's RAM has no hole**: each byte of it is in one region, and those before that
+one say where it is. -/
+theorem ram_covered (regions : List Region) {x : Nat} (hx : x < lengthOf regions) :
+    ∃ before r after, regions = before ++ r :: after ∧ lengthOf before ≤ x ∧
+      x < lengthOf before + r.length.toNat := by
+  induction regions generalizing x with
+  | nil => simp [lengthOf] at hx
+  | cons a l ih =>
+    have sum : ∀ l, lengthOf (a :: l) = a.length.toNat + lengthOf l := fun l => by
+      simp [lengthOf]
+    rw [sum] at hx
+    by_cases h : x < a.length.toNat
+    · exact ⟨[], a, l, rfl, Nat.zero_le _, by simpa [lengthOf] using h⟩
+    · obtain ⟨b, r, t, rfl, h1, h2⟩ := ih (x := x - a.length.toNat) (by omega)
+      exact ⟨a :: b, r, t, rfl, by rw [sum]; omega, by rw [sum]; omega⟩
+
+/-- **Only pools may be shared**: a byte of a machine's RAM that is in a region marked
+shareable is in the pool of a device that the machine has. -/
+theorem Manifest.WellFormed.shared_is_pool {m : Manifest} (w : m.WellFormed) {i : Nat}
+    {k : Machine} (hk : m.machines[i]? = some k) {before after : List Region} {r : Region}
+    (h : m.ramOf i = before ++ r :: after) (hr : r.use = 1) :
+    k.Pool (m.picturesOf i) (lengthOf before) r.length.toNat :=
+  ((w.ram i k hk).2.2 before r after h).1 hr
+
+/-- **Every device has its pool**: where the pool of a device that a machine has is to begin,
+a region begins that may be shared and is that pool. -/
+theorem Manifest.WellFormed.pool_there {m : Manifest} (w : m.WellFormed) {i : Nat}
+    {k : Machine} (hk : m.machines[i]? = some k) {x : Nat}
+    (hx : (x = 0 ∧ k.disk = true) ∨ (x = Board.poolSize ∧ k.network = true) ∨
+      (x = Board.poolSize + Board.networkPoolSize ∧ m.picturesOf i ≠ 0)) :
+    ∃ before r after, m.ramOf i = before ++ r :: after ∧ lengthOf before = x ∧ r.use = 1 ∧
+      k.Pool (m.picturesOf i) x r.length.toNat := by
+  obtain ⟨_, ⟨_, h2⟩, h3⟩ := w.ram i k hk
+  have big := h2 (by grind)
+  obtain ⟨b, r, t, e, h4, h5⟩ := ram_covered (m.ramOf i) (x := x) (by
+    unfold Board.poolSize Board.networkPoolSize at *; omega)
+  have own : r.IsRamOf i := by
+    have : r ∈ m.ramOf i := e ▸ List.mem_append_right _ (.head _)
+    simpa [Manifest.ramOf] using (List.mem_filter.mp this).2
+  obtain ⟨h6, h7⟩ := h3 b r t e
+  have hu : r.use = 0 ∨ r.use = 1 := by
+    have := own.2.2
+    rw [← UInt64.toNat_inj, ← UInt64.toNat_inj]
+    show _ = 0 ∨ _ = 1; omega
+  rcases hu with hu | hu
+  · obtain ⟨g1, g2, g3⟩ := h7 hu
+    exfalso
+    rcases hx with ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩
+    · have := g1 hd; omega
+    · have := g2 hd; omega
+    · have := g3 hd; omega
+  · have hp := h6 hu
+    have : lengthOf b = x := by
+      unfold Machine.Pool Board.poolSize Board.networkPoolSize at hp
+      unfold Board.poolSize Board.networkPoolSize at hx
+      omega
+    exact ⟨b, r, t, e, this, hu, this ▸ hp⟩
 
 /-- How a program comes to hold a region: it keeps it, or it has a share. -/
 theorem region_mem_policyOf {m : Manifest} {p i : Nat} {write : Bool}

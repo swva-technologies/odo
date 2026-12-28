@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: MIT
+# Linux on the test bench, for `scripts/bench_bundle.py`: one with four processors, a disk, a
+# screen, a keyboard and a pointer, which restarts once.  Addresses are those of QEMU's `virt`
+# machine.
+
+# Everything that Linux prints, from its first moment, and a restart at once if it panics.
+line = "earlycon=pl011,0x9000000 keep_bootcon loglevel=8 printk.devkmsg=on panic=-1 "
+
+[[runs]]
+linux = { line = "run=first" }
+
+[[runs]]
+linux = { line = "run=second" }
+
+[domains.bench]
+
+# The bench does the work of every program.
+[images]
+bench = { item = 0, file = "odo-bench" }
+kernel = { item = 1, file = "kernel" }
+files = { item = 2, file = "initramfs" }
+
+[programs]
+monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget = 27000, period = 540000 }
+screen = { domain = "bench", image = "bench", core = 0, priority = 80, budget = 27000, period = 540000 }
+input = { domain = "bench", image = "bench", core = 0, priority = 150, budget = 27000, period = 540000 }
+
+[desktop]
+screen = "screen"
+input = "input"
+
+[machines.linux]
+monitor = "monitor"
+image = "kernel"
+initramfs = "files"
+console = true
+disk = true
+vcpus = [
+  { core = 0, priority = 90, budget = 270000, period = 540000 },
+  { core = 1, priority = 90, budget = 270000, period = 540000 },
+  { core = 2, priority = 90, budget = 270000, period = 540000 },
+  { core = 3, priority = 90, budget = 270000, period = 540000 },
+]
+window = { name = "linux", color = 0x3465a4, width = 1024, height = 768, slots = 4, hears = true }
+
+[[regions]]
+base = 0x4440_0000
+length = 0xc0_0000
+use = "shareable"
+owner = "monitor"
+pictures = "linux"
+
+# The disk's pool, 2 MiB of its own because it has no network device, the window's pool, which
+# has room for four pictures that fill the screen, and the rest.
+[[regions]]
+base = 0x5000_0000
+length = 0x80_0000
+use = "shareable"
+owner = "linux"
+
+[[regions]]
+base = 0x5080_0000
+length = 0x20_0000
+use = "memory"
+owner = "linux"
+
+[[regions]]
+base = 0x50a0_0000
+length = 0x100_0000
+use = "shareable"
+owner = "linux"
+
+[[regions]]
+base = 0x51a0_0000
+length = 0xe60_0000
+use = "memory"
+owner = "linux"

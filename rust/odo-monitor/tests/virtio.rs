@@ -12,8 +12,8 @@ use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Backends, Console, Devices, Exited, Interface, Machine, Offer, Particulars, Progress, Queue,
-    Reply, Unclaimed, Virtio, DISTRIBUTOR_BASE, QUEUES,
+    Backends, Board, Console, Devices, Exited, Interface, Machine, Offer, Progress, Queue, Reply,
+    Unclaimed, Virtio, DISTRIBUTOR_BASE, QUEUES,
 };
 use odo_types::{Ipa, LinkAddress, OdoError, Untrusted, VcpuId};
 
@@ -118,21 +118,18 @@ const ALL: Devices = Devices {
     hears: true,
 };
 
-const PARTICULARS: Particulars = Particulars {
-    sectors: SECTORS,
-    address: LinkAddress::new([2, 0x64, 0x6f, 1, 2, 3]),
-};
+const ADDRESS: LinkAddress = LinkAddress::new([2, 0x64, 0x6f, 1, 2, 3]);
 
 fn machine(devices: Devices) -> Result<Machine, OdoError> {
-    Machine::new(
-        0x200_0000,
-        1,
-        false,
+    let board = Board {
+        ram: 0x200_0000,
+        processors: 1,
+        console: false,
         devices,
-        PARTICULARS,
-        Unclaimed::Abort,
-        0,
-    )
+        address: ADDRESS,
+        unclaimed: Unclaimed::Abort,
+    };
+    Machine::new(&board, SECTORS, 0)
 }
 
 /// The guest's driver of one device, its machine and what serves it.

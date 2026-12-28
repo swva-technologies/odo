@@ -9,13 +9,12 @@ use odo_core_device_tree::{NETWORK_POOL, NETWORK_POOL_SIZE};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_monitor::{Machine, Queue, Virtio, QUEUE, QUEUES};
 use odo_network::{Frames, LONGEST_FRAME};
-use odo_switch::{Inbox, Port, Switch};
-use odo_types::LinkAddress;
+use odo_switch::{Inbox, Switch};
 
+use crate::described::Run;
 use crate::hardware::{stop, Lock, Window, MOST_GUESTS};
 use crate::interrupts;
 use crate::queue::{Areas, Pool, SharedRings};
-use crate::shown::ADDRESSES;
 
 /// The frames that the switch keeps for a guest.
 const PLACES: usize = 64;
@@ -30,48 +29,34 @@ struct Between {
 }
 
 /// Whoever takes this may have a guest already, and takes no other lock before it lets go of it.
-static BETWEEN: Lock<Option<Between>> = Lock::new(between());
-
-/// The first may send to the second, and the second to the first.
-const fn between() -> Option<Between> {
-    let [first, second] = ADDRESSES;
-    let ports = [
-        Port {
-            address: LinkAddress::new(first),
-            flows: 1 << 1,
-        },
-        Port {
-            address: LinkAddress::new(second),
-            flows: 1 << 0,
-        },
-    ];
-    match Switch::new(ports) {
-        Some(switch) => Some(Between {
-            switch,
-            processors: [0; MOST_GUESTS],
-        }),
-        None => None,
-    }
-}
+static BETWEEN: Lock<Option<Between>> = Lock::new(None);
 
 /// Does something with the switch.
 fn with<T>(body: impl FnOnce(&mut Between) -> T) -> T {
     let mut taken = BETWEEN.take();
     let Some(between) = taken.as_mut() else {
-        stop(format_args!("bench: two guests have one address"));
+        stop(format_args!("bench: no switch for a network device"));
     };
     body(between)
 }
 
-/// Before a run whose guests have these first processors: no frame waits.
-pub(crate) fn begin(firsts: &[u32]) {
-    with(|between| {
-        for (guest, (place, first)) in between.processors.iter_mut().zip(firsts).enumerate() {
-            *place = *first;
-            if let Some(inbox) = between.switch.inbox(guest) {
-                inbox.clear();
-            }
-        }
+/// Before a run: a switch between its guests, by their manifest, if all that there can be have a
+/// network device, and none otherwise.
+pub(crate) fn begin(run: &Run) {
+    let mut taken = BETWEEN.take();
+    *taken = None;
+    let [Some(first), Some(second)] = run else {
+        return;
+    };
+    let Some(ports) = first.port.zip(second.port) else {
+        return;
+    };
+    let Some(switch) = Switch::new(ports.into()) else {
+        stop(format_args!("bench: two guests have one address"));
+    };
+    *taken = Some(Between {
+        switch,
+        processors: [first.first, second.first],
     });
 }
 

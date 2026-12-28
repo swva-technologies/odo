@@ -20,7 +20,7 @@ use crate::workplace::{Picture, WORKPLACE};
 
 /// The slots for pictures, each of which holds one that fills the screen: Linux's own console
 /// has one, and the program in Linux makes another.
-const SLOTS: usize = 4;
+pub(crate) const SLOTS: usize = 4;
 /// The bytes of one.
 const SLOT: u64 = 0x30_0000;
 /// The bytes of all of them.

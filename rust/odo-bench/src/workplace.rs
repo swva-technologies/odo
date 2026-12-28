@@ -17,6 +17,7 @@ use odo_core_windows::Place;
 use odo_seat::Control;
 use odo_types::VmId;
 
+use crate::described::Run;
 use crate::hardware::{number, save, stop, Lock, Window, MOST_GUESTS};
 use crate::interrupts;
 use crate::shown::{place, Drawing, ALONE, BESIDE, POINTED};
@@ -212,45 +213,43 @@ pub(crate) struct Workplace {
 pub(crate) static WORKPLACE: Lock<Option<Workplace>> = Lock::new(None);
 
 impl Workplace {
-    /// One in front of a guest that runs alone, or of two, that begin with these of the machine's
-    /// processors.
-    pub(crate) fn new(frame: Window, processors: &[u32]) -> Self {
-        const LINUX: [u8; 16] = *b"linux\0\0\0\0\0\0\0\0\0\0\0";
-        const FIRST: [u8; 16] = *b"left\0\0\0\0\0\0\0\0\0\0\0\0";
-        const SECOND: [u8; 16] = *b"right\0\0\0\0\0\0\0\0\0\0\0";
-        let [left, right] = BESIDE;
-        let windows: &[_] = if processors.len() == 1 {
-            &[(ALONE, (100, 100), LINUX, 0x34_65a4)]
+    /// One in front of a run's guests, if each has a window.
+    pub(crate) fn new(frame: Window, run: &Run) -> Option<Self> {
+        const ALONE_AT: &[(u64, u64)] = &[(100, 100)];
+        const BESIDE_AT: &[(u64, u64)] = &[(60, 90), (420, 380)];
+        let count = run.iter().flatten().count();
+        let (drawings, places) = if count == 1 {
+            (&[ALONE][..], ALONE_AT)
         } else {
-            &[
-                (left, (60, 90), FIRST, 0x34_65a4),
-                (right, (420, 380), SECOND, 0xf5_7900),
-            ]
+            (&BESIDE[..], BESIDE_AT)
         };
         let [width, height] = [WIDTH, HEIGHT].map(number);
         let mut control = Control::new(width, height)
             .unwrap_or_else(|| stop(format_args!("bench: no screen of this size")));
         let mut guests = [const { None }; MOST_GUESTS];
-        let described = windows.iter().zip(processors);
-        for ((n, seated), (window, processor)) in (0..).zip(&mut guests).zip(described) {
-            let &(drawing, (x, y), title, color) = window;
+        let described = run.iter().flatten().zip(drawings.iter().zip(places));
+        for ((n, seated), (guest, (drawing, (x, y)))) in (0..).zip(&mut guests).zip(described) {
+            let window = guest.window?;
             let wanted = Place {
-                x,
-                y,
-                width: number(drawing.width),
-                height: number(drawing.height),
+                x: *x,
+                y: *y,
+                width: window.width,
+                height: window.height,
             };
-            if control.open(name(n), true, wanted).is_err() {
+            if (wanted.width, wanted.height) != (number(drawing.width), number(drawing.height)) {
+                stop(format_args!("bench: guest {n} draws another size"));
+            }
+            if control.open(name(n), window.hears, wanted).is_err() {
                 stop(format_args!("bench: no window for guest {n}"));
             }
             *seated = Some(Seated {
-                drawing,
+                drawing: *drawing,
                 look: Look {
                     machine: name(n),
-                    name: title,
-                    color,
+                    name: window.name,
+                    color: window.color,
                 },
-                processor: *processor,
+                processor: guest.first,
                 picture: None,
                 showing: 0,
                 seen: 0,
@@ -258,12 +257,12 @@ impl Workplace {
                 waiting: 0,
             });
         }
-        Self {
+        Some(Self {
             frame,
             control,
             guests,
-            front: windows.len() - 1,
-        }
+            front: count.checked_sub(1)?,
+        })
     }
 
     /// Whether every guest's window showed both pictures.

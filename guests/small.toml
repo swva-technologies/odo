@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# The guest `odo-bench-guest` on the test bench, for `scripts/bench_bundle.py`: three runs of one
+# machine with one processor and no devices.  Addresses are those of QEMU's `virt` machine.
+
+[[runs]]
+guest = { line = "run=first" }
+
+[[runs]]
+guest = { line = "run=second" }
+
+[[runs]]
+guest = { line = "run=stopped", unclaimed = "end" }
+
+[domains.bench]
+
+# The bench does the work of every program.
+[images]
+bench = { item = 0, file = "odo-bench" }
+kernel = { item = 1, file = "odo-bench-guest" }
+
+[programs]
+monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget = 27000, period = 540000 }
+
+[machines.guest]
+monitor = "monitor"
+image = "kernel"
+console = true
+vcpus = [{ core = 0, priority = 90, budget = 270000, period = 540000 }]
+
+[[regions]]
+base = 0x5000_0000
+length = 0x1000_0000
+use = "memory"
+owner = "guest"

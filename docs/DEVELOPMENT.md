@@ -135,7 +135,8 @@ makes it passive in the three steps that module describes.
 boot bundle.
 
 `scripts/make_manifest.py SOURCE OUTPUT IMAGES` compiles a system's description;
-`examples/two_guests.toml` shows the source form.  The tool finds mistakes in the
+`examples/two_guests.toml` shows the source form.  The test bench's guests are described in the same form in
+`guests/`, and `scripts/bench_bundle.py` packs each of these with a manifest for every run.  The tool finds mistakes in the
 source, and `odo_core_manifest::Manifest::new` decides whether the system is a
 well-formed one.  Programs that call each other must be in one domain.
 A region with `pictures = "red"` is where the window of machine `red` keeps its

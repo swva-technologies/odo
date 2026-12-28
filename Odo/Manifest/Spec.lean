@@ -7,6 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
+import Odo.Board.Spec
 import Odo.Prelude
 
 /-!
@@ -19,7 +20,7 @@ initialiser reads it from the boot bundle and hands out exactly the authority it
 describes.
 
 It is a sequence of 64-bit little-endian words.  Twelve words start it: the magic
-number `ODOMNFT2` and the number of rows in each table.  The tables follow in
+number `ODOMNFT3` and the number of rows in each table.  The tables follow in
 the same order, with nothing between them or after them.
 
 | Table | Words of a row |
@@ -27,7 +28,7 @@ the same order, with nothing between them or after them.
 | domains | label, reach |
 | images | bundle item, four words of SHA-256 |
 | programs | domain, image, core, priority, budget, period |
-| machines | monitor, image, flags |
+| machines | monitor, image, initial file system, command line, flags, address |
 | vcpus | machine, core, priority, budget, period |
 | regions | base, length, use, guest, owner |
 | shares | region, program, write |
@@ -37,7 +38,8 @@ the same order, with nothing between them or after them.
 | windows | machine, pictures, two words of name, color, width, height, slots, hears |
 
 A row names another by its position in that row's table.  `guest` is 1 if the
-owner is a machine and 0 if it is a program.
+owner is a machine and 0 if it is a program.  A machine's initial file system and its
+kernel's command line are images too: 0 is none, and `n + 1` is image `n`.
 
 `check` refuses a manifest with the first `Refusal` it finds, and `check_iff`
 proves that it accepts exactly the manifests that are `WellFormed`.
@@ -58,6 +60,14 @@ Choices:
   or the machine is `exposed` (decision D10).
 * **A device that masters the bus is never a machine's** (decision D12).  The
   manifest says which devices do; that it says so truthfully is not checked.
+* **A machine's RAM is its regions of memory, one after another** in the order of their
+  addresses, from where a guest's RAM begins.  So the manifest gives no guest address, and
+  RAM has no hole.  What others may share of it is only the pools of the devices that it
+  has, each a region of its own exactly where `Odo.Spec.Board` puts it, and every device
+  has its pool.
+* **A machine's network address is Odo's choice** and no other machine's.  Address 0 is no
+  network device.  Where its frames may go is not said here but follows from the domains'
+  flows, by `Odo.Spec.Switch.ofManifest`.
 * **There is one screen and one seat or neither** (decision D28).  The desktop's
   row names the program that draws the screen, which sees every picture, and the
   one that hears the keyboard and the pointer, which sees every key.  They are two
@@ -145,6 +155,20 @@ inductive Refusal where
   | pictureRoom
   /-- Two windows have one name and color, or one region for their pictures. -/
   | windowsAlike
+  /-- A machine's network address is a group's, or has more than 48 bits. -/
+  | address
+  /-- Two machines have one network address. -/
+  | addressShared
+  /-- A machine has no virtual CPU, or more than its monitor can keep. -/
+  | processors
+  /-- Memory of a machine that may be shared is not the pool of a device it has. -/
+  | pool
+  /-- Memory of a machine that may not be shared is where the pool of a device it has
+  is to be. -/
+  | poolMissing
+  /-- A machine has no RAM, too little for the devices it has, or more than a guest's
+  addresses reach. -/
+  | ramSize
   deriving DecidableEq, Repr
 
 /-- The number that stands for a refusal, never 0. -/
@@ -206,9 +230,18 @@ structure Machine where
   monitor : UInt64
   /-- The image its first virtual CPU starts from. -/
   image : UInt64
+  /-- The image of its initial file system, from 1 on, or 0 for none. -/
+  initramfs : UInt64
+  /-- The image that holds its kernel's command line, from 1 on, or 0 for none. -/
+  commandLine : UInt64
   /-- Bit 0: debugged from outside (decision D22).  Bit 1: exposed, so that all
-  its memory may be shared (decision D10). -/
+  its memory may be shared (decision D10).  Bit 2: it has the development console.
+  Bit 3: it ends when it accesses an address where nothing is, and does not take an
+  abort.  Bit 4: it has a disk. -/
   flags : UInt64
+  /-- The address of its network device, the first byte on the wire lowest, or 0 if it
+  has none. -/
+  address : UInt64
   deriving DecidableEq, Repr
 
 /-- Whether all the machine's memory may be shared. -/
@@ -216,6 +249,18 @@ def Machine.exposed (k : Machine) : Bool := k.flags &&& 2 == 2
 
 /-- Whether the machine is debugged from outside. -/
 def Machine.debugged (k : Machine) : Bool := k.flags &&& 1 == 1
+
+/-- Whether the machine has the development console. -/
+def Machine.console (k : Machine) : Bool := k.flags &&& 4 == 4
+
+/-- Whether the machine ends when it accesses an address where nothing is. -/
+def Machine.ends (k : Machine) : Bool := k.flags &&& 8 == 8
+
+/-- Whether the machine has a disk. -/
+def Machine.disk (k : Machine) : Bool := k.flags &&& 16 == 16
+
+/-- Whether the machine has a network device. -/
+def Machine.network (k : Machine) : Bool := k.address != 0
 
 /-- A virtual CPU. -/
 structure Vcpu where
@@ -331,11 +376,11 @@ structure Manifest where
 
 /-! ## Layout -/
 
-/-- The number that starts a manifest: `ODOMNFT2`. -/
-def magic : UInt64 := 0x3254464e4d4f444f
+/-- The number that starts a manifest: `ODOMNFT3`. -/
+def magic : UInt64 := 0x3354464e4d4f444f
 
 /-- The words in a row of each table. -/
-def widths : List Nat := [2, 5, 6, 3, 5, 5, 3, 3, 3, 2, 9]
+def widths : List Nat := [2, 5, 6, 6, 5, 5, 3, 3, 3, 2, 9]
 
 /-- The most rows each table may have. -/
 def limits : List Nat := [32, 64, 64, 32, 128, 256, 256, 256, 256, 1, 32]
@@ -372,7 +417,7 @@ def tables (words : List UInt64) : Manifest where
   domains := table words 0 fun w => ⟨w 0, w 1⟩
   images := table words 1 fun w => ⟨w 0, w 1, w 2, w 3, w 4⟩
   programs := table words 2 fun w => ⟨w 0, w 1, ⟨w 2, w 3, w 4, w 5⟩⟩
-  machines := table words 3 fun w => ⟨w 0, w 1, w 2⟩
+  machines := table words 3 fun w => ⟨w 0, w 1, w 2, w 3, w 4, w 5⟩
   vcpus := table words 4 fun w => ⟨w 0, ⟨w 1, w 2, w 3, w 4⟩⟩
   regions := table words 5 fun w => ⟨w 0, w 1, w 2, w 3, w 4⟩
   shares := table words 6 fun w => ⟨w 0, w 1, w 2⟩
@@ -566,8 +611,11 @@ def Manifest.program (m : Manifest) (used : Nat) (p : Program) : Except Refusal 
 def Manifest.machine (m : Manifest) (lowest : Nat) (k : Machine) : Except Refusal Nat :=
   need (k.monitor.toNat < m.programs.length) .noSuchProgram <|
   need (lowest ≤ k.monitor.toNat) .monitorShared <|
-  need (k.image.toNat < m.images.length) .noSuchImage <|
-  need (k.flags.toNat < 4) .field <| .ok (k.monitor.toNat + 1)
+  need (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
+    k.commandLine.toNat ≤ m.images.length) .noSuchImage <|
+  need (k.flags.toNat < 32) .field <|
+  need (k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0) .address <|
+  .ok (k.monitor.toNat + 1)
 
 /-- One virtual CPU. -/
 def Manifest.vcpu (m : Manifest) (used : Nat) (v : Vcpu) : Except Refusal Nat :=
@@ -658,6 +706,85 @@ def laterPairs {α : Type} : List α → List (α × α)
   | [] => []
   | x :: xs => xs.map (x, ·) ++ laterPairs xs
 
+/-- One machine against a later one. -/
+def apart (_ : Nat) (x : Machine × Machine) : Except Refusal Nat :=
+  need (x.1.address ≠ 0 → x.1.address ≠ x.2.address) .addressShared <| .ok 0
+
+/-- The most virtual CPUs of a machine. -/
+def mostProcessors : Nat := 4
+
+/-- One virtual CPU, when those of machine `i` are counted. -/
+def tally (i count : Nat) (v : Vcpu) : Except Refusal Nat :=
+  if v.machine.toNat = i then need (count < mostProcessors) .processors <| .ok (count + 1)
+  else .ok count
+
+/-- The length of the region that holds the pictures of machine `i`'s window, or 0 if it
+has no window. -/
+def Manifest.picturesOf (m : Manifest) (i : Nat) : UInt64 :=
+  match m.windows.find? (·.machine.toNat == i) with
+  | none => 0
+  | some w => match m.regions[w.pictures.toNat]? with
+    | none => 0
+    | some r => r.length
+
+/-- The most RAM of a machine: a guest's addresses have 39 bits. -/
+def mostRam : Nat := 2 ^ 39 - Board.ramBase
+
+/-- The region is part of machine `i`'s RAM. -/
+def Region.IsRamOf (r : Region) (i : Nat) : Prop :=
+  r.guest = 1 ∧ r.owner.toNat = i ∧ r.use.toNat < 2
+
+/-- So many bytes, `offset` bytes from where RAM begins, are the pool of a device that the
+machine has.  That of its window has room for every picture that is kept of it. -/
+def Machine.Pool (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
+  (offset = 0 ∧ k.disk = true ∧ length = Board.poolSize) ∨
+  (offset = Board.poolSize ∧ k.network = true ∧ length = Board.networkPoolSize) ∨
+  (offset = Board.poolSize + Board.networkPoolSize ∧ pictures ≠ 0 ∧
+    pictures.toNat ≤ length ∧ length % 0x200000 = 0 ∧ length ≤ 0x40000000)
+
+/-- No pool of a device that the machine has begins in these bytes. -/
+def Machine.Private (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
+  (k.disk = true → 0 < offset) ∧
+  (k.network = true → Board.poolSize < offset ∨ offset + length ≤ Board.poolSize) ∧
+  (pictures ≠ 0 → Board.poolSize + Board.networkPoolSize < offset ∨
+    offset + length ≤ Board.poolSize + Board.networkPoolSize)
+
+/-- So many bytes are enough RAM: some, and more than what comes before the last pool if
+the machine has any. -/
+def Machine.Enough (k : Machine) (pictures : UInt64) (size : Nat) : Prop :=
+  0 < size ∧ (k.disk = true ∨ k.network = true ∨ pictures ≠ 0 →
+    Board.poolSize + Board.networkPoolSize < size)
+
+instance (r : Region) (i : Nat) : Decidable (r.IsRamOf i) :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+
+instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.Pool p o l) :=
+  inferInstanceAs (Decidable ((_ ∧ _ ∧ _) ∨ (_ ∧ _ ∧ _) ∨ (_ ∧ _ ∧ _ ∧ _ ∧ _)))
+
+instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.Private p o l) :=
+  inferInstanceAs (Decidable ((_ → _) ∧ (_ → _) ∧ (_ → _)))
+
+instance (k : Machine) (p : UInt64) (s : Nat) : Decidable (k.Enough p s) :=
+  inferInstanceAs (Decidable (_ ∧ (_ → _)))
+
+/-- One region, when the RAM of machine `i` is put together.  `offset` is what there is of
+it already. -/
+def piece (k : Machine) (i : Nat) (pictures : UInt64) (offset : Nat) (r : Region) :
+    Except Refusal Nat :=
+  if r.IsRamOf i then
+    need (offset + r.length.toNat ≤ mostRam) .ramSize <|
+    need (r.use = 1 → k.Pool pictures offset r.length.toNat) .pool <|
+    need (r.use = 0 → k.Private pictures offset r.length.toNat) .poolMissing <|
+    .ok (offset + r.length.toNat)
+  else .ok offset
+
+/-- One machine as its guest finds it: its virtual CPUs and its RAM. -/
+def Manifest.guest (m : Manifest) (_ : Nat) (x : Machine × Nat) : Except Refusal Nat := do
+  let count ← m.vcpus.foldlM (tally x.2) 0
+  let _ ← need (0 < count) .processors <| .ok 0
+  let size ← m.regions.foldlM (piece x.1 x.2 (m.picturesOf x.2)) 0
+  need (x.1.Enough (m.picturesOf x.2) size) .ramSize <| .ok 0
+
 /-- Checks every table in turn.  The answer is the first refusal, or the budget
 given out. -/
 def Manifest.check (m : Manifest) : Except Refusal Nat := do
@@ -675,6 +802,8 @@ def Manifest.check (m : Manifest) : Except Refusal Nat := do
   let _ ← m.windows.foldlM m.window 0
   let _ ← m.windows.foldlM m.pictures 0
   let _ ← (laterPairs m.windows).foldlM alike 0
+  let _ ← (laterPairs m.machines).foldlM apart 0
+  let _ ← m.machines.zipIdx.foldlM m.guest 0
   return used
 
 /-- Reads a manifest, or refuses it. -/
@@ -683,6 +812,25 @@ def read (words : List UInt64) : Except Refusal Manifest :=
   else .error .layout
 
 /-! ## Which manifests are well formed -/
+
+/-- The regions that are machine `i`'s RAM, in their order. -/
+def Manifest.ramOf (m : Manifest) (i : Nat) : List Region :=
+  m.regions.filter fun r => decide (r.IsRamOf i)
+
+/-- How many bytes some regions have. -/
+def lengthOf (regions : List Region) : Nat := (regions.map (·.length.toNat)).sum
+
+/-- How many virtual CPUs machine `i` has. -/
+def Manifest.processorsOf (m : Manifest) (i : Nat) : Nat :=
+  (m.vcpus.filter (·.machine.toNat == i)).length
+
+/-- Machine `i`'s RAM is what its guest is to find: enough and not too much, each region
+that may be shared is the pool of a device it has, and no pool begins in another. -/
+def Manifest.RamFits (m : Manifest) (i : Nat) (k : Machine) : Prop :=
+  lengthOf (m.ramOf i) ≤ mostRam ∧ k.Enough (m.picturesOf i) (lengthOf (m.ramOf i)) ∧
+    ∀ before r after, m.ramOf i = before ++ r :: after →
+      (r.use = 1 → k.Pool (m.picturesOf i) (lengthOf before) r.length.toNat) ∧
+      (r.use = 0 → k.Private (m.picturesOf i) (lengthOf before) r.length.toNat)
 
 /-- Everything a manifest must be. -/
 structure Manifest.WellFormed (m : Manifest) : Prop where
@@ -698,9 +846,11 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
   /-- Every program has a domain and an image, and can run. -/
   programs : ∀ p ∈ m.programs, p.domain.toNat < m.domains.length ∧
     p.image.toNat < m.images.length ∧ p.run.Placed ∧ p.run.Budgeted
-  /-- Every machine has a monitor and an image. -/
+  /-- Every machine has a monitor and images, and a network address that is no group's. -/
   machines : ∀ k ∈ m.machines, k.monitor.toNat < m.programs.length ∧
-    k.image.toNat < m.images.length ∧ k.flags.toNat < 4
+    (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
+      k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 32 ∧
+    k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0
   /-- No program monitors two machines. -/
   monitorsOnce : m.machines.Pairwise fun a b => a.monitor.toNat < b.monitor.toNat
   /-- Every virtual CPU has a machine and can run. -/
@@ -750,6 +900,13 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
     w.Sized ∧ w.slotLength * w.slots.toNat ≤ r.length.toNat
   /-- No two windows look alike or show the same pictures. -/
   windowsApart : m.windows.Pairwise fun a b => ¬ Alike a b
+  /-- No two machines have one network address. -/
+  addressesOnce : m.machines.Pairwise fun a b => a.address ≠ 0 → a.address ≠ b.address
+  /-- Every machine has a virtual CPU, and not too many. -/
+  processors : ∀ (i : Nat) (k : Machine), m.machines[i]? = some k →
+    0 < m.processorsOf i ∧ m.processorsOf i ≤ mostProcessors
+  /-- Every machine's RAM is what its guest is to find. -/
+  ram : ∀ (i : Nat) (k : Machine), m.machines[i]? = some k → m.RamFits i k
 
 /-! ## The checks accept exactly the well-formed manifests -/
 

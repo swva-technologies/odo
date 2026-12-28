@@ -6,12 +6,14 @@
 //! why one is refused.  The core decides, one row at a time; this crate reads
 //! the words and runs the loops of `Odo.Refinement.Manifest.validate`, in the
 //! same order.  By `validate_iff_wellFormed`, those loops accept exactly the
-//! well-formed manifests.
+//! well-formed manifests.  [`Manifest::plan`] is what an accepted one says of a machine.
 
 #![no_std]
 
+mod plan;
 mod refusal;
 
+pub use plan::{Image, Memory, Plan};
 pub use refusal::Refusal;
 
 /// The linked core, declared by the build script.
@@ -29,7 +31,8 @@ pub enum Table {
     Images,
     /// Programs: domain, image, core, priority, budget, period.
     Programs,
-    /// Machines: monitor, image, flags.
+    /// Machines: monitor, image, initial file system, command line, flags,
+    /// network address.  The two after the image name one from 1 on.
     Machines,
     /// Virtual CPUs: machine, core, priority, budget, period.
     Vcpus,
@@ -147,9 +150,15 @@ impl<'a> Manifest<'a> {
         let used = self.each(Table::Programs, 0, |used, [d, i, c, p, budget, period]| {
             linked::odo_core_manifest_program(used, domains, images, d, i, c, p, budget, period)
         })?;
-        self.each(Table::Machines, 0, |lowest, [monitor, image, flags]| {
-            linked::odo_core_manifest_machine(lowest, programs, images, monitor, image, flags)
-        })?;
+        self.each(
+            Table::Machines,
+            0,
+            |lowest, [m, image, initramfs, line, flags, address]| {
+                linked::odo_core_manifest_machine(
+                    lowest, programs, images, m, image, initramfs, line, flags, address,
+                )
+            },
+        )?;
         self.each(Table::Vcpus, used, |used, [m, c, p, budget, period]| {
             linked::odo_core_manifest_vcpu(used, machines, m, c, p, budget, period)
         })?;
@@ -167,7 +176,7 @@ impl<'a> Manifest<'a> {
             let [_, _, usage, guest, owner] = self.row(Table::Regions, region).unwrap_or_default();
             let flags = if guest == 1 {
                 self.row(Table::Machines, owner)
-                    .map_or(0, |[_, _, flags]| flags)
+                    .map_or(0, |[_, _, _, _, flags]| flags)
             } else {
                 0
             };
@@ -195,7 +204,8 @@ impl<'a> Manifest<'a> {
                 lowest, programs, source, target, signal, labels[0], labels[1],
             )
         })?;
-        self.desktop(programs, machines, regions)
+        self.desktop(programs, machines, regions)?;
+        self.guests()
     }
 
     /// Checks the desktop and every window.
@@ -309,9 +319,9 @@ const fn width(table: Table) -> usize {
     match table {
         Table::Domains | Table::Desktops => 2,
         Table::Images | Table::Vcpus | Table::Regions => 5,
-        Table::Programs => 6,
+        Table::Programs | Table::Machines => 6,
         Table::Windows => 9,
-        Table::Machines | Table::Shares | Table::Interrupts | Table::Channels => 3,
+        Table::Shares | Table::Interrupts | Table::Channels => 3,
     }
 }
 

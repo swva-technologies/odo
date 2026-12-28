@@ -184,7 +184,7 @@ pub(crate) const CORES: [Core; 23] = [
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 82702,
+        fewest: 96988,
         call: |function, [a, b, c, d, e, f, g, h, i, j, k]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(
@@ -193,7 +193,7 @@ pub(crate) const CORES: [Core; 23] = [
             2 => Some(linked::odo_core_manifest_flow(a, b, c, d)),
             3 => Some(linked::odo_core_manifest_image(a, b)),
             4 => Some(linked::odo_core_manifest_program(a, b, c, d, e, f, g, h, i)),
-            5 => Some(linked::odo_core_manifest_machine(a, b, c, d, e, f)),
+            5 => Some(linked::odo_core_manifest_machine(a, b, c, d, e, f, g, h, i)),
             6 => Some(linked::odo_core_manifest_vcpu(a, b, c, d, e, f, g)),
             7 => Some(linked::odo_core_manifest_region(a, b, c, d, e, f, g, h)),
             8 => Some(linked::odo_core_manifest_interrupt(a, b, c, d, e, f)),
@@ -206,6 +206,11 @@ pub(crate) const CORES: [Core; 23] = [
                 a, b, c, d, e, f, g, h, i, j,
             )),
             13 => Some(linked::odo_core_manifest_alike(a, b, c, d, e, f, g, h)),
+            14 => Some(linked::odo_core_manifest_apart(a, b)),
+            15 => Some(linked::odo_core_manifest_tally(a, b, c)),
+            16 => Some(linked::odo_core_manifest_processors(a)),
+            17 => Some(linked::odo_core_manifest_piece(a, b, c, d, e, f, g, h, i)),
+            18 => Some(linked::odo_core_manifest_enough(a, b, c, d)),
             _ => None,
         },
         accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1],

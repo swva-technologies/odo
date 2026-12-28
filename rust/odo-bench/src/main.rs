@@ -14,6 +14,8 @@
 #[cfg(target_os = "none")]
 mod bare_metal;
 #[cfg(target_os = "none")]
+mod described;
+#[cfg(target_os = "none")]
 mod desktop;
 #[cfg(target_os = "none")]
 mod disk;

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::{fs, io};
 
-use odo_core_manifest::{Manifest, Refusal, Table};
+use odo_core_manifest::{Image, Manifest, Plan, Refusal, Table};
 use odo_core_sha256::digest;
 
 /// Compiles the example with one line replaced, or gives nothing if the tool
@@ -22,6 +22,8 @@ fn compile(name: &str, change: Option<(&str, &str)>) -> io::Result<Option<Vec<u8
         "Image",
         "screen.elf",
         "input.elf",
+        "initramfs",
+        "command_line",
     ] {
         fs::write(place.join(image), image)?;
     }
@@ -49,25 +51,64 @@ fn the_example_is_accepted_and_says_what_its_source_does() {
     let manifest = Manifest::new(&bytes).unwrap();
     // Machine 1 is blue: monitored by program 4, started from image 4, debugged.
     assert_eq!(manifest.rows(Table::Machines), 2);
-    assert_eq!(manifest.row(Table::Machines, 1), Some([4, 4, 1]));
-    assert_eq!(manifest.row::<3>(Table::Machines, 2), None);
-    assert_eq!(manifest.row::<4>(Table::Machines, 1), None);
+    assert_eq!(
+        manifest.row(Table::Machines, 1),
+        Some([4, 4, 0, 0, 0b1101, 0])
+    );
+    assert_eq!(manifest.row::<6>(Table::Machines, 2), None);
+    assert_eq!(manifest.row::<7>(Table::Machines, 1), None);
     // Red may tell itself and the console.
     assert_eq!(manifest.row(Table::Domains, 2), Some([1, 0b10100]));
-    // The pool is region 2, and the disk service, program 3, may write it.
-    assert_eq!(manifest.row(Table::Shares, 2), Some([2, 3, 1]));
-    // Program 5 draws, program 6 hears.  Blue's pictures are in region 5, which the
+    // The disk's pool is region 1, and the disk service, program 3, may write it.
+    assert_eq!(manifest.row(Table::Shares, 2), Some([1, 3, 1]));
+    // Program 5 draws, program 6 hears.  Blue's pictures are in region 9, which the
     // screen's program may read.
     assert_eq!(manifest.row(Table::Desktops, 0), Some([5, 6]));
     let name = u64::from_le_bytes(*b"blue\0\0\0\0");
     assert_eq!(
         manifest.row(Table::Windows, 1),
-        Some([1, 5, name, 0, 0x20_40cc, 1280, 720, 2, 1])
+        Some([1, 9, name, 0, 0x20_40cc, 1280, 720, 2, 1])
     );
-    assert_eq!(manifest.row(Table::Shares, 4), Some([5, 5, 0]));
+    assert_eq!(manifest.row(Table::Shares, 4), Some([9, 5, 0]));
     // The hash is the one the core gives the image's bytes.
     let [item, hash @ ..] = manifest.row::<5>(Table::Images, 0).unwrap();
     assert_eq!((item, Some(hash)), (1, digest(b"clock.elf")));
+}
+
+#[test]
+fn a_machines_plan_is_what_its_source_says() {
+    let bytes = compile("plan", None).unwrap().unwrap();
+    let manifest = Manifest::new(&bytes).unwrap();
+    let image = |item, content: &str| Image {
+        item,
+        hash: digest(content.as_bytes()).unwrap(),
+    };
+    let red = Plan {
+        kernel: image(5, "Image"),
+        initramfs: Some(image(8, "initramfs")),
+        command_line: Some(image(9, "command_line")),
+        processors: 2,
+        ram: 0x400_0000,
+        console: false,
+        ends: false,
+        disk: true,
+        address: u64::from_le_bytes([2, 0x64, 0x6f, 0, 0, 1, 0, 0]),
+        window: 0x100_0000,
+        hears: true,
+    };
+    assert_eq!(manifest.plan(0), Some(red));
+    let blue = Plan {
+        initramfs: None,
+        command_line: None,
+        processors: 1,
+        console: true,
+        ends: true,
+        disk: false,
+        address: 0,
+        ..red
+    };
+    assert_eq!(manifest.plan(1), Some(blue));
+    assert_eq!(manifest.plan(2), None);
 }
 
 #[test]
@@ -104,6 +145,19 @@ fn a_system_that_breaks_a_rule_compiles_and_is_refused() {
             ("input = \"input\"\n", "input = \"screen\"\n"),
             Refusal::OneService,
         ),
+        (
+            "poolless",
+            (
+                "base = 0x2080_0000\nlength = 0x20_0000\nuse = \"shareable\"",
+                "base = 0x2080_0000\nlength = 0x20_0000\nuse = \"memory\"",
+            ),
+            Refusal::PoolMissing,
+        ),
+        (
+            "group",
+            ("02:64:6f:00:00:01", "03:64:6f:00:00:01"),
+            Refusal::Address,
+        ),
     ] {
         let bytes = compile(name, Some(change)).unwrap().unwrap();
         assert_eq!(Manifest::new(&bytes).unwrap_err(), refusal, "{name}");
@@ -116,6 +170,8 @@ fn a_source_with_a_mistake_is_not_compiled() {
         ("key", ("debugged = true", "debuged = true")),
         ("type", ("debugged = true", "debugged = 1")),
         ("name", ("owner = \"clock\"", "owner = \"clocks\"")),
+        ("address", ("02:64:6f:00:00:01", "02:64:6f:00:01")),
+        ("unclaimed", ("unclaimed = \"end\"", "unclaimed = \"stop\"")),
         ("window", ("pictures = \"blue\"\n", "")),
         ("missing", ("file = \"Image\"", "file = \"image\"")),
     ] {

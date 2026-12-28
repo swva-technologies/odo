@@ -30,7 +30,7 @@ namespace Odo.Core.Manifest
 /-- The words of a row of each table. -/
 @[inline] def width (table : UInt64) : UInt64 :=
   if table == 0 then 2 else if table == 1 then 5 else if table == 2 then 6
-  else if table == 3 then 3 else if table == 4 then 5 else if table == 5 then 5
+  else if table == 3 then 6 else if table == 4 then 5 else if table == 5 then 5
   else if table == 9 then 2 else if table == 10 then 9 else 3
 
 /-- The most rows of each table. -/
@@ -41,7 +41,7 @@ namespace Odo.Core.Manifest
 
 /-- The word the first table starts at. -/
 @[export odo_core_manifest_begin] def begin (magic length : UInt64) : UInt64 :=
-  need (magic == 0x3254464e4d4f444f && decide (12 ≤ length)) 1 12
+  need (magic == 0x3354464e4d4f444f && decide (12 ≤ length)) 1 12
 
 /-- The word after table `table`, which has `count` rows and starts at word
 `start` of `length`.  The last table must end the manifest. -/
@@ -86,9 +86,13 @@ namespace Odo.Core.Manifest
 
 /-- One machine. -/
 @[export odo_core_manifest_machine] def machine
-    (lowest programs images monitor image flags : UInt64) : UInt64 :=
+    (lowest programs images monitor image initramfs commandLine flags address : UInt64) :
+    UInt64 :=
   need (decide (monitor < programs)) 8 <| need (decide (lowest ≤ monitor)) 14 <|
-  need (decide (image < images)) 7 <| need (decide (flags < 4)) 15 (monitor + 1)
+  need (decide (image < images) && decide (initramfs ≤ images) &&
+    decide (commandLine ≤ images)) 7 <|
+  need (decide (flags < 32)) 15 <|
+  need (decide (address < 0x1000000000000) && address &&& 1 == 0) 34 (monitor + 1)
 
 /-- One virtual CPU. -/
 @[export odo_core_manifest_vcpu] def vcpu
@@ -181,5 +185,39 @@ this half is zero from there on, and so is the half `after` it. -/
     (name0 name1 color region otherName0 otherName1 otherColor otherRegion : UInt64) : UInt64 :=
   need (!((name0 == otherName0 && name1 == otherName1 && color == otherColor) ||
     region == otherRegion)) 33 0
+
+/-- One machine's network address against another's. -/
+@[export odo_core_manifest_apart] def apart (address other : UInt64) : UInt64 :=
+  need (address == 0 || address != other) 35 0
+
+/-- One virtual CPU, of machine `owner`, when those of `machine` are counted. -/
+@[export odo_core_manifest_tally] def tally (count machine owner : UInt64) : UInt64 :=
+  if owner == machine then need (decide (count < 4)) 36 (count + 1) else count
+
+/-- So many virtual CPUs are some. -/
+@[export odo_core_manifest_processors] def processors (count : UInt64) : UInt64 :=
+  need (decide (0 < count)) 36 0
+
+/-- One region, when the RAM of `machine` is put together, of which there are `offset` bytes
+already.  `flags` and `address` are the machine's, and `pictures` is the length of the region
+for its window's pictures. -/
+@[export odo_core_manifest_piece] def piece
+    (offset machine flags address pictures length use guest owner : UInt64) : UInt64 :=
+  if guest == 1 && owner == machine && decide (use < 2) then
+    need (decide (length ≤ 0x7fc0000000) && decide (offset ≤ 0x7fc0000000 - length)) 39 <|
+    need (use != 1 || (offset == 0 && flags &&& 16 == 16 && length == 0x800000) ||
+      (offset == 0x800000 && address != 0 && length == 0x200000) ||
+      (offset == 0xa00000 && pictures != 0 && decide (pictures ≤ length) &&
+        length &&& 0x1fffff == 0 && decide (length ≤ 0x40000000))) 37 <|
+    need (use != 0 || ((flags &&& 16 != 16 || decide (0 < offset)) &&
+      (address == 0 || decide (0x800000 < offset) || decide (offset + length ≤ 0x800000)) &&
+      (pictures == 0 || decide (0xa00000 < offset) || decide (offset + length ≤ 0xa00000)))) 38
+      (offset + length)
+  else offset
+
+/-- So many bytes are enough RAM for the machine. -/
+@[export odo_core_manifest_enough] def enough (size flags address pictures : UInt64) : UInt64 :=
+  need (decide (0 < size) && ((flags &&& 16 != 16 && address == 0 && pictures == 0) ||
+    decide (0xa00000 < size))) 39 0
 
 end Odo.Core.Manifest

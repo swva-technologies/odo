@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: MIT
+# Two Linux on the test bench, for `scripts/bench_bundle.py`: side by side, each with two
+# processors, a disk, a window and a network device.  They are of one domain, so frames flow both
+# ways between them.  Addresses are those of QEMU's `virt` machine.
+
+# Everything that Linux prints, from its first moment, and a restart at once if it panics.
+line = "earlycon=pl011,0x9000000 keep_bootcon loglevel=8 printk.devkmsg=on panic=-1 "
+
+[[runs]]
+left = { line = "run=left" }
+right = { line = "run=right" }
+
+[domains.bench]
+
+# The bench does the work of every program.
+[images]
+bench = { item = 0, file = "odo-bench" }
+kernel = { item = 1, file = "kernel" }
+files = { item = 2, file = "initramfs" }
+
+[programs]
+left-monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget = 27000, period = 540000 }
+right-monitor = { domain = "bench", image = "bench", core = 2, priority = 100, budget = 27000, period = 540000 }
+screen = { domain = "bench", image = "bench", core = 0, priority = 80, budget = 27000, period = 540000 }
+input = { domain = "bench", image = "bench", core = 0, priority = 150, budget = 27000, period = 540000 }
+
+[desktop]
+screen = "screen"
+input = "input"
+
+[machines.left]
+monitor = "left-monitor"
+image = "kernel"
+initramfs = "files"
+console = true
+disk = true
+network = "02:64:6f:00:00:01"
+vcpus = [
+  { core = 0, priority = 90, budget = 270000, period = 540000 },
+  { core = 1, priority = 90, budget = 270000, period = 540000 },
+]
+window = { name = "left", color = 0x3465a4, width = 800, height = 600, slots = 4, hears = true }
+
+[machines.right]
+monitor = "right-monitor"
+image = "kernel"
+initramfs = "files"
+console = true
+disk = true
+network = "02:64:6f:00:00:02"
+vcpus = [
+  { core = 2, priority = 90, budget = 270000, period = 540000 },
+  { core = 3, priority = 90, budget = 270000, period = 540000 },
+]
+window = { name = "right", color = 0xf57900, width = 800, height = 600, slots = 4, hears = true }
+
+[[regions]]
+base = 0x4440_0000
+length = 0xc0_0000
+use = "shareable"
+owner = "left-monitor"
+pictures = "left"
+
+[[regions]]
+base = 0x4540_0000
+length = 0xc0_0000
+use = "shareable"
+owner = "right-monitor"
+pictures = "right"
+
+# The pools of left's disk, its network device and its window, and the rest of its RAM.
+[[regions]]
+base = 0x5000_0000
+length = 0x80_0000
+use = "shareable"
+owner = "left"
+
+[[regions]]
+base = 0x5080_0000
+length = 0x20_0000
+use = "shareable"
+owner = "left"
+
+[[regions]]
+base = 0x50a0_0000
+length = 0x100_0000
+use = "shareable"
+owner = "left"
+
+[[regions]]
+base = 0x51a0_0000
+length = 0xe60_0000
+use = "memory"
+owner = "left"
+
+# The pools of right's disk, its network device and its window, and the rest of its RAM.
+[[regions]]
+base = 0x6000_0000
+length = 0x80_0000
+use = "shareable"
+owner = "right"
+
+[[regions]]
+base = 0x6080_0000
+length = 0x20_0000
+use = "shareable"
+owner = "right"
+
+[[regions]]
+base = 0x60a0_0000
+length = 0x100_0000
+use = "shareable"
+owner = "right"
+
+[[regions]]
+base = 0x61a0_0000
+length = 0xe60_0000
+use = "memory"
+owner = "right"

@@ -7,6 +7,9 @@
     scripts/run_linux_guest.py beside   # two side by side
     scripts/run_linux_guest.py fetch    # only fetches the packages
 
+`guests/linux_alone.toml` and `guests/linux_beside.toml` describe them, and the bench starts them
+from the manifests that `scripts/bench_bundle.py` makes of these.
+
 `guests/linux.json` pins a distribution's own packages of a kernel and its drivers by their
 hashes.  Odo loads the kernel as a file and links none of it, as with the guest firmware
 (decision D24).  The initial file system holds the drivers of the screen, the keyboard and the
@@ -34,6 +37,8 @@ import tarfile
 import urllib.request
 import zlib
 
+import bench_bundle
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PIN = ROOT / "guests/linux.json"
 KEPT = ROOT / "rust/target/linux-guest"
@@ -44,8 +49,7 @@ SHAPES = {
     "files": r"\./(boot/vmlinuz-[a-z0-9.-]+|lib/modules/[A-Za-z0-9/._-]+\.ko\.zst)",
 }
 PACKAGES = {"kernel", "modules"}
-# Where `odo-bench` looks for the guest's files, and the number of its runs there.
-FILES, KERNEL, INITRAMFS = 0x47FFF000, 0x48000000, 0x4C000000
+# What the bench can do, and the number that it knows it by.
 RUNS = {"alone": 1, "beside": 2}
 # How many Linux are to pass their checks in either, and the size of the screen.
 LINUXES = 2
@@ -143,21 +147,18 @@ def main() -> None:
     drivers = contents("modules", pin["modules"])
     initramfs = initial_file_system((BUILT / "odo-bench-init").read_bytes(), drivers)
     for name in wanted:
-        boot(name, linux, initramfs)
+        boot(name, {"kernel": linux, "initramfs": initramfs})
 
 
-def boot(name: str, linux: bytes, initramfs: bytes) -> None:
+def boot(name: str, files: dict[str, bytes]) -> None:
     """Has the bench do one of the RUNS."""
-    description = b"".join(n.to_bytes(8, "little") for n in (len(linux), len(initramfs), RUNS[name]))
+    files["odo-bench"] = (BUILT / "odo-bench").read_bytes()
+    bundle = KEPT / f"{name}.bundle"
+    bundle.write_bytes(bench_bundle.bundle(ROOT / f"guests/linux_{name}.toml", files))
     command = ["qemu-system-aarch64", "-machine", "virt,virtualization=on,gic-version=2",
                "-cpu", "cortex-a76", "-smp", "4", "-m", "768M", "-nodefaults",
                "-nographic", "-semihosting-config", "enable=on,target=native",
-               "-kernel", str(BUILT / "odo-bench")]
-    for what, content, address in [("description", description, FILES),
-                                   ("kernel", linux, KERNEL), ("initramfs", initramfs, INITRAMFS)]:
-        file = KEPT / what
-        file.write_bytes(content)
-        command += ["-device", f"loader,file={file},addr={address:#x},force-raw=on"]
+               "-kernel", str(BUILT / "odo-bench"), *bench_bundle.loaded(bundle, RUNS[name])]
     log, screen = KEPT / f"{name}.log", KEPT / "screen"
     screen.unlink(missing_ok=True)
     with log.open("wb") as printed:

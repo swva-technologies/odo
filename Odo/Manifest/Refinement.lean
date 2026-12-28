@@ -223,14 +223,23 @@ theorem program_agrees (m : Manifest) (c nd ni : UInt64) (hk : Kept c.toNat) (p 
       p.run.budget p.run.period) (m.program c.toNat p) :=
   need_agrees (by agree) rfl fun _ => need_agrees (by agree) rfl fun _ => run_agrees c hk p.run
 
+/-- An address's lowest bit is clear when its number is even. -/
+theorem even_iff (a : UInt64) : a &&& 1 = 0 ↔ a.toNat % 2 = 0 := by
+  rw [← UInt64.toNat_inj, UInt64.toNat_and]
+  exact iff_of_eq (congrArg (· = 0) (Nat.and_one_is_mod _))
+
 /-- **Refinement**, for a machine. -/
 theorem machine_agrees (m : Manifest) (c np ni : UInt64) (k : Machine)
     (hp : np.toNat = m.programs.length) (hi : ni.toNat = m.images.length)
     (hl : np.toNat ≤ 256) :
-    Agrees (Core.Manifest.machine c np ni k.monitor k.image k.flags) (m.machine c.toNat k) :=
+    Agrees (Core.Manifest.machine c np ni k.monitor k.image k.initramfs k.commandLine k.flags
+      k.address) (m.machine c.toNat k) :=
   need_agrees (by agree) rfl fun _ => need_agrees (by agree) rfl fun _ =>
     need_agrees (by agree) rfl fun _ => need_agrees (by agree) rfl fun _ =>
-      ⟨succ_toNat (by omega), by omega⟩
+      need_agrees (by
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, even_iff,
+          UInt64.lt_iff_toNat_lt]
+        exact Iff.rfl) rfl fun _ => ⟨succ_toNat (by omega), by omega⟩
 
 /-- **Refinement**, for a virtual CPU. -/
 theorem vcpu_agrees (m : Manifest) (c nk : UInt64) (hc : Kept c.toNat) (v : Vcpu)
@@ -493,6 +502,90 @@ theorem alike_agrees (c : UInt64) (x : Window × Window) :
       x.2.color x.2.pictures) (alike c.toNat x) :=
   need_agrees (by simp [Alike]; grind) rfl fun _ => ⟨rfl, by decide⟩
 
+/-- **Refinement**, for two machines' addresses. -/
+theorem apart_agrees (c : UInt64) (x : Machine × Machine) :
+    Agrees (Core.Manifest.apart x.1.address x.2.address) (apart c.toNat x) :=
+  need_agrees (by simp; grind) rfl fun _ => ⟨rfl, by decide⟩
+
+/-- **Refinement**, for a virtual CPU that is counted. -/
+theorem tally_agrees (c i : UInt64) (v : Vcpu) (hc : c.toNat ≤ mostProcessors) :
+    Agrees (Core.Manifest.tally c i v.machine) (tally i.toNat c.toNat v) := by
+  unfold mostProcessors at hc
+  unfold Core.Manifest.tally tally
+  by_cases h : v.machine = i
+  · subst h
+    rw [ite_eq_left (beq_self_eq_true _), ite_eq_left rfl]
+    exact need_agrees (by unfold mostProcessors; agree) rfl fun _ =>
+      ⟨succ_toNat (by omega), by omega⟩
+  · rw [ite_eq_right (by simpa using h), ite_eq_right (by simpa [UInt64.toNat_inj] using h)]
+    exact ⟨rfl, by omega⟩
+
+/-- **Refinement**, for the number of virtual CPUs. -/
+theorem processors_agrees (c : UInt64) :
+    Agrees (Core.Manifest.processors c) (need (0 < c.toNat) .processors (.ok 0)) :=
+  need_agrees (by agree) rfl fun _ => ⟨rfl, by decide⟩
+
+/-- A word's low 21 bits are clear when it is a whole number of blocks. -/
+theorem block_iff (a : UInt64) : a &&& 0x1fffff = 0 ↔ a.toNat % 0x200000 = 0 := by
+  rw [← UInt64.toNat_inj, UInt64.toNat_and]
+  exact iff_of_eq (congrArg (· = 0) (Nat.and_two_pow_sub_one_eq_mod _ 21))
+
+/-- **Refinement**, for a region of a machine's RAM. -/
+theorem piece_agrees (k : Machine) (c i p : UInt64) (r : Region) (hc : c.toNat ≤ mostRam) :
+    Agrees (Core.Manifest.piece c i k.flags k.address p r.length r.use r.guest r.owner)
+      (piece k i.toNat p c.toNat r) := by
+  have hm : mostRam = 548682072064 := rfl
+  rw [hm] at hc
+  unfold Core.Manifest.piece piece
+  by_cases h : r.IsRamOf i.toNat
+  · rw [ite_eq_left h, ite_eq_left (by
+      obtain ⟨h1, h2, h3⟩ := h
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, UInt64.lt_iff_toNat_lt]
+      exact ⟨⟨h1, UInt64.toNat_inj.mp h2⟩, h3⟩)]
+    refine need_agrees ?_ rfl fun hs => ?_
+    · rw [hm]
+      simp only [Bool.and_eq_true, decide_eq_true_eq]
+      constructor
+      · rintro ⟨h1, h2⟩
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h1] at h2
+        rw [UInt64.le_iff_toNat_le] at h1
+        change _ ≤ 548682072064 at h1; change _ ≤ 548682072064 - _ at h2; omega
+      · intro h1
+        have h2 : r.length ≤ 0x7fc0000000 :=
+          UInt64.le_iff_toNat_le.mpr (by show _ ≤ 548682072064; omega)
+        refine ⟨h2, ?_⟩
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h2]
+        show _ ≤ 548682072064 - _; omega
+    · rw [hm] at hs
+      have sum : (c + r.length).toNat = c.toNat + r.length.toNat := by
+        rw [UInt64.toNat_add]; omega
+      refine need_agrees ?_ rfl fun _ => need_agrees ?_ rfl fun _ => ⟨sum, by omega⟩
+      · simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, ne_eq, block_iff]
+        simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, Machine.Pool, Machine.disk,
+          Machine.network, Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize, ← UInt64.toNat_inj,
+          UInt64.reduceToNat]
+        grind
+      · simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, ne_eq,
+          decide_eq_true_eq, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, sum,
+          Machine.Private, Machine.disk, Machine.network,
+          Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize, ← UInt64.toNat_inj, UInt64.reduceToNat]
+        grind
+  · rw [ite_eq_right h, ite_eq_right (by
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, UInt64.lt_iff_toNat_lt]
+      rintro ⟨⟨h1, h2⟩, h3⟩
+      exact h ⟨h1, congrArg _ h2, h3⟩)]
+    exact ⟨rfl, by omega⟩
+
+/-- **Refinement**, for the size of a machine's RAM. -/
+theorem enough_agrees (k : Machine) (s p : UInt64) :
+    Agrees (Core.Manifest.enough s k.flags k.address p)
+      (need (k.Enough p s.toNat) .ramSize (.ok 0)) := by
+  refine need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
+  simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, ne_eq,
+    decide_eq_true_eq, UInt64.lt_iff_toNat_lt, Machine.Enough, Machine.disk, Machine.network,
+    Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize, ← UInt64.toNat_inj, UInt64.reduceToNat]
+  grind
+
 /-! ## The loops -/
 
 /-- Goes on unless the answer so far is a refusal. -/
@@ -503,6 +596,15 @@ noncomputable def andThen (w : UInt64) (next : UInt64 → UInt64) : UInt64 :=
 noncomputable def pass {α : Type} (step : UInt64 → α → UInt64) : UInt64 → List α → UInt64
   | c, [] => c
   | c, x :: xs => andThen (step c x) fun n => pass step n xs
+
+/-- One machine as its guest finds it.  `n` is the machine's number. -/
+noncomputable def guest (m : Manifest) (k : Machine) (n : UInt64) : UInt64 :=
+  let pictures := m.picturesOf n.toNat
+  andThen (pass (fun c v => Core.Manifest.tally c n v.machine) 0 m.vcpus) fun count =>
+  andThen (Core.Manifest.processors count) fun _ =>
+  andThen (pass (fun c r => Core.Manifest.piece c n k.flags k.address pictures r.length r.use
+    r.guest r.owner) 0 m.regions) fun size =>
+  Core.Manifest.enough size k.flags k.address pictures
 
 /-- The validator.  `rust/odo-core-manifest` runs the same loops, and reads each
 row's words as `Odo.Spec.Manifest.table` does. -/
@@ -520,7 +622,7 @@ noncomputable def validate (words : List UInt64) : UInt64 :=
   andThen (pass (fun c p => Core.Manifest.program c (count 0) (count 1) p.domain p.image
     p.run.core p.run.priority p.run.budget p.run.period) 0 m.programs) fun used =>
   andThen (pass (fun c k => Core.Manifest.machine c (count 2) (count 1) k.monitor k.image
-    k.flags) 0 m.machines) fun _ =>
+    k.initramfs k.commandLine k.flags k.address) 0 m.machines) fun _ =>
   andThen (pass (fun c v => Core.Manifest.vcpu c (count 3) v.machine v.run.core v.run.priority
     v.run.budget v.run.period) used m.vcpus) fun used =>
   andThen (pass (fun c r => Core.Manifest.region c (count 2) (count 3) r.base r.length r.use
@@ -544,7 +646,10 @@ noncomputable def validate (words : List UInt64) : UInt64 :=
     Core.Manifest.pictures (count 5) w.pictures w.width w.height w.slots r.use r.guest r.length
       (m.domainOf r.owner.toNat) (m.domainOf (m.keeper 1 w.machine))) 0 m.windows) fun _ =>
   andThen (pass (fun _ x => Core.Manifest.alike x.1.name0 x.1.name1 x.1.color x.1.pictures
-    x.2.name0 x.2.name1 x.2.color x.2.pictures) 0 (laterPairs m.windows)) fun _ => used
+    x.2.name0 x.2.name1 x.2.color x.2.pictures) 0 (laterPairs m.windows)) fun _ =>
+  andThen (pass (fun _ x => Core.Manifest.apart x.1.address x.2.address) 0
+    (laterPairs m.machines)) fun _ =>
+  andThen (pass (fun _ x => guest m x.1 (UInt64.ofNat x.2)) 0 m.machines.zipIdx) fun _ => used
 
 /-- Going on agrees with going on. -/
 theorem andThen_agrees {w : UInt64} {x : Except Refusal Nat} {f : UInt64 → UInt64}
@@ -611,6 +716,35 @@ theorem vcpu_keeps (m : Manifest) (c : Nat) (v : Vcpu) (n : Nat) (hc : Kept c)
     (h : m.vcpu c v = .ok n) : Kept n := by
   simp only [Manifest.vcpu, need_eq_ok] at h
   exact run_keeps hc h.2
+
+/-- Counting keeps the count within what a monitor can keep. -/
+theorem tally_keeps (i c : Nat) (v : Vcpu) (n : Nat) (hc : c ≤ mostProcessors)
+    (h : tally i c v = .ok n) : n ≤ mostProcessors := by
+  unfold tally at h
+  split at h
+  · simp only [need_eq_ok, Except.ok.injEq] at h; omega
+  · cases h; exact hc
+
+/-- Putting RAM together keeps it within a guest's addresses. -/
+theorem piece_keeps (k : Machine) (i : Nat) (p : UInt64) (c : Nat) (r : Region) (n : Nat)
+    (hc : c ≤ mostRam) (h : piece k i p c r = .ok n) : n ≤ mostRam := by
+  unfold piece at h
+  split at h
+  · simp only [need_eq_ok, Except.ok.injEq] at h; omega
+  · cases h; exact hc
+
+/-- **Refinement**, for a machine as its guest finds it. -/
+theorem guest_agrees (m : Manifest) (c : Nat) (k : Machine) (n : UInt64) :
+    Agrees (guest m k n) (m.guest c (k, n.toNat)) := by
+  unfold Refinement.Manifest.guest Spec.Manifest.Manifest.guest
+  refine andThen_agrees (pass_agrees_from (I := (· ≤ mostProcessors))
+    (fun n h => by unfold mostProcessors at h; omega) (tally_keeps _) _ 0 (Nat.zero_le _)
+    fun c hc v _ => tally_agrees c n v hc) fun _ _ => ?_
+  refine andThen_agrees (processors_agrees _) fun _ _ => ?_
+  refine andThen_agrees (pass_agrees_from (I := (· ≤ mostRam))
+    (fun n h => by have : mostRam = 548682072064 := rfl; omega) (piece_keeps _ _ _) _ 0
+    (Nat.zero_le _) fun c hc r _ => piece_agrees k c n _ r hc) fun _ _ => ?_
+  exact enough_agrees k _ _
 
 /-- The last word a table may end at, if it is within its limit. -/
 theorem width_mul_le {t n : Nat} (ht : t < 11) (h : n ≤ limits.getD t 0) :
@@ -813,6 +947,11 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
     refine andThen_agrees (pass_agrees _ 0 z fun c w _ => pictures_agrees m c _ w _ n5
       (by intro r' hr'; simp [hr'])) fun _ _ => ?_
     refine andThen_agrees (pass_agrees _ 0 z fun c x _ => alike_agrees c x) fun _ _ => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c x _ => apart_agrees c x) fun _ _ => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c x hx => ?_) fun _ _ => ?_
+    · have hj := (List.getElem?_eq_some_iff.mp (List.mem_zipIdx_iff_getElem?.mp hx)).1
+      have := guest_agrees m c.toNat x.1 (UInt64.ofNat x.2)
+      rwa [show (UInt64.ofNat x.2).toNat = x.2 by rw [UInt64.toNat_ofNat']; omega] at this
     exact ⟨rfl, hv⟩
   · rw [ite_eq_right h]
     suffices validate words = 0x8000000000000001 by rw [this]; exact rfl

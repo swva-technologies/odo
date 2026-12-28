@@ -2,7 +2,7 @@
 //! Replays the specification's whole manifests (`tests/WholeManifestVectors.lean`)
 //! against the validator: the linked core and the loops around it.
 
-use odo_core_manifest::{Manifest, Refusal};
+use odo_core_manifest::{Image, Manifest, Plan, Refusal};
 
 use crate::replay::Failure;
 
@@ -10,10 +10,16 @@ use crate::replay::Failure;
 const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholemanifest.vectors"));
 
 /// Fewer manifests than this means the generator lost some.
-pub(crate) const FEWEST: usize = 5292;
+pub(crate) const FEWEST: usize = 6178;
+
+/// And fewer machines' plans.
+const PLANS: usize = 4;
 
 /// A manifest's words, as bytes, and how many bytes it has.
-struct Bytes([u8; 8 * 256], usize);
+struct Bytes([u8; LONGEST], usize);
+
+/// The longest manifest.
+const LONGEST: usize = 8 * 320;
 
 impl Bytes {
     fn set(&mut self, i: usize, word: u64) -> Option<()> {
@@ -39,7 +45,7 @@ pub(crate) fn replay(
     named: impl Fn(&str, Option<Refusal>),
 ) -> Result<usize, Failure> {
     let mut count = 0;
-    let mut first = None;
+    let mut planned = [const { None }; 2];
     let mut lines = VECTORS.lines();
     let mut check = |code: &str, bytes: &Bytes| {
         let malformed = Failure::Malformed(count);
@@ -51,27 +57,97 @@ pub(crate) fn replay(
         count += 1;
         Ok(answer)
     };
-    for line in lines.by_ref().take_while(|line| *line != "changes") {
+    for line in lines.by_ref().take_while(|line| *line != "plans") {
         let (bytes, name, code) = whole(line).ok_or(Failure::Malformed(0))?;
         named(name, check(code, &bytes)?);
-        first.get_or_insert(bytes);
+        if let Some(place) = planned.iter_mut().find(|place| place.is_none()) {
+            *place = Some(bytes);
+        }
     }
-    let first = first.ok_or(Failure::Malformed(0))?;
+    let mut plans = 0;
+    for line in lines.by_ref().take_while(|line| *line != "changes") {
+        let malformed = Failure::Malformed(plans);
+        let (number, machine, expected) = plan(line).ok_or(malformed)?;
+        let bytes = planned.get(number).and_then(Option::as_ref);
+        let bytes = bytes.and_then(Bytes::all).ok_or(malformed)?;
+        let manifest = Manifest::new(bytes).map_err(|_| malformed)?;
+        if words(&manifest, machine) != Some(expected) {
+            return Err(Failure::DiffersAt(plans));
+        }
+        plans += 1;
+    }
+    let [Some(first), _] = planned else {
+        return Err(Failure::Malformed(0));
+    };
     for line in lines {
         let (bytes, code) = changed(&first, line).ok_or(Failure::Malformed(0))?;
         check(code, &bytes)?;
     }
-    if count < FEWEST {
+    if count < FEWEST || plans < PLANS {
         return Err(Failure::Malformed(count));
     }
     Ok(count)
+}
+
+/// The words that say what a manifest has for a machine: three images, nine more of its plan,
+/// and where its frames may go.
+type Planned = [u64; 27];
+
+/// Reads a machine's plan: the number of its manifest, its own, and the rest.
+fn plan(line: &str) -> Option<(usize, u64, Planned)> {
+    let mut numbers = line.split(' ').map(|word| word.parse::<u64>().ok());
+    let number = usize::try_from(numbers.next()??).ok()?;
+    let machine = numbers.next()??;
+    let mut words = [0; 27];
+    for word in &mut words {
+        *word = numbers.next()??;
+    }
+    numbers.next().is_none().then_some((number, machine, words))
+}
+
+/// The same words from the face.
+fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
+    let Plan {
+        kernel,
+        initramfs,
+        command_line,
+        processors,
+        ram,
+        console,
+        ends,
+        disk,
+        address,
+        window,
+        hears,
+    } = manifest.plan(machine)?;
+    let mut words = [0; 27];
+    let (images, rest) = words.split_at_mut(18);
+    let named = [Some(kernel), initramfs, command_line];
+    for (words, image) in images.as_chunks_mut().0.iter_mut().zip(named) {
+        if let Some(Image { item, hash }) = image {
+            let [a, b, c, d] = hash;
+            *words = [1, item, a, b, c, d];
+        }
+    }
+    rest.copy_from_slice(&[
+        processors,
+        ram,
+        console.into(),
+        ends.into(),
+        disk.into(),
+        address,
+        window,
+        hears.into(),
+        manifest.flows(machine),
+    ]);
+    Some(words)
 }
 
 /// Reads a manifest: a refusal's name and code, and every word.
 fn whole(line: &str) -> Option<(Bytes, &str, &str)> {
     let mut columns = line.split(' ');
     let (name, code) = (columns.next()?, columns.next()?);
-    let mut bytes = Bytes([0; 8 * 256], 0);
+    let mut bytes = Bytes([0; LONGEST], 0);
     for (i, word) in columns.enumerate() {
         bytes.set(i, word.parse().ok()?)?;
         bytes.1 = i.checked_add(1)?.checked_mul(8)?;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! A guest's monitor.
 //!
+//! A [`Board`] is what the manifest says that the guest is to find.
+//!
 //! [`start::prepare`] puts a guest's images in its RAM and says where its first processor
 //! begins.  From then on the kernel runs the guest, and gives the monitor what the guest
 //! cannot do by itself: [`Machine::answer`] takes one such exit and says how the guest goes
@@ -24,17 +26,19 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod board;
 mod interrupts;
 mod machine;
 pub mod start;
 mod virtio;
 
+pub use board::{Board, Unclaimed};
 pub use interrupts::{Interface, Progress};
 pub use machine::{
-    Console, End, Exited, Machine, Reply, Unclaimed, CONSOLE_BASE, DISTRIBUTOR_BASE,
-    INTERFACE_BASE, MOST_PROCESSORS,
+    Console, End, Exited, Machine, Reply, CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE,
+    MOST_PROCESSORS,
 };
 pub use odo_core_device_tree::Devices;
 pub use odo_core_distributor::Offer;
 pub use odo_core_virtio_transport::Queue;
-pub use virtio::{Backends, NoBackends, Particulars, Virtio, QUEUE, QUEUES};
+pub use virtio::{Backends, NoBackends, Virtio, QUEUE, QUEUES};

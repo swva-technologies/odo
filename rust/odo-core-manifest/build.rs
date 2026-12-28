@@ -7,7 +7,7 @@ mod link;
 use link::{link, Function};
 
 /// The core's functions and their parameters.
-const FUNCTIONS: [(&str, &[&str]); 16] = [
+const FUNCTIONS: [(&str, &[&str]); 21] = [
     ("odo_core_manifest_begin", &["magic", "length"]),
     (
         "odo_core_manifest_table",
@@ -27,7 +27,17 @@ const FUNCTIONS: [(&str, &[&str]); 16] = [
     ),
     (
         "odo_core_manifest_machine",
-        &["lowest", "programs", "images", "monitor", "image", "flags"],
+        &[
+            "lowest",
+            "programs",
+            "images",
+            "monitor",
+            "image",
+            "initramfs",
+            "command_line",
+            "flags",
+            "address",
+        ],
     ),
     (
         "odo_core_manifest_vcpu",
@@ -112,6 +122,20 @@ const FUNCTIONS: [(&str, &[&str]); 16] = [
             "other_color",
             "other_region",
         ],
+    ),
+    ("odo_core_manifest_apart", &["address", "other"]),
+    ("odo_core_manifest_tally", &["count", "machine", "owner"]),
+    ("odo_core_manifest_processors", &["count"]),
+    (
+        "odo_core_manifest_piece",
+        &[
+            "offset", "machine", "flags", "address", "pictures", "length", "usage", "guest",
+            "owner",
+        ],
+    ),
+    (
+        "odo_core_manifest_enough",
+        &["size", "flags", "address", "pictures"],
     ),
 ];
 
