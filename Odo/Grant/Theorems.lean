@@ -7,8 +7,9 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Cada.Refinement.BlockTree
-import Cada.Theorems.Division
+import Cada.BlockTree.MostSplits.Theorems
+import Cada.BlockTree.Refinement
+import Cada.BlockTree.Theorems
 import Odo.Grant.Spec
 
 /-!
@@ -77,24 +78,130 @@ theorem largestFirst_perm (needs : List Need) : (largestFirst needs).Perm needs 
 
 /-! ## The splits set aside -/
 
-/-- What `splitsFor` answers is the exact number of splits, or all that the tree has
-room for. -/
-theorem splitsFor_spec {tree : Cada.BlockTree.State} (h : tree.Invariant)
-    (ds : List Cada.BlockTree.Demand) :
-    Cada.BlockTree.splits tree ds = .ok (splitsFor tree ds) ∨
-      splitsFor tree ds + tree.nodes = tree.config.maxNodes := by
-  unfold splitsFor
-  rcases Cada.BlockTree.splits tree ds with e | n
-  · right; have := Cada.BlockTree.nodes_le h; simp only; omega
-  · exact .inl rfl
+theorem demands_perm (needs : List Need) :
+    (demands (largestFirst needs)).Perm (demands needs) := (largestFirst_perm needs).map _
 
-/-- When no merge is left to make, an admitted demand has its exact number. -/
-theorem splitsFor_exact {tree : Cada.BlockTree.State} (h : tree.Invariant)
-    (hm : Cada.BlockTree.nextMerge tree = none) {ds : List Cada.BlockTree.Demand}
-    (hf : Cada.BlockTree.fits tree ds = .ok ()) :
-    Cada.BlockTree.splits tree ds = .ok (splitsFor tree ds) := by
-  obtain ⟨n, hn⟩ := Cada.BlockTree.splits_of_merged h hm hf
-  simp [splitsFor, hn]
+/-- `largestFirst` puts the largest first. -/
+theorem largestFirst_sorted (needs : List Need) :
+    (demands (largestFirst needs)).Pairwise fun a b => b.order ≤ a.order := by
+  refine List.pairwise_map.mpr ?_
+  refine (List.pairwise_mergeSort (fun a b c h1 h2 => ?_) (fun a b => ?_) needs).imp ?_
+  · simp only [decide_eq_true_eq] at *; omega
+  · simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
+  · exact fun h => by simpa using h
+
+/-- The number that `ask` sets aside is the exact one when splits alone can serve the
+demand. -/
+theorem mostSplits_exact {tree : Cada.BlockTree.State} {ds : List Cada.BlockTree.Demand}
+    {n : Nat} (h : Cada.BlockTree.splits tree ds = .ok n) :
+    Cada.BlockTree.mostSplits tree ds = n := by
+  simp [Cada.BlockTree.mostSplits, h]
+
+/-- The order of a demand does not matter to the most splits it can need. -/
+theorem mostSplits_largestFirst (tree : Cada.BlockTree.State) (needs : List Need) :
+    Cada.BlockTree.mostSplits tree (demands (largestFirst needs)) =
+      Cada.BlockTree.mostSplits tree (demands needs) := by
+  unfold Cada.BlockTree.mostSplits
+  rw [Cada.BlockTree.splits_perm (demands_perm needs), ((demands_perm needs).map _).sum_nat]
+
+/-! ## One step towards a demand -/
+
+section
+
+open Cada.BlockTree (Demand Drive cheapest cheapest_refuses_iff cheapest_spec cheapest_stays commit
+  commit_spec driveBy enough_driveCheapest fits fits_available fits_driveCheapest planCheapest
+  plan_refuses_iff splitsLeft stepAt stepAt_isOk_iff stepAt_progress)
+
+/-- How many steps come before the take of the block that `next` goes for, when a block
+of order `k` is wanted. -/
+noncomputable def stepsTo (tree : Cada.BlockTree.State) (k : Nat) : Nat :=
+  match cheapest tree k with
+  | .ok (b, _) => tree.stepsAt b
+  | .error _ => 0
+
+/-- What the planned step does for the demand `d`, with `rest` to come after it.  It takes
+a block for `d`, or it changes nothing that is held and leaves fewer steps.  What is left
+of the demand still fits, and only a split uses up one of the splits it can need. -/
+def Serves (tree : Cada.BlockTree.State) (d : Demand) (rest : List Demand)
+    (step : Cada.BlockTree.Step) (tree' : Cada.BlockTree.State) : Prop :=
+  let left := splitsLeft planCheapest tree (d :: rest)
+  match step with
+  | .take b => b.order = d.order ∧ fits tree' rest = .ok () ∧
+      splitsLeft planCheapest tree' rest ≤ left
+  | .split _ => tree'.live = tree.live ∧ stepsTo tree' d.order < stepsTo tree d.order ∧
+      fits tree' (d :: rest) = .ok () ∧ splitsLeft planCheapest tree' (d :: rest) + 1 ≤ left
+  | .merge _ => tree'.live = tree.live ∧ stepsTo tree' d.order < stepsTo tree d.order ∧
+      fits tree' (d :: rest) = .ok () ∧ splitsLeft planCheapest tree' (d :: rest) ≤ left
+  | .release _ => False
+
+/-- A kernel that accepts one step, and refuses the next one. -/
+noncomputable def acceptsOne (first : Bool) (_ : Cada.BlockTree.Step) : Bool × Bool :=
+  (false, first)
+
+/-- A demand that fits has a next step, which the block tree accepts and which serves it.
+Cada promises this for its whole loop, and with `acceptsOne` the loop makes one step. -/
+theorem planned_step {tree : Cada.BlockTree.State} (h : tree.Invariant) {d : Demand}
+    {rest : List Demand} (hsort : ∀ e ∈ rest, e.order ≤ d.order)
+    (hf : fits tree (d :: rest) = .ok ()) :
+    ∃ step tree', planCheapest tree d.order = .ok step ∧ commit tree step = .ok tree' ∧
+      Serves tree d rest step tree' := by
+  obtain ⟨hk, b₀, hb₀⟩ := fits_available h (List.mem_cons_self ..) hf
+  -- There is a cheapest block, and a step towards it.
+  rcases hx : cheapest tree d.order with e | ⟨b, m⟩
+  · rcases (plan_refuses_iff h _ e).mp ((cheapest_refuses_iff h _ e).mp hx) with
+      ⟨h', -⟩ | ⟨-, h', -⟩
+    · omega
+    · exact absurd ⟨b₀, hb₀⟩ h'
+  have hc := cheapest_spec h d.order
+  rw [hx] at hc
+  obtain ⟨-, ho, hav, -, -⟩ := hc
+  obtain ⟨step, hst⟩ := (stepAt_isOk_iff h b).mpr ⟨hav, by omega⟩
+  obtain ⟨tree', hcom, hkind⟩ := stepAt_progress h hst
+  have hp : planCheapest tree d.order = .ok step := by simp only [planCheapest, hx, hst]
+  refine ⟨step, tree', hp, hcom, ?_⟩
+  -- Cada's loop, with a kernel that accepts this step and no other.
+  have hfits := fits_driveCheapest acceptsOne true h hsort hf
+  have henough := enough_driveCheapest acceptsOne true h (d := d) (rest := rest) (Nat.le_refl _)
+  obtain ⟨f, hfuel⟩ : ∃ f, tree.config.stepBound d.order = f + 1 := ⟨_, rfl⟩
+  simp only [hfuel, driveBy, hp, hcom, acceptsOne] at hfits henough
+  rcases hkind with ⟨rfl, -, -⟩ | ⟨hstep, hlive, hless, -⟩
+  · simp only [Drive.made, reduceCtorEq, false_and, exists_false, or_false,
+      Except.ok.injEq] at hfits henough
+    obtain ⟨-, _, -, -, -, h4⟩ := hfits
+    refine ⟨ho, h4, ?_⟩
+    obtain ⟨-, m, h1, h2⟩ := henough
+    simp [Cada.BlockTree.Step.isSplit] at h1
+    omega
+  · -- The second step is refused, so the loop leaves the state after the first.
+    have hne : ∀ c, step ≠ .take c := by
+      rintro c rfl; rcases hstep with h' | ⟨_, h'⟩ <;> cases h'
+    have hnext := cheapest_stays h hx hst hcom hne
+    have hs' := (commit_spec h hcom).1
+    have hcfg := (commit_spec h hcom).2.1
+    have hmeasure : stepsTo tree' d.order < stepsTo tree d.order := by
+      simp only [stepsTo, hx, hnext]; omega
+    obtain ⟨step₂, hst₂⟩ : ∃ step₂, planCheapest tree' d.order = .ok step₂ := by
+      have := cheapest_spec hs' d.order
+      rw [hnext] at this
+      obtain ⟨h1, -, h2, -⟩ := this
+      obtain ⟨step₂, h3⟩ := (stepAt_isOk_iff hs' b).mpr ⟨h2, by omega⟩
+      exact ⟨step₂, by simp only [planCheapest, hnext, h3]⟩
+    cases step with
+    | take c => exact absurd rfl (hne c)
+    | release c => rcases hstep with h' | ⟨_, h'⟩ <;> cases h'
+    | _ =>
+      cases f with
+      | zero => simp [driveBy] at hfits
+      | succ f =>
+        simp only [driveBy, hst₂, acceptsOne, Drive.made, reduceCtorEq, false_and, exists_false,
+          false_or] at hfits henough
+        obtain ⟨-, _, -, -, h4⟩ := hfits
+        refine ⟨hlive, hmeasure, h4, ?_⟩
+        obtain ⟨-, m, h1, h2⟩ := henough
+        simp [Cada.BlockTree.Step.isSplit] at h1
+        omega
+
+end
 
 /-! ## One call -/
 
@@ -105,16 +212,8 @@ theorem settle_same (r : Reserve) : r.settle.tree = r.tree ∧ r.settle.grants =
     r.settle.pending = r.pending ∧ r.settle.allotment = r.allotment := by
   unfold settle; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
-/-- With nothing waiting, nothing is set aside for splits. -/
-theorem Invariant.none_aside {r : Reserve} (h : r.Invariant) (hp : r.pending = []) :
-    r.splits = 0 := by
-  rcases h.enough with h' | ⟨h', -⟩
-  · rw [hp, show demands [] = [] from rfl, Cada.BlockTree.splits_nil h.tree] at h'
-    injection h' with h'; exact h'.symm
-  · exact absurd hp h'
-
-/-- Settling gives a reserve its invariant when only the count of splits was too large
-for a demand that has ended. -/
+/-- Settling gives a reserve its invariant when only a demand that has ended had more set
+aside than it used. -/
 theorem settle_spec {r : Reserve} (tree : r.tree.Invariant)
     (config : r.tree.config = r.allotment.memory)
     (live : r.tree.live.Perm (r.grants.map (·.block)))
@@ -122,42 +221,43 @@ theorem settle_spec {r : Reserve} (tree : r.tree.Invariant)
       2 * r.splits + r.ids = r.allotment.ids)
     (slots : r.tree.blocks.length + total Grant.slots r.grants + total Need.slots r.pending +
       2 * r.splits + r.slots = r.allotment.slots)
-    (enough : Cada.BlockTree.splits r.tree (demands r.pending) = .ok r.splits ∨
-      r.splits + r.tree.nodes = r.tree.config.maxNodes)
-    (fits : ∃ x, Cada.BlockTree.takeAll r.tree (demands r.pending) = .ok x) :
+    (enough : Cada.BlockTree.splitsLeft Cada.BlockTree.planCheapest r.tree
+      (demands r.pending) ≤ r.splits)
+    (sorted : (demands r.pending).Pairwise fun a b => b.order ≤ a.order)
+    (fits : Cada.BlockTree.fits r.tree (demands r.pending) = .ok ()) :
     r.settle.Invariant := by
   unfold settle
   split
   · rename_i hp
-    refine ⟨tree, config, live, ?_, ?_, .inl ?_, fits⟩
+    refine ⟨tree, config, live, ?_, ?_, ?_, fun _ => rfl, sorted, fits⟩
     · simp only; omega
     · simp only; omega
-    · simp only [hp]; exact Cada.BlockTree.splits_nil tree
+    · simp [hp, demands, Cada.BlockTree.splitsLeft]
   · rename_i hp
-    exact ⟨tree, config, live, ids, slots, enough.imp_right fun h => ⟨hp, h⟩, fits⟩
+    exact ⟨tree, config, live, ids, slots, enough, fun h => absurd h hp, sorted, fits⟩
+
+/-- With nothing waiting, what the invariant says of the demand holds. -/
+theorem nothing_waiting {tree : Cada.BlockTree.State} (h : tree.Invariant) (n : Nat) :
+    Cada.BlockTree.splitsLeft Cada.BlockTree.planCheapest tree (demands []) ≤ n ∧
+      ((demands []).Pairwise fun a b => b.order ≤ a.order) ∧
+      Cada.BlockTree.fits tree (demands []) = .ok () :=
+  ⟨by simp [demands, Cada.BlockTree.splitsLeft], .nil,
+    (Cada.BlockTree.fits_ok_iff h _).mpr ⟨by simp [demands], [], by simp [demands]⟩⟩
 
 /-- What the demand still asks for has memory, so its next step is planned and
 the block tree accepts it. -/
 theorem Invariant.plans {r : Reserve} (h : r.Invariant) {n : Need} {rest : List Need}
-    (hp : r.pending = n :: rest) : ∃ step tree, Cada.BlockTree.plan r.tree n.order = .ok step ∧
+    (hp : r.pending = n :: rest) : ∃ step tree,
+      Cada.BlockTree.planCheapest r.tree n.order = .ok step ∧
       Cada.BlockTree.commit r.tree step = .ok tree ∧
-      ((∃ b, step = .take b ∧ b.order = n.order) ∨
-        (tree.live = r.tree.live ∧ tree.distance n.order < r.tree.distance n.order ∧
-          ∀ b, step ≠ .take b)) := by
-  obtain ⟨x, hx⟩ := h.fits
-  rcases hs : Cada.BlockTree.plan r.tree n.order with e | step
-  · exfalso
-    rcases ht : Cada.BlockTree.take r.tree n.order with e' | ⟨b, s'⟩
-    · simp [demands, hp, Cada.BlockTree.takeAll, ht] at hx
-    · obtain ⟨hk, b, hb⟩ := (Cada.BlockTree.take_ok_iff h.tree n.order).mp ⟨b, s', ht⟩
-      rcases (Cada.BlockTree.plan_refuses_iff h.tree _ e).mp hs with ⟨h', -⟩ | ⟨-, h', -⟩
-      · omega
-      · exact h' ⟨b, hb⟩
-  · obtain ⟨tree, h1, h2⟩ := Cada.BlockTree.plan_progress h.tree hs
-    exact ⟨step, tree, rfl, h1, h2⟩
+      Serves r.tree ⟨0, n.order⟩ (demands rest) step tree := by
+  have hsorted := h.sorted
+  have hfits := h.fits
+  rw [hp] at hsorted hfits
+  exact planned_step h.tree (List.pairwise_cons.mp hsorted).1 hfits
 
 theorem plan_ok {r : Reserve} {step : Cada.BlockTree.Step} (h : r.plan = .ok step) :
-    ∃ n rest, r.pending = n :: rest ∧ Cada.BlockTree.plan r.tree n.order = .ok step := by
+    ∃ n rest, r.pending = n :: rest ∧ Cada.BlockTree.planCheapest r.tree n.order = .ok step := by
   unfold plan at h
   split at h
   · cases h
@@ -180,99 +280,46 @@ theorem advance_spec {r r' : Reserve} (h : r.Invariant) {step : Cada.BlockTree.S
   obtain ⟨step', tree, hs', hc, hstep⟩ := h.plans hn
   obtain rfl : step = step' := by rw [hs] at hs'; injection hs'
   have hspec := Cada.BlockTree.commit_spec h.tree hc
-  have hafter := Cada.BlockTree.take_after h.tree hs hc
-  obtain ⟨x, hx⟩ := h.fits
   have hcount : tree.blocks.length = 2 * tree.nodes + r.tree.roots.length := by
     rw [Cada.BlockTree.blocks_length, Cada.BlockTree.roots_length hspec.2.1]
   have hbefore := Cada.BlockTree.blocks_length r.tree
   have hnodes := Cada.BlockTree.commit_nodes h.tree hc
-  have hmost := Cada.BlockTree.nodes_le hspec.1
-  rw [hspec.2.1] at hmost
   have hids := h.ids
   have hslots := h.slots
-  -- What the step leaves to split, when the count was exact.
-  have hleft : Cada.BlockTree.splits r.tree (demands r.pending) = .ok r.splits →
-      (∃ b, step = .take b ∧ Cada.BlockTree.splits tree (demands rest) = .ok r.splits) ∨
-      ∃ b m, step = .split b ∧ r.splits = m + 1 ∧
-        Cada.BlockTree.splits tree (demands r.pending) = .ok m := by
-    intro he
-    rw [hn] at he
-    rcases Cada.BlockTree.splits_step h.tree he with ⟨b, t, h1, h2, -, h3⟩ | ⟨b, t, m, h1, h2, h3, h4⟩
-    · obtain rfl : step = .take b := by simp only [hs] at h1; injection h1
-      rw [hc] at h2; cases h2
-      exact .inl ⟨b, rfl, h3⟩
-    · obtain rfl : step = .split b := by simp only [hs] at h1; injection h1
-      rw [hc] at h2; cases h2
-      exact .inr ⟨b, m, rfl, h3, hn ▸ h4⟩
+  have henough := h.enough
+  have hsorted := h.sorted
+  have hne : r.pending ≠ [] := by simp [hn]
+  have hd : demands r.pending = ⟨0, n.order⟩ :: demands rest := by rw [hn]; rfl
+  rw [hd] at henough hsorted
   unfold advance at ha
   rw [hn, hc] at ha
-  rcases hstep with ⟨b, rfl, ho⟩ | ⟨hl, -, ht⟩
-  · simp only [Except.ok.injEq] at ha
+  cases step with
+  | release b => cases ha
+  | take b =>
+    obtain ⟨ho, hf, hleft⟩ := hstep
+    simp only [Except.ok.injEq] at ha
     subst ha
     obtain ⟨e1, e2, e3, e4⟩ := settle_same { r with
       tree, pending := rest, grants := ⟨b, n.ids, n.slots, false⟩ :: r.grants }
     simp only at hnodes
     simp only [hn, total_cons] at hids hslots
     refine ⟨settle_spec hspec.1 (hspec.2.1.trans h.config) (hspec.2.2.1.trans (h.live.cons b))
-      ?_ ?_ ?_ ?_, e4, by rw [e1]; exact hc, .inl ⟨b, n, rest, rfl, ?_, hn, ho, e3, e2⟩⟩
+      ?_ ?_ (Nat.le_trans hleft henough) (List.pairwise_cons.mp hsorted).2 hf, e4,
+      by rw [e1]; exact hc, .inl ⟨b, n, rest, rfl, ?_, hn, ho, e3, e2⟩⟩
     · simp only [total_cons]; omega
     · simp only [total_cons]; omega
-    · rcases h.enough with he | ⟨-, he⟩
-      · rcases hleft he with ⟨_, -, h'⟩ | ⟨_, _, h', -⟩
-        · exact .inl h'
-        · cases h'
-      · right; simp only; rw [hspec.2.1]; omega
-    · simp only at hafter
-      simp only [demands, hn, List.map_cons, Cada.BlockTree.takeAll, hafter] at hx
-      show ∃ x, Cada.BlockTree.takeAll tree (demands rest) = .ok x
-      rcases hr : Cada.BlockTree.takeAll tree (demands rest) with e | y
-      · simp only [demands] at hr; rw [hr] at hx; cases hx
-      · exact ⟨y, rfl⟩
     · exact (Cada.BlockTree.take_step_accepts_iff h.tree b).mp ⟨tree, hc⟩
-  · have hsame : Cada.BlockTree.take tree n.order = Cada.BlockTree.take r.tree n.order := by
-      cases step with
-      | take b => exact absurd rfl (ht b)
-      | _ => exact hafter
-    have hfits : ∃ x, Cada.BlockTree.takeAll tree (demands r.pending) = .ok x := by
-      refine ⟨x, ?_⟩
-      simp only [demands, hn, List.map_cons, Cada.BlockTree.takeAll, hsame] at hx ⊢
-      exact hx
-    have hne : r.pending ≠ [] := by simp [hn]
-    cases step with
-    | take b => exact absurd rfl (ht b)
-    | release b => cases ha
-    | split b =>
-      simp only [Except.ok.injEq] at ha
-      rw [← hn] at ha
-      subst ha
-      simp only at hnodes
-      have hone : 1 ≤ r.splits := by
-        rcases h.enough with he | ⟨-, he⟩
-        · rcases hleft he with ⟨_, h', -⟩ | ⟨_, m, -, h', -⟩
-          · cases h'
-          · omega
-        · omega
-      refine ⟨⟨hspec.1, hspec.2.1.trans h.config, hl ▸ h.live, ?_, ?_, ?_, hfits⟩, rfl, hc,
-        .inr ⟨rfl, rfl, ht⟩⟩
-      · simp only; omega
-      · simp only; omega
-      · rcases h.enough with he | ⟨-, he⟩
-        · rcases hleft he with ⟨_, h', -⟩ | ⟨_, m, -, h', h''⟩
-          · cases h'
-          · left; simp only [h', Nat.add_sub_cancel]; exact h''
-        · right; refine ⟨hne, ?_⟩; simp only; rw [hspec.2.1]; omega
-    | merge b =>
-      simp only [Except.ok.injEq] at ha
-      rw [← hn] at ha
-      subst ha
-      simp only at hnodes
-      refine ⟨⟨hspec.1, hspec.2.1.trans h.config, hl ▸ h.live, ?_, ?_, ?_, hfits⟩, rfl, hc,
-        .inr ⟨rfl, rfl, ht⟩⟩
-      · simp only; omega
-      · simp only; omega
-      · rcases h.enough with he | ⟨-, he⟩
-        · rcases hleft he with ⟨_, h', -⟩ | ⟨_, m, h', -⟩ <;> cases h'
-        · right; refine ⟨hne, ?_⟩; simp only; rw [hspec.2.1]; omega
+  | split b | merge b =>
+    obtain ⟨hl, -, hf, hleft⟩ := hstep
+    simp only [Except.ok.injEq] at ha
+    rw [← hn] at ha
+    subst ha
+    simp only at hnodes
+    refine ⟨⟨hspec.1, hspec.2.1.trans h.config, hl ▸ h.live, ?_, ?_, ?_, fun h' => absurd h' hne,
+      h.sorted, by simp only [hd]; exact hf⟩, rfl, hc, .inr ⟨rfl, rfl, by simp⟩⟩
+    · simp only; omega
+    · simp only; omega
+    · simp only [hd]; omega
 
 /-- The merge that `tidy` names can be made: it ends two objects and touches no grant. -/
 theorem join_spec {r : Reserve} (h : r.Invariant) {b : Block} (ht : r.tidy = .ok (.merge b)) :
@@ -292,14 +339,16 @@ theorem join_spec {r : Reserve} (h : r.Invariant) {b : Block} (ht : r.tidy = .ok
   have hbefore := Cada.BlockTree.blocks_length r.tree
   have hids := h.ids
   have hslots := h.slots
-  have h0 := h.none_aside hp
+  have h0 := h.idle hp
   refine ⟨{ r with tree, ids := r.ids + 2, slots := r.slots + 2 }, by unfold join; rw [hc],
-    ⟨hi, hcfg.trans h.config, hl ▸ h.live, ?_, ?_, .inl ?_, ?_⟩,
+    ⟨hi, hcfg.trans h.config, hl ▸ h.live, ?_, ?_, ?_, fun _ => h0, ?_, ?_⟩,
     rfl, hp, hp, rfl, hc, hn⟩
   · simp only; omega
   · simp only; omega
-  · simp only [hp, h0]; exact Cada.BlockTree.splits_nil hi
-  · simp [hp, demands, Cada.BlockTree.takeAll]
+  all_goals simp only [hp]
+  · exact (nothing_waiting hi _).1
+  · exact (nothing_waiting hi 0).2.1
+  · exact (nothing_waiting hi 0).2.2
 
 theorem tidy_ok {r : Reserve} {step : Step} (h : r.tidy = .ok step) : ∃ b, step = .merge b := by
   unfold tidy at h
@@ -347,7 +396,7 @@ theorem markRevoked_spec {r : Reserve} (h : r.Invariant) (b : Block) :
     refine List.map_congr_left fun g _ => ?_
     simp only [Function.comp]
     split <;> rfl
-  refine ⟨h.tree, h.config, hb ▸ h.live, ?_, ?_, h.enough, h.fits⟩
+  refine ⟨h.tree, h.config, hb ▸ h.live, ?_, ?_, h.enough, h.idle, h.sorted, h.fits⟩
   · have := total_mark Grant.ids b (fun _ _ => rfl) r.grants
     simp only [markRevoked, this]; exact h.ids
   · have := total_mark Grant.slots b (fun _ _ => rfl) r.grants
@@ -365,14 +414,16 @@ theorem recover_spec {r : Reserve} (h : r.Invariant) (hp : r.pending = []) {b : 
   have hblocks : tree.blocks = r.tree.blocks := Cada.BlockTree.commit_blocks ht
   unfold recover
   rw [ht]
-  refine ⟨_, rfl, ⟨hs.1, hs.2.1.trans h.config, ?_, ?_, ?_, .inl ?_, ?_⟩, rfl, hp, hperm⟩
+  refine ⟨_, rfl, ⟨hs.1, hs.2.1.trans h.config, ?_, ?_, ?_, ?_, h.idle, ?_, ?_⟩, rfl, hp, hperm⟩
   · have h1 := (hs.2.2.1.symm.trans h.live).trans (hperm.map _)
     rw [List.map_cons, hb] at h1
     exact h1.cons_inv
   · have := h.ids; rw [total_perm _ hperm, total_cons] at this; simp only [hblocks]; omega
   · have := h.slots; rw [total_perm _ hperm, total_cons] at this; simp only [hblocks]; omega
-  · simp only [hp, h.none_aside hp]; exact Cada.BlockTree.splits_nil hs.1
-  · simp [hp, demands, Cada.BlockTree.takeAll]
+  all_goals simp only [hp]
+  · exact (nothing_waiting hs.1 _).1
+  · exact (nothing_waiting hs.1 0).2.1
+  · exact (nothing_waiting hs.1 0).2.2
 
 /-- An accepted commit of a step on free memory is the step planned for what is waiting,
 or a merge that `tidy` named. -/
@@ -476,8 +527,8 @@ theorem start_spec {a : Allotment} {r : Reserve} (h : start a = .ok r) :
     obtain ⟨h1, h2, h3⟩ := Cada.BlockTree.start_spec ht
     obtain ⟨h4, h5⟩ := Cada.BlockTree.started_blocks ht
     have h6 := Cada.BlockTree.blocks_length tree
-    refine ⟨⟨h1, h2, by simp [h3], ?_, ?_, .inl (Cada.BlockTree.splits_nil h1),
-      by simp [demands, Cada.BlockTree.takeAll]⟩, rfl, rfl, rfl, h2 ▸ h1.1⟩
+    refine ⟨⟨h1, h2, by simp [h3], ?_, ?_, (nothing_waiting h1 _).1, fun _ => rfl,
+      (nothing_waiting h1 0).2.1, (nothing_waiting h1 0).2.2⟩, rfl, rfl, rfl, h2 ▸ h1.1⟩
     · simp only [total, List.map_nil, List.sum_nil]; omega
     · simp only [total, List.map_nil, List.sum_nil]; omega
   · cases h
@@ -495,10 +546,10 @@ theorem ask_spec {r r' : Reserve} (h : r.Invariant) {needs : List Need}
   split at ha; · cases ha
   rename_i hi hs
   have hp : r.pending = [] := by simpa using hp
-  have h0 := h.none_aside hp
+  have h0 := h.idle hp
   cases ha
-  have key := splitsFor_spec h.tree (demands (largestFirst needs))
-  refine ⟨⟨h.tree, h.config, h.live, ?_, ?_, ?_, ⟨x, hx⟩⟩, rfl, rfl, hp, rfl⟩
+  refine ⟨⟨h.tree, h.config, h.live, ?_, ?_, (Cada.BlockTree.splitsLeft_le h.tree _).2,
+    fun hn => ?_, largestFirst_sorted needs, hx⟩, rfl, rfl, hp, rfl⟩
   · have := h.ids
     simp only [hp, total, List.map_nil, List.sum_nil] at this
     simp only [total_perm Need.ids (largestFirst_perm needs)]
@@ -507,19 +558,14 @@ theorem ask_spec {r r' : Reserve} (h : r.Invariant) {needs : List Need}
     simp only [hp, total, List.map_nil, List.sum_nil] at this
     simp only [total_perm Need.slots (largestFirst_perm needs)]
     simp only [total] at *; omega
-  · by_cases hn : largestFirst needs = []
-    · left
-      have : splitsFor r.tree (demands []) = 0 := by
-        simp [splitsFor, demands, Cada.BlockTree.splits_nil h.tree]
-      simp only [hn, this]
-      exact Cada.BlockTree.splits_nil h.tree
-    · exact key.imp_right fun h' => ⟨hn, h'⟩
+  · simp only at hn ⊢
+    rw [hn]; exact mostSplits_exact (Cada.BlockTree.splits_nil h.tree)
 
 theorem giveUp_spec {r : Reserve} (h : r.Invariant) : r.giveUp.Invariant := by
   unfold giveUp settle
   simp only [ite_true]
-  refine ⟨h.tree, h.config, h.live, ?_, ?_, .inl (Cada.BlockTree.splits_nil h.tree),
-    by simp [demands, Cada.BlockTree.takeAll]⟩
+  refine ⟨h.tree, h.config, h.live, ?_, ?_, (nothing_waiting h.tree _).1, fun _ => rfl,
+    (nothing_waiting h.tree 0).2.1, (nothing_waiting h.tree 0).2.2⟩
   · have := h.ids; simp only [total, List.map_nil, List.sum_nil] at *; omega
   · have := h.slots; simp only [total, List.map_nil, List.sum_nil] at *; omega
 
@@ -562,16 +608,15 @@ theorem admitted_step {r : Reserve} (h : r.Invariant) (hp : r.pending ≠ []) :
   obtain ⟨step, tree, hs, hc, hstep⟩ := h.plans hn
   have hplan : r.plan = .ok step := by simp [plan, hn, hs]
   refine ⟨stepOf step, by simp [exec, hplan], ?_⟩
-  have hne := Cada.BlockTree.plan_lowest h.tree hs
   have ha : ∃ r', r.advance step = .ok r' := by
     unfold advance; rw [hn, hc]
     cases step with
-    | release b => exact hne.elim
+    | release b => exact hstep.elim
     | _ => exact ⟨_, rfl⟩
   obtain ⟨r', ha⟩ := ha
   have hcommit : r.commit (stepOf step) = .ok r' := by
     cases step with
-    | release b => exact hne.elim
+    | release b => exact hstep.elim
     | _ => simp [commit, stepOf, hplan, ha]
   simp [exec, hcommit]
 
@@ -595,19 +640,11 @@ theorem split_has_room {r : Reserve} (h : r.Invariant) {b : Block}
   have hids := h.ids
   have hslots := h.slots
   have : 1 ≤ r.splits := by
-    obtain ⟨step, tree, hp', hc, -⟩ := h.plans hn
+    obtain ⟨step, tree, hp', -, hstep⟩ := h.plans hn
     rw [hp] at hp'; cases hp'
-    rcases h.enough with he | ⟨-, he⟩
-    · rw [hn] at he
-      rcases Cada.BlockTree.splits_step h.tree he with ⟨_, _, h1, -⟩ | ⟨_, _, m, -, -, h3, -⟩
-      · simp only [hp] at h1; cases h1
-      · omega
-    · have h1 := Cada.BlockTree.commit_nodes h.tree hc
-      have h2 := Cada.BlockTree.commit_spec h.tree hc
-      have h3 := Cada.BlockTree.nodes_le h2.1
-      rw [h2.2.1] at h3
-      simp only at h1
-      omega
+    have henough := h.enough
+    rw [hn] at henough
+    exact Nat.le_trans (Nat.le_trans (Nat.le_add_left 1 _) hstep.2.2.2) henough
   omega
 
 /-- If the kernel accepts each step that `next` names, an admitted demand ends with
@@ -617,7 +654,7 @@ theorem admitted_finishes : ∀ {r : Reserve}, r.Invariant → ∃ steps : List 
     r'.pending = [] ∧ r'.grants.map (fun g => (⟨g.block.order, g.ids, g.slots⟩ : Need)) =
       r.pending.reverse ++ r.grants.map (fun g => ⟨g.block.order, g.ids, g.slots⟩) := by
   have key : ∀ (m k : Nat) {r : Reserve}, r.Invariant → r.pending.length = m →
-      (∀ n rest, r.pending = n :: rest → r.tree.distance n.order ≤ k) → ∃ steps : List Step,
+      (∀ n rest, r.pending = n :: rest → stepsTo r.tree n.order ≤ k) → ∃ steps : List Step,
       let r' := steps.foldl (fun r step => (r.exec (.commit step)).1) r
       r'.pending = [] ∧ r'.grants.map (fun g => (⟨g.block.order, g.ids, g.slots⟩ : Need)) =
         r.pending.reverse ++ r.grants.map (fun g => ⟨g.block.order, g.ids, g.slots⟩) := by
@@ -645,23 +682,25 @@ theorem admitted_finishes : ∀ {r : Reserve}, r.Invariant → ∃ steps : List 
         have hexec : (r.exec (.commit (stepOf step))).1 = r' := by simp [exec, hcom]
         have hadv : r.advance step = .ok r' := by
           cases step with
-          | release b => exact (Cada.BlockTree.plan_lowest h.tree hs).elim
+          | release b => exact hstep.elim
           | _ => simpa [commit, stepOf, hplan] using hcom
         obtain ⟨i1, -, i2, i3⟩ := advance_spec h hplan hadv
         rcases i3 with ⟨b, n', rest', rfl, -, hn', ho, hp', hg'⟩ | ⟨hp', hg', hne⟩
         · rw [hn] at hn'
           cases hn'
-          obtain ⟨steps, h1, h2⟩ := ihm (r'.pending.head?.elim 0 fun n => r'.tree.distance n.order)
+          obtain ⟨steps, h1, h2⟩ := ihm (r'.pending.head?.elim 0 fun n => stepsTo r'.tree n.order)
             i1 (by rw [hp']; simpa [hn] using hm) (fun n rest e => by simp [e])
           refine ⟨stepOf (.take b) :: steps, ?_⟩
           simp only [List.foldl_cons, hexec]
           refine ⟨h1, h2.trans ?_⟩
           simp [hp', hg', hn, ho]
-        · have hd : r'.tree.distance n.order < r.tree.distance n.order := by
-            rcases hstep with ⟨b, rfl, -⟩ | ⟨-, hlt, -⟩
-            · exact absurd rfl (hne b)
-            · have ht : r'.tree = tree := by rw [hc] at i2; injection i2 with i2; exact i2.symm
-              rw [ht]; exact hlt
+        · have hd : stepsTo r'.tree n.order < stepsTo r.tree n.order := by
+            have ht : r'.tree = tree := by rw [hc] at i2; injection i2 with i2; exact i2.symm
+            rw [ht]
+            cases step with
+            | take b => exact absurd rfl (hne b)
+            | release b => exact hstep.elim
+            | _ => exact hstep.2.1
           have hb := hk n rest hn
           first
             | omega
@@ -671,7 +710,7 @@ theorem admitted_finishes : ∀ {r : Reserve}, r.Invariant → ∃ steps : List 
                simp only [List.foldl_cons, hexec]
                exact ⟨h1, h2.trans (by rw [hp', hg'])⟩)
   intro r h
-  exact key _ (r.pending.head?.elim 0 fun n => r.tree.distance n.order) h rfl
+  exact key _ (r.pending.head?.elim 0 fun n => stepsTo r.tree n.order) h rfl
     (fun n rest e => by simp [e])
 
 end Reserve
@@ -1147,33 +1186,16 @@ theorem regrant_after_reset {domains : List Allotment} {s₀ : State} (h : start
 
 namespace Reserve
 
-theorem demands_perm (needs : List Need) :
-    (demands (largestFirst needs)).Perm (demands needs) := (largestFirst_perm needs).map _
-
-/-- `largestFirst` puts the largest first. -/
-theorem largestFirst_sorted (needs : List Need) :
-    (demands (largestFirst needs)).Pairwise fun a b => b.order ≤ a.order := by
-    refine List.pairwise_map.mpr ?_
-    refine (List.pairwise_mergeSort (fun a b c h1 h2 => ?_) (fun a b => ?_) needs).imp ?_
-    · simp only [decide_eq_true_eq] at *; omega
-    · simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
-    · exact fun h => by simpa using h
-
-/-- The order of a demand does not matter to the splits it can need. -/
-theorem splitsFor_largestFirst (tree : Cada.BlockTree.State) (needs : List Need) :
-    splitsFor tree (demands (largestFirst needs)) = splitsFor tree (demands needs) := by
-  unfold splitsFor; rw [Cada.BlockTree.splits_perm (demands_perm needs)]
-
 /-- `ask` checks the memory, then the ids and then the slots. -/
 theorem ask_ok_iff {r : Reserve} (hp : r.pending = []) (needs : List Need) :
     (∃ r', r.ask needs = .ok r') ↔
-      (∃ x, Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) = .ok x) ∧
-      total Need.ids needs + 2 * splitsFor r.tree (demands needs) ≤ r.ids ∧
-      total Need.slots needs + 2 * splitsFor r.tree (demands needs) ≤ r.slots := by
+      Cada.BlockTree.fits r.tree (demands (largestFirst needs)) = .ok () ∧
+      total Need.ids needs + 2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.ids ∧
+      total Need.slots needs + 2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.slots := by
   unfold ask
-  simp only [splitsFor_largestFirst]
+  simp only [mostSplits_largestFirst]
   rw [ite_eq_right (by simp [hp])]
-  rcases ht : Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) with e | x
+  rcases ht : Cada.BlockTree.fits r.tree (demands (largestFirst needs)) with e | x
   · simp
   simp only
   split
@@ -1188,19 +1210,17 @@ with two of each for every split it can need, and some arrangement of its blocks
 free. -/
 theorem ask_accepts_iff {r : Reserve} (h : r.Invariant) (hp : r.pending = [])
     (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
-      total Need.ids needs + 2 * splitsFor r.tree (demands needs) ≤ r.ids ∧
-      total Need.slots needs + 2 * splitsFor r.tree (demands needs) ≤ r.slots ∧
+      total Need.ids needs + 2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.ids ∧
+      total Need.slots needs + 2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.slots ∧
       (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
       ∃ blocks : List Block, blocks.map (·.order) = needs.map (·.order) ∧
         blocks.Pairwise Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b := by
-  have hsort := largestFirst_sorted needs
   have hperm := demands_perm needs
-  have key : (∃ x, Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) = .ok x) ↔
+  have key : Cada.BlockTree.fits r.tree (demands (largestFirst needs)) = .ok () ↔
       (∀ n ∈ needs, r.tree.minOrder ≤ n.order) ∧
       ∃ blocks : List Block, blocks.map (·.order) = needs.map (·.order) ∧
         blocks.Pairwise Block.Disjoint ∧ ∀ b ∈ blocks, r.tree.Available b := by
-    rw [Cada.BlockTree.takeAll_iff_fits h.tree hsort, Cada.BlockTree.fits_perm hperm,
-      Cada.BlockTree.fits_ok_iff h.tree]
+    rw [Cada.BlockTree.fits_perm hperm, Cada.BlockTree.fits_ok_iff h.tree]
     simp [demands, List.map_map, Function.comp_def]
   rw [← key, ask_ok_iff hp]
   exact ⟨fun ⟨a, b, c⟩ => ⟨b, c, a⟩, fun ⟨b, c, a⟩ => ⟨a, b, c⟩⟩
@@ -1217,19 +1237,19 @@ theorem ask_accepts_iff_tidy {r : Reserve} (h : r.Invariant) (hp : r.pending = [
     split at ht
     · cases ht
     · assumption
-  have hsort : (demands (largestFirst needs)).Pairwise fun a b => b.order ≤ a.order :=
-    largestFirst_sorted needs
   rw [ask_ok_iff hp]
   constructor
   · rintro ⟨hx, h1, h2⟩
-    have := splitsFor_exact h.tree hm ((Cada.BlockTree.takeAll_iff_fits h.tree hsort).mp hx)
-    rw [splitsFor_largestFirst, Cada.BlockTree.splits_perm (demands_perm needs)] at this
-    exact ⟨_, this, h1, h2⟩
+    obtain ⟨n, hn⟩ := Cada.BlockTree.splits_of_merged h.tree hm hx
+    rw [Cada.BlockTree.splits_perm (demands_perm needs)] at hn
+    rw [mostSplits_exact hn] at h1 h2
+    exact ⟨n, hn, h1, h2⟩
   · rintro ⟨n, hn, h1, h2⟩
-    have hs : splitsFor r.tree (demands needs) = n := by simp [splitsFor, hn]
+    have hs := mostSplits_exact hn
     rw [← Cada.BlockTree.splits_perm (demands_perm needs)] at hn
     obtain ⟨placed, s', hx, -⟩ := Cada.BlockTree.splits_takeAll h.tree hn
-    exact ⟨⟨_, hx⟩, by omega, by omega⟩
+    exact ⟨(Cada.BlockTree.takeAll_iff_fits h.tree (largestFirst_sorted needs)).mp ⟨_, hx⟩,
+      by omega, by omega⟩
 
 end Reserve
 
@@ -1243,17 +1263,17 @@ splits can add, no block is below the smallest, and for every order
 the blocks of that order or more fit in the roots of that order or more. -/
 theorem ask_accepts_iff_counted {r : Reserve} (h : r.Invariant) (hg : r.grants = [])
     (hp : r.pending = []) (needs : List Need) : (∃ r', r.ask needs = .ok r') ↔
-      r.tree.blocks.length + total Need.ids needs + 2 * splitsFor r.tree (demands needs) ≤
-        r.allotment.ids ∧
-      r.tree.blocks.length + total Need.slots needs + 2 * splitsFor r.tree (demands needs) ≤
-        r.allotment.slots ∧
+      r.tree.blocks.length + total Need.ids needs +
+        2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.allotment.ids ∧
+      r.tree.blocks.length + total Need.slots needs +
+        2 * Cada.BlockTree.mostSplits r.tree (demands needs) ≤ r.allotment.slots ∧
       (∀ n ∈ needs, r.allotment.memory.minOrder ≤ n.order) ∧
       ∀ k, total (2 ^ ·.order) (needs.filter (k ≤ ·.order)) ≤
         total (2 ^ ·.order) (r.allotment.memory.roots.filter (k ≤ ·.order)) := by
   have hids : r.tree.blocks.length + r.ids = r.allotment.ids := by
-    simpa [hg, hp, total, h.none_aside hp] using h.ids
+    simpa [hg, hp, total, h.idle hp] using h.ids
   have hslots : r.tree.blocks.length + r.slots = r.allotment.slots := by
-    simpa [hg, hp, total, h.none_aside hp] using h.slots
+    simpa [hg, hp, total, h.idle hp] using h.slots
   have hlive : r.tree.live = [] := by simpa [hg] using h.live
   have hmin : r.tree.minOrder = r.allotment.memory.minOrder :=
     congrArg Cada.BlockTree.Config.minOrder h.config
@@ -1263,10 +1283,11 @@ theorem ask_accepts_iff_counted {r : Reserve} (h : r.Invariant) (hg : r.grants =
     intro k
     rw [← total_perm _ (hperm.filter _)]
     simp [Cada.BlockTree.demandBytes, demands, total, List.filter_map, Function.comp_def]
-  have fits : (∃ x, Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) = .ok x) ↔
+  have fits : Cada.BlockTree.fits r.tree (demands (largestFirst needs)) = .ok () ↔
       (∀ n ∈ needs, r.allotment.memory.minOrder ≤ n.order) ∧
       ∀ k, total (2 ^ ·.order) (needs.filter (k ≤ ·.order)) ≤
         total (2 ^ ·.order) (r.allotment.memory.roots.filter (k ≤ ·.order)) := by
+    rw [← Cada.BlockTree.takeAll_iff_fits h.tree (largestFirst_sorted needs)]
     constructor
     · rintro ⟨⟨placed, t⟩, hx⟩
       obtain ⟨h1, h2, h3, h4, h5⟩ := Cada.BlockTree.takeAll_ok h.tree hx
@@ -1428,8 +1449,8 @@ theorem returnAll_restores {domains : List Allotment} {s : State} (h : start dom
     have h1 := Cada.BlockTree.nextMerge_restores j.tree (by simpa [k] using j.live) m
     rw [j.config, b, started h first hfm] at h1
     injection h1 with h1; exact h1.symm
-  have hz := j.none_aside l
-  have hw := fi.none_aside fp
+  have hz := j.idle l
+  have hw := fi.idle fp
   have hids : z.ids = first.ids := by
     have h1 := j.ids; have h2 := fi.ids
     rw [k, l, b, hz, htree] at h1; rw [fg, fp, hw] at h2
