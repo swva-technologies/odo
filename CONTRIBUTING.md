@@ -5,7 +5,8 @@
 3. Follow [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for the workflow.
 4. Run `./scripts/test_smoke.sh` before opening a PR, and
    `./scripts/test_full.sh` if you touched `rust/` or a proof.
-5. Bump the patch version (`scripts/version_sync.py bump <x.y.z>`) and add a
-   `CHANGELOG.md` entry in the same PR.
+5. Bump the patch version (`scripts/version_sync.py bump <x.y.z>`) and replace
+   the `<summary>` in the entry file it writes,
+   `docs/changelog/entries/v<x.y.z>.md` (at most ten lines).
 
 Contributions are licensed under the MIT license.

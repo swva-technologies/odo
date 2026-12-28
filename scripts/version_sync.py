@@ -3,7 +3,8 @@
 """Check or bump Odo's version across every site that states it.
 
     scripts/version_sync.py check          # every site equals lakefile.toml
-    scripts/version_sync.py bump 0.1.1     # rewrite every site, then check
+    scripts/version_sync.py bump 0.1.1     # rewrite every site, write the
+                                           # changelog entry's heading, check
 
 `lakefile.toml` is the canonical source.  Each site is one file and one
 pattern whose single capture group is the version; a site whose pattern
@@ -69,7 +70,8 @@ def bump(new: str) -> int:
         text = text[: m.start(1)] + new + text[m.end(1) :]
         (ROOT / path).write_text(text)
     subprocess.run(["cargo", "update", "--workspace", "--offline"], cwd=ROOT / "rust", check=True)
-    print(f"bumped to {new}; add a `## v{new}` entry at the top of CHANGELOG.md")
+    subprocess.run([sys.executable, str(ROOT / "scripts/changelog_entries.py"), "--stub", new], check=True)
+    print(f"bumped to {new}; replace <summary> in docs/changelog/entries/v{new}.md")
     return check()
 
 

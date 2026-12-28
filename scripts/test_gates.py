@@ -26,6 +26,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 VERSION = ["python3", "scripts/version_sync.py", "check"]
+CHANGELOG = ["python3", "scripts/changelog_entries.py", "--check"]
 DEPENDENCIES = ["python3", "scripts/check_dependency_policy.py"]
 SAVED_METADATA = [*DEPENDENCIES, "--metadata", "saved-metadata.json"]
 FIRMWARE = ["python3", "scripts/check_guest_firmware.py"]
@@ -113,6 +114,13 @@ def both(*changes):
             change(tree)
 
     return apply
+
+
+def current_entry(tree, change):
+    """Rewrite the changelog entry of the version lakefile.toml declares."""
+    version = re.search(r'^version = "([^"]+)"$', (tree / "lakefile.toml").read_text(), re.MULTILINE)[1]
+    path = tree / f"docs/changelog/entries/v{version}.md"
+    path.write_text(change(path.read_text()))
 
 
 def outside_crate(tree):
@@ -290,6 +298,15 @@ def planted_module(name, imported):
 CASES = [
     ("hygiene", "one version site differs", VERSION,
      edit("docs/spec/ODO_SPEC.md", "**Version:** `", "**Version:** `9"), "ODO_SPEC.md: 9"),
+    ("hygiene", "the current version's entry names another version", CHANGELOG,
+     lambda tree: current_entry(tree, lambda text: text.replace("## v", "## v9", 1)),
+     "the first line must be"),
+    ("hygiene", "an entry past ten lines", CHANGELOG,
+     lambda tree: current_entry(tree, lambda text: text + "line\n" * 10), "an entry has at most 10"),
+    ("hygiene", "an entry of a closed series left unfolded", CHANGELOG,
+     create("docs/changelog/entries/v0.0.1.md", "## v0.0.1 — Old\n"), "is closed"),
+    ("hygiene", "an archive file the index does not list", CHANGELOG,
+     create("docs/changelog/v0.0.md", "# Older\n"), "the index is stale"),
     ("hygiene", "a crate from outside the tree", DEPENDENCIES,
      outside_crate, "outside: path dependency outside the workspace"),
     ("hygiene", "a second Lake package", DEPENDENCIES,
