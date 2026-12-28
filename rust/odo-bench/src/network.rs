@@ -6,7 +6,7 @@
 //! that sends puts the frame in the switch, and calls a processor of the guest that is to have it.
 
 use odo_core_memory_map::{MemoryMap, Use};
-use odo_monitor::{Machine, Queue, Virtio, QUEUE, QUEUES};
+use odo_monitor::{Machine, Queue, Virtio, QUEUE};
 use odo_network::{Frames, LONGEST_FRAME};
 use odo_switch::{Inbox, Switch};
 use odo_types::Ipa;
@@ -81,7 +81,7 @@ pub(crate) struct Network {
     /// Where the guest has it.
     base: Ipa,
     map: MemoryMap<1>,
-    serving: Option<(Queues, [Option<Areas>; QUEUES])>,
+    serving: Option<(Queues, [Option<Areas>; 2])>,
     /// Whether the guest may have sent something.
     sends: bool,
 }
@@ -157,7 +157,7 @@ impl Network {
     }
 
     /// The guest's driver starts it.  What came before that is not for this driver.
-    pub(crate) fn start(&mut self, features: u64, queues: [Option<Queue>; QUEUES]) {
+    pub(crate) fn start(&mut self, features: u64, queues: [Option<Queue>; 2]) {
         with(|between| between.switch.inbox(self.guest).map(Inbox::clear));
         let places = queues.map(|queue| queue.map(|queue| Areas::new(&queue, self.base)));
         let sizes = queues.map(|queue| queue.map(|queue| queue.size));

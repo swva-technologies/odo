@@ -12,12 +12,13 @@ from the manifests that `scripts/bench_bundle.py` makes of these.
 
 `guests/linux.json` pins a distribution's own packages of a kernel and its drivers by their
 hashes.  Odo loads the kernel as a file and links none of it, as with the guest firmware
-(decision D24).  The initial file system holds the drivers of the screen, the keyboard and the
-pointer, and one program, `odo-bench-init`.  It checks memory, the clock, four processors, their
+(decision D24).  The initial file system holds the drivers of the screen, the keyboard, the
+pointer, the random numbers and the sockets, and one program, `odo-bench-init`.  It checks memory, the clock, four processors, their
 timers, the disk, the screen, the keyboard and the pointer from inside Linux, then restarts the
 machine the first time and switches it off the second.  Of two Linux side by side, each has two
-processors and a window of its own, and checks its parts of the one disk that they share and that it hears what is typed for it and
-nothing else.  `odo-bench` stands in for the kernel at EL2 (decision D31), draws the screen and
+processors and a window of its own, and checks its parts of the one disk that they share, that it
+hears what is typed for it and nothing else, and that it can talk to the other over the network and
+over sockets, and to nobody else.  `odo-bench` stands in for the kernel at EL2 (decision D31), draws the screen and
 looks at it.
 
 Needs `dpkg-deb`, QEMU, and a release build for the target (Tier 3 makes one).  The packages
@@ -160,11 +161,12 @@ def boot(name: str, files: dict[str, bytes]) -> None:
     # A panic restarts the machine too, so how a run ended does not say enough.
     passed = text.count("init: every check passed")
     if ended != 0 or passed != LINUXES:
-        # Of two guests, the other may print much after one failed.
-        lines = text.splitlines()
-        print("\n".join([line for line in lines[:-60] if "init: FAILED" in line] + lines[-60:]))
+        print("\n".join(text.splitlines()[-60:]))
         how = f"took over {SECONDS} seconds" if ended is None else f"ended with {ended}"
-        sys.exit(f"linux guest, {name}: the bench {how}, and {passed} of {LINUXES} runs passed their checks")
+        # What failed comes last, since much may be printed after it.
+        failed = "".join(f"\n{line}" for line in text.splitlines() if "init: FAILED" in line)
+        sys.exit(f"linux guest, {name}: the bench {how}, and {passed} of {LINUXES} runs passed their "
+                 f"checks{failed}")
     for line in text.splitlines():
         if "init: ok: " in line or line.startswith("bench: "):
             print(line)

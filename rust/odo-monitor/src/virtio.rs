@@ -8,7 +8,9 @@ use odo_core_memory_map::MemoryMap;
 use odo_core_virtio_device::{self as fixed, BlockLimits};
 use odo_core_virtio_input as input;
 use odo_core_virtio_transport::{Device, Effect, Queue, Transport};
-use odo_types::{Ipa, LinkAddress, OdoError, Untrusted};
+use odo_types::{Ipa, OdoError, Untrusted};
+
+use crate::Board;
 
 /// The most entries that a device's queue can have.
 pub const QUEUE: usize = 64;
@@ -17,7 +19,7 @@ pub const QUEUE: usize = 64;
 const QUEUE_LIMIT: u32 = 64;
 
 /// The most queues that a device has.
-pub const QUEUES: usize = 2;
+pub const QUEUES: usize = 3;
 
 /// The size of a device's registers and its configuration.
 pub(crate) const SIZE: u64 = 0x1000;
@@ -70,11 +72,14 @@ pub enum Virtio {
     Terminal,
     /// Its source of random numbers, with one queue, for buffers to fill.
     Entropy,
+    /// Its sockets to other guests, with a queue for packets that it receives, one for those it
+    /// sends, and one for events, of which there are none.
+    Socket,
 }
 
 impl Virtio {
     /// All of them, in the order of their registers and their interrupts.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Disk,
         Self::Screen,
         Self::Keyboard,
@@ -82,6 +87,7 @@ impl Virtio {
         Self::Network,
         Self::Terminal,
         Self::Entropy,
+        Self::Socket,
     ];
 
     /// Its place in that order.
@@ -94,6 +100,7 @@ impl Virtio {
             Self::Network => 4,
             Self::Terminal => 5,
             Self::Entropy => 6,
+            Self::Socket => 7,
         }
     }
 
@@ -108,6 +115,7 @@ impl Virtio {
             Self::Network => Ipa::new(0x0a00_4000),
             Self::Terminal => Ipa::new(0x0a00_5000),
             Self::Entropy => Ipa::new(0x0a00_6000),
+            Self::Socket => Ipa::new(0x0a00_7000),
         }
     }
 
@@ -123,6 +131,7 @@ impl Virtio {
             Self::Network => 37,
             Self::Terminal => 38,
             Self::Entropy => 39,
+            Self::Socket => 40,
         }
     }
 
@@ -135,6 +144,7 @@ impl Virtio {
             Self::Network => devices.network,
             Self::Terminal => devices.terminal,
             Self::Entropy => devices.entropy,
+            Self::Socket => devices.socket,
         }
     }
 }
@@ -185,22 +195,24 @@ pub(crate) struct Registers {
 }
 
 impl Registers {
-    /// A device of a guest with these, reset.  `sectors` is of its disk, and `address` of its
-    /// network device.
-    pub(crate) fn new(
-        device: Virtio,
-        devices: Devices,
-        sectors: u64,
-        address: LinkAddress,
-    ) -> Result<Self, OdoError> {
+    /// A device of this board, reset.  `sectors` is of its disk.
+    pub(crate) fn new(device: Virtio, board: &Board, sectors: u64) -> Result<Self, OdoError> {
+        let &Board {
+            devices,
+            address,
+            number,
+            ..
+        } = board;
+        // A driver finds only as many queues as its device has.
+        let two = [QUEUE_LIMIT, QUEUE_LIMIT, 0];
         let (id, offered, limits) = match device {
-            // The driver finds no second queue.
-            Virtio::Disk => (2, COMMON | OF_DISK, [QUEUE_LIMIT, 0]),
-            Virtio::Screen => (16, COMMON, [QUEUE_LIMIT; QUEUES]),
-            Virtio::Keyboard | Virtio::Pointer => (18, COMMON, [QUEUE_LIMIT; QUEUES]),
-            Virtio::Network => (1, COMMON | OF_NETWORK, [QUEUE_LIMIT; QUEUES]),
-            Virtio::Terminal => (3, COMMON | OF_TERMINAL, [QUEUE_LIMIT; QUEUES]),
-            Virtio::Entropy => (4, COMMON, [QUEUE_LIMIT, 0]),
+            Virtio::Disk => (2, COMMON | OF_DISK, [QUEUE_LIMIT, 0, 0]),
+            Virtio::Screen => (16, COMMON, two),
+            Virtio::Keyboard | Virtio::Pointer => (18, COMMON, two),
+            Virtio::Network => (1, COMMON | OF_NETWORK, two),
+            Virtio::Terminal => (3, COMMON | OF_TERMINAL, two),
+            Virtio::Entropy => (4, COMMON, [QUEUE_LIMIT, 0, 0]),
+            Virtio::Socket => (19, COMMON, [QUEUE_LIMIT; QUEUES]),
         };
         let fixed = Device {
             id,
@@ -214,6 +226,7 @@ impl Registers {
             Virtio::Network => devices.network_pool(),
             Virtio::Terminal => devices.terminal_pool(),
             Virtio::Entropy => devices.entropy_pool(),
+            Virtio::Socket => devices.socket_pool(),
             Virtio::Screen | Virtio::Keyboard | Virtio::Pointer => devices.window_pool(),
         };
         let configuration = match device {
@@ -236,6 +249,9 @@ impl Registers {
             }
             Virtio::Terminal => Configuration::Short(fixed::Configuration::console(COLUMNS, ROWS)),
             Virtio::Entropy => Configuration::Empty,
+            Virtio::Socket => Configuration::Short(fixed::Configuration::socket(
+                odo_core_socket::address(number),
+            )),
         };
         Ok(Self {
             device,
@@ -278,14 +294,14 @@ impl Registers {
             Effect::None | Effect::Reset => {}
             // A queue is enabled before this or never.
             Effect::Start => {
-                let queues = [0, 1].map(|queue| self.transport.queue(queue));
+                let queues = core::array::from_fn(|queue| self.transport.queue(queue));
                 if queues.iter().any(Option::is_some) {
                     backends.start(device, self.transport.features(), queues);
                 }
             }
             Effect::Notify(queue) => backends.notify(device, queue),
-            // No device offers to stop one queue and go on with the other, so it may let go of
-            // both.
+            // No device offers to stop one queue and go on with the others, so it may let go of
+            // all.
             Effect::Stop(queue) => {
                 backends.release(device);
                 self.transport.stopped(queue);

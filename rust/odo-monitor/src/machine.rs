@@ -40,7 +40,7 @@ const VIRTIO: u32 = 3;
 
 /// The regions a guest's address space can have: its RAM, the first three devices and those
 /// of virtio.
-const REGIONS: usize = 11;
+const REGIONS: usize = 12;
 
 /// The interrupts of the virtual and the physical timer, which belong to the processor.
 const VIRTUAL_TIMER: u32 = 27;
@@ -158,8 +158,8 @@ impl Machine {
             processors,
             console,
             devices,
-            address,
             unclaimed,
+            ..
         } = *board;
         let room = RAM_BASE.raw().saturating_add(ram);
         if usize::try_from(processors).is_ok_and(|count| count > MOST_PROCESSORS)
@@ -179,7 +179,7 @@ impl Machine {
         for ((slot, device), registers) in (VIRTIO..).zip(Virtio::ALL).zip(&mut virtio) {
             if device.is_in(devices) {
                 map.add(Use::Device(slot), device.registers(), virtio::SIZE)?;
-                *registers = Some(virtio::Registers::new(device, devices, sectors, address)?);
+                *registers = Some(virtio::Registers::new(device, board, sectors)?);
             }
         }
         map.add(Use::Ram, RAM_BASE, ram)?;

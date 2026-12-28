@@ -40,6 +40,8 @@ pub struct Plan {
     pub terminal: bool,
     /// Whether it has a source of random numbers.
     pub entropy: bool,
+    /// Whether it has sockets to other machines.
+    pub sockets: bool,
     /// The address of its network device, the first byte on the wire lowest, or 0 if it has
     /// none.
     pub address: u64,
@@ -65,7 +67,7 @@ pub struct Memory {
 }
 
 /// Where the pool of a window begins in RAM.
-const WINDOW_POOL: u64 = 0xe0_0000;
+const WINDOW_POOL: u64 = 0x100_0000;
 
 /// What the validator asks of a machine beside its RAM.
 struct Shape {
@@ -103,6 +105,7 @@ impl Manifest<'_> {
             disk: flags & 16 != 0,
             terminal: flags & 64 != 0,
             entropy: flags & 128 != 0,
+            sockets: flags & 256 != 0,
             address,
             window,
             hears: self.window(machine).is_some_and(|[.., hears]| hears == 1),
@@ -142,6 +145,28 @@ impl Manifest<'_> {
             .zip(networked)
             .filter(|(_, other)| reach.checked_shr(low(domain(*other))).unwrap_or(0) & 1 == 1)
             .fold(0, |flows, (port, _)| flows | 1 << port)
+    }
+
+    /// Which machines this one's sockets reach, by `Odo.Spec.Socket.reachOf`: bit `j` is for
+    /// machine `j`.  They both have sockets, and information may flow both ways.
+    #[must_use]
+    pub fn peers(&self, machine: u64) -> u64 {
+        let domain = |machine| self.domain(self.keeper(1, machine));
+        let flows = |from: u64, to: u64| {
+            self.row(Table::Domains, domain(from))
+                .and_then(|[_, reach]: [u64; 2]| reach.checked_shr(low(domain(to))))
+                .is_some_and(|reach| reach & 1 == 1)
+        };
+        let has = |machine| {
+            self.row(Table::Machines, machine)
+                .is_some_and(|[_, _, _, _, flags, _]: [u64; 6]| flags & 256 != 0)
+        };
+        // There are at most 32 machines.
+        (0..64_u32)
+            .zip(0..self.rows(Table::Machines))
+            .filter(|(_, other)| *other != machine && has(machine) && has(*other))
+            .filter(|(_, other)| flows(machine, *other) && flows(*other, machine))
+            .fold(0, |peers, (place, _)| peers | 1 << place)
     }
 
     /// Checks that every machine has an address of its own, and its virtual CPUs and its RAM as

@@ -8,7 +8,7 @@
 
 use odo_buffers::Supply;
 use odo_core_memory_map::{MemoryMap, Use};
-use odo_monitor::{Machine, Queue, Virtio, QUEUE, QUEUES};
+use odo_monitor::{Machine, Queue, Virtio, QUEUE};
 use odo_types::Ipa;
 
 use crate::hardware::{stop, Serial, Window};
@@ -74,7 +74,7 @@ pub(crate) struct Terminal {
     /// Where the guest has it.
     base: Ipa,
     map: MemoryMap<1>,
-    serving: Option<(Queues, [Option<Areas>; QUEUES])>,
+    serving: Option<(Queues, [Option<Areas>; 2])>,
     /// Whether the guest may have written something.
     sends: bool,
     person: Person,
@@ -164,7 +164,7 @@ impl Terminal {
     }
 
     /// The guest's driver starts it.
-    pub(crate) fn start(&mut self, features: u64, queues: [Option<Queue>; QUEUES]) {
+    pub(crate) fn start(&mut self, features: u64, queues: [Option<Queue>; 2]) {
         let places = queues.map(|queue| queue.map(|queue| Areas::new(&queue, self.base)));
         let sizes = queues.map(|queue| queue.map(|queue| queue.size));
         self.serving = Queues::start(sizes, features).map(|queues| (queues, places));

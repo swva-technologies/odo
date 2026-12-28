@@ -113,11 +113,13 @@ const BOARD: Board = Board {
         network: false,
         terminal: false,
         entropy: false,
+        socket: false,
         window: 0,
         hears: false,
         common: 0,
     },
     address: LinkAddress::new([0; 6]),
+    number: 0,
     unclaimed: Unclaimed::Abort,
 };
 

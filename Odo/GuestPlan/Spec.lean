@@ -48,6 +48,8 @@ structure Plan where
   terminal : Bool
   /-- Whether it has a source of random numbers. -/
   entropy : Bool
+  /-- Whether it has sockets to other machines. -/
+  sockets : Bool
   /-- The address of its network device, or 0 if it has none. -/
   address : UInt64
   /-- The size of its window's pool in bytes, or 0 if it has no window. -/
@@ -94,6 +96,7 @@ def plan (m : Manifest) (i : Nat) : Option Plan :=
       disk := k.disk
       terminal := k.terminal
       entropy := k.entropy
+      sockets := k.sockets
       address := k.address
       window := windowPool m i
       hears := m.windows.any fun w => w.machine.toNat == i && w.hears == 1
@@ -112,6 +115,7 @@ def Plan.board (p : Plan) (start stop : UInt64) (line : List UInt8) : Board.Gues
   network := p.address != 0
   terminal := p.terminal
   entropy := p.entropy
+  socket := p.sockets
   window := .ofNat p.window
   hears := p.hears
   common := .ofNat p.common

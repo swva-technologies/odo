@@ -33,6 +33,7 @@ mod linked {
     include!(env!("ODO_CORE_MEMORY_MAP_EXTERN"));
     include!(env!("ODO_CORE_MESSAGE_EXTERN"));
     include!(env!("ODO_CORE_POWER_EXTERN"));
+    include!(env!("ODO_CORE_SOCKET_EXTERN"));
     include!(env!("ODO_CORE_SWITCH_EXTERN"));
     include!(env!("ODO_CORE_SYSTEM_REGISTER_EXTERN"));
     include!(env!("ODO_CORE_TIMER_EXTERN"));
@@ -68,9 +69,9 @@ pub(crate) struct Core {
 /// The most instructions a call may cost.  This catches a core compiled badly.
 const BUDGET: u64 = 64;
 
-/// The same for a word of a guest's device tree, which has at most 1496 of them and is written
+/// The same for a word of a guest's device tree, which has at most 1558 of them and is written
 /// once, before the guest starts.
-const TREE_BUDGET: u64 = 224;
+const TREE_BUDGET: u64 = 256;
 
 /// The width of `2 ^ size` bytes.
 fn width(size: u64) -> Width {
@@ -94,7 +95,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 25] = [
+pub(crate) const CORES: [Core; 26] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -189,7 +190,7 @@ pub(crate) const CORES: [Core; 25] = [
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 131_742,
+        fewest: 141_897,
         call: |function, [a, b, c, d, e, f, g, h, i, j, k, ..]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(
@@ -309,7 +310,7 @@ pub(crate) const CORES: [Core; 25] = [
     Core {
         name: "device tree",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
-        fewest: 107_954,
+        fewest: 115_657,
         call: |function, [a, b, c, d, e, f, g, h, i, ..]| match function {
             0 => Some(linked::odo_core_device_tree_length(a, b, c, d, e)),
             1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f, g, h, i)),
@@ -417,7 +418,7 @@ pub(crate) const CORES: [Core; 25] = [
     Core {
         name: "virtio device",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/virtiodevice.vectors")),
-        fewest: 17775,
+        fewest: 18062,
         call: |function, [a, b, c, d, e, f, ..]| match function {
             0 => {
                 let [buffer_limit, buffer_count, block_size] =
@@ -458,6 +459,7 @@ pub(crate) const CORES: [Core; 25] = [
                 let configuration = Configuration::console(columns, rows);
                 Some(configuration.read(a, width(b.trailing_zeros().into())))
             }
+            6 => Some(Configuration::socket(c).read(a, width(b.trailing_zeros().into()))),
             _ => None,
         },
         // Reads 8 sectors.
@@ -594,6 +596,19 @@ pub(crate) const CORES: [Core; 25] = [
             _ => None,
         },
         accepted: [99, 5000, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
+    },
+    Core {
+        name: "socket",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/socket.vectors")),
+        fewest: 12_138,
+        call: |function, [a, b, c, d, e, f, g, h, i, j, ..]| match function {
+            1 => Some(linked::odo_core_socket_judge(a, b, c, d, e, f, g)),
+            2 => Some(linked::odo_core_socket_word(a, b, c, d, e, f, g, h, i, j)),
+            3 => Some(linked::odo_core_socket_piece(a, b)),
+            _ => None,
+        },
+        accepted: [1, 1, 4, 3, 0x5_0001_0000_0064, 144, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {

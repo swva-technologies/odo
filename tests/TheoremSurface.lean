@@ -372,7 +372,7 @@ example {g : Spec.Board.Guest} (h : g.Valid) :
     (Refinement.DeviceTree.lengthOf g).toNat =
       4 * (Spec.DeviceTree.write (Spec.Board.reservations g) Spec.Board.names
         (Spec.Board.tree g)).length ∧
-      (Refinement.DeviceTree.lengthOf g).toNat ≤ 5984 := Refinement.DeviceTree.length_eq h
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 6232 := Refinement.DeviceTree.length_eq h
 example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
     (hc : g.commandLine.length < 2 ^ 64) :
     g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧
@@ -595,6 +595,11 @@ example (columns rows : UInt16) :
       Spec.VirtioDevice.consoleConfiguration columns.toNat rows.toNat ++
         Spec.VirtioDevice.encode 4 0 :=
   Refinement.VirtioDevice.space_consoleWords columns rows
+-- So is that of a guest's sockets.
+example (guest : UInt64) :
+    Refinement.VirtioDevice.space (Refinement.VirtioDevice.socketWords guest) =
+      Spec.VirtioDevice.socketConfiguration guest.toNat ++ Spec.VirtioDevice.encode 8 0 :=
+  Refinement.VirtioDevice.space_socketWords guest
 
 -- A guest's clock answers as its specification does, and once set it goes on from there.
 example (offset now ahead : UInt64) : (Core.Clock.read offset now ahead).toNat =
@@ -820,6 +825,7 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Mani
     (hx : (x = 0 ∧ k.disk = true) ∨ (x = Spec.Board.poolSize ∧ k.network = true) ∨
       (x = Spec.Board.terminalPlace ∧ k.terminal = true) ∨
       (x = Spec.Board.entropyPlace ∧ k.entropy = true) ∨
+      (x = Spec.Board.socketPlace ∧ k.sockets = true) ∨
       (x = Spec.Board.windowPlace ∧ m.picturesOf i ≠ 0)) :
     ∃ before r after, m.ramOf i = before ++ r :: after ∧
       Spec.Manifest.lengthOf before = x ∧ r.use = 1 ∧
@@ -2175,3 +2181,71 @@ example {s : Switch} {flows i j own address destination source : UInt64}
   Refinement.Switch.delivers_correct hj hf hi ha
 
 end Switch
+
+section Socket
+
+open Odo.Spec.Socket Odo.Spec.VirtioDevice
+
+variable {reach : Nat → Bool} {own readable writable piece receiver : Nat} {bytes header : List UInt8}
+
+-- Whoever gets something because of a packet is reached by its sender, or is the sender itself.
+example (h : delivered reach own bytes readable writable piece = some (receiver, header)) :
+    reach receiver = true ∨ receiver = own := delivered_respects_reach h
+-- What it gets is a whole header that names it, and says who sent it.
+example (ho : own < 2 ^ 32)
+    (h : delivered reach own bytes readable writable piece = some (receiver, header)) :
+    header.length = 44 ∧ number header 8 8 = receiver + 3 ∧
+      (receiver ≠ own → number header 0 8 = own + 3) := source_is_the_senders ho h
+example (h : action reach own bytes readable writable = .pass receiver) :
+    reach receiver = true ∧ number bytes 0 8 = own + 3 ∧ number bytes 8 8 = receiver + 3 ∧
+      number bytes 24 4 ≤ readable - 44 ∧ (number bytes 24 4 ≠ 0 → number bytes 30 2 = 5) :=
+  pass_sound h
+-- A connection that the manifest does not permit is refused, and no reset follows another.
+example {p : SocketHeader} (hp : parseSocket (own + 3) bytes = .ok p) (hr : p.operation = .request)
+    (hl : p.length = 0) (h : 3 ≤ p.destination → reach (p.destination - 3) = false) :
+    delivered reach own bytes readable 0 piece = some (own, answered own bytes) :=
+  refused_at_once hp hr hl h
+example (ht : number bytes 28 2 = 1) (h : number bytes 30 2 = 3) :
+    action reach own bytes readable writable ≠ .reset := reset_unanswered ht h
+-- The data arrives in order and once, and all of it if there is room.
+example (data : List UInt8) (rooms : List Nat) : (carry data rooms).flatten <+: data :=
+  carry_prefix data rooms
+example (data : List UInt8) (rooms : List Nat) (h : ∀ r ∈ rooms, 44 < r)
+    (enough : data.length ≤ rooms.length) (some : rooms ≠ []) :
+    (carry data rooms).flatten = data := carry_whole data rooms h enough some
+-- Sockets join only machines that have them and whose labels let each tell the other anything.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} (h : reachOf m i j = true) :
+    i ≠ j ∧ ∃ a b c d, m.machines[i]? = some a ∧ m.machines[j]? = some b ∧
+      a.sockets = true ∧ b.sockets = true ∧
+      m.domains[(m.domainOf a.monitor.toNat).toNat]? = some c ∧
+      m.domains[(m.domainOf b.monitor.toNat).toNat]? = some d ∧
+      Spec.Manifest.flowsTo c.label d.label = true ∧
+      Spec.Manifest.flowsTo d.label c.label = true := reach_respects_labels w h
+example (m : Spec.Manifest.Manifest) (i j : Nat) : reachOf m i j = reachOf m j i :=
+  reach_both m i j
+example {i j : Nat} (h : address i = address j) : i = j := address_injective h
+-- The linked code answers as the specification does.
+example {own set source destination kind readable writable : UInt64}
+    (hr : ∀ j, set.toNat.testBit j = reach j) (ho : own.toNat < 2 ^ 32)
+    (length : bytes.length = min 44 readable.toNat) (h0 : source.toNat = number bytes 0 8)
+    (h1 : destination.toNat = number bytes 8 8) (h3 : kind.toNat = number bytes 24 8) :
+    Refinement.Socket.meaning
+        (Core.Socket.judge own set source destination kind readable writable) =
+      action reach own.toNat bytes readable.toNat writable.toNat :=
+  Refinement.Socket.judge_eq_spec hr ho length h0 h1 h3
+example {own reset piece source destination ports kind flags taken : UInt64}
+    (ho : own.toNat < 2 ^ 32) (hp : piece.toNat < 2 ^ 32)
+    (h0 : source.toNat = number bytes 0 8) (h1 : destination.toNat = number bytes 8 8)
+    (h2 : ports.toNat = number bytes 16 8) (h3 : kind.toNat = number bytes 24 8)
+    (h4 : flags.toNat = number bytes 32 8) (h5 : taken.toNat = number bytes 40 4) :
+    Refinement.Socket.header
+        (Core.Socket.word · own reset piece source destination ports kind flags taken) =
+      if reset = 1 then answered own.toNat bytes else passed bytes piece.toNat :=
+  Refinement.Socket.word_eq_spec ho hp h0 h1 h2 h3 h4 h5
+example (left writable : UInt64) (h : left.toNat < 2 ^ 32) :
+    (Core.Socket.piece left writable).toNat =
+      match Spec.Socket.piece left.toNat writable.toNat with
+      | none => 0
+      | some n => n + 1 := Refinement.Socket.piece_eq_spec left writable h
+
+end Socket

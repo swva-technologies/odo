@@ -13,7 +13,10 @@
       "./lib/modules/6.8.0-151-generic/kernel/drivers/virtio/virtio_dma_buf.ko.zst",
       "./lib/modules/6.8.0-151-generic/kernel/drivers/gpu/drm/virtio/virtio-gpu.ko.zst",
       "./lib/modules/6.8.0-151-generic/kernel/drivers/virtio/virtio_input.ko.zst",
-      "./lib/modules/6.8.0-151-generic/kernel/drivers/char/hw_random/virtio-rng.ko.zst"
+      "./lib/modules/6.8.0-151-generic/kernel/drivers/char/hw_random/virtio-rng.ko.zst",
+      "./lib/modules/6.8.0-151-generic/kernel/net/vmw_vsock/vsock.ko.zst",
+      "./lib/modules/6.8.0-151-generic/kernel/net/vmw_vsock/vmw_vsock_virtio_transport_common.ko.zst",
+      "./lib/modules/6.8.0-151-generic/kernel/net/vmw_vsock/vmw_vsock_virtio_transport.ko.zst"
     ]
   }
 }

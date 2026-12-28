@@ -31,19 +31,21 @@ pub struct Board {
     pub devices: Devices,
     /// The address of its network device, if it has one.  The switch must know it by the same.
     pub address: LinkAddress,
+    /// The machine's place in the manifest, which gives the number that its sockets have.
+    pub number: u32,
     /// What an access to an address where nothing is does.
     pub unclaimed: Unclaimed,
 }
 
 impl Board {
-    /// The board of a machine whose manifest was accepted.  `Odo.Spec.GuestPlan.board_valid`
+    /// The board of the machine at place `number` of a manifest that was accepted.  `Odo.Spec.GuestPlan.board_valid`
     /// says that it is one that a guest can have.
     ///
     /// # Errors
     ///
     /// [`OdoError::InvalidRange`] for more processors than a number of 32 bits, which no such
     /// machine has.
-    pub fn of(plan: &Plan) -> Result<Self, OdoError> {
+    pub fn of(number: u32, plan: &Plan) -> Result<Self, OdoError> {
         let address = plan.address.to_le_bytes();
         let address = address.first_chunk().ok_or(OdoError::InvalidRange)?;
         Ok(Self {
@@ -55,11 +57,13 @@ impl Board {
                 network: plan.address != 0,
                 terminal: plan.terminal,
                 entropy: plan.entropy,
+                socket: plan.sockets,
                 window: plan.window,
                 hears: plan.hears,
                 common: plan.common,
             },
             address: LinkAddress::new(*address),
+            number,
             unclaimed: if plan.ends {
                 Unclaimed::Stop
             } else {

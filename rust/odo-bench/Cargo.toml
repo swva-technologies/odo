@@ -32,6 +32,7 @@ odo-monitor = { workspace = true }
 odo-network = { workspace = true }
 odo-screen = { workspace = true }
 odo-seat = { workspace = true }
+odo-socket = { workspace = true }
 odo-switch = { workspace = true }
 odo-terminal = { workspace = true }
 odo-types = { workspace = true }

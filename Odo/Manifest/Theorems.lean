@@ -227,7 +227,7 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   have h5 := pass_ordered (step := m.machine)
     (P := fun k => k.monitor.toNat < m.programs.length ∧
       (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
-        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 256 ∧
+        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 512 ∧
       k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0)
     (first := fun k => k.monitor.toNat) (last := fun k => k.monitor.toNat + 1)
     (by intro c x n; simp only [Manifest.machine, need_eq_ok, Except.ok.injEq]; grind)
@@ -606,13 +606,14 @@ theorem Manifest.WellFormed.pool_there {m : Manifest} (w : m.WellFormed) {i : Na
     {k : Machine} (hk : m.machines[i]? = some k) (hc : k.common = false) {x : Nat}
     (hx : (x = 0 ∧ k.disk = true) ∨ (x = Board.poolSize ∧ k.network = true) ∨
       (x = Board.terminalPlace ∧ k.terminal = true) ∨ (x = Board.entropyPlace ∧ k.entropy = true) ∨
+      (x = Board.socketPlace ∧ k.sockets = true) ∨
       (x = Board.windowPlace ∧ m.picturesOf i ≠ 0)) :
     ∃ before r after, m.ramOf i = before ++ r :: after ∧ lengthOf before = x ∧ r.use = 1 ∧
       k.OwnPool (m.picturesOf i) x r.length.toNat := by
   obtain ⟨_, ⟨_, h2⟩, h3⟩ := w.ram i k hk
   have big := h2 hc (by unfold Machine.served; grind)
   obtain ⟨b, r, t, e, h4, h5⟩ := ram_covered (m.ramOf i) (x := x) (by
-    simp only [Board.windowPlace, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
+    simp only [Board.windowPlace, Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
       Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at *
     omega)
   obtain ⟨h6, h7⟩ := h3 b r t e
@@ -620,19 +621,20 @@ theorem Manifest.WellFormed.pool_there {m : Manifest} (w : m.WellFormed) {i : Na
   unfold Machine.Private at h7
   rw [ite_eq_right (by rw [hc]; decide)] at h6 h7
   rcases ram_use (e ▸ List.mem_append_right _ (.head _) : r ∈ m.ramOf i) with hu | hu
-  · obtain ⟨g1, g2, g3, g4, g5⟩ := h7 hu
+  · obtain ⟨g1, g2, g3, g4, g5, g6⟩ := h7 hu
     exfalso
     have not : ¬ Without x (lengthOf b) r.length.toNat := by unfold Without; omega
-    rcases hx with ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩
+    rcases hx with ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩
     · have := g1 hd; omega
     · exact not (g2 hd)
     · exact not (g3 hd)
     · exact not (g4 hd)
     · exact not (g5 hd)
+    · exact not (g6 hd)
   · have hp := h6 hu
     have : lengthOf b = x := by
       unfold Machine.OwnPool at hp
-      simp only [Board.windowPlace, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
+      simp only [Board.windowPlace, Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
         Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at hp hx
       omega
     exact ⟨b, r, t, e, this, hu, this ▸ hp⟩

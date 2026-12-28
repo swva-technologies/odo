@@ -6,8 +6,8 @@
 //! its loop.  The monitor, the devices and what the processors tell each other are one
 //! [`Guest`], and a processor takes that for as long as it needs the monitor.  So the monitor
 //! does one thing at a time, as the server of a guest will on Odo.  Two guests run side by side
-//! on processors of their own, and share only the `workplace`
-//! and the switch in `network`.
+//! on processors of their own, and share only the `workplace`, the switch in `network` and the
+//! relay in `sockets`.
 //!
 //! The RAM of QEMU's machine, 768 MiB from `0x40000000`, holds:
 //!
@@ -54,6 +54,7 @@ use crate::hardware::{
 use crate::interrupts;
 use crate::network::{self, Network};
 use crate::shown::{ALONE, BESIDE};
+use crate::sockets::{self, Sockets};
 use crate::terminal::{Person, Terminal};
 use crate::workplace::{Workplace, FRAME, WORKPLACE};
 
@@ -130,6 +131,7 @@ struct Served {
     network: Network,
     terminal: Terminal,
     entropy: Entropy,
+    sockets: Sockets,
     /// Its window, if it has one.
     desktop: Option<Desktop>,
 }
@@ -146,6 +148,7 @@ impl Served {
         let more = self.disk.serve(machine)
             | self.network.serve(machine)
             | self.terminal.serve(machine)
+            | self.sockets.serve(machine)
             | filled
             | shown;
         // Nothing interrupts the bench when somebody types on the host.
@@ -156,15 +159,18 @@ impl Served {
 
 impl Backends for Served {
     fn start(&mut self, device: Virtio, features: u64, queues: [Option<Queue>; QUEUES]) {
+        // Only the sockets have a third.
+        let [first, second, _] = queues;
         match (device, queues) {
-            (Virtio::Disk, [Some(queue), _]) => self.disk.start(features, &queue),
-            (Virtio::Network, _) => self.network.start(features, queues),
-            (Virtio::Terminal, _) => self.terminal.start(features, queues),
-            (Virtio::Entropy, [Some(queue), _]) => self.entropy.start(features, &queue),
+            (Virtio::Disk, [Some(queue), ..]) => self.disk.start(features, &queue),
+            (Virtio::Network, _) => self.network.start(features, [first, second]),
+            (Virtio::Terminal, _) => self.terminal.start(features, [first, second]),
+            (Virtio::Entropy, [Some(queue), ..]) => self.entropy.start(features, &queue),
+            (Virtio::Socket, _) => self.sockets.start(features, queues),
             (Virtio::Disk | Virtio::Entropy, _) => {}
             _ => {
                 if let Some(desktop) = &mut self.desktop {
-                    desktop.start(device, features, queues);
+                    desktop.start(device, features, [first, second]);
                 }
             }
         }
@@ -176,6 +182,7 @@ impl Backends for Served {
             Virtio::Network => self.network.notify(),
             Virtio::Terminal => self.terminal.notify(),
             Virtio::Entropy => self.entropy.notify(),
+            Virtio::Socket => Sockets::notify(),
             _ => {
                 if let Some(desktop) = &mut self.desktop {
                     desktop.notify(device);
@@ -190,6 +197,7 @@ impl Backends for Served {
             Virtio::Network => self.network.release(),
             Virtio::Terminal => self.terminal.release(),
             Virtio::Entropy => self.entropy.release(),
+            Virtio::Socket => self.sockets.release(),
             _ => {
                 if let Some(desktop) = &mut self.desktop {
                     desktop.release(device);
@@ -294,6 +302,7 @@ fn first() -> ! {
         // SAFETY: nothing else is there.
         let frame = unsafe { Window::new(SCREEN, FRAME) };
         network::begin(&run);
+        sockets::begin(&run);
         *WORKPLACE.take() = Workplace::new(frame, &run);
         let count = run.iter().flatten().count();
         if count != ends.len() {
@@ -448,12 +457,15 @@ fn served(guest: usize, described: &Described, typing: bool) -> Served {
     let (base, terminal_pool) = pool(devices.terminal_pool());
     let terminal = Terminal::new(person, base, terminal_pool);
     let (base, entropy_pool) = pool(devices.entropy_pool());
+    let entropy = Entropy::new(base, entropy_pool);
+    let (base, socket_pool) = pool(devices.socket_pool());
     Served {
         ram,
         disk,
         network,
         terminal,
-        entropy: Entropy::new(base, entropy_pool),
+        entropy,
+        sockets: Sockets::new(guest, base, socket_pool),
         desktop,
     }
 }

@@ -34,6 +34,7 @@ a guest with so many processors and so much RAM:
 | `virtio_mmio@a004000` | the network device, if the guest has one |
 | `virtio_mmio@a005000` | the console that it is typed to at, if the guest has one |
 | `virtio_mmio@a006000` | the source of random numbers, if the guest has one |
+| `virtio_mmio@a007000` | the sockets to other guests, if the guest has them |
 
 The names and values are the Devicetree Specification's and those of Linux's
 bindings.  The other virtio devices join the tree with the code that emulates them: a
@@ -42,10 +43,11 @@ guest is never told of a device that is not there.
 What serves the disk sees none of the guest's RAM but the disk's pool (decision D10).  The
 pool is the RAM's first 8 MiB, and the guest's driver copies through it what it reads
 and writes.  What serves the network device sees only the 2 MiB after those, what serves the console
-the next 2 MiB, what gives random numbers the next, and what serves
-the screen, the keyboard and the pointer only the window's pool, which begins where those end.  Each pool is where it is also if there is no other.  A guest keeps whole pictures
-in the window's, so its size is the guest's own.  Nothing that the guest starts from is in a
-pool.
+the next 2 MiB, what gives random numbers the next, what carries packets between guests the next,
+and what serves the screen, the keyboard and the pointer only the window's pool, which begins
+where those end.  Each pool is where it is also if there is no other.  A guest keeps whole
+pictures in the window's, so its size is the guest's own.  Nothing that the guest starts from is
+in a pool.
 
 Not every kernel knows such pools (decision D27).  A guest whose kernel does not has one **common
 pool** in their place: the first part of its RAM, of a size of its own, which is all that what
@@ -84,14 +86,20 @@ def terminalPoolSize : Nat := 0x200000
 /-- The size of the pool for random numbers, which begins where the console's ends. -/
 def entropyPoolSize : Nat := 0x200000
 
+/-- The size of the sockets' pool, which begins where the one for random numbers ends. -/
+def socketPoolSize : Nat := 0x200000
+
 /-- How far the console's pool is from where RAM begins. -/
 def terminalPlace : Nat := poolSize + networkPoolSize
 
 /-- How far the pool for random numbers is from there. -/
 def entropyPlace : Nat := terminalPlace + terminalPoolSize
 
+/-- How far the sockets' pool is from there. -/
+def socketPlace : Nat := entropyPlace + entropyPoolSize
+
 /-- How far the window's pool is from there. -/
-def windowPlace : Nat := entropyPlace + entropyPoolSize
+def windowPlace : Nat := socketPlace + socketPoolSize
 
 /-- The most that a common pool can have. -/
 def mostCommon : Nat := 0x40000000
@@ -118,6 +126,8 @@ structure Guest where
   terminal : Bool
   /-- Whether it has a source of random numbers. -/
   entropy : Bool
+  /-- Whether it has sockets to other guests. -/
+  socket : Bool
   /-- The size of its window's pool in bytes.  0 if it has no window. -/
   window : UInt64
   /-- Whether it hears the keyboard and the pointer. -/
@@ -130,7 +140,8 @@ structure Guest where
 def Guest.shown (g : Guest) : Bool := g.window != 0
 
 /-- Whether it has a virtio device beside those of its window. -/
-def Guest.served (g : Guest) : Bool := g.disk || g.network || g.terminal || g.entropy
+def Guest.served (g : Guest) : Bool :=
+  g.disk || g.network || g.terminal || g.entropy || g.socket
 
 /-- Whether it has any pool. -/
 def Guest.pooled (g : Guest) : Bool := g.served || g.shown
@@ -296,6 +307,9 @@ def terminalPool : UInt32 := 7
 /-- What the tree calls the pool for random numbers. -/
 def entropyPool : UInt32 := 8
 
+/-- What the tree calls the sockets' pool. -/
+def socketPool : UInt32 := 9
+
 /-- RAM that the guest's kernel keeps for devices: what the node's name says after the `@`,
 where it is, its size, and what the tree calls it. -/
 def pool (address : String) (start size : UInt64) (handle : UInt32) : Node :=
@@ -316,8 +330,11 @@ def pools (g : Guest) : List Node :=
     (if g.entropy then
       [pool "40c00000" (.ofNat (ramBase + entropyPlace)) (.ofNat entropyPoolSize) entropyPool]
     else []) ++
+    (if g.socket then
+      [pool "40e00000" (.ofNat (ramBase + socketPlace)) (.ofNat socketPoolSize) socketPool]
+    else []) ++
     if g.shown then
-      [pool "40e00000" (.ofNat (ramBase + windowPlace)) g.window windowPool]
+      [pool "41000000" (.ofNat (ramBase + windowPlace)) g.window windowPool]
     else []
 
 /-- The RAM that Linux keeps for large buffers, if the guest has a common pool: 32 MiB,
@@ -391,6 +408,9 @@ def terminal (g : Guest) : Node := virtio g "a005000" 0x0a005000 6 terminalPool
 /-- The source of random numbers. -/
 def entropy (g : Guest) : Node := virtio g "a006000" 0x0a006000 7 entropyPool
 
+/-- The sockets to other guests. -/
+def socket (g : Guest) : Node := virtio g "a007000" 0x0a007000 8 socketPool
+
 /-- The guest's device tree. -/
 def tree (g : Guest) : Node :=
   .mk [] [
@@ -406,7 +426,7 @@ def tree (g : Guest) : Node :=
       (if g.disk then [disk g] else []) ++ (if g.shown then [screen g] else []) ++
       (if g.hears then [keyboard g, pointer g] else []) ++
       (if g.network then [network g] else []) ++ (if g.terminal then [terminal g] else []) ++
-      if g.entropy then [entropy g] else [])
+      (if g.entropy then [entropy g] else []) ++ if g.socket then [socket g] else [])
 
 /-- What the guest's firmware is to give to no program. -/
 def reservations (g : Guest) : List Reservation :=

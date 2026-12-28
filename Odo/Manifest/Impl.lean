@@ -93,7 +93,7 @@ namespace Odo.Core.Manifest
   need (decide (monitor < programs)) 8 <| need (decide (lowest ≤ monitor)) 14 <|
   need (decide (image < images) && decide (initramfs ≤ images) &&
     decide (commandLine ≤ images)) 7 <|
-  need (decide (flags < 256)) 15 <|
+  need (decide (flags < 512)) 15 <|
   need (decide (address < 0x1000000000000) && address &&& 1 == 0) 34 (monitor + 1)
 
 /-- One virtual CPU. -/
@@ -206,7 +206,8 @@ this half is zero from there on, and so is the half `after` it. -/
 /-- Whether a machine with these flags and this address has a virtio device beside those of its
 window. -/
 @[inline] def served (flags address : UInt64) : Bool :=
-  flags &&& 16 == 16 || address != 0 || flags &&& 64 == 64 || flags &&& 128 == 128
+  flags &&& 16 == 16 || address != 0 || flags &&& 64 == 64 || flags &&& 128 == 128 ||
+    flags &&& 256 == 256
 
 /-- Nothing that is there begins at `place` in the `length` bytes from `offset` on. -/
 @[inline] def without (there : Bool) (place offset length : UInt64) : Bool :=
@@ -226,7 +227,8 @@ for its window's pictures. -/
         (offset == 0x800000 && address != 0 && length == 0x200000) ||
         (offset == 0xa00000 && flags &&& 64 == 64 && length == 0x200000) ||
         (offset == 0xc00000 && flags &&& 128 == 128 && length == 0x200000) ||
-        (offset == 0xe00000 && pictures != 0 && decide (pictures ≤ length) &&
+        (offset == 0xe00000 && flags &&& 256 == 256 && length == 0x200000) ||
+        (offset == 0x1000000 && pictures != 0 && decide (pictures ≤ length) &&
           length &&& 0x1fffff == 0 && decide (length ≤ 0x40000000))) 37 <|
     need (use != 0 ||
       if common flags then decide (0 < offset)
@@ -234,14 +236,15 @@ for its window's pictures. -/
         without (address != 0) 0x800000 offset length &&
         without (flags &&& 64 == 64) 0xa00000 offset length &&
         without (flags &&& 128 == 128) 0xc00000 offset length &&
-        without (pictures != 0) 0xe00000 offset length) 38
+        without (flags &&& 256 == 256) 0xe00000 offset length &&
+        without (pictures != 0) 0x1000000 offset length) 38
       (offset + length)
   else offset
 
 /-- So many bytes are enough RAM for the machine. -/
 @[export odo_core_manifest_enough] def enough (size flags address pictures : UInt64) : UInt64 :=
   need (decide (0 < size) && (common flags || (!served flags address && pictures == 0) ||
-    decide (0xe00000 < size))) 39 0
+    decide (0x1000000 < size))) 39 0
 
 /-- One disk. -/
 @[export odo_core_manifest_disk] def disk (programs server sectors : UInt64) : UInt64 :=

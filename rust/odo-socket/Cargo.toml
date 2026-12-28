@@ -1,0 +1,19 @@
+[package]
+name = "odo-socket"
+description = "Virtio sockets between guests: moves packets from the buffers of one to those of another"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+odo-buffers = { workspace = true }
+odo-core-memory-map = { workspace = true }
+odo-core-socket = { workspace = true }
+odo-core-virtqueue = { workspace = true }
+odo-types = { workspace = true }
+
+[lints]
+workspace = true

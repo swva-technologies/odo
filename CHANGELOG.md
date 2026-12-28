@@ -3,6 +3,22 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.4.0 — Guests open sockets to each other where the manifest permits it (WS-VM, VM16.10 ahead of the kernel)
+
+- A machine with `sockets = true` (flag 8 of the manifest, whose format stays `ODOMNFT4`) has a virtio socket device, and Linux programs in it use `AF_VSOCK`.
+  Two machines reach each other if both have one and their domains declare flows both ways.  A machine's number is its place in the manifest and 3.
+- `Odo.Spec.Socket` proves that a packet goes only where its sender reaches (`delivered_respects_reach`), says who sent it (`source_is_the_senders`), that sockets
+  add no flow which the labels forbid (`reach_respects_labels`), that a connection to anybody else is refused at once (`refused_at_once`), and that data arrives whole
+  and in order (`carry_whole`).  The core is `odo-core-socket`: 33 instructions for a packet's header.
+- `odo-socket` carries the packets from the sender's buffers to the receiver's, and keeps none.  A sender waits for a receiver that gives no buffers (debt register).
+- **A window's pool begins at `0x41000000`** instead of `0x40e00000`, after the sockets' 2 MiB, so a description with a window has to be changed.
+- The device tree has the new node, and its core, the validator and the guests' plans are proved again.  A word of the tree costs 237 instructions instead of 210;
+  a tree is written once, before its guest starts.  The longest is 6232 bytes.
+- On the test bench two Linux guests send each other a mebibyte each way over a socket, and find that a connection to the host or to a guest that is not there is refused.
+- When a Linux check fails, the script now says which one at the end of what it prints.
+- Eleven new planted faults.  The one that gives out random numbers too fast could hide on a busy machine, so the bench gives them out
+  four times more slowly, 4 KiB a second, and the fault is 16 times too fast instead of twice.
+
 ## v0.3.10 — Several guests share one disk, each with its own parts of it (WS-VM, VM16.6 ahead of the kernel)
 
 - A machine's disk is one or more extents of a real disk, one after another.  `Odo.Spec.Extent` proves that no request of a guest reaches a sector outside its own

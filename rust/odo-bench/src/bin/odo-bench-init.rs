@@ -6,7 +6,7 @@
 //! was written before the machine restarted, a console at which somebody types, random numbers, a
 //! screen, and a keyboard and a pointer that say what the guest is to hear.  Of two that run side
 //! by side each checks its disk, its random numbers, its screen, what it hears and that it can
-//! talk with the other, under no address but its own.  Each check writes a line in the kernel's
+//! talk with the other, over the network under no address but its own, and over sockets.  Each check writes a line in the kernel's
 //! log, which the development console shows.  Then it ends the machine as the command line asks.
 //! A failed check ends this program instead, and Linux panics when its first program ends.
 
@@ -887,30 +887,6 @@ mod init {
             [2, 0, 0x1f, 0x90, 10, 0, 0, number, 0, 0, 0, 0, 0, 0, 0, 0]
         }
 
-        /// A stream between the two: the first waits for the second, which may come long after it.
-        fn stream(&self) -> Option<usize> {
-            let place = Self::place(1);
-            let at = place.as_ptr().expose_provenance();
-            let socket = || call(SOCKET, [2, 1, 0, 0, 0, 0]).cast_unsigned();
-            if !self.other {
-                let listener = socket();
-                let listens = call(BIND, [listener, at, place.len(), 0, 0, 0]) == 0
-                    && call(LISTEN, [listener, 1, 0, 0, 0, 0]) == 0;
-                let stream = call(ACCEPT, [listener, 0, 0, 0, 0, 0]);
-                return usize::try_from(stream).ok().filter(|_| listens);
-            }
-            let begin = now();
-            while now() - begin < 60_000 * MILLISECOND {
-                let stream = socket();
-                if call(CONNECT, [stream, at, place.len(), 0, 0, 0]) == 0 {
-                    return Some(stream);
-                }
-                call(CLOSE, [stream, 0, 0, 0, 0, 0]);
-                sleep(50 * MILLISECOND);
-            }
-            None
-        }
-
         /// Sends frames under an address that is not its own, and then one under its own, until
         /// both guests have had one from the other.  Whether no false one came.
         fn frames_are_honest(&self, stream: usize) -> bool {
@@ -1015,6 +991,91 @@ mod init {
         })
     }
 
+    /// Tries to reach a place, whose first two bytes are its family.
+    fn connect(place: [u8; 16]) -> (usize, isize) {
+        let [family, ..] = place;
+        let stream = call(SOCKET, [family.into(), 1, 0, 0, 0, 0]).cast_unsigned();
+        let at = place.as_ptr().expose_provenance();
+        (stream, call(CONNECT, [stream, at, place.len(), 0, 0, 0]))
+    }
+
+    /// A stream between the two: the first waits at its place for the second, which may come long
+    /// after it.
+    fn stream(other: bool, place: [u8; 16]) -> Option<usize> {
+        if !other {
+            let [family, ..] = place;
+            let at = place.as_ptr().expose_provenance();
+            let listener = call(SOCKET, [family.into(), 1, 0, 0, 0, 0]).cast_unsigned();
+            let listens = call(BIND, [listener, at, place.len(), 0, 0, 0]) == 0
+                && call(LISTEN, [listener, 1, 0, 0, 0, 0]) == 0;
+            let stream = call(ACCEPT, [listener, 0, 0, 0, 0, 0]);
+            return usize::try_from(stream).ok().filter(|_| listens);
+        }
+        let begin = now();
+        while now() - begin < 60_000 * MILLISECOND {
+            let (stream, done) = connect(place);
+            if done == 0 {
+                return Some(stream);
+            }
+            call(CLOSE, [stream, 0, 0, 0, 0, 0]);
+            sleep(50 * MILLISECOND);
+        }
+        None
+    }
+
+    /// Whether a mebibyte goes each way: one way at a time, so that a stream that comes back cannot
+    /// pass for the other's.
+    fn passes(stream: usize, other: bool) -> bool {
+        if other {
+            receives(stream, false) && sends(stream, true)
+        } else {
+            sends(stream, false) && receives(stream, true)
+        }
+    }
+
+    /// Checks the sockets between this guest and the other.
+    fn check_sockets(other: bool) {
+        const NUMBER: usize = 0x7b9;
+        const REFUSED: isize = -104;
+        /// Where something listens: the family, a port, and the number of a guest.
+        const fn place(guest: u8) -> [u8; 16] {
+            [40, 0, 0, 0, 0x90, 0x1f, 0, 0, guest, 0, 0, 0, 0, 0, 0, 0]
+        }
+        let loaded = [
+            c"/vsock.ko.zst",
+            c"/vmw_vsock_virtio_transport_common.ko.zst",
+            c"/vmw_vsock_virtio_transport.ko.zst",
+        ]
+        .into_iter()
+        .all(load);
+        check("Linux knows the sockets", loaded);
+        let file = open(c"/dev/vsock", READ_ONLY);
+        let mut number = 0_u32;
+        let said = control(file, NUMBER, &mut number);
+        call(CLOSE, [file, 0, 0, 0, 0, 0]);
+        let expected = if other { 4 } else { 3 };
+        check("they have the guest's number", said && number == expected);
+        // The one that stands for the host, and a guest that is not there.  Were nothing to answer,
+        // Linux would wait for two seconds.
+        for nobody in [2, 9] {
+            let begin = now();
+            let (stream, done) = connect(place(nobody));
+            let took = now() - begin;
+            call(CLOSE, [stream, 0, 0, 0, 0, 0]);
+            check(
+                "a connection to nobody is refused at once",
+                done == REFUSED && took < 1000 * MILLISECOND,
+            );
+        }
+        let Some(stream) = stream(other, place(3)) else {
+            fail(format_args!("no socket of the other guest answers"));
+        };
+        check(
+            "a mebibyte goes over a socket, and another comes",
+            passes(stream, other),
+        );
+    }
+
     /// Checks the network between this guest and the other.
     fn check_network(other: bool) {
         let mut room = [0; 32];
@@ -1030,18 +1091,12 @@ mod init {
         let Some(network) = Network::new(other) else {
             fail(format_args!("no network"));
         };
-        let Some(stream) = network.stream() else {
+        let Some(stream) = stream(other, Network::place(1)) else {
             fail(format_args!("the other guest does not answer"));
-        };
-        // One way at a time, so that a stream that comes back cannot pass for the other's.
-        let passed = if other {
-            receives(stream, false) && sends(stream, true)
-        } else {
-            sends(stream, false) && receives(stream, true)
         };
         check(
             "a mebibyte goes to the other guest, and another comes",
-            passed,
+            passes(stream, other),
         );
         let honest = network.frames_are_honest(stream);
         check("no frame comes under a false address", honest);
@@ -1110,7 +1165,7 @@ mod init {
         const DRIVER: &CStr = c"/virtio-rng.ko.zst";
         /// What the guest may take at once, and then in a second.
         const AT_ONCE: usize = 4096;
-        const PER_SECOND: u64 = 16_384;
+        const PER_SECOND: u64 = 4096;
         check("Linux knows the source of random numbers", load(DRIVER));
         let file = open(c"/dev/hwrng", READ_ONLY);
         let mut bytes = [0_u8; 4 * AT_ONCE];
@@ -1240,6 +1295,7 @@ mod init {
             check_random();
             check_desktop(drawing);
             check_network(drawing.other);
+            check_sockets(drawing.other);
         } else {
             check_processors();
             let before = interrupts(DISK);
