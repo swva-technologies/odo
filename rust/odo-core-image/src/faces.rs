@@ -1182,8 +1182,8 @@ fn input_devices() -> Result<usize, Failure> {
 fn switches() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholeswitch.vectors"));
     let address = |number: u64| {
-        let [a, b, c, d, e, f, ..] = number.to_le_bytes();
-        [a, b, c, d, e, f]
+        let bytes = number.to_le_bytes();
+        core::array::from_fn(|n| bytes.get(n).copied().unwrap_or(0))
     };
     let mut switch = None;
     each(VECTORS, 10280, |line| {

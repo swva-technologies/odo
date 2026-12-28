@@ -149,8 +149,8 @@ impl Bench {
 }
 
 /// A served queue, by whether the driver is interrupted and whether there may be more.
-const fn served(signal: bool, more: bool) -> Result<Served, Option<Refusal>> {
-    Ok(Served { signal, more })
+const fn served(signal: bool, more: bool) -> Served {
+    Served { signal, more }
 }
 
 #[test]
@@ -173,9 +173,9 @@ fn a_frame_leaves_as_the_guest_wrote_it_however_it_is_split() {
         }
         bench.send.add(&buffers);
     }
-    assert_eq!(bench.send(3), served(true, true));
+    assert_eq!(bench.send(3), Ok(served(true, true)));
     // The driver asked to hear of the first frame alone.
-    assert_eq!(bench.send(3), served(false, false));
+    assert_eq!(bench.send(3), Ok(served(false, false)));
     assert_eq!(bench.out, sent);
     // The device wrote nothing, and read each byte once at most.
     assert_eq!(bench.send.used, [0, 1, 3, 8]);
@@ -202,7 +202,7 @@ fn what_is_no_frame_or_asks_for_work_does_not_leave() {
         bench.send.add(&[(0x1000, 72, false)]);
         let answer = bench.send(8);
         if goes_on {
-            assert_eq!(answer, served(true, false));
+            assert_eq!(answer, Ok(served(true, false)));
             assert_eq!(bench.out, [good]);
             assert_eq!(bench.send.used, [0, 1]);
         } else {
@@ -230,9 +230,9 @@ fn frames_come_in_order_behind_a_header() {
     bench.receive.add(&[(0x1000, 7, true), (0x1100, 65, true)]);
     let frames = [vec![3; 1518], (0..60).collect(), vec![9; 100]];
     let mut waiting = Waiting(frames.clone().into());
-    assert_eq!(bench.receive(&mut waiting, 1), served(true, true));
+    assert_eq!(bench.receive(&mut waiting, 1), Ok(served(true, true)));
     // The driver gave two chains, so the third frame goes on waiting.
-    assert_eq!(bench.receive(&mut waiting, 8), served(false, false));
+    assert_eq!(bench.receive(&mut waiting, 8), Ok(served(false, false)));
     assert_eq!(waiting.0, [frames[2].clone()]);
     assert_eq!(bench.receive.used, [1530 << 32, 72 << 32 | 1]);
     let header = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0];
@@ -248,9 +248,9 @@ fn frames_come_in_order_behind_a_header() {
     assert_eq!(pool[0x1141], 0xee);
     // It comes once there is a chain for it, and with none left there is nothing to do.
     bench.receive.add(&[(0x2000, 1530, true)]);
-    assert_eq!(bench.receive(&mut waiting, 8), served(false, false));
+    assert_eq!(bench.receive(&mut waiting, 8), Ok(served(false, false)));
     assert_eq!(bench.guest.pool[0x200c..0x2070], frames[2]);
-    assert_eq!(bench.receive(&mut waiting, 8), served(false, false));
+    assert_eq!(bench.receive(&mut waiting, 8), Ok(served(false, false)));
 }
 
 #[test]
@@ -259,7 +259,7 @@ fn a_frame_that_does_not_fit_is_lost_and_the_next_is_not() {
     bench.receive.add(&[(0, 71, true)]);
     bench.receive.add(&[(0x1000, 72, true)]);
     let mut waiting = Waiting([vec![1; 60], vec![2; 60]].into());
-    assert_eq!(bench.receive(&mut waiting, 8), served(true, false));
+    assert_eq!(bench.receive(&mut waiting, 8), Ok(served(true, false)));
     assert_eq!(bench.receive.used, [0, 72 << 32 | 1]);
     assert!(bench.guest.pool[..0x1000].iter().all(|byte| *byte == 0xee));
     assert_eq!(bench.guest.pool[0x100c..0x1048], [2; 60]);
@@ -282,8 +282,8 @@ fn a_queue_that_is_not_enabled_moves_nothing() {
     bench.send.add(&[(0, 72, false)]);
     bench.receive.add(&[(0, 72, true)]);
     let mut waiting = Waiting([vec![1; 60]].into());
-    assert_eq!(bench.send(8), served(false, false));
-    assert_eq!(bench.receive(&mut waiting, 8), served(false, false));
+    assert_eq!(bench.send(8), Ok(served(false, false)));
+    assert_eq!(bench.receive(&mut waiting, 8), Ok(served(false, false)));
     assert_eq!(waiting.0.len(), 1);
     assert!(Network::<64, 1>::start([Some(64), Some(128)], FEATURES).is_none());
 }
