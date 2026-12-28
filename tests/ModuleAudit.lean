@@ -30,9 +30,10 @@ the compiled modules:
   against.
 * **Libraries.**  A module imports only Odo, Lean's `Init` and `Std`, Cada's
   proved allocators (the library `Cada`, not the others in its package),
-  Lean-gz's proved decoder (the library `LeanGz`, likewise) and seLe4n.  A `Spec`
-  may import only what Cada and Lean-gz specify (`Cada.Spec`, `LeanGz.Spec`), not
-  their code or their proofs.
+  Lean-gz's proved decoder (the library `LeanGz`, likewise), Lean-sha256's proved hash (the
+  library `LeanSha256`, likewise) and seLe4n.  A `Spec` may import only what the three
+  specify (`Cada.Spec`, `LeanGz.Spec`, and a `Spec` file of `LeanSha256`), not their code
+  or their proofs.
 * **Coverage.**  Every file under `Odo/` is a module this audit loaded.  An
   unimported module would otherwise escape this audit and the axiom audit.
 
@@ -43,7 +44,7 @@ build would not notice a new, unimported file.
 open Lean Elab Command Layout
 
 /-- The libraries an `Odo` module may import, by the root of a module's name. -/
-def allowedLibraries : List Name := [`Odo, `Init, `Std, `Cada, `LeanGz, `SeLe4n]
+def allowedLibraries : List Name := [`Odo, `Init, `Std, `Cada, `LeanGz, `LeanSha256, `SeLe4n]
 
 /-- The module a source path names (`Odo/Timer/Spec.lean` is `Odo.Timer.Spec`). -/
 def moduleOfPath (path : System.FilePath) : Name :=
@@ -93,6 +94,7 @@ run_cmd do
       unless allowedLibraries.contains imp.getRoot do
         violations := violations.push s!"{name}: imports {imp}, of a library Odo may not use"
       if isSpec && ((imp.getRoot == `LeanGz && !(`LeanGz.Spec).isPrefixOf imp) ||
+          (imp.getRoot == `LeanSha256 && !(imp matches .str _ "Spec")) ||
           (imp.getRoot == `Cada && !(`Cada.Spec).isPrefixOf imp)) then
         violations := violations.push s!"{name}: imports {imp}, which is not a specification"
       if imp.getRoot == `Odo then

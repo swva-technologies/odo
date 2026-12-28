@@ -12,7 +12,6 @@
 mod direct;
 mod exits;
 mod faces;
-mod hashes;
 mod manifests;
 mod maps;
 mod replay;
@@ -57,8 +56,6 @@ fn main() -> Result<(), Failure> {
     }
     let count = manifests::replay(manifests::validate, |_, _| {})?;
     println!("whole manifests: {count} vectors agree with the specification");
-    let count = hashes::replay(odo_core_sha256::digest)?;
-    println!("whole hashes: {count} vectors agree with the specification");
     let count = exits::replay(exit_of)?;
     println!("exits: {count} vectors agree with the specification");
     let count = maps::replay(maps::access, |_, _| {})?;
@@ -116,18 +113,6 @@ mod tests {
                 Err(Failure::DiffersAt(_))
             ));
         }
-    }
-
-    #[test]
-    fn hashes_agree_with_the_specification() {
-        assert_eq!(hashes::replay(odo_core_sha256::digest), Ok(hashes::FEWEST));
-    }
-
-    #[test]
-    fn a_wrong_hash_is_caught() {
-        let wrong =
-            |message: &[u8]| odo_core_sha256::digest(message).map(|[a, b, c, d]| [a, b, d, c]);
-        assert!(matches!(hashes::replay(wrong), Err(Failure::DiffersAt(0))));
     }
 
     #[test]

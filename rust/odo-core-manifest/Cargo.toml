@@ -12,7 +12,7 @@ links = "odo_core_manifest"
 [dependencies]
 
 [dev-dependencies]
-odo-core-sha256 = { workspace = true }
+lean-sha256 = { workspace = true }
 
 [lints]
 workspace = true

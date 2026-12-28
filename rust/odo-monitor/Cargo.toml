@@ -17,7 +17,7 @@ odo-core-kernel-image = { workspace = true }
 odo-core-manifest = { workspace = true }
 odo-core-memory-map = { workspace = true }
 odo-core-power = { workspace = true }
-odo-core-sha256 = { workspace = true }
+lean-sha256 = { workspace = true }
 odo-core-system-register = { workspace = true }
 odo-core-timer = { workspace = true }
 odo-core-virtio-device = { workspace = true }

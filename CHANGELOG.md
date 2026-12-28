@@ -3,6 +3,19 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.3.3 — SHA-256 comes from Lean-sha256, which lean-boot uses too (WS-VM)
+
+- Decision D32: Lean-sha256 is a first-party dependency, pinned to one commit, as Cada and Lean-gz are.  Odo and lean-boot
+  each had a copy of the same specification, functions and proofs, and Odo's copy is now that repository.
+- `Odo/Sha256`, `odo-core-sha256` and their vectors are gone.  `lean-sha256` has the same `digest` and `digest_of`, from the same
+  Lean code.  Its own checks replay the same vectors on the host and the target, hold the same budget of 80 instructions a byte,
+  and add NIST's published test files.
+- What `Odo.KernelLoad` promises is the same.  It now names `LeanSha256.Spec.digest`, whose `State.word` was `manifestWord`.
+- The dependency gate accepts the crate `lean-sha256` and the Lake package `LeanSha256` at that commit and no other.  The axiom
+  audit covers the library, the module audit lets a specification import only what it specifies, and
+  `tests/TheoremSurface.lean` restates the theorems that Odo relies on.
+- Seven new planted faults.  The two about the hash core and its loops moved with the code.
+
 ## v0.3.2 — Ubuntu 24.04 boots from its own disk image on the test bench (WS-VM, VM16.15 ahead of the kernel)
 
 - The disk image that the distribution publishes starts unmodified under Odo's monitor: lean-boot finds the boot loader on the disk, and

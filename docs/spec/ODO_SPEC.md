@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.3.2`
+**Version:** `0.3.3`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -69,7 +69,7 @@ subvert its own monitor into misusing the authority it holds.
 | Messages between Odo's programs | `odo-core-message` | `Odo.Spec.Message`, `Odo.Core.Message`, `Odo.Refinement.Message`, `Odo/System/Delivery/` | proved and linked |
 | Manifest validator | `odo-core-manifest`; written by `scripts/make_manifest.py` | `Odo.Spec.Manifest`, `Odo.Core.Manifest`, `Odo.Refinement.Manifest`, `Odo/System/Manifest/` | proved and linked |
 | Memory grants | — | `Odo.Spec.Grant`, `Odo.Refinement.Grant`, `Odo/System/Grant/` | specified and proved, over Cada's block tree; no code yet |
-| SHA-256 | `odo-core-sha256` | `Odo.Spec.Sha256`, `Odo.Core.Sha256`, `Odo.Refinement.Sha256` | proved and linked |
+| SHA-256 | Lean-sha256's `lean-sha256` (D32) | `LeanSha256.Spec`, `LeanSha256.Core`, `LeanSha256.Refinement` | proved and linked |
 | Values a guest chose | `odo-untrusted` | — | present |
 | VM authority on seLe4n | — | `Odo.System` | shape only |
 | Development console | `odo-core-console` | `Odo.Spec.Console`, `Odo.Core.Console`, `Odo.Refinement.Console` | proved, linked and measured |
@@ -473,7 +473,7 @@ Lean; the Rust loops are the same by review, and by 6,178 manifests replayed on
 the host and on the target, among them one for every reason to refuse.
 
 **Images.**  The manifest names each image by its SHA-256 hash, the only
-cryptography in Odo (D13).  `Odo.Spec.Sha256` is the function of FIPS 180-4 for
+cryptography in Odo (D13).  `LeanSha256.Spec` (D32) is the function of FIPS 180-4 for
 whole bytes.  Its two tables are proved to be the roots of primes the standard
 defines them as, and it gives the hashes NIST publishes.  `sha256_eq_spec` proves
 the core and the loops around it, as they are written in Lean, for every message

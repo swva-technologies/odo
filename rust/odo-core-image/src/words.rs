@@ -29,7 +29,6 @@ mod linked {
     include!(env!("ODO_CORE_MEMORY_MAP_EXTERN"));
     include!(env!("ODO_CORE_MESSAGE_EXTERN"));
     include!(env!("ODO_CORE_POWER_EXTERN"));
-    include!(env!("ODO_CORE_SHA256_EXTERN"));
     include!(env!("ODO_CORE_SWITCH_EXTERN"));
     include!(env!("ODO_CORE_SYSTEM_REGISTER_EXTERN"));
     include!(env!("ODO_CORE_TIMER_EXTERN"));
@@ -91,7 +90,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 23] = [
+pub(crate) const CORES: [Core; 22] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -214,23 +213,6 @@ pub(crate) const CORES: [Core; 23] = [
             _ => None,
         },
         accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1],
-        budget: BUDGET,
-    },
-    Core {
-        name: "sha256",
-        vectors: include_str!(concat!(env!("OUT_DIR"), "/sha256.vectors")),
-        fewest: 10808,
-        call: |function, [a, b, c, d, e, f, ..]| match function {
-            0 => Some(linked::odo_core_sha256_add(a, b)),
-            1 => Some(linked::odo_core_sha256_round(a, b, c, d, e, f)),
-            2 => Some(linked::odo_core_sha256_expand(a, b, c, d, e)),
-            3 => Some(linked::odo_core_sha256_input(a, b, c)),
-            4 => Some(linked::odo_core_sha256_blocks(a)),
-            5 => Some(linked::odo_core_sha256_initial(a)),
-            6 => Some(linked::odo_core_sha256_output(a, b, c)),
-            _ => None,
-        },
-        accepted: [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {

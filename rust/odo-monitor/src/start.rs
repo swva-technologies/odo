@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Puts a guest's images in its RAM.
 
+use lean_sha256::{digest, Digest};
 use odo_core_device_tree::{self as device_tree, Guest, RAM_BASE};
 use odo_core_kernel_image::Layout;
-use odo_core_sha256::{digest, Digest};
 use odo_kernel_loader::{load, Beside, Work};
 use odo_types::Ipa;
 
