@@ -15,12 +15,12 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D30 (§4), **all decided by the owner**: D1–D17 on
+> **Decisions**: D1–D32 (§4), **all decided by the owner**: D1–D17 on
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
 > D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot),
 > D25 (a manager's restart), D26 (the MIT license), D27 (a window for devices), D28 (a
-> desktop), D29 (native USB and Ethernet drivers on a desktop machine) and D30 (the drivers'
-> own repository) on 2026-12-26.
+> desktop), D29 (native USB and Ethernet drivers on a desktop machine), D30 (the drivers'
+> own repository) and D31 (a test bench) on 2026-12-26, and D32 (NVMe disks) on 2026-12-28.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -89,6 +89,7 @@ Items marked *(stretch)* are planned rows but do not gate the first release.
 | Time | Virtual timer run directly; physical timer emulated; per-VM counter offset; stolen-time reporting *(stretch)* | VM8, VM13 |
 | Devices | virtio-mmio (modern): console, block, network, entropy, socket (`vsock`) | VM15, VM16 |
 | Devices | Real-time clock and watchdog | VM16 |
+| Devices | Two kinds of disk behind the block service: an SD card and an NVMe disk on the external connector, the latter confined by its bridge (D32) | VM16, VM17 |
 | Desktop | One screen shared by several VMs, each in windows whose frame Odo draws; keyboard and mouse input that reaches only the VM in focus; stock Linux drivers (`virtio-gpu` without 3D, `virtio-input`) in the guest (D28) | VM16, VM17 |
 | Devices | Passthrough of a platform device (its registers and interrupts) to one guest, with DMA confined (D12) | VM17 |
 | Lifecycle | Create, start, pause, resume, reset, shut down, destroy with revocation and scrubbing; restart policy on a crash | VM18 |
@@ -147,7 +148,10 @@ Each fact is stated once here and cited by its letter.
   masters the bus. Each root complex translates inbound PCI addresses to DRAM
   through programmable windows (rpi5_machine `bcm2712.md`, *PCIe windows*).
   **Unverified on hardware**: that an inbound window narrower than all of
-  DRAM is honoured for every RP1 master. VM4.9 decides it.
+  DRAM is honoured for every RP1 master. VM4.9 decides it. The external connector
+  has a root complex of its own with ten such windows. odo-drive proves that they
+  can confine a disk there without an SMMU, if the bridge does what its registers
+  say (X20, its assumption A10). They did in odo-drive's tests on the emulated board; only a real one can confirm it.
 - **F6. The kernel's user side is thin today.** `sele4n-sys` wraps the
   syscalls with phantom-typed capability handles and no `unsafe`. There is no
   user-level runtime, loader or root task beyond the boot's in-image
@@ -382,7 +386,7 @@ Reopening one changes the rows that cite it.
   block trees and goes on, and the VMs keep running. It reads the untypeds it still
   holds from the kernel, and trusts no record of its own, because it may have crashed
   from a fault of its own. Cada checks the blocks before it builds the tree
-  (`from_blocks`). If the check fails, that reserve is revoked and starts fresh. No
+  (`from_all_blocks`). If the check fails, that reserve is revoked and starts fresh. No
   isolation theorem rests on the rebuild. A small supervisor of its own starts the
   manager again, because whatever can restart the manager can control it. *Alternatives:*
   always revoke and start fresh, which proves nothing new but stops every VM; the
@@ -441,6 +445,10 @@ Reopening one changes the rows that cite it.
   and that Linux loads the distribution's own drivers of a screen, a keyboard and a pointer. Two of them run side by side, each in a window, with a network between them.
   It boots Ubuntu 24.04, Debian 13 and Fedora 45 from the distributions' own disk images too, through lean-boot (D24).
   *Alternatives:* the device cores first; small fixes only. *Changes:* `CLAUDE.md`, the unsafe census, VM12.
+- **D32. NVMe disks.** *Decided by the owner (2026-12-28):* the first release serves an NVMe disk on the external connector
+  as well as the SD card, and waits for a test on a real board that the connector's bridge confines the disk (VM4.9). A disk is a
+  bus master of its own, so Odo connects none without the bridge's windows. If the board does not honour them, the question goes back
+  to the owner. *Alternatives:* a stretch row that does not gate the release; SD cards only. *Changes:* VM4.9, VM17.12, VM21.1, X20.
 
 ## 5. Architecture
 
@@ -667,9 +675,9 @@ The milestones:
 | X15 | Lean-gz's proved gzip decoder (D23) | VM12.8 | delivered |
 | X16 | A way for a program to clean its own pages to the point of coherency: `DC CVAC` allowed in user programs (`SCTLR_EL1.UCI`), or seL4's `ARMPageClean_Data`. A guest starts with its MMU off and reads past the cache, so without it a guest may run bytes other than those that were loaded and hashed. And a frame the kernel cleared stays cleaned to memory before a guest gets it, when clearing moves out of the carve (seLe4n's VZ3.20) | VM12.8's shell, VM12.12, VM18.4 | absent; the calls are planned in seLe4n as SX77.1, and a carve cleans what it clears today |
 | X17 | A call by which the holder of an untyped learns where its memory starts, how large it is and whether anything was carved from it, and which tells an empty slot from a full one. It changes nothing and tells the holder only of what it holds. seL4 says the first two only once, in its boot information | MM6.5 | absent; seLe4n plans `GetAddress` for pages alone (SX77.1) |
-| X18 | A way for a native driver to share RAM with a device that does not snoop the caches: uncached RAM under a right of its own, or X16's cleaning with an invalidate beside it. No device tree file for the Raspberry Pi 5, in Linux or in Raspberry Pi's kernel, says `dma-coherent` | VM16.5, VM17.4, VM17.7, VM17.8 | seLe4n registers uncached RAM as a workstream of its own, after WS-CB and after its v1.0.0. Cleaning with an invalidate would unblock the SD card and USB. Ethernet needs uncached RAM, because several descriptors of the GEM's rings share a cache line of 64 bytes and both sides write them; this follows from the descriptor layout and was not seen on a board |
+| X18 | A way for a native driver to share RAM with a device that does not snoop the caches: uncached RAM under a right of its own, or X16's cleaning with an invalidate beside it. No device tree file for the Raspberry Pi 5, in Linux or in Raspberry Pi's kernel, says `dma-coherent` | VM16.5, VM17.4, VM17.7, VM17.8, VM17.12 | seLe4n registers uncached RAM as a workstream of its own, after WS-CB and after its v1.0.0. Cleaning with an invalidate would unblock the SD card, USB and NVMe. Ethernet needs uncached RAM, because several descriptors of the GEM's rings share a cache line of 64 bytes and both sides write them; this follows from the descriptor layout and was not seen on a board |
 | X19 | rpi5_machine's model of the framebuffer that the firmware allocates (its WS8.1) | VM16.22, VM16.25 | met at `1d0ec36`, and before it at `0da91e0`: a frame of up to 3 MiB, all of 1024 by 768 at 32 bits. Open of WS8.1 is only Linux's `simplefb`, which no row needs |
-| X20 | odo-drive's proved USB, Ethernet and SD card drivers (D30) | VM16.5, VM17.4, VM17.7, VM17.8, VM17.9 | met at `f58a063` (v0.1.11): all three drivers are done, run on emulated machines and not on a real board |
+| X20 | odo-drive's proved drivers for USB, Ethernet, SD cards and NVMe disks (D30), and its windows of the external connector's bridge | VM16.5, VM17.4, VM17.7, VM17.8, VM17.9, VM17.12 | met at `399f4cd` (v0.1.17): all four drivers and the windows are done, run on emulated machines and not on a real board |
 
 The kernel phases change seLe4n's ABI surface. They should open after WS-SX
 closes, so that the hypervisor labels are added to a settled table once.
@@ -750,7 +758,7 @@ is a bare-metal test in rpi5_machine's suite, run at EL2 on one to four cores.
 | VM4.6 | Trap controls: each `HCR_EL2`, `MDCR_EL2` and `CPTR_EL2` bit the kernel will fix for guests, listed in this row, traps what the manual says and nothing the kernel relies on running free: `HCR_EL2` `VM`, `IMO`, `FMO`, `AMO`, `TSC`, `TWI`, `TIDCP`, `TID3`, `TACR`, `TSW`, `TLOR`; `MDCR_EL2` `TDE`, `TDA`, `TDOSA`, `TDRA`, `TPM`, `TPMCR`, `HPMN`; `CPTR_EL2` FP; `CNTHCTL_EL2`'s two (VM4.5). `SWIO`, `BSU`, `TTA` and `TAM` have no effect the Cortex-A76 shows, and `FB` needs a guest on two cores (VM14); a guest's `BRK` reaches its own EL1 with `MDCR_EL2.TDE` clear and `TDA` set (D22) | VM4.2 | one test per bit | M |
 | VM4.7 | Identification registers a guest will be shown, compared with a probe of a real board (*track H*, X5) | — | differences are fixed in the model or recorded as provisional values in rpi5_machine's plan | S |
 | VM4.8 | Fix whatever VM4.1–VM4.7 find; move seLe4n's pinned rpi5_machine commit, to `1d0ec36` or later, which corrects QEMU's GIC-400 virtual interface registers | VM4.1–VM4.7 | seLe4n's QEMU lanes pass on the new pin | M |
-| VM4.9 | **Decide F5** (*track H*, X5): on a real board, narrow a root complex's inbound window and attempt transfers from each RP1 master to addresses outside it; make the model behave as the board does | — | the result is recorded in the claim index and D12 takes one branch | M |
+| VM4.9 | **Decide F5** (*track H*, X5): on a real board, narrow a root complex's inbound window and attempt transfers from each RP1 master to addresses outside it; make the model behave as the board does. Do the same with an NVMe disk behind the external connector's root complex, with odo-drive's board test, which sends the disk outside of its windows; it is a second result, since the two need not agree | — | both results are recorded in the claim index and D12 takes one branch | M |
 
 ### VM5 — The kernel resident at EL2 (`seLe4n`)
 
@@ -937,7 +945,7 @@ a gate with Linux as the guest.
 | VM16.2 | Console: the multiplexer, one stream per VM and one for diagnostics, with input routed only to the selected VM | VM16.1 | no VM receives another's input, by the multiplexer core's theorem | M |
 | VM16.3 | Console: virtio-console, named by `/chosen/stdout-path` | VM16.2 | Linux logs in on it | M |
 | VM16.4 | Entropy: the SoC generator's driver and virtio-rng, rate-limited per VM | VM15 | a guest's entropy pool is seeded at boot; one VM cannot starve another | M |
-| VM16.5 | Block: the SD host driver (X20) as a component, with the addresses it hands the controller computed by a core. It keeps odo-drive's duties C1 to C11. It starts with the slot fixed at 3.3 volts, which by C11 needs a card whose signals are at that level. Signals at 1.8 volts wait for odo-drive's test on a real board; then C11 has the component switch the slot as the driver says, and Odo decides who holds the registers of those pins, which serve other things too | VM15, X18, X20 | `transferAddresses_in_driverRegion`: every address written to the controller lies in the driver's own region | L |
+| VM16.5 | Block: the SD host driver (X20) as a component, with the addresses it hands the controller computed by a core. It keeps odo-drive's duties C1 to C11, C13 and C14. By C14 it gives the controller's registers a way to pause, by a clock that runs whatever the device does; the driver pauses only while a card starts. It cuts a buffer in two where that crosses a multiple of 128 MiB, which the driver refuses. It starts with the slot fixed at 3.3 volts, which by C11 needs a card whose signals are at that level. Signals at 1.8 volts wait for odo-drive's test on a real board; then C11 has the component switch the slot as the driver says, and Odo decides who holds the registers of those pins, which serve other things too | VM15, X18, X20 | `transferAddresses_in_driverRegion`: every address written to the controller lies in the driver's own region | L |
 | VM16.6 | Block: the disk service. Each client VM is given extents by the manifest | VM16.5 | `clientSector_in_extent`: no request reaches outside its client's extents | M |
 | VM16.7 | Block: virtio-blk (read, write, flush, capacity, block size and request limits; at least 64 entries a queue; discard as *stretch*) | VM16.6 | Linux mounts its root file system | M |
 | VM16.8 | Network: the virtual switch core. A port for each machine with one address that Odo chose, and the flows the manifest permits between them. It learns no address, so it has no table to fill | VM15 | `forward_respects_flows`; `waiting_bounded`: no port keeps more frames than its room | L |
@@ -974,6 +982,7 @@ a gate with Linux as the guest.
 | VM17.9 | USB: hubs, and keyboards and mice in the fixed report format of the USB standard's boot protocol, read by a core | VM17.8 | parsing is total; a report gives at most a fixed number of events | M |
 | VM17.10 | Gate: VM16.25's two VMs with a USB keyboard and mouse, and a hostile USB device from an in-tree generator | VM16.25, VM17.9 | **MD** | M |
 | VM17.11 | Other USB devices and the 40-pin header through D12's branch *(stretch)* | VM17.10 | registered as debt if deferred | L |
+| VM17.12 | Block: an NVMe disk on the external connector (D32). One component alone holds the registers of the connector's bridge and of the disk, and serves VM16.6 as the SD card's does. By odo-drive's duties C15 and C16 it shuts the bridge's windows before the link comes up, opens them for exactly the driver's memory, and shuts them before that memory is used for anything else. The disk interrupts by its pin, because a message would need one more window. If VM4.9 finds that the windows do not hold, the row goes back to the owner, because only a disk that is trusted with all memory could then be used | VM4.9, VM16.6, VM17.4, X18, X20 | `transferAddresses_in_driverRegion` for what the driver asks for and `plan_keeps` for what a hostile disk can reach; on the emulated board, a disk that is sent outside of its windows changes nothing, as VM4.9 saw on the board; a guest reads and writes the disk through VM16.6 | L |
 
 ### VM18 — Lifecycle (`Odo`)
 
@@ -1025,11 +1034,11 @@ the measurement that justifies it.
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM21.1 | Bring-up on a Raspberry Pi 5 (*track H*): the kernel at EL2, then one guest on the debug UART, then the screen, the keyboard and the mouse, then cache maintenance, which no emulator models: the loader's cleaning (VM12.8) and lean-boot's own, with a small disk | VM20 | a guest boots on the board; lean-boot starts from cold and after a restart | M |
+| VM21.1 | Bring-up on a Raspberry Pi 5 (*track H*): the kernel at EL2, then one guest on the debug UART, then the screen, the keyboard and the mouse, then an NVMe disk behind its bridge's windows, then cache maintenance, which no emulator models: the loader's cleaning (VM12.8) and lean-boot's own, with a small disk | VM20 | a guest boots on the board; lean-boot starts from cold and after a restart | M |
 | VM21.2 | The board test procedure, scripted, in the manner of seLe4n's hardware testing guide | VM21.1 | one command runs the gate set over the serial console | M |
 | VM21.3 | The full gate set on the board; both silicon revisions where available | VM21.2 | **M6**; differences from emulation are fixed or recorded in rpi5_machine | L |
 | VM21.4 | Board performance, with the processor's own counters, against VM19's budgets | VM21.3 | the numbers are recorded; a miss reopens the VM19 row that owns the budget | M |
-| VM21.5 | Documentation: the user guide, the manifest reference, the deployment guide and its security checklist | VM21.3 | a new user builds and boots the reference system from the guide alone | M |
+| VM21.5 | Documentation: the user guide, with how a guest encrypts and authenticates its own disk and what that does not find (the threat model's *Encrypted disks*), the manifest reference, the deployment guide and its security checklist | VM21.3 | a new user builds and boots the reference system from the guide alone | M |
 | VM21.6 | The release: version 1.0.0, a reproducible build, the list of everything built into the image with its source | VM21.5 | two clean builds produce identical images | M |
 
 ## 9. Risks
@@ -1041,6 +1050,7 @@ the measurement that justifies it.
 | Moving the kernel to EL2 disturbs its proofs more than expected | VM5 grows | the host extensions keep the register names and the one-stage model; VM5 changes no behaviour on an EL1 entry, so every existing gate is its regression test |
 | A guest step is hard to state in a model of deterministic transitions | T2 slips | VM8.7 states it as an adapter step under a named contract, the form seLe4n already uses for the platform boundary |
 | No SMMU (F5) | passthrough of mastering devices is unsafe or impossible | decided early by VM4.9; both branches of D12 are planned; nothing before VM17 depends on the answer |
+| The external connector's bridge does not honour its windows, or no board is at hand to show it (D32) | the first release waits | VM4.9 needs no kernel, so it can run now with odo-drive's board test; a bad result goes to the owner before VM17.12 starts |
 | The emulator differs from the board | gates pass and the board fails | VM4 tests the emulator against the architecture first; VM21 runs every gate on the board |
 | Composing T6 over shared backends proves harder than its parts | **M5** slips | T5 and T6's native form are closed early (VM11), backends are specified from VM15, and VM20.1 collects the assumptions before the composition starts |
 | The desktop makes the first release later | everything that waits for the release waits longer | the rows from VM16.17 are a group beside the others, and **M4** and **M5**'s earlier rows do not need it; the cores of VM16.17 to VM16.21 need no kernel and may be written early (§6) |
@@ -1073,8 +1083,8 @@ These apply to every row, in whichever repository it lands.
 |------|--------|------|
 | `rpi5_machine` | VM4 | 9 |
 | `seLe4n` | VM5–VM9 | 57 |
-| `Odo` | VM1–VM3, VM10–VM21 | 150 |
-| **Total** | 21 | 216 |
+| `Odo` | VM1–VM3, VM10–VM21 | 151 |
+| **Total** | 21 | 217 |
 
 Kernel rows inside Odo-homed phases (VM19.2–VM19.4) land in seLe4n and are
 counted with their phase. The memory plan's rows are its own. The counts are those of this revision; a split

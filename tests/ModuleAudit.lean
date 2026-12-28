@@ -31,8 +31,8 @@ the compiled modules:
 * **Libraries.**  A module imports only Odo, Lean's `Init` and `Std`, Cada's
   proved allocators (the library `Cada`, not the others in its package),
   Lean-gz's proved decoder (the library `LeanGz`, likewise) and seLe4n.  A `Spec`
-  may import only what Cada and Lean-gz specify (`Cada.Spec`, `LeanGz.Spec`), not
-  their code or their proofs.
+  may import only what Cada and Lean-gz specify, not their code or their proofs:
+  the `Spec` files of Cada's units, and `LeanGz.Spec`.
 * **Coverage.**  Every file under `Odo/` is a module this audit loaded.  An
   unimported module would otherwise escape this audit and the axiom audit.
 
@@ -65,6 +65,15 @@ def refusedImport? : Place → Place → Option String
   | .unit r _, .unit s _ =>
     if mayImport r s then none else some s!"which {r.file} may not import"
 
+/-- Whether a module of Cada or Lean-gz holds only a specification.  Cada has units as Odo
+does, and a unit's directory can hold more units, so what counts is the first name that is
+a file's.  Anything unknown is refused. -/
+def isLibrarySpec (module : Name) : Bool :=
+  match module.components.map (·.toString) with
+  | "LeanGz" :: file :: _ => file == "Spec"
+  | "Cada" :: path => path.findSome? Role.ofString? == some .spec
+  | _ => false
+
 run_cmd do
   let env ← getEnv
   let names := env.header.moduleNames
@@ -92,8 +101,7 @@ run_cmd do
     for imp in imports do
       unless allowedLibraries.contains imp.getRoot do
         violations := violations.push s!"{name}: imports {imp}, of a library Odo may not use"
-      if isSpec && ((imp.getRoot == `LeanGz && !(`LeanGz.Spec).isPrefixOf imp) ||
-          (imp.getRoot == `Cada && !(`Cada.Spec).isPrefixOf imp)) then
+      if isSpec && (imp.getRoot == `LeanGz || imp.getRoot == `Cada) && !isLibrarySpec imp then
         violations := violations.push s!"{name}: imports {imp}, which is not a specification"
       if imp.getRoot == `Odo then
         match place? imp with

@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Cada.Spec.BlockTree
+import Cada.BlockTree.MostSplits.Spec
 
 /-!
 # Grants: specification
@@ -39,10 +39,10 @@ left.  Which ones they are is the kernel's to say.
 
 Each block of the tree, divided or not, is an untyped object in the kernel, with an
 id and a slot of its own, so each `split` makes two objects and each `merge` ends two.
-`ask` counts the splits that its demand can need and sets their ids and slots aside
+`ask` counts the most splits that its demand can need and sets their ids and slots aside
 too, so the kernel has no reason to refuse a step for want of either.  Memory that has
-come back stays divided until its blocks are merged: `tidy` names those merges, for
-when nothing is waiting.
+come back stays divided until its blocks are merged: `next` merges no more than its
+demand needs, and `tidy` names the other merges, for when nothing is waiting.
 -/
 
 namespace Odo.Spec.Grant
@@ -96,8 +96,8 @@ structure Reserve where
   grants : List Grant
   /-- What was admitted and is not granted yet, largest first. -/
   pending : List Need
-  /-- How many more splits the admitted demand can need.  Two ids and two slots are set
-  aside for each. -/
+  /-- How many more splits the admitted demand can need at most.  Two ids and two slots
+  are set aside for each. -/
   splits : Nat
   deriving DecidableEq, Repr
 
@@ -196,14 +196,6 @@ def demands (needs : List Need) : List Cada.BlockTree.Demand := needs.map fun n 
 def largestFirst (needs : List Need) : List Need :=
   needs.mergeSort fun a b => decide (b.order ≤ a.order)
 
-/-- How many splits it can take to serve the demands from this tree.  It is the exact
-number when no merge is needed, and always so when `tidy` has no merge to name.
-Otherwise it is every split that the tree still has room for. -/
-def splitsFor (tree : Cada.BlockTree.State) (ds : List Cada.BlockTree.Demand) : Nat :=
-  match Cada.BlockTree.splits tree ds with
-  | .ok n => n
-  | .error _ => tree.config.maxNodes - tree.nodes
-
 namespace Reserve
 
 /-- A domain's reserve before anything is asked of it.  Its roots are objects already. -/
@@ -215,11 +207,12 @@ def start (a : Allotment) : Except Refusal Reserve :=
     else .ok ⟨a, tree, a.ids - a.memory.roots.length, a.slots - a.memory.roots.length, [], [], 0⟩
   | .error r => .error (refusalOf r)
 
-/-- The block tree's next step towards the first need that is waiting. -/
+/-- The block tree's next step towards the first need that is waiting, on the way that
+takes the fewest merges. -/
 def plan (r : Reserve) : Except Refusal Cada.BlockTree.Step :=
   match r.pending with
   | [] => .error .nothingPending
-  | n :: _ => match Cada.BlockTree.plan r.tree n.order with
+  | n :: _ => match Cada.BlockTree.planCheapest r.tree n.order with
     | .ok step => .ok step
     | .error e => .error (refusalOf e)
 
@@ -227,12 +220,12 @@ def plan (r : Reserve) : Except Refusal Cada.BlockTree.Step :=
 def grant? (r : Reserve) (b : Block) : Option Grant := r.grants.find? (·.block = b)
 
 /-- Admits a demand: memory, ids and slots are all checked, and the ids and the slots
-are set aside, with those of the blocks it can have to divide, before the first kernel
-call. -/
+are set aside, with those of the most blocks it can have to divide, before the first
+kernel call. -/
 def ask (r : Reserve) (needs : List Need) : Except Refusal Reserve :=
-  let splits := splitsFor r.tree (demands (largestFirst needs))
+  let splits := Cada.BlockTree.mostSplits r.tree (demands (largestFirst needs))
   if r.pending ≠ [] then .error .busy
-  else match Cada.BlockTree.takeAll r.tree (demands (largestFirst needs)) with
+  else match Cada.BlockTree.fits r.tree (demands (largestFirst needs)) with
     | .error e => .error (refusalOf e)
     | .ok _ =>
       if r.ids < total Need.ids needs + 2 * splits then .error .noIds
@@ -266,7 +259,7 @@ def settle (r : Reserve) : Reserve :=
   else r
 
 /-- Applies a planned step of the block tree.  A split uses two of the ids and slots that
-were set aside, and a merge sets the two it ends aside again. -/
+were set aside, and a merge leaves the two that it ends. -/
 def advance (r : Reserve) (step : Cada.BlockTree.Step) : Except Refusal Reserve :=
   match r.pending, Cada.BlockTree.commit r.tree step with
   | [], _ => .error .nothingPending
@@ -275,7 +268,7 @@ def advance (r : Reserve) (step : Cada.BlockTree.Step) : Except Refusal Reserve 
     | .take b => .ok (settle { r with
         tree, pending := rest, grants := ⟨b, n.ids, n.slots, false⟩ :: r.grants })
     | .split _ => .ok { r with tree, splits := r.splits - 1 }
-    | .merge _ => .ok { r with tree, splits := r.splits + 1 }
+    | .merge _ => .ok { r with tree, ids := r.ids + 2, slots := r.slots + 2 }
     | .release _ => .error .notPlanned
 
 /-- Joins the two free halves of block `b` while nothing is waiting. -/
@@ -357,10 +350,14 @@ structure Invariant (r : Reserve) : Prop where
   slots : r.tree.blocks.length + total Grant.slots r.grants + total Need.slots r.pending +
     2 * r.splits + r.slots = r.allotment.slots
   /-- What is set aside covers every split that what was admitted can need. -/
-  enough : Cada.BlockTree.splits r.tree (demands r.pending) = .ok r.splits ∨
-    r.pending ≠ [] ∧ r.splits + r.tree.nodes = r.tree.config.maxNodes
+  enough : Cada.BlockTree.splitsLeft Cada.BlockTree.planCheapest r.tree (demands r.pending) ≤
+    r.splits
+  /-- With nothing waiting, nothing is set aside. -/
+  idle : r.pending = [] → r.splits = 0
+  /-- What was admitted waits with the largest block first. -/
+  sorted : (demands r.pending).Pairwise fun a b => b.order ≤ a.order
   /-- What was admitted fits. -/
-  fits : ∃ x, Cada.BlockTree.takeAll r.tree (demands r.pending) = .ok x
+  fits : Cada.BlockTree.fits r.tree (demands r.pending) = .ok ()
 
 end Reserve
 

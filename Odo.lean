@@ -63,7 +63,6 @@ import Odo.Exception.Theorems
 import Odo.Exit.Refinement
 import Odo.Exit.Spec
 import Odo.Exit.Theorems
-import Odo.Grant.Refinement
 import Odo.Grant.Spec
 import Odo.Grant.Theorems
 import Odo.GuestMem.Refinement

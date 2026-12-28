@@ -39,7 +39,7 @@ subvert its own monitor into misusing the authority it holds.
 |---|---|---|---|
 | Typed identifiers, errors | `odo-types` | `Odo.Prelude` | present |
 | Component runtime: entry, stop, capability slots, shared memory, event loop, trace | `odo-rt` | none; it decides nothing about a guest | present; no component uses it yet |
-| Slot pools | `odo-pool` | Cada's `Cada.Core.Pool`, `Cada.Refinement.Pool` | proved in Cada and linked; the runtime's capability slots stand on it |
+| Slot pools | `odo-pool` | Cada's `Cada.Pool.Impl`, `Cada.Pool.Refinement` | proved in Cada and linked; the runtime's capability slots stand on it |
 | Guest-physical memory map | — | `Odo.Spec.GuestMem` | specification |
 | Guest address map, access resolution and device lookup | `odo-core-memory-map` | `Odo.Spec.MemoryMap`, `Odo.Core.MemoryMap`, `Odo.Refinement.MemoryMap` | proved, linked and measured |
 | Generic timer | `odo-core-timer` | `Odo.Spec.Timer`, `Odo.Core.Timer`, `Odo.Refinement.Timer` | proved, linked and measured |
@@ -524,8 +524,10 @@ nothing (`abort_unchanged`), and an admitted demand can always be finished
 **Divided memory.**  Every block of a domain's tree, divided or not, is an untyped
 object in the kernel with an id and a slot of its own, so a split makes two objects
 and a merge ends two.  A demand is admitted with two ids and two slots set aside for
-every split it can need (`splitsFor`), so the kernel is never asked for a split
-without room for its halves (`split_has_room`).
+the most splits it can need, which is Cada's `mostSplits`, so the kernel is never asked
+for a split without room for its halves (`split_has_room`).  A merge gives two of each
+back at once.  Each step goes towards the block that needs the fewest merges, by Cada's
+`planCheapest`.
 
 **Safety.**  After any calls by any domains, valid or not, no two granted blocks
 share a byte (`grants_disjoint`), and a domain's bytes, ids and slots add up to its
@@ -544,12 +546,14 @@ already granted.  With no demand waiting, `ask_accepts_iff` says that one is adm
 exactly when its ids and slots are left, with those of the splits it can need, and some
 arrangement of its blocks is free.  Once `tidy` has no merge to name, that number of
 splits is the exact one (`ask_accepts_iff_tidy`).  When merges must come first, it is
-every split the tree still has room for.
+enough but can be high: it is at most the splits that the tree has room for, and at most
+those between the largest free block and each block wanted.
 With nothing granted, `ask_accepts_iff_counted` says the same by counting bytes.
 
 **The code.**  `tree_runs` proves that calls of Cada's compiled block tree can bring
-it to every memory state a reserve reaches, and `splitsFor_runs` that its compiled
-calls count the splits as `ask` does.  No Odo program holds reserves yet.
+it to every memory state a reserve reaches.  Cada proves that its compiled `fits`,
+`most_splits` and `plan_cheapest` answer as the functions that `ask` and `next` use
+(`fits_eq`, `mostSplits_eq`, `planCheapest_eq`).  No Odo program holds reserves yet.
 
 **In the kernel's terms.**  `grantedUntypeds_disjoint` applies Cada's theorem and
 concludes in the form of seLe4n's own `untypedRegionsDisjoint`: kernel untypeds that
