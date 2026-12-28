@@ -227,7 +227,7 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   have h5 := pass_ordered (step := m.machine)
     (P := fun k => k.monitor.toNat < m.programs.length ∧
       (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
-        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 256 ∧
+        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 512 ∧
       k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0)
     (first := fun k => k.monitor.toNat) (last := fun k => k.monitor.toNat + 1)
     (by intro c x n; simp only [Manifest.machine, need_eq_ok, Except.ok.injEq]; grind)
@@ -305,12 +305,38 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   rw [forall_laterPairs] at h15
   have h16 := pass_each (guest_eq_ok m) m.machines.zipIdx 0
   simp only [Prod.forall, List.mem_zipIdx_iff_getElem?] at h16
+  have h17 := pass_each (step := m.disk)
+    (P := fun d => d.server.toNat < m.programs.length ∧ 0 < d.sectors.toNat ∧
+      d.sectors.toNat ≤ mostSectors)
+    (by intro c x n; simp only [Manifest.disk, need_eq_ok, Except.ok.injEq]; grind) m.disks 0
+  have h18 := pass_each (step := m.extent)
+    (P := fun e => e.machine.toNat < m.machines.length ∧
+      ∃ d, m.disks[e.disk.toNat]? = some d ∧ e.Within d.sectors.toNat ∧
+        Served (m.labelOf (m.keeper 1 e.machine)) (m.labelOf d.server.toNat))
+    (by
+      intro c x n
+      cases h : m.disks[x.disk.toNat]? with
+      | none => simp [Manifest.extent, need_eq_ok, h]
+      | some d =>
+        simp only [Manifest.extent, need_eq_ok, h, Except.ok.injEq, Option.some.injEq,
+          exists_eq_left']
+        grind) m.extents 0
+  have h19 := pass_each (step := separate)
+    (P := fun x => (x.1.machine = x.2.machine → x.1.disk = x.2.disk) ∧ x.1.Apart x.2)
+    (by intro c x n; simp only [separate, need_eq_ok, Except.ok.injEq]; grind)
+    (laterPairs m.extents) 0
+  rw [forall_laterPairs, List.pairwise_and_iff] at h19
+  have h20 := pass_each (step := m.stored)
+    (P := fun x => x.1.disk = true ↔ 0 < (m.extentsOf x.2).length)
+    (by intro c x n; simp only [Manifest.stored, need_eq_ok, Except.ok.injEq]; grind)
+    m.machines.zipIdx 0
+  simp only [Prod.forall, List.mem_zipIdx_iff_getElem?] at h20
   simp only [Nat.zero_le, and_true, Nat.succ_le_iff] at h3 h5 h7 h8 h9 h10 h12
   unfold Manifest.check
   simp only [bind_eq_ok]
   constructor
   · rintro ⟨n, _, c1, _, c2, _, c3, u, c4, _, c5, v, c6, _, c7, _, c8, _, c9, _, c10, _, c11, _, c12, _,
-      c13, _, c14, _, c15, _, c16, _⟩
+      c13, _, c14, _, c15, _, c16, _, c17, _, c18, _, c19, _, c20, _⟩
     obtain ⟨p1, p2, p3⟩ := h4.1 u c4
     obtain ⟨q1, q2, q3⟩ := (h6 u p2).1 v c6
     have fits : ∀ core : UInt64,
@@ -335,7 +361,8 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
       fun r hr => (r1 r hr).1, fun r hr => (r1 r hr).2, r2, s1, s2, t1, t2, e1, e2,
       h11.mp ⟨_, c11⟩, (h12.mp ⟨_, c12⟩).1, (h12.mp ⟨_, c12⟩).2, h13.mp ⟨_, c13⟩,
       h14.mp ⟨_, c14⟩, h15.mp ⟨_, c15⟩, fun i k h => (h16.mp ⟨_, c16⟩ k i h).1,
-      fun i k h => (h16.mp ⟨_, c16⟩ k i h).2⟩
+      fun i k h => (h16.mp ⟨_, c16⟩ k i h).2, h17.mp ⟨_, c17⟩, h18.mp ⟨_, c18⟩,
+      (h19.mp ⟨_, c19⟩).1, (h19.mp ⟨_, c19⟩).2, fun i k h => h20.mp ⟨_, c20⟩ k i h⟩
   · intro w
     obtain ⟨_, c1⟩ := h1.mpr w.labels
     obtain ⟨_, c2⟩ := h2.mpr w.flows
@@ -357,8 +384,12 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     obtain ⟨_, c14⟩ := h14.mpr w.windowsApart
     obtain ⟨_, c15⟩ := h15.mpr w.addressesOnce
     obtain ⟨_, c16⟩ := h16.mpr fun k i h => ⟨w.processors i k h, w.ram i k h⟩
+    obtain ⟨_, c17⟩ := h17.mpr w.disks
+    obtain ⟨_, c18⟩ := h18.mpr w.extents
+    obtain ⟨_, c19⟩ := h19.mpr ⟨w.oneDisk, w.extentsApart⟩
+    obtain ⟨_, c20⟩ := h20.mpr fun k i h => w.stored i k h
     exact ⟨_, _, c1, _, c2, _, c3, _, c4, _, c5, _, c6, _, c7, _, c8, _, c9, _, c10,
-      _, c11, _, c12, _, c13, _, c14, _, c15, _, c16, rfl⟩
+      _, c11, _, c12, _, c13, _, c14, _, c15, _, c16, _, c17, _, c18, _, c19, _, c20, rfl⟩
 
 noncomputable instance (m : Manifest) : Decidable m.WellFormed :=
   match h : m.check with
@@ -575,13 +606,14 @@ theorem Manifest.WellFormed.pool_there {m : Manifest} (w : m.WellFormed) {i : Na
     {k : Machine} (hk : m.machines[i]? = some k) (hc : k.common = false) {x : Nat}
     (hx : (x = 0 ∧ k.disk = true) ∨ (x = Board.poolSize ∧ k.network = true) ∨
       (x = Board.terminalPlace ∧ k.terminal = true) ∨ (x = Board.entropyPlace ∧ k.entropy = true) ∨
+      (x = Board.socketPlace ∧ k.sockets = true) ∨
       (x = Board.windowPlace ∧ m.picturesOf i ≠ 0)) :
     ∃ before r after, m.ramOf i = before ++ r :: after ∧ lengthOf before = x ∧ r.use = 1 ∧
       k.OwnPool (m.picturesOf i) x r.length.toNat := by
   obtain ⟨_, ⟨_, h2⟩, h3⟩ := w.ram i k hk
   have big := h2 hc (by unfold Machine.served; grind)
   obtain ⟨b, r, t, e, h4, h5⟩ := ram_covered (m.ramOf i) (x := x) (by
-    simp only [Board.windowPlace, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
+    simp only [Board.windowPlace, Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
       Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at *
     omega)
   obtain ⟨h6, h7⟩ := h3 b r t e
@@ -589,19 +621,20 @@ theorem Manifest.WellFormed.pool_there {m : Manifest} (w : m.WellFormed) {i : Na
   unfold Machine.Private at h7
   rw [ite_eq_right (by rw [hc]; decide)] at h6 h7
   rcases ram_use (e ▸ List.mem_append_right _ (.head _) : r ∈ m.ramOf i) with hu | hu
-  · obtain ⟨g1, g2, g3, g4, g5⟩ := h7 hu
+  · obtain ⟨g1, g2, g3, g4, g5, g6⟩ := h7 hu
     exfalso
     have not : ¬ Without x (lengthOf b) r.length.toNat := by unfold Without; omega
-    rcases hx with ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩
+    rcases hx with ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩
     · have := g1 hd; omega
     · exact not (g2 hd)
     · exact not (g3 hd)
     · exact not (g4 hd)
     · exact not (g5 hd)
+    · exact not (g6 hd)
   · have hp := h6 hu
     have : lengthOf b = x := by
       unfold Machine.OwnPool at hp
-      simp only [Board.windowPlace, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
+      simp only [Board.windowPlace, Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
         Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at hp hx
       omega
     exact ⟨b, r, t, e, this, hu, this ▸ hp⟩

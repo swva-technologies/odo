@@ -65,6 +65,10 @@ import Odo.Exit.Spec
 import Odo.Exit.Theorems
 import Odo.Grant.Spec
 import Odo.Grant.Theorems
+import Odo.Extent.Impl
+import Odo.Extent.Refinement
+import Odo.Extent.Spec
+import Odo.Extent.Theorems
 import Odo.GuestMem.Refinement
 import Odo.GuestMem.Spec
 import Odo.GuestMem.Theorems
@@ -95,6 +99,10 @@ import Odo.Power.Impl
 import Odo.Power.Refinement
 import Odo.Power.Spec
 import Odo.Power.Theorems
+import Odo.Socket.Impl
+import Odo.Socket.Refinement
+import Odo.Socket.Spec
+import Odo.Socket.Theorems
 import Odo.Switch.Impl
 import Odo.Switch.Refinement
 import Odo.Switch.Spec

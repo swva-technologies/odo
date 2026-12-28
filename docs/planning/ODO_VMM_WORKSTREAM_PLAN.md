@@ -634,7 +634,7 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   be written ahead in the same way, in their order.
 - **The shells of VM12 and VM13 may run ahead of the kernel on the test bench** (D31), in their
   order, and so may what VM14.3 to VM14.5 and VM14.7 need of the monitor, and what serves a
-  guest's devices, draws the windows and says who hears in VM16.3, VM16.4, VM16.7, VM16.8, VM16.9, VM16.11 and VM16.23 to VM16.25. Each row still closes with a guest under seLe4n.
+  guest's devices, draws the windows and says who hears in VM16.3, VM16.4, VM16.6 to VM16.11 and VM16.23 to VM16.25. Each row still closes with a guest under seLe4n.
 - **Within VM16**, the device groups (console, entropy, block, network,
   socket, clock and watchdog, desktop) may run in parallel once VM15 is closed. Rows
   inside a group are sequential.

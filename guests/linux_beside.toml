@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Two Linux on the test bench, for `scripts/bench_bundle.py`: side by side, each with two
-# processors, a disk, a window, a network device and random numbers.  They are of one domain, so frames flow both
-# ways between them.  Addresses are those of QEMU's `virt` machine.
+# processors, a part of one disk, a window, a network device, random numbers and sockets.  They are
+# of one domain, so frames flow both ways between them, and each reaches the other's sockets.
+# Addresses are those of QEMU's `virt` machine.
 
 # Everything that Linux prints, from its first moment, and a restart at once if it panics.
 line = "console=ttyAMA0 earlycon=pl011,0x9000000 loglevel=8 printk.devkmsg=on panic=-1 "
@@ -24,6 +25,11 @@ right-monitor = { domain = "bench", image = "bench", core = 2, priority = 100, b
 screen = { domain = "bench", image = "bench", core = 0, priority = 80, budget = 27000, period = 540000 }
 input = { domain = "bench", image = "bench", core = 0, priority = 150, budget = 27000, period = 540000 }
 
+# One disk, of which each has two parts, right's in the other order.  The init of each knows its parts
+# from what the bench wrote there.
+[disks]
+store = { server = "left-monitor", sectors = 16384 }
+
 [desktop]
 screen = "screen"
 input = "input"
@@ -33,8 +39,12 @@ monitor = "left-monitor"
 image = "kernel"
 initramfs = "files"
 console = true
-disk = true
+disk = [
+  { of = "store", first = 0, count = 3000 },
+  { of = "store", first = 9000, count = 5192 },
+]
 entropy = true
+sockets = true
 network = "02:64:6f:00:00:01"
 vcpus = [
   { core = 0, priority = 90, budget = 270000, period = 540000 },
@@ -47,8 +57,12 @@ monitor = "right-monitor"
 image = "kernel"
 initramfs = "files"
 console = true
-disk = true
+disk = [
+  { of = "store", first = 14192, count = 2192 },
+  { of = "store", first = 3000, count = 6000 },
+]
 entropy = true
+sockets = true
 network = "02:64:6f:00:00:02"
 vcpus = [
   { core = 2, priority = 90, budget = 270000, period = 540000 },
@@ -57,7 +71,7 @@ vcpus = [
 window = { name = "right", color = 0xf57900, width = 800, height = 600, slots = 4, hears = true }
 
 [[regions]]
-base = 0x4440_0000
+base = 0x4480_0000
 length = 0xc0_0000
 use = "shareable"
 owner = "left-monitor"
@@ -71,7 +85,8 @@ owner = "right-monitor"
 pictures = "right"
 
 # The pools of left's disk and its network device, 2 MiB of its own because it has no
-# console to type at, the pools of its random numbers and its window, and the rest of its RAM.
+# console to type at, the pools of its random numbers, its sockets and its window, and the
+# rest of its RAM.
 [[regions]]
 base = 0x5000_0000
 length = 0x80_0000
@@ -98,18 +113,25 @@ owner = "left"
 
 [[regions]]
 base = 0x50e0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "left"
+
+[[regions]]
+base = 0x5100_0000
 length = 0x100_0000
 use = "shareable"
 owner = "left"
 
 [[regions]]
-base = 0x51e0_0000
-length = 0xe20_0000
+base = 0x5200_0000
+length = 0xe00_0000
 use = "memory"
 owner = "left"
 
 # The pools of right's disk and its network device, 2 MiB of its own because it has no
-# console to type at, the pools of its random numbers and its window, and the rest of its RAM.
+# console to type at, the pools of its random numbers, its sockets and its window, and the
+# rest of its RAM.
 [[regions]]
 base = 0x6000_0000
 length = 0x80_0000
@@ -136,12 +158,18 @@ owner = "right"
 
 [[regions]]
 base = 0x60e0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "right"
+
+[[regions]]
+base = 0x6100_0000
 length = 0x100_0000
 use = "shareable"
 owner = "right"
 
 [[regions]]
-base = 0x61e0_0000
-length = 0xe20_0000
+base = 0x6200_0000
+length = 0xe00_0000
 use = "memory"
 owner = "right"

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.3.10`
+**Version:** `0.4.1`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -55,8 +55,10 @@ subvert its own monitor into misusing the authority it holds.
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
+| Where a guest's sectors are on a disk that several share | `odo-core-extent` | `Odo.Spec.Extent`, `Odo.Core.Extent`, `Odo.Refinement.Extent` | proved, linked and measured |
 | The switch between guests | `odo-core-switch` | `Odo.Spec.Switch`, `Odo.Core.Switch`, `Odo.Refinement.Switch` | proved, linked and measured |
-| Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's, the network device's and the console's are proved, linked and measured; the socket's is specified |
+| Sockets between guests | `odo-core-socket` | `Odo.Spec.Socket`, `Odo.Core.Socket`, `Odo.Refinement.Socket` | proved, linked and measured |
+| Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | proved, linked and measured |
 | A guest's screen device | `odo-core-display` | `Odo.Spec.Display`, `Odo.Core.Display`, `Odo.Refinement.Display` | proved, linked and measured |
 | Windows on the screen | `odo-core-windows` | `Odo.Spec.Windows`, `Odo.Core.Windows`, `Odo.Refinement.Windows` | proved, linked and measured |
 | Who hears the keyboard | `odo-core-focus` | `Odo.Spec.Focus`, `Odo.Core.Focus`, `Odo.Refinement.Focus` | proved, linked and measured |
@@ -65,6 +67,7 @@ subvert its own monitor into misusing the authority it holds.
 | What serves a guest's devices | `odo-disk`, `odo-network`, `odo-screen`, `odo-input` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
 | What serves a guest's console and gives it random bytes | `odo-terminal`, `odo-entropy` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
 | What draws the windows and the bar, and what chooses the window that hears | `odo-compositor`, `odo-seat` | none; they ask the cores of the windows and the focus | on the test bench (D31); not on seLe4n |
+| What carries the packets of guests' sockets | `odo-socket` | none; it asks the core of the sockets | on the test bench (D31); not on seLe4n |
 | What keeps the frames that wait for a guest | `odo-switch` | none; it asks the core of the switch | on the test bench (D31); not on seLe4n |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
 | Program file (ELF) reader | `odo-core-elf` | `Odo.Spec.Elf`, `Odo.Core.Elf`, `Odo.Refinement.Elf` | proved and linked |
@@ -242,15 +245,15 @@ Fedora 45, each from the distribution's own disk image, and a test logs in to th
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors, power calls, a GICv2 at `0x08000000` with
 the processor's own half at `0x08010000`, the generic timer, a real-time clock at `0x09010000` and, if the guest is to have them, the development console, a disk, a network device, a screen, a keyboard and a pointer, a
-console that it is typed to at, and a source of random numbers.  The guest learns of it
+console that it is typed to at, a source of random numbers, and sockets to other guests.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written, and the memory that it reserves.  The core gives the tree one word at a time and keeps nothing between
-two, at 210 instructions for a word of the strings; `words_eq` proves the words to
-be the specification's for every guest.  A tree has at most 5984 bytes.  The names of all properties that any guest's tree
+two, at 237 instructions for a word of the strings; `words_eq` proves the words to
+be the specification's for every guest.  A tree has at most 6232 bytes.  The names of all properties that any guest's tree
 has are in every tree, so each is at one place whichever devices the guest has.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
-nine trees in Tier 3.  They do not know that a virtio device can name a pool or the bus that it reaches memory by, though Linux reads both on any
+ten trees in Tier 3.  They do not know that a virtio device can name a pool or the bus that it reaches memory by, though Linux reads both on any
 device, and the check allows those messages.  Other virtio devices join the tree with the code that emulates them.
 
 A guest with the development console is told in `chosen` that it is where to write (`stdout-path`), and the console names a clock,
@@ -258,13 +261,13 @@ because Linux does not use a PL011 without one.
 
 A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel keep it for the disk's driver.  The 2 MiB from
 `0x40800000` on are the network device's, those from `0x40a00000` on the console's that it is typed to at, and those from
-`0x40c00000` on are for random numbers.  A guest with a
-window has a pool from `0x40e00000` on, which its screen, its keyboard and its pointer share.  Its size is
+`0x40c00000` on are for random numbers, and those from `0x40e00000` on for sockets.  A guest with a
+window has a pool from `0x41000000` on, which its screen, its keyboard and its pointer share.  Its size is
 the board's to give, a multiple of 2 MiB up to 1 GiB, because it must hold every picture whole.  No
 initial file system lies in a pool (`Guest.Valid`), and the monitor places the kernel and the tree past them too.
 
 The kernels of Debian 13 and Fedora 45 do not know such pools.  A guest of theirs gets one **common pool** instead (D27): the first
-bytes of its RAM, whole pages up to 1 GiB.  The tree then says that the disk, the network device, the console and the source of random numbers reach memory by a bus of their own
+bytes of its RAM, whole pages up to 1 GiB.  The tree then says that the disk, the network device, the console, the source of random numbers and the sockets reach memory by a bus of their own
 whose `dma-ranges` is that pool, so the kernel puts their queues there and copies what lies elsewhere.  It reserves the pool,
 so that lean-boot loads nothing there; Linux started by it drops that reservation.  And it asks Linux to keep its area for
 large buffers beyond it.  The transport confines the devices to the common pool as it does to a pool of their own.
@@ -351,11 +354,17 @@ that the disk does not have fails, and one with no room for a header or a status
 (`block_eq_spec`, `action_in_capacity`).  `odo-disk` takes requests from the queue and does them on a
 store.  It reads each byte once, allocates nothing, and does a limited number at a time.
 
-The monitor answers the registers of the disk, the screen, the keyboard, the pointer and the network device, from `0x0a000000` on and 4 KiB apart,
+The monitor answers the registers of all these devices, from `0x0a000000` on and 4 KiB apart,
 from the proved transport, each confined to its pool,
 and their configurations from the devices' cores.  The trait `odo_monitor::Backends` is what it tells the one that serves a device: here
-are its queues, there are requests, let go.  A write that resets a device returns only when it has let go.  On the test bench the disk
-is 4 MiB of memory; on Odo components will serve the devices.
+are its queues, there are requests, let go.  A write that resets a device returns only when it has let go.  On Odo components will serve the devices.
+
+**A disk that several share.**  A machine's disk is one or more extents of a real disk, one after another (`Odo.Spec.Extent.locate`).
+What serves the disk asks the core for the place of each sector and touches no other: `odo_disk::Part` is a store of one guest's
+extents alone.  No request of a guest reaches a sector outside its own extents (`clientSector_in_extent`).  Whatever a guest writes, every other
+guest reads what it did before (`others_keep`), and the guest itself reads what it wrote (`fetch_store`).  On the test bench two
+Linux guests have two extents each of one disk of 8 MiB in memory, and check from the inside that theirs hold what they came with
+and then what was written.
 
 **A network.**  `Odo.Spec.Switch` is the switch between the machines.  Each has a port, with one address that Odo chose, and
 the ports from which frames may flow to which are fixed too.  `ofManifest` takes both from the manifest: a port for each machine
@@ -375,6 +384,22 @@ that leaves work to do, has room to write or no whole header shows a broken driv
 (`network_eq_spec`, `sent_in_buffers`).  `odo-network` copies a frame out of the guest's memory once, and the switch decides about that
 copy.  `odo-switch` keeps a limited number of frames for each machine.  Neither allocates.  There is no way to the outside yet
 (VM17.7).
+
+**Sockets.**  Two guests can open streams to each other as programs on one machine do, with no network addresses to set up.  The manifest
+gives a machine sockets (`sockets = true`), and `Odo.Spec.Socket.reachOf` says who reaches whom: both must have them, and
+information must be declared to flow both ways between their domains, because each end of a stream tells the other what it
+has taken.  So sockets add no flow that the labels forbid (`reach_respects_labels`).  Others name a machine by its place in the
+manifest and 3, since the standard keeps the numbers below that; no two have the same (`address_injective`).
+
+The core looks at each packet's header (`judge_eq_spec`).  It passes one on only to a machine that the sender reaches
+(`delivered_respects_reach`), and only if it gives the sender's own number (`source_is_the_senders`).  A packet to any other machine is
+answered with a reset, so such a connection is refused at once (`refused_at_once`), and no reset is answered with
+another (`reset_unanswered`).  There is nothing at number 2, which stands for the host: Odo offers a guest no service there.
+
+`odo-socket` keeps no data.  It moves a packet from the sender's buffers to the receiver's in as many pieces as those need, and the
+receiver gets all of it in order (`carry_whole`).  So nothing is lost, and Odo needs no memory for what is under way.  The price is that a
+sender waits for a receiver that gives no buffers, with everything that it sends to others.  Only machines that may
+tell each other anything can do that to one another.
 
 **A console, a clock and random numbers** are served on the test bench only.  Every guest has the clock.  The manifest says which guests have
 a console that they are typed to at (`terminal = true`) and which get random numbers (`entropy = true`).
@@ -438,7 +463,7 @@ goes down only while the pointer is on that picture.  It is still told that a bu
 
 The manifest describes a whole system: programs, virtual machines and their
 virtual CPUs, memory, devices, interrupts and channels, the windows on the screen,
-and the hash of every image.  `Odo.Spec.Manifest` states its binary layout, the 39 reasons to refuse
+and the hash of every image.  `Odo.Spec.Manifest` states its binary layout, the 46 reasons to refuse
 one, and `policyOf`, the authority each program is meant to have.
 
 **Flows.**  Programs belong to domains, and a domain has one of the kernel's
@@ -471,7 +496,13 @@ that is kept (`windowPool_fits`), as Linux's driver needs.
 `Odo.Spec.GuestPlan` puts what the manifest says of one machine together, and `board_valid` proves that
 its board is one that a guest can have.  `odo_monitor::Board::of` makes both what the guest's device tree names
 and what the monitor answers from that one plan, so they cannot differ.  The manifest does not
-say which program serves a disk or carries the frames.
+say which program carries the frames.
+
+**Disks.**  A disk has a row with the program that serves it and how many sectors it has, and an extent has one with its machine, its
+disk, its first sector and how many there are.  No sector is in two extents, and all of a machine's are of one disk, so
+`Odo.Spec.Extent.ofManifest` gives each machine a disk of its own.  Information must be allowed to flow both ways between the domain
+of a machine and that of the program that serves its disk.  With the kernel's labels this means that they have the same one, so
+machines that must be apart need a disk and a program each (X10).
 
 **Time.**  The budgets on each core must fit in that core (`WellFormed.admitted`),
 so four cores can be used in full.  That is the manifest's rule: the kernel takes

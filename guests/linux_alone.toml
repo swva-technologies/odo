@@ -25,6 +25,9 @@ monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget 
 screen = { domain = "bench", image = "bench", core = 0, priority = 80, budget = 27000, period = 540000 }
 input = { domain = "bench", image = "bench", core = 0, priority = 150, budget = 27000, period = 540000 }
 
+[disks]
+store = { server = "monitor", sectors = 16384 }
+
 [desktop]
 screen = "screen"
 input = "input"
@@ -34,7 +37,7 @@ monitor = "monitor"
 image = "kernel"
 initramfs = "files"
 console = true
-disk = true
+disk = [{ of = "store", first = 0, count = 8192 }]
 terminal = true
 entropy = true
 vcpus = [
@@ -46,14 +49,14 @@ vcpus = [
 window = { name = "linux", color = 0x3465a4, width = 1024, height = 768, slots = 4, hears = true }
 
 [[regions]]
-base = 0x4440_0000
+base = 0x4480_0000
 length = 0xc0_0000
 use = "shareable"
 owner = "monitor"
 pictures = "linux"
 
 # The disk's pool, 2 MiB of its own because it has no network device, the pools of its console and
-# its random numbers, the window's, which has room for four pictures that fill the screen, and the
+# its random numbers, 2 MiB of its own because it has no sockets, the window's, which has room for four pictures that fill the screen, and the
 # rest.
 [[regions]]
 base = 0x5000_0000
@@ -81,12 +84,18 @@ owner = "linux"
 
 [[regions]]
 base = 0x50e0_0000
+length = 0x20_0000
+use = "memory"
+owner = "linux"
+
+[[regions]]
+base = 0x5100_0000
 length = 0x100_0000
 use = "shareable"
 owner = "linux"
 
 [[regions]]
-base = 0x51e0_0000
-length = 0xe20_0000
+base = 0x5200_0000
+length = 0xe00_0000
 use = "memory"
 owner = "linux"

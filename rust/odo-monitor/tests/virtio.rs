@@ -7,7 +7,7 @@
     reason = "clippy.toml allows it in tests, and that covers only the #[test] functions"
 )]
 
-use odo_core_device_tree::{ENTROPY_POOL, NETWORK_POOL, TERMINAL_POOL, WINDOW_POOL};
+use odo_core_device_tree::{ENTROPY_POOL, NETWORK_POOL, SOCKET_POOL, TERMINAL_POOL, WINDOW_POOL};
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
@@ -119,6 +119,7 @@ const ALL: Devices = Devices {
     network: true,
     terminal: true,
     entropy: true,
+    socket: true,
     window: WINDOW,
     hears: true,
     common: 0,
@@ -133,6 +134,7 @@ fn machine(devices: Devices) -> Result<Machine, OdoError> {
         console: false,
         devices,
         address: ADDRESS,
+        number: 4,
         unclaimed: Unclaimed::Abort,
     };
     Machine::new(&board, SECTORS, 0)
@@ -268,13 +270,14 @@ fn the_driver_finds_a_disk_of_this_size() {
 #[test]
 fn each_device_says_what_it_is() {
     for (device, id, limits) in [
-        (Virtio::Disk, 2, [64, 0]),
-        (Virtio::Screen, 16, [64, 64]),
-        (Virtio::Keyboard, 18, [64, 64]),
-        (Virtio::Pointer, 18, [64, 64]),
-        (Virtio::Network, 1, [64, 64]),
-        (Virtio::Terminal, 3, [64, 64]),
-        (Virtio::Entropy, 4, [64, 0]),
+        (Virtio::Disk, 2, [64, 0, 0]),
+        (Virtio::Screen, 16, [64, 64, 0]),
+        (Virtio::Keyboard, 18, [64, 64, 0]),
+        (Virtio::Pointer, 18, [64, 64, 0]),
+        (Virtio::Network, 1, [64, 64, 0]),
+        (Virtio::Terminal, 3, [64, 64, 0]),
+        (Virtio::Entropy, 4, [64, 0, 0]),
+        (Virtio::Socket, 19, [64; 3]),
     ] {
         let mut guest = Guest::new(device);
         assert_eq!(guest.load(8), id);
@@ -308,6 +311,17 @@ fn a_network_device_says_its_address_and_how_long_a_packet_can_be() {
     // It offers these alone: no sums, no segments and no control queue.
     let features = guest.agree();
     assert_eq!(features & 0xff_ffff, 1 << 3 | 1 << 5 | 1 << 16);
+}
+
+#[test]
+fn sockets_say_their_guests_number_and_offer_nothing_more() {
+    let mut guest = Guest::new(Virtio::Socket);
+    // Three more than the machine's place, in 8 bytes that are not the guest's to change.
+    for _ in [false, true] {
+        assert_eq!([0x100, 0x104, 0x108].map(|at| guest.load(at)), [7, 0, 0]);
+        guest.store(0x100, 9);
+    }
+    assert_eq!(guest.agree() & 0xff_ffff, 0);
 }
 
 #[test]
@@ -356,20 +370,43 @@ fn a_guest_has_registers_only_of_its_devices() {
         entropy: true,
         ..none
     };
+    let socket = Devices {
+        socket: true,
+        ..none
+    };
     let window = Devices {
         window: WINDOW,
         ..none
     };
     for (devices, has) in [
-        (none, [false; 7]),
-        (disk, [true, false, false, false, false, false, false]),
-        (window, [false, true, false, false, false, false, false]),
-        (network, [false, false, false, false, true, false, false]),
-        (terminal, [false, false, false, false, false, true, false]),
-        (entropy, [false, false, false, false, false, false, true]),
+        (none, [false; 8]),
+        (
+            disk,
+            [true, false, false, false, false, false, false, false],
+        ),
+        (
+            window,
+            [false, true, false, false, false, false, false, false],
+        ),
+        (
+            network,
+            [false, false, false, false, true, false, false, false],
+        ),
+        (
+            terminal,
+            [false, false, false, false, false, true, false, false],
+        ),
+        (
+            entropy,
+            [false, false, false, false, false, false, true, false],
+        ),
+        (
+            socket,
+            [false, false, false, false, false, false, false, true],
+        ),
         (
             Devices { disk: false, ..ALL },
-            [false, true, true, true, true, true, true],
+            [false, true, true, true, true, true, true, true],
         ),
     ] {
         for (device, has) in Virtio::ALL.into_iter().zip(has) {
@@ -382,7 +419,7 @@ fn a_guest_has_registers_only_of_its_devices() {
 
 #[test]
 fn a_machine_has_room_for_its_pools_and_hears_only_with_a_window() {
-    for (window, fits) in [(0x120_0000, true), (0x140_0000, false), (u64::MAX, false)] {
+    for (window, fits) in [(0x100_0000, true), (0x120_0000, false), (u64::MAX, false)] {
         let devices = Devices { window, ..ALL };
         assert_eq!(machine(devices).is_ok(), fits, "{window:#x}");
     }
@@ -412,6 +449,7 @@ fn devices_with_a_common_pool_reach_all_of_it_and_nothing_else() {
         network: true,
         terminal: true,
         entropy: true,
+        socket: true,
         common,
         ..Devices::default()
     };
@@ -420,6 +458,7 @@ fn devices_with_a_common_pool_reach_all_of_it_and_nothing_else() {
         Virtio::Network,
         Virtio::Terminal,
         Virtio::Entropy,
+        Virtio::Socket,
     ] {
         let mut guest = Guest::with(devices, device);
         assert_eq!(guest.agree() >> 32, 3);
@@ -450,7 +489,7 @@ fn a_device_of_the_window_is_confined_to_the_windows_pool() {
         assert!(guest.enable_one(1, second));
         guest.store(0x70, 15);
         guest.store(0x50, 1);
-        let queues = [Some(queue(first)), Some(queue(second))];
+        let queues = [Some(queue(first)), Some(queue(second)), None];
         let told = [
             Told::Start(device, features, queues),
             Told::Notify(device, 1),
@@ -466,7 +505,8 @@ fn a_small_device_is_confined_to_its_own_pool() {
     for (device, pool, end) in [
         (Virtio::Network, NETWORK_POOL, TERMINAL_POOL),
         (Virtio::Terminal, TERMINAL_POOL, ENTROPY_POOL),
-        (Virtio::Entropy, ENTROPY_POOL, WINDOW_POOL),
+        (Virtio::Entropy, ENTROPY_POOL, SOCKET_POOL),
+        (Virtio::Socket, SOCKET_POOL, WINDOW_POOL),
     ] {
         let (pool, end) = (pool.raw(), end.raw());
         let mut guest = Guest::new(device);
@@ -481,7 +521,7 @@ fn a_small_device_is_confined_to_its_own_pool() {
         let two = device != Virtio::Entropy;
         assert_eq!(guest.enable_one(1, second), two);
         guest.store(0x70, 15);
-        let queues = [Some(queue(first)), two.then(|| queue(second))];
+        let queues = [Some(queue(first)), two.then(|| queue(second)), None];
         let told = Told::Start(device, features, queues);
         assert_eq!(guest.told.0, [told]);
     }
@@ -501,7 +541,7 @@ fn the_disk_is_given_the_queue_and_told_of_requests() {
     guest.store(0x70, 15);
     guest.store(0x50, 0);
     guest.store(0x50, 1);
-    let queues = [Some(queue(last)), None];
+    let queues = [Some(queue(last)), None, None];
     let told = [
         Told::Start(Virtio::Disk, features, queues),
         Told::Notify(Virtio::Disk, 0),
@@ -566,6 +606,7 @@ fn an_answer_and_a_fault_interrupt_the_driver_until_it_knows() {
             Virtio::Network => NETWORK_POOL.raw(),
             Virtio::Terminal => TERMINAL_POOL.raw(),
             Virtio::Entropy => ENTROPY_POOL.raw(),
+            Virtio::Socket => SOCKET_POOL.raw(),
             Virtio::Screen | Virtio::Keyboard | Virtio::Pointer => WINDOW_POOL.raw(),
         });
         guest.store(0x70, 15);

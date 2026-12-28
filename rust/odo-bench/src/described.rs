@@ -7,6 +7,7 @@
 //! must be one range within what the bench has for it, and its processors must follow each other.
 
 use odo_core_bundle::{Bundle, Kind};
+use odo_core_extent::Extents;
 use odo_core_manifest::{Image, Manifest, Plan, Table};
 use odo_monitor::start::{File, Images};
 use odo_monitor::Board;
@@ -19,6 +20,9 @@ use crate::hardware::{stop, MOST_GUESTS};
 const RAM: core::ops::Range<u64> = 0x5000_0000..0x7000_0000;
 /// Guests' RAM is mapped in blocks of this size.
 const BLOCK: u64 = 0x20_0000;
+
+/// The most parts of the disk that a guest has.
+pub(crate) const PARTS: usize = 4;
 
 /// The window of a guest.
 #[derive(Clone, Copy)]
@@ -43,12 +47,26 @@ pub(crate) struct Described {
     /// The machine's processor that is its first.  The others follow.
     pub(crate) first: u32,
     pub(crate) window: Option<Look>,
+    /// The parts of the disk that its own is made of.
+    pub(crate) parts: Extents<PARTS>,
     /// Its place on the switch, if it has a network device.
     pub(crate) port: Option<Port>,
+    /// The guests that its sockets reach, a bit for each.
+    pub(crate) peers: u64,
 }
 
 /// The guests of a run, which run at the same time.
 pub(crate) type Run = [Option<Described>; MOST_GUESTS];
+
+/// How many sectors the disk of a run has, of which its guests have parts: 0 without one.
+fn sectors(manifest: &Manifest<'_>) -> u64 {
+    if manifest.rows(Table::Disks) > 1 {
+        stop(format_args!("bench: more than one disk"));
+    }
+    manifest
+        .row(Table::Disks, 0)
+        .map_or(0, |[_, sectors]| sectors)
+}
 
 /// The files that QEMU put in memory.
 #[derive(Clone, Copy)]
@@ -65,9 +83,18 @@ impl Files {
 
     /// The runs, one for each manifest.
     pub(crate) fn runs(&self) -> impl Iterator<Item = Run> {
+        self.manifests().map(|manifest| run(&manifest))
+    }
+
+    /// How many sectors the disk of each run has.
+    pub(crate) fn disks(&self) -> impl Iterator<Item = u64> {
+        self.manifests().map(|manifest| sectors(&manifest))
+    }
+
+    fn manifests(&self) -> impl Iterator<Item = Manifest<'static>> {
         let manifests = self.0.items().filter(|item| item.kind == Kind::Manifest);
         manifests.map(|item| match Manifest::new(item.contents) {
-            Ok(manifest) => run(&manifest),
+            Ok(manifest) => manifest,
             Err(why) => stop(format_args!("bench: the manifest is refused: {why:?}")),
         })
     }
@@ -117,8 +144,9 @@ fn run(manifest: &Manifest<'_>) -> Run {
 
 /// One of them.
 fn guest(manifest: &Manifest<'_>, machine: u64) -> Described {
-    let described = manifest.plan(machine);
-    let Some((plan, board)) = described.and_then(|plan| Some((plan, Board::of(&plan).ok()?)))
+    let described = manifest.plan(machine).zip(u32::try_from(machine).ok());
+    let Some((plan, board)) =
+        described.and_then(|(plan, number)| Some((plan, Board::of(number, &plan).ok()?)))
     else {
         stop(format_args!("bench: no plan for guest {machine}"));
     };
@@ -128,11 +156,24 @@ fn guest(manifest: &Manifest<'_>, machine: u64) -> Described {
         ram: ram(manifest, machine),
         first: first(manifest, machine),
         window: manifest.window(machine).map(|row| look(manifest, row)),
+        parts: parts(manifest, machine),
         port: (plan.address != 0).then(|| Port {
             address: LinkAddress::new(first_bytes(plan.address)),
             flows: manifest.flows(machine),
         }),
+        peers: manifest.peers(machine),
     }
+}
+
+/// The parts of the disk that a guest has.
+fn parts(manifest: &Manifest<'_>, machine: u64) -> Extents<PARTS> {
+    let mut parts = Extents::new();
+    for part in manifest.parts(machine) {
+        if parts.add(part.first, part.count).is_none() {
+            stop(format_args!("bench: guest {machine} has too many parts"));
+        }
+    }
+    parts
 }
 
 /// The first bytes of an address on the wire.

@@ -10,7 +10,7 @@ use odo_core_display::{Display, Queue as From};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_virtio_input::Kind;
 use odo_input::{Input, Queues};
-use odo_monitor::{Machine, Queue, Virtio, QUEUE, QUEUES};
+use odo_monitor::{Machine, Queue, Virtio, QUEUE};
 use odo_screen::{Pictures, Run, Screen};
 
 use crate::hardware::{number, stop, Window};
@@ -35,7 +35,7 @@ const AT_ONCE: usize = 4;
 /// The words that a walk of a queue needs.
 const WORDS: usize = QUEUE.div_ceil(64);
 /// A device's queues, as its driver gave them.
-type Places = [Option<Areas>; QUEUES];
+type Places = [Option<Areas>; 2];
 
 /// The guest's screen.
 struct Shown {
@@ -168,7 +168,8 @@ impl Desktop {
             | Virtio::Screen
             | Virtio::Network
             | Virtio::Terminal
-            | Virtio::Entropy => None,
+            | Virtio::Entropy
+            | Virtio::Socket => None,
             Virtio::Keyboard => Some(keyboard),
             Virtio::Pointer => Some(pointer),
         }
@@ -254,7 +255,7 @@ impl Desktop {
     }
 
     /// The guest's driver starts a device.
-    pub(crate) fn start(&mut self, device: Virtio, features: u64, queues: [Option<Queue>; QUEUES]) {
+    pub(crate) fn start(&mut self, device: Virtio, features: u64, queues: [Option<Queue>; 2]) {
         let sizes = queues.map(|queue| queue.map(|queue| queue.size));
         let places = queues.map(|queue| queue.map(|queue| Areas::new(&queue, WINDOW_POOL)));
         if let Some(heard) = self.heard(device) {

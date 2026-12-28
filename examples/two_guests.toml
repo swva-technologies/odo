@@ -1,6 +1,7 @@
 # Two virtual machines with no flow between them, red and blue.  A clock is
 # below both, so either may read it, and a console is above both, so either may
-# write to it.  Red has a disk service, which sees only the pool red shares.
+# write to it.  Red has a disk service, which sees only the pool red shares, and red's
+# disk is two parts of the one that it serves.
 #
 #     scripts/make_manifest.py examples/two_guests.toml OUTPUT DIRECTORY
 #
@@ -50,6 +51,10 @@ blue-monitor = { domain = "blue", image = "monitor", core = 2, priority = 100, b
 screen = { domain = "console", image = "screen", core = 0, priority = 80, budget = 135000, period = 540000 }
 input = { domain = "seat", image = "input", core = 0, priority = 150, budget = 27000, period = 540000 }
 
+# `server` is the program that serves a disk, and a sector has 512 bytes.
+[disks]
+card = { server = "red-disk", sectors = 62333952 }
+
 # One program draws the screen and another hears the keyboard and the mouse.
 [desktop]
 screen = "screen"
@@ -63,9 +68,14 @@ monitor = "red-monitor"
 image = "linux"
 initramfs = "files"
 command_line = "line"
-disk = true
+# Its disk is these parts of real ones, one after another.  No sector may be in two.
+disk = [
+  { of = "card", first = 2048, count = 8388608 },
+  { of = "card", first = 41943040, count = 4194304 },
+]
 terminal = true
 entropy = true
+sockets = true
 network = "02:64:6f:00:00:01"
 vcpus = [
   { core = 1, priority = 90, budget = 108000, period = 540000 },
@@ -85,7 +95,9 @@ vcpus = [{ core = 2, priority = 90, budget = 162000, period = 540000 }]
 window = { name = "blue", color = 0x2040cc, width = 1280, height = 720, slots = 2, hears = true }
 
 # `console` is one that a kernel only writes to while it is being developed, and `terminal` is the
-# one that somebody types at.  `entropy` is a source of random numbers.
+# one that somebody types at.  `entropy` is a source of random numbers.  `sockets` are to the other
+# machines that have them, if information may flow both ways between the two.  A machine's number
+# there is three more than its place among them, in the order of their monitors.  Red reaches nobody.
 
 # `use` is memory, shareable, device or bus-master.  The owner is a program or a
 # machine, and a share gives a region to one more program.  A region that is for the
@@ -93,8 +105,8 @@ window = { name = "blue", color = 0x2040cc, width = 1280, height = 720, slots = 
 #
 # A machine's RAM is the memory it owns, in the order of the addresses.  What of it may be
 # shared is its devices' pools, and each has its place: the disk's is the first 8 MiB, the
-# network device's the 2 MiB after those, then come 2 MiB for the terminal and 2 MiB for random
-# numbers, and the window's is next, in blocks of 2 MiB and at least as large as the region for the
+# network device's the 2 MiB after those, then come 2 MiB each for the terminal, random
+# numbers and sockets, and the window's is next, in blocks of 2 MiB and at least as large as the region for the
 # pictures.
 [[regions]]
 base = 0x1000_0000
@@ -130,32 +142,38 @@ owner = "red"
 
 [[regions]]
 base = 0x20e0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "red"
+
+[[regions]]
+base = 0x2100_0000
 length = 0x100_0000
 use = "shareable"
 owner = "red"
 
 [[regions]]
-base = 0x21e0_0000
-length = 0x220_0000
+base = 0x2200_0000
+length = 0x200_0000
 use = "memory"
 owner = "red"
 
-# Blue has none of these four devices, so what is before its window's pool is its own.
+# Blue has none of these five devices, so what is before its window's pool is its own.
 [[regions]]
 base = 0x3000_0000
-length = 0xe0_0000
+length = 0x100_0000
 use = "memory"
 owner = "blue"
 
 [[regions]]
-base = 0x30e0_0000
+base = 0x3100_0000
 length = 0x100_0000
 use = "shareable"
 owner = "blue"
 
 [[regions]]
-base = 0x31e0_0000
-length = 0x220_0000
+base = 0x3200_0000
+length = 0x200_0000
 use = "memory"
 owner = "blue"
 

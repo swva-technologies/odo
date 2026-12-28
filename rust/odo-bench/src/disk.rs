@@ -1,27 +1,33 @@
 // SPDX-License-Identifier: MIT
-//! The disk of a guest on the bench: `odo-disk` over a part of the bench's own RAM, or over a file
-//! on the host.
+//! The disk of the bench, of which each guest has parts: `odo-disk` over some of the bench's own RAM,
+//! or over a file on the host.
 //!
 //! On Odo a component of its own serves a disk, and the kernel maps it the disk's pool and
 //! nothing else of the guest.  Here the bench does, on whichever processor asked for it,
-//! while the guest's others may run.
+//! while the guest's others may run.  Guests that run side by side take turns at the [`STORE`].
 
 use core::ffi::CStr;
 
+use odo_core_extent::Extents;
 use odo_core_memory_map::{MemoryMap, Use};
-use odo_disk::{Failed, Store, NAME, SECTOR};
+use odo_disk::{Failed, Part, Store, NAME, SECTOR};
 use odo_monitor::{Machine, Queue, Virtio, QUEUE};
 use odo_types::Ipa;
 
-use crate::hardware::{number, stop, File, Window};
+use crate::described::PARTS;
+use crate::hardware::{number, stop, File, Lock, Window};
 use crate::queue::{Areas, Pool, SharedRings};
 
 /// The most requests done at once.
 const AT_ONCE: usize = 8;
 
-/// The disk and its driver's queue.
+/// All of the one real disk.
+pub(crate) static STORE: Lock<Option<Sectors>> = Lock::new(None);
+
+/// A guest's disk and its driver's queue.
 pub(crate) struct Disk {
-    sectors: Sectors,
+    /// Where its sectors are in the [`STORE`].
+    parts: Extents<PARTS>,
     pool: Window,
     /// Where the guest has it.
     base: Ipa,
@@ -32,14 +38,14 @@ pub(crate) struct Disk {
 }
 
 impl Disk {
-    /// A disk with these sectors, for the guest that has this pool at `base`.
-    pub(crate) fn new(sectors: Sectors, base: Ipa, pool: Window) -> Self {
+    /// A disk of these parts of the [`STORE`], for the guest that has this pool at `base`.
+    pub(crate) fn new(parts: Extents<PARTS>, base: Ipa, pool: Window) -> Self {
         let mut map = MemoryMap::new();
         if map.add(Use::Ram, base, pool.size()).is_err() {
             stop(format_args!("bench: no pool"));
         }
         Self {
-            sectors,
+            parts,
             pool,
             base,
             map,
@@ -48,18 +54,9 @@ impl Disk {
         }
     }
 
-    /// Makes one in memory what it was before it was ever used.  A file is the host's to renew.
-    pub(crate) fn renew(&mut self) {
-        if let Sectors::Memory(content) = &mut self.sectors {
-            for (n, word) in (0..).zip(content.as_chunks_mut().0) {
-                *word = first_word(n).to_le_bytes();
-            }
-        }
-    }
-
     /// How many sectors it has.
     pub(crate) fn capacity(&self) -> u64 {
-        self.sectors.capacity()
+        self.parts.capacity()
     }
 
     /// Does some of the requests that wait, and tells the machine what came of them.  Whether
@@ -78,8 +75,13 @@ impl Disk {
             pool: self.pool,
             areas: *areas,
         };
-        let (map, store) = (&self.map, &mut self.sectors);
-        let Ok(served) = disk.serve(map, &mut rings, &mut Pool(self.pool), store, AT_ONCE) else {
+        let mut store = STORE.take();
+        let Some(store) = store.as_mut() else {
+            stop(format_args!("bench: no disk"));
+        };
+        let mut part = Part::new(&self.parts, store);
+        let mut pool = Pool(self.pool);
+        let Ok(served) = disk.serve(&self.map, &mut rings, &mut pool, &mut part, AT_ONCE) else {
             self.serving = None;
             machine.broken(Virtio::Disk);
             return false;
@@ -120,6 +122,16 @@ pub(crate) enum Sectors {
 }
 
 impl Sectors {
+    /// Makes those in memory what they were before they were ever used.  A file is the host's to
+    /// renew.
+    pub(crate) fn renew(&mut self) {
+        if let Self::Memory(content) = self {
+            for (n, word) in (0..).zip(content.as_chunks_mut().0) {
+                *word = first_word(n).to_le_bytes();
+            }
+        }
+    }
+
     /// Those of a file on the host.
     pub(crate) fn of_file(name: &CStr) -> Self {
         let file = File::open(name);

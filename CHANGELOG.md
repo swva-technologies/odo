@@ -10,7 +10,7 @@ two pull requests never edit the same changelog file.
 replace the `<summary>` placeholder and keep the entry short:
 
 ```markdown
-## v0.3.10 — The changelog is one short file per entry
+## v0.4.1 — The changelog is one short file per entry
 
 One to five lines: what changed, and what a reader or contributor must now do
 differently, if anything.  Measurements, proof details and review history stay
@@ -28,7 +28,8 @@ moves on, `bump` folds the closed series' entries into one archive file below.
 | Versions | File |
 | --- | --- |
 | The open series | [`docs/changelog/entries/`](docs/changelog/entries/), one file per version |
-| v0.3.0 to v0.3.9 | [`docs/changelog/v0.3.0-v0.3.9.md`](docs/changelog/v0.3.0-v0.3.9.md) |
+| v0.4.0 to v0.4.0 | [`docs/changelog/v0.4.0-v0.4.0.md`](docs/changelog/v0.4.0-v0.4.0.md) |
+| v0.3.x | [`docs/changelog/v0.3.md`](docs/changelog/v0.3.md) |
 | v0.2.x | [`docs/changelog/v0.2.md`](docs/changelog/v0.2.md) |
 | v0.1.x | [`docs/changelog/v0.1.md`](docs/changelog/v0.1.md) |
 

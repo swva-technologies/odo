@@ -345,7 +345,7 @@ private theorem reserved_nameable (g : Guest) : nameable (reserved g) = true := 
   · split
     · unfold pools
       simp only [List.all_append, Bool.and_eq_true]
-      refine ⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩ <;>
+      refine ⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩ <;>
         (apply optional_all; rw [List.all_cons, List.all_nil, Bool.and_true]
          exact pool_nameable (by decide +kernel) _ _ _)
     · rw [List.all_cons, List.all_nil, Bool.and_true]
@@ -369,7 +369,7 @@ private theorem tree_nameable (g : Guest) (h : g.processors ≤ 8) :
       intro n hn
       rw [List.all_cons, List.all_nil, Bool.and_true, hn]
     simp only [List.all_append, Bool.and_eq_true]
-    refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+    refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
     · simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
       exact ⟨chosen_nameable g, by unfold memory; names_known, processors_nameable h,
         by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
@@ -385,6 +385,7 @@ private theorem tree_nameable (g : Guest) (h : g.processors ≤ 8) :
       rw [List.all_cons, Bool.and_eq_true]
       exact ⟨virtio_nameable (by decide +kernel) _ _ _ _,
         one (virtio_nameable (by decide +kernel) _ _ _ _)⟩
+    · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
     · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
     · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
     · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))

@@ -5,7 +5,8 @@
 //! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
 //! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors`,
 //! `WholeWindowsVectors`, `WholeDisplayVectors`, `WholeFocusVectors`,
-//! `WholeVirtioInputVectors`, `WholeSwitchVectors` and `WholeAllowanceVectors`).
+//! `WholeVirtioInputVectors`, `WholeSwitchVectors`, `WholeAllowanceVectors`,
+//! `WholeExtentVectors` and `WholeSocketVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -17,10 +18,12 @@ use odo_core_device_tree::{length, write, Devices, Guest, LONGEST};
 use odo_core_display::{self as display, Display, Request};
 use odo_core_distributor::{Distributor, Offer};
 use odo_core_elf::{Permission, Program};
+use odo_core_extent::Extents;
 use odo_core_focus::{Keys, Listener, Said, Seat};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
+use odo_core_socket::{Header, Verdict, HEADER};
 use odo_core_switch::{Port, Switch};
 use odo_core_system_register::TimerRegister;
 use odo_core_timer::Timer;
@@ -43,7 +46,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 16] = [
+pub(crate) const FACES: [Face; 18] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -107,6 +110,14 @@ pub(crate) const FACES: [Face; 16] = [
     Face {
         name: "whole allowances",
         replay: allowances,
+    },
+    Face {
+        name: "whole disks",
+        replay: disks,
+    },
+    Face {
+        name: "whole packets",
+        replay: packets,
     },
 ];
 
@@ -468,8 +479,8 @@ fn loads() -> Result<usize, Failure> {
 fn trees() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholedevicetree.vectors"));
     let mut text = [0; 2048];
-    each(VECTORS, 1150, |line| {
-        let [processors, ram_size, start, end, console, disk, network, terminal, entropy, window, hears, common] =
+    each(VECTORS, 2037, |line| {
+        let [processors, ram_size, start, end, console, disk, network, terminal, entropy, socket, window, hears, common] =
             line.take()?;
         let command_line = text.get_mut(..line.size()?)?;
         for byte in command_line.iter_mut() {
@@ -486,6 +497,7 @@ fn trees() -> Result<usize, Failure> {
                 network: network == 1,
                 terminal: terminal == 1,
                 entropy: entropy == 1,
+                socket: socket == 1,
                 window,
                 hears: hears == 1,
                 common,
@@ -610,6 +622,56 @@ fn allowances() -> Result<usize, Failure> {
             )
         }
         _ => None,
+    })
+}
+
+/// Finds the sectors of whole disks.
+fn disks() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholeextent.vectors"));
+    let mut disk = Extents::<8>::new();
+    each(VECTORS, 5489, |line| match line.next()? {
+        0 => {
+            disk = Extents::new();
+            while let Some(first) = line.next() {
+                disk.add(first, line.next()?)?;
+            }
+            Some(true)
+        }
+        1 => Some(disk.capacity() == line.next()?),
+        2 => {
+            let [sector, there, place] = line.take()?;
+            Some(disk.locate(sector) == (there == 1).then_some(place))
+        }
+        _ => None,
+    })
+}
+
+/// Judges packets, and makes the headers that somebody gets for them.
+fn packets() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholesocket.vectors"));
+    let bytes = |words: [u64; 6]| {
+        let mut bytes = [0; HEADER];
+        for (part, word) in bytes.chunks_mut(8).zip(words) {
+            part.copy_from_slice(word.to_le_bytes().get(..part.len())?);
+        }
+        Some(bytes)
+    };
+    each(VECTORS, 5760, |line| {
+        let [own, reach, readable, writable, piece] = line.take()?;
+        let header = bytes(line.take()?)?;
+        let [verdict] = line.take()?;
+        let given = bytes(line.take()?)?;
+        let header = Header::new(u32::try_from(own).ok()?, Untrusted::new(header));
+        let (code, answer) = match header.judge(reach, readable, writable) {
+            Verdict::Refuse => (0, [0; HEADER]),
+            Verdict::Drop => (1, [0; HEADER]),
+            Verdict::Reset => (2, header.reset()),
+            Verdict::Pass(receiver) => (
+                u64::try_from(receiver).ok()?.checked_add(3)?,
+                header.passed(u32::try_from(piece).ok()?),
+            ),
+        };
+        Some(code == verdict && answer == given)
     })
 }
 

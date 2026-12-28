@@ -17,7 +17,7 @@ use crate::queue::{Areas, Pool, SharedRings};
 const AT_ONCE: usize = 8;
 
 /// How many bytes a guest gets in a second, and how many at once if it asked for none before.
-pub(crate) const PER_SECOND: u64 = 16_384;
+pub(crate) const PER_SECOND: u64 = 4096;
 const AT_FIRST: u64 = 4096;
 
 /// How often in a second the device looks whether a guest that had its share may have more.

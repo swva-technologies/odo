@@ -6,7 +6,7 @@
 //! was written before the machine restarted, a console at which somebody types, random numbers, a
 //! screen, and a keyboard and a pointer that say what the guest is to hear.  Of two that run side
 //! by side each checks its disk, its random numbers, its screen, what it hears and that it can
-//! talk with the other, under no address but its own.  Each check writes a line in the kernel's
+//! talk with the other, over the network under no address but its own, and over sockets.  Each check writes a line in the kernel's
 //! log, which the development console shows.  Then it ends the machine as the command line asks.
 //! A failed check ends this program instead, and Linux panics when its first program ends.
 
@@ -411,7 +411,22 @@ mod init {
     const DISK_SIZE: usize = 4 << 20;
     const PIECE: usize = 1 << 14;
 
-    /// Word `n` of the disk before the first run, which the bench wrote.
+    /// Of the first part of the disk that each of two side by side has: its first sector and how
+    /// many it has.  Then the first sector of its second part.
+    const LEFT: (usize, usize, usize) = (0, 3000, 9000);
+    const RIGHT: (usize, usize, usize) = (14_192, 2192, 3000);
+
+    /// Word `n` of a disk of these two parts before the first run.
+    const fn first_of((first, count, second): (usize, usize, usize), n: usize) -> usize {
+        const WORDS: usize = 512 / 8;
+        if n < count * WORDS {
+            first_word(first * WORDS + n)
+        } else {
+            first_word((second - count) * WORDS + n)
+        }
+    }
+
+    /// Word `n` of the real disk before the first run, which the bench wrote.
     const fn first_word(n: usize) -> usize {
         n.wrapping_mul(0x9e37_79b9_7f4a_7c15)
     }
@@ -483,9 +498,14 @@ mod init {
         written.is_ok() && write(path, &[digit])
     }
 
-    /// Checks the disk, from this many processors.  The first run writes these words, and the second
-    /// finds them.
-    fn check_disk(first_run: bool, processors: usize, written: fn(usize) -> usize) {
+    /// Checks the disk, from this many processors.  The first run finds what it came with and writes
+    /// other words, and the second finds them.
+    fn check_disk(
+        first_run: bool,
+        processors: usize,
+        came_with: fn(usize) -> usize,
+        written: fn(usize) -> usize,
+    ) {
         let mut room = [0; 64];
         let name = read(c"/sys/block/vda/serial", &mut room);
         check("the disk says its name", name == b"odo-bench-disk");
@@ -499,7 +519,7 @@ mod init {
         };
         check("the disk has its size", disk.size() == DISK_SIZE);
         if first_run {
-            check("the disk holds what it came with", disk.holds(first_word));
+            check("the disk holds what it came with", disk.holds(came_with));
             check("it takes what is written", disk.fill(written));
         }
         check("the disk holds what was written", disk.holds(written));
@@ -867,30 +887,6 @@ mod init {
             [2, 0, 0x1f, 0x90, 10, 0, 0, number, 0, 0, 0, 0, 0, 0, 0, 0]
         }
 
-        /// A stream between the two: the first waits for the second, which may come long after it.
-        fn stream(&self) -> Option<usize> {
-            let place = Self::place(1);
-            let at = place.as_ptr().expose_provenance();
-            let socket = || call(SOCKET, [2, 1, 0, 0, 0, 0]).cast_unsigned();
-            if !self.other {
-                let listener = socket();
-                let listens = call(BIND, [listener, at, place.len(), 0, 0, 0]) == 0
-                    && call(LISTEN, [listener, 1, 0, 0, 0, 0]) == 0;
-                let stream = call(ACCEPT, [listener, 0, 0, 0, 0, 0]);
-                return usize::try_from(stream).ok().filter(|_| listens);
-            }
-            let begin = now();
-            while now() - begin < 60_000 * MILLISECOND {
-                let stream = socket();
-                if call(CONNECT, [stream, at, place.len(), 0, 0, 0]) == 0 {
-                    return Some(stream);
-                }
-                call(CLOSE, [stream, 0, 0, 0, 0, 0]);
-                sleep(50 * MILLISECOND);
-            }
-            None
-        }
-
         /// Sends frames under an address that is not its own, and then one under its own, until
         /// both guests have had one from the other.  Whether no false one came.
         fn frames_are_honest(&self, stream: usize) -> bool {
@@ -995,6 +991,91 @@ mod init {
         })
     }
 
+    /// Tries to reach a place, whose first two bytes are its family.
+    fn connect(place: [u8; 16]) -> (usize, isize) {
+        let [family, ..] = place;
+        let stream = call(SOCKET, [family.into(), 1, 0, 0, 0, 0]).cast_unsigned();
+        let at = place.as_ptr().expose_provenance();
+        (stream, call(CONNECT, [stream, at, place.len(), 0, 0, 0]))
+    }
+
+    /// A stream between the two: the first waits at its place for the second, which may come long
+    /// after it.
+    fn stream(other: bool, place: [u8; 16]) -> Option<usize> {
+        if !other {
+            let [family, ..] = place;
+            let at = place.as_ptr().expose_provenance();
+            let listener = call(SOCKET, [family.into(), 1, 0, 0, 0, 0]).cast_unsigned();
+            let listens = call(BIND, [listener, at, place.len(), 0, 0, 0]) == 0
+                && call(LISTEN, [listener, 1, 0, 0, 0, 0]) == 0;
+            let stream = call(ACCEPT, [listener, 0, 0, 0, 0, 0]);
+            return usize::try_from(stream).ok().filter(|_| listens);
+        }
+        let begin = now();
+        while now() - begin < 60_000 * MILLISECOND {
+            let (stream, done) = connect(place);
+            if done == 0 {
+                return Some(stream);
+            }
+            call(CLOSE, [stream, 0, 0, 0, 0, 0]);
+            sleep(50 * MILLISECOND);
+        }
+        None
+    }
+
+    /// Whether a mebibyte goes each way: one way at a time, so that a stream that comes back cannot
+    /// pass for the other's.
+    fn passes(stream: usize, other: bool) -> bool {
+        if other {
+            receives(stream, false) && sends(stream, true)
+        } else {
+            sends(stream, false) && receives(stream, true)
+        }
+    }
+
+    /// Checks the sockets between this guest and the other.
+    fn check_sockets(other: bool) {
+        const NUMBER: usize = 0x7b9;
+        const REFUSED: isize = -104;
+        /// Where something listens: the family, a port, and the number of a guest.
+        const fn place(guest: u8) -> [u8; 16] {
+            [40, 0, 0, 0, 0x90, 0x1f, 0, 0, guest, 0, 0, 0, 0, 0, 0, 0]
+        }
+        let loaded = [
+            c"/vsock.ko.zst",
+            c"/vmw_vsock_virtio_transport_common.ko.zst",
+            c"/vmw_vsock_virtio_transport.ko.zst",
+        ]
+        .into_iter()
+        .all(load);
+        check("Linux knows the sockets", loaded);
+        let file = open(c"/dev/vsock", READ_ONLY);
+        let mut number = 0_u32;
+        let said = control(file, NUMBER, &mut number);
+        call(CLOSE, [file, 0, 0, 0, 0, 0]);
+        let expected = if other { 4 } else { 3 };
+        check("they have the guest's number", said && number == expected);
+        // The one that stands for the host, and a guest that is not there.  Were nothing to answer,
+        // Linux would wait for two seconds.
+        for nobody in [2, 9] {
+            let begin = now();
+            let (stream, done) = connect(place(nobody));
+            let took = now() - begin;
+            call(CLOSE, [stream, 0, 0, 0, 0, 0]);
+            check(
+                "a connection to nobody is refused at once",
+                done == REFUSED && took < 1000 * MILLISECOND,
+            );
+        }
+        let Some(stream) = stream(other, place(3)) else {
+            fail(format_args!("no socket of the other guest answers"));
+        };
+        check(
+            "a mebibyte goes over a socket, and another comes",
+            passes(stream, other),
+        );
+    }
+
     /// Checks the network between this guest and the other.
     fn check_network(other: bool) {
         let mut room = [0; 32];
@@ -1010,18 +1091,12 @@ mod init {
         let Some(network) = Network::new(other) else {
             fail(format_args!("no network"));
         };
-        let Some(stream) = network.stream() else {
+        let Some(stream) = stream(other, Network::place(1)) else {
             fail(format_args!("the other guest does not answer"));
-        };
-        // One way at a time, so that a stream that comes back cannot pass for the other's.
-        let passed = if other {
-            receives(stream, false) && sends(stream, true)
-        } else {
-            sends(stream, false) && receives(stream, true)
         };
         check(
             "a mebibyte goes to the other guest, and another comes",
-            passed,
+            passes(stream, other),
         );
         let honest = network.frames_are_honest(stream);
         check("no frame comes under a false address", honest);
@@ -1090,7 +1165,7 @@ mod init {
         const DRIVER: &CStr = c"/virtio-rng.ko.zst";
         /// What the guest may take at once, and then in a second.
         const AT_ONCE: usize = 4096;
-        const PER_SECOND: u64 = 16_384;
+        const PER_SECOND: u64 = 4096;
         check("Linux knows the source of random numbers", load(DRIVER));
         let file = open(c"/dev/hwrng", READ_ONLY);
         let mut bytes = [0_u8; 4 * AT_ONCE];
@@ -1207,19 +1282,24 @@ mod init {
         let first_run = told(stack, c"run=first");
         if let Some((_, drawing)) = beside {
             // Each writes other words, so that either would find what the other wrote.
-            let written = if drawing.other {
-                |n| first_word(n).swap_bytes()
+            if drawing.other {
+                check_disk(
+                    true,
+                    2,
+                    |n| first_of(RIGHT, n),
+                    |n| first_word(n).swap_bytes(),
+                );
             } else {
-                |n| !first_word(n)
-            };
-            check_disk(true, 2, written);
+                check_disk(true, 2, |n| first_of(LEFT, n), |n| !first_word(n));
+            }
             check_random();
             check_desktop(drawing);
             check_network(drawing.other);
+            check_sockets(drawing.other);
         } else {
             check_processors();
             let before = interrupts(DISK);
-            check_disk(first_run, PROCESSORS, |n| !first_word(n));
+            check_disk(first_run, PROCESSORS, first_word, |n| !first_word(n));
             check("each processor took its interrupts", took(DISK, before, 1));
             let answered = console_answers();
             check("what is typed at the console comes, all of it", answered);

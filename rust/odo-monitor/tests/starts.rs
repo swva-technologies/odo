@@ -9,8 +9,8 @@
 
 use lean_sha256::digest;
 use odo_core_device_tree::{
-    ENTROPY_POOL, ENTROPY_POOL_SIZE, NETWORK_POOL, NETWORK_POOL_SIZE, TERMINAL_POOL,
-    TERMINAL_POOL_SIZE, WINDOW_POOL,
+    ENTROPY_POOL, ENTROPY_POOL_SIZE, NETWORK_POOL, NETWORK_POOL_SIZE, SOCKET_POOL,
+    SOCKET_POOL_SIZE, TERMINAL_POOL, TERMINAL_POOL_SIZE, WINDOW_POOL,
 };
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Begin, File, Images, Refusal};
@@ -59,6 +59,7 @@ fn start(change: impl Fn(&mut Images<'_>, &mut Board)) -> (Result<Begin, Refusal
             ..Devices::default()
         },
         address: LinkAddress::default(),
+        number: 0,
         unclaimed: Unclaimed::Abort,
     };
     change(&mut images, &mut board);
@@ -112,16 +113,18 @@ fn the_tree_names_the_devices_that_the_machine_has() {
     let network_pool = [NETWORK_POOL.raw(), NETWORK_POOL_SIZE];
     let terminal_pool = [TERMINAL_POOL.raw(), TERMINAL_POOL_SIZE];
     let entropy_pool = [ENTROPY_POOL.raw(), ENTROPY_POOL_SIZE];
+    let socket_pool = [SOCKET_POOL.raw(), SOCKET_POOL_SIZE];
     let window_pool = [WINDOW_POOL.raw(), WINDOW];
-    for shape in 0..96 {
+    for shape in 0..192 {
         let has_console = shape & 1 != 0;
         let devices = Devices {
             disk: shape & 2 != 0,
             network: shape & 4 != 0,
             terminal: shape & 8 != 0,
             entropy: shape & 16 != 0,
-            window: if shape < 32 { 0 } else { WINDOW },
-            hears: shape >= 64,
+            socket: shape & 32 != 0,
+            window: if shape < 64 { 0 } else { WINDOW },
+            hears: shape >= 128,
             common: 0,
         };
         let (begin, ram) = start(|_, board| {
@@ -146,6 +149,7 @@ fn the_tree_names_the_devices_that_the_machine_has() {
         assert_eq!(says(&network_pool), devices.network);
         assert_eq!(says(&terminal_pool), devices.terminal);
         assert_eq!(says(&entropy_pool), devices.entropy);
+        assert_eq!(says(&socket_pool), devices.socket);
         assert_eq!(says(&window_pool), devices.window != 0);
         let shown = devices.window != 0;
         let has = [
@@ -156,6 +160,7 @@ fn the_tree_names_the_devices_that_the_machine_has() {
             devices.network,
             devices.terminal,
             devices.entropy,
+            devices.socket,
         ];
         for ((registers, interrupt), has) in registers.iter().zip(interrupts).zip(has) {
             assert_eq!(says(registers), has);
@@ -193,6 +198,13 @@ fn nothing_the_guest_starts_from_is_in_a_pool() {
         (
             Devices {
                 entropy: true,
+                ..one
+            },
+            others,
+        ),
+        (
+            Devices {
+                socket: true,
                 ..one
             },
             others,

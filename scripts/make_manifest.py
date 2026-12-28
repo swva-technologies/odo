@@ -90,7 +90,7 @@ class Row:
 def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> bytes:
     """The manifest, if `read` gives an image's file by its name."""
     top = Row("the source", source)
-    named = {k: top.take(k, dict, {}) for k in ("domains", "images", "programs", "machines")}
+    named = {k: top.take(k, dict, {}) for k in ("domains", "images", "programs", "machines", "disks")}
     desktop = top.take("desktop", dict, {})
     listed = {k: top.take(k, list, []) for k in ("regions", "interrupts", "channels")}
     top.end()
@@ -111,7 +111,7 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
             raise Mistake(f"{row.where} is both a program and a machine")
         owners[row.where] = (1, i)
 
-    tables: list[list[tuple[int, ...]]] = [[] for _ in range(11)]
+    tables: list[list[tuple[int, ...]]] = [[] for _ in range(13)]
     shares, vcpus = tables[6], tables[4]
     for i, row in enumerate(rows["domains"]):
         label = row.take("confidential", bool, False) | row.take("trusted", bool, False) << 1
@@ -128,13 +128,24 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
     if desktop:
         tables[9].append((seat.find("screen", programs), seat.find("input", programs)))
     seat.end()
+    disks = {row.where: i for i, row in enumerate(rows["disks"])}
+    for row in rows["disks"]:
+        tables[11].append((row.find("server", programs), row.take("sectors", int)))
     windows = {}
     for i, row in enumerate(rows["machines"]):
+        # The parts of real disks that are the machine's, one after another.
+        parts = [Row(f"{row.where}: disk[{j}]", part)
+                 for j, part in enumerate(row.take("disk", list, []))]
+        for part in parts:
+            tables[12].append((i, part.find("of", disks), part.take("first", int),
+                               part.take("count", int)))
+            part.end()
         flags = (row.take("debugged", bool, False), row.take("exposed", bool, False),
                  row.take("console", bool, False),
                  row.find("unclaimed", UNCLAIMED, "abort"),
-                 row.take("disk", bool, False), row.take("common_pool", bool, False),
-                 row.take("terminal", bool, False), row.take("entropy", bool, False))
+                 bool(parts), row.take("common_pool", bool, False),
+                 row.take("terminal", bool, False), row.take("entropy", bool, False),
+                 row.take("sockets", bool, False))
         # These two name an image from 1 on, and 0 is none.
         others = [row.find(key, files) + 1 if key in row.entry else 0
                   for key in ("initramfs", "command_line")]
@@ -175,7 +186,7 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
 
     words = [len(table) for table in tables]
     words += [word for table in tables for row in table for word in row]
-    return b"ODOMNFT3" + struct.pack(f"<{len(words)}Q", *words)
+    return b"ODOMNFT4" + struct.pack(f"<{len(words)}Q", *words)
 
 
 def main() -> int:

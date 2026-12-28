@@ -32,6 +32,8 @@ mod queue;
 #[cfg(target_os = "none")]
 mod shown;
 #[cfg(target_os = "none")]
+mod sockets;
+#[cfg(target_os = "none")]
 mod terminal;
 #[cfg(target_os = "none")]
 mod workplace;
