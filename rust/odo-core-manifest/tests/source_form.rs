@@ -61,15 +61,15 @@ fn the_example_is_accepted_and_says_what_its_source_does() {
     assert_eq!(manifest.row(Table::Domains, 2), Some([1, 0b10100]));
     // The disk's pool is region 1, and the disk service, program 3, may write it.
     assert_eq!(manifest.row(Table::Shares, 2), Some([1, 3, 1]));
-    // Program 5 draws, program 6 hears.  Blue's pictures are in region 9, which the
+    // Program 5 draws, program 6 hears.  Blue's pictures are in region 11, which the
     // screen's program may read.
     assert_eq!(manifest.row(Table::Desktops, 0), Some([5, 6]));
     let name = u64::from_le_bytes(*b"blue\0\0\0\0");
     assert_eq!(
         manifest.row(Table::Windows, 1),
-        Some([1, 9, name, 0, 0x20_40cc, 1280, 720, 2, 1])
+        Some([1, 11, name, 0, 0x20_40cc, 1280, 720, 2, 1])
     );
-    assert_eq!(manifest.row(Table::Shares, 4), Some([9, 5, 0]));
+    assert_eq!(manifest.row(Table::Shares, 4), Some([11, 5, 0]));
     // The hash is the one the core gives the image's bytes.
     let [item, hash @ ..] = manifest.row::<5>(Table::Images, 0).unwrap();
     assert_eq!((item, Some(hash)), (1, digest(b"clock.elf")));
@@ -92,6 +92,8 @@ fn a_machines_plan_is_what_its_source_says() {
         console: false,
         ends: false,
         disk: true,
+        terminal: true,
+        entropy: true,
         address: u64::from_le_bytes([2, 0x64, 0x6f, 0, 0, 1, 0, 0]),
         window: 0x100_0000,
         hears: true,
@@ -105,6 +107,8 @@ fn a_machines_plan_is_what_its_source_says() {
         console: true,
         ends: true,
         disk: false,
+        terminal: false,
+        entropy: false,
         address: 0,
         ..red
     };

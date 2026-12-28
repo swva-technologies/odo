@@ -21,12 +21,15 @@ monitor = "monitor"
 image = "firmware"
 console = true
 disk = true
+terminal = true
+entropy = true
 vcpus = [
   { core = 0, priority = 90, budget = 270000, period = 540000 },
   { core = 1, priority = 90, budget = 270000, period = 540000 },
 ]
 
-# The disk's pool, and the rest of its RAM.
+# The disk's pool, 2 MiB of its own because it has no network device, the pools of its console and
+# its random numbers, and the rest of its RAM.
 [[regions]]
 base = 0x5000_0000
 length = 0x80_0000
@@ -35,6 +38,24 @@ owner = "ubuntu"
 
 [[regions]]
 base = 0x5080_0000
-length = 0x1f80_0000
+length = 0x20_0000
+use = "memory"
+owner = "ubuntu"
+
+[[regions]]
+base = 0x50a0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "ubuntu"
+
+[[regions]]
+base = 0x50c0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "ubuntu"
+
+[[regions]]
+base = 0x50e0_0000
+length = 0x1f20_0000
 use = "memory"
 owner = "ubuntu"

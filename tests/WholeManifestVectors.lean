@@ -49,13 +49,13 @@ def half (characters : String) : UInt64 :=
   characters.foldr (fun c rest => rest * 256 + .ofNat c.toNat) 0
 
 /-- Red's window: two pictures of 64 by 16, a page each, and the keyboard. -/
-def red : Window := ⟨0, 12, half "red", 0, 0xff0000, 64, 16, 2, 1⟩
+def red : Window := ⟨0, 15, half "red", 0, 0xff0000, 64, 16, 2, 1⟩
 
 /-- Blue's, whose name has every character it can. -/
-def blue : Window := ⟨1, 13, half "blue-wor", half "kstation", 0xff, 32, 32, 2, 0⟩
+def blue : Window := ⟨1, 16, half "blue-wor", half "kstation", 0xff, 32, 32, 2, 0⟩
 
 /-- Red's machine: an initial file system, and every device. -/
-def redMachine : Machine := ⟨1, 1, 3, 0, 20, 0x0100006f6402⟩
+def redMachine : Machine := ⟨1, 1, 3, 0, 212, 0x0100006f6402⟩
 
 /-- Blue's: a command line, a network device and a window.  It is debugged and exposed. -/
 def blueMachine : Machine := ⟨2, 2, 0, 1, 11, 0x0200006f6402⟩
@@ -72,16 +72,19 @@ def base : Manifest where
   machines := [redMachine, blueMachine]
   vcpus := [⟨0, ⟨1, 90, 2, 10⟩⟩, ⟨0, ⟨3, 90, 10, 10⟩⟩, ⟨1, ⟨2, 90, 1, 3⟩⟩]
   regions := [⟨0x1000, 0x1000, 1, 0, 0⟩,
-    -- Red's RAM: the pools of its disk, its network device and its window, and the rest.
+    -- Red's RAM: the pools of its disk, its network device, its console, its random numbers
+    -- and its window, and the rest.
     ⟨0x200000, 0x800000, 1, 1, 0⟩, ⟨0xa00000, 0x200000, 1, 1, 0⟩,
-    ⟨0xc00000, 0x400000, 1, 1, 0⟩, ⟨0x1000000, 0x3000, 0, 1, 0⟩,
-    -- Blue's, which has no disk.
+    ⟨0xc00000, 0x200000, 1, 1, 0⟩, ⟨0xe00000, 0x200000, 1, 1, 0⟩,
+    ⟨0x1000000, 0x400000, 1, 1, 0⟩, ⟨0x1400000, 0x3000, 0, 1, 0⟩,
+    -- Blue's, which has a network device and a window.
     ⟨0x2000000, 0x800000, 0, 1, 1⟩, ⟨0x2800000, 0x200000, 1, 1, 1⟩,
+    ⟨0x2a00000, 0x400000, 0, 1, 1⟩,
     ⟨0x3000000, 0x200000, 1, 1, 1⟩, ⟨0x3200000, 0x1000, 0, 1, 1⟩,
     ⟨0x10000000, 0x1000, 2, 0, 3⟩, ⟨0x10001000, 0x1000, 3, 0, 4⟩,
     ⟨0x10002000, 0x1000, 2, 1, 1⟩, ⟨0x10003000, 0x2000, 1, 0, 1⟩,
     ⟨0x10005000, 0x2000, 1, 0, 2⟩]
-  shares := [⟨0, 1, 0⟩, ⟨0, 2, 0⟩, ⟨1, 4, 1⟩, ⟨12, 3, 0⟩, ⟨13, 3, 0⟩]
+  shares := [⟨0, 1, 0⟩, ⟨0, 2, 0⟩, ⟨1, 4, 1⟩, ⟨15, 3, 0⟩, ⟨16, 3, 0⟩]
   interrupts := [⟨33, 0, 3⟩, ⟨40, 0, 4⟩, ⟨41, 1, 1⟩]
   channels := [⟨0, 1, 1⟩, ⟨1, 3, 1⟩, ⟨1, 4, 0⟩, ⟨2, 3, 1⟩]
   desktops := [⟨3, 0⟩]
@@ -92,15 +95,15 @@ the two. -/
 def kin : Manifest :=
   { base with
     machines := [redMachine, { blueMachine with monitor := 4 }]
-    regions := base.regions.set 13 ⟨0x10005000, 0x2000, 1, 0, 4⟩ }
+    regions := base.regions.set 16 ⟨0x10005000, 0x2000, 1, 0, 4⟩ }
 
 /-- `base`, in which blue has a disk too, no window, and one pool for both devices that is not
 whole blocks. -/
 def common : Manifest :=
   { base with
     machines := [redMachine, { blueMachine with flags := 59 }]
-    regions := ((base.regions.set 5 ⟨0x2000000, 0x7ff000, 1, 1, 1⟩).set 6
-      ⟨0x2800000, 0x200000, 0, 1, 1⟩).set 7 ⟨0x3000000, 0x200000, 0, 1, 1⟩
+    regions := ((base.regions.set 7 ⟨0x2000000, 0x7ff000, 1, 1, 1⟩).set 8
+      ⟨0x2800000, 0x200000, 0, 1, 1⟩).set 10 ⟨0x3000000, 0x200000, 0, 1, 1⟩
     windows := [red] }
 
 /-- `common` with another region. -/
@@ -138,7 +141,7 @@ def refused : List (Refusal × Manifest) := [
   (.noSuchImage, bluer { blueMachine with commandLine := 4 }),
   (.noSuchProgram, { base with interrupts := base.interrupts.set 0 ⟨33, 0, 5⟩ }),
   (.noSuchMachine, { base with vcpus := base.vcpus.set 2 ⟨2, ⟨2, 90, 1, 3⟩⟩ }),
-  (.noSuchRegion, { base with shares := base.shares.set 4 ⟨14, 3, 0⟩ }),
+  (.noSuchRegion, { base with shares := base.shares.set 4 ⟨17, 3, 0⟩ }),
   -- A fifth core.
   (.placement, { base with vcpus := base.vcpus.set 2 ⟨1, ⟨4, 90, 1, 3⟩⟩ }),
   -- A budget longer than its period.
@@ -147,19 +150,19 @@ def refused : List (Refusal × Manifest) := [
   (.overcommitted, { base with vcpus := base.vcpus.set 2 ⟨1, ⟨2, 90, 3, 3⟩⟩ }),
   -- Red's monitor for both machines.
   (.monitorShared, bluer { blueMachine with monitor := 1 }),
-  -- A seventh flag.
-  (.field, bluer { blueMachine with flags := 64 }),
+  -- A ninth flag.
+  (.field, bluer { blueMachine with flags := 256 }),
   -- Half a page.
-  (.regionShape, { base with regions := base.regions.set 8 ⟨0x3200000, 0x800, 0, 1, 1⟩ }),
+  (.regionShape, { base with regions := base.regions.set 11 ⟨0x3200000, 0x800, 0, 1, 1⟩ }),
   -- Red's pool runs into the next.
   (.regionOverlap, { base with regions := base.regions.set 1 ⟨0x201000, 0x800000, 1, 1, 0⟩ }),
   -- The device that masters the bus, given to blue.
-  (.busMaster, { base with regions := base.regions.set 11 ⟨0x10002000, 0x1000, 3, 1, 1⟩ }),
+  (.busMaster, { base with regions := base.regions.set 14 ⟨0x10002000, 0x1000, 3, 1, 1⟩ }),
   (.repeated, { base with shares := base.shares.set 1 ⟨0, 1, 0⟩ }),
   -- Red's private memory, shown to its disk service.
-  (.notShareable, { base with shares := base.shares.set 2 ⟨4, 4, 1⟩ }),
+  (.notShareable, { base with shares := base.shares.set 2 ⟨6, 4, 1⟩ }),
   -- A device's registers, shared.
-  (.notShareable, { base with shares := base.shares.set 2 ⟨10, 1, 0⟩ }),
+  (.notShareable, { base with shares := base.shares.set 2 ⟨13, 1, 0⟩ }),
   -- Red's pool, shown to blue's monitor.
   (.shareAgainstFlow, { base with shares := base.shares.set 2 ⟨1, 2, 0⟩ }),
   -- Red writes what every program reads.
@@ -187,17 +190,17 @@ def refused : List (Refusal × Manifest) := [
   -- The console hears the keyboard and may not tell red.
   (.windowAgainstFlow, { base with desktops := [⟨4, 3⟩], windows := [red] }),
   -- Red's private memory, then the pool red itself holds, then blue's pictures.
-  (.pictureRegion, redder { red with pictures := 4 }),
-  (.pictureRegion, redder { red with pictures := 3 }),
-  (.pictureRegion, redder { red with pictures := 13 }),
-  (.noSuchRegion, redder { red with pictures := 14 }),
+  (.pictureRegion, redder { red with pictures := 6 }),
+  (.pictureRegion, redder { red with pictures := 5 }),
+  (.pictureRegion, redder { red with pictures := 16 }),
+  (.noSuchRegion, redder { red with pictures := 17 }),
   (.windowSize, redder { red with height := 0 }),
   (.windowSize, redder { red with slots := 17 }),
   -- A third slot, then a line that starts a second page.
   (.pictureRoom, redder { red with slots := 3 }),
   (.pictureRoom, redder { red with height := 17 }),
   -- Two windows for blue.
-  (.repeated, redder { red with machine := 1, pictures := 13 }),
+  (.repeated, redder { red with machine := 1, pictures := 16 }),
   -- A color of more than three bytes, and a machine that hears twice.
   (.field, redder { red with color := 0x1ff0000 }),
   (.field, redder { red with hears := 2 }),
@@ -206,7 +209,7 @@ def refused : List (Refusal × Manifest) := [
   (.windowsAlike, redder { red with name0 := blue.name0, name1 := blue.name1,
                                     color := blue.color }),
   -- Two machines of one domain, one region for both pictures.
-  (.windowsAlike, { kin with windows := [red, { blue with pictures := 12 }] }),
+  (.windowsAlike, { kin with windows := [red, { blue with pictures := 15 }] }),
   -- Everybody's address, and one of seven bytes.
   (.address, bluer { blueMachine with address := 0xffffffffffff }),
   (.address, bluer { blueMachine with address := 0x1000000000000 }),
@@ -215,34 +218,39 @@ def refused : List (Refusal × Manifest) := [
   (.processors, { base with vcpus := base.vcpus.take 2 }),
   (.processors, { base with vcpus := .replicate 5 ⟨0, ⟨2, 90, 1, 100⟩⟩ ++ [⟨1, ⟨2, 90, 1, 3⟩⟩] }),
   -- Red's disk is taken away, and its pool stays.
-  (.pool, { base with machines := base.machines.set 0 { redMachine with flags := 4 } }),
+  (.pool, { base with machines := base.machines.set 0 { redMachine with flags := 196 } }),
   -- The disk's pool a page short, and the next one there a page early.
   (.pool, placed [(1, ⟨0x200000, 0x7ff000, 1, 1, 0⟩)]),
   -- Half a block for the window, and one block for pictures that need two.
-  (.pool, placed [(7, ⟨0x3000000, 0x100000, 1, 1, 1⟩)]),
-  (.pool, placed [(13, ⟨0x10005000, 0x400000, 1, 0, 2⟩)]),
+  (.pool, placed [(10, ⟨0x3000000, 0x100000, 1, 1, 1⟩)]),
+  (.pool, placed [(16, ⟨0x10005000, 0x400000, 1, 0, 2⟩)]),
   -- More of blue may be shared than its pools.
-  (.pool, placed [(8, ⟨0x3200000, 0x1000, 1, 1, 1⟩)]),
-  -- The common pool a page longer than it may be, all else red's, then a second one, then a window beside it,
-  -- then no device for it.
+  (.pool, placed [(11, ⟨0x3200000, 0x1000, 1, 1, 1⟩)]),
+  -- The common pool a page longer than it may be, all else red's, then a second one, then a
+  -- window beside it, then no device for it.
   (.pool, { common with
     regions := common.regions.map (fun r =>
       if r.guest = 1 ∧ r.use < 2 ∧ r.owner = 1 then { r with use := 0, owner := 0 } else r) ++
         [⟨0x40000000, 0x40001000, 1, 1, 1⟩] }),
-  (.pool, commonWith 6 ⟨0x2800000, 0x200000, 1, 1, 1⟩),
+  (.pool, commonWith 8 ⟨0x2800000, 0x200000, 1, 1, 1⟩),
   (.pool, { common with windows := base.windows }),
   (.pool, { common with
     machines := [redMachine, { blueMachine with flags := 43, address := 0 }] }),
   -- Private memory where the common pool should be.
-  (.poolMissing, commonWith 5 ⟨0x2000000, 0x7ff000, 0, 1, 1⟩),
-  -- Private memory where a pool should be: red's window's, and that of a disk for blue.
-  (.poolMissing, placed [(3, ⟨0xc00000, 0x400000, 0, 1, 0⟩)]),
+  (.poolMissing, commonWith 7 ⟨0x2000000, 0x7ff000, 0, 1, 1⟩),
+  -- Private memory where a pool should be: red's window's, and those of a disk, a console and
+  -- random numbers for blue.
+  (.poolMissing, placed [(5, ⟨0x1000000, 0x400000, 0, 1, 0⟩)]),
   (.poolMissing, bluer { blueMachine with flags := 27 }),
+  (.poolMissing, bluer { blueMachine with flags := 75 }),
+  (.poolMissing, bluer { blueMachine with flags := 139 }),
   -- All of blue's RAM is red's, then all but where a disk's pool would be, then too much.
-  (.ramSize, placed [(5, ⟨0x2000000, 0x800000, 0, 1, 0⟩), (6, ⟨0x2800000, 0x200000, 0, 1, 0⟩),
-    (7, ⟨0x3000000, 0x200000, 0, 1, 0⟩), (8, ⟨0x3200000, 0x1000, 0, 1, 0⟩)]),
-  (.ramSize, placed [(6, ⟨0x2800000, 0x200000, 0, 1, 0⟩),
-    (7, ⟨0x3000000, 0x200000, 0, 1, 0⟩), (8, ⟨0x3200000, 0x1000, 0, 1, 0⟩)]),
+  (.ramSize, placed [(7, ⟨0x2000000, 0x800000, 0, 1, 0⟩), (8, ⟨0x2800000, 0x200000, 0, 1, 0⟩),
+    (9, ⟨0x2a00000, 0x400000, 0, 1, 0⟩), (10, ⟨0x3000000, 0x200000, 0, 1, 0⟩),
+    (11, ⟨0x3200000, 0x1000, 0, 1, 0⟩)]),
+  (.ramSize, placed [(8, ⟨0x2800000, 0x200000, 0, 1, 0⟩),
+    (9, ⟨0x2a00000, 0x400000, 0, 1, 0⟩), (10, ⟨0x3000000, 0x200000, 0, 1, 0⟩),
+    (11, ⟨0x3200000, 0x1000, 0, 1, 0⟩)]),
   (.ramSize, { base with
     regions := base.regions ++ [⟨0x8000000000, 0x7fc0000000, 0, 1, 1⟩] })]
 
@@ -285,7 +293,7 @@ def planned (number : Nat) (m : Manifest) (i : Nat) : IO Unit := do
   let flows := ((List.range m.machines.length).filter (switch.flows i)).foldl (· + 2 ^ ·) 0
   let words := [number, i] ++ optional (some p.kernel) ++ optional p.initramfs ++
     optional p.commandLine ++ [p.processors, p.ramSize, bit p.console, bit p.ends, bit p.disk,
-      p.address.toNat, p.window, bit p.hears, p.common, flows]
+      bit p.terminal, bit p.entropy, p.address.toNat, p.window, bit p.hears, p.common, flows]
   IO.println (" ".intercalate (words.map toString))
 
 end WholeManifestVectors
@@ -310,6 +318,6 @@ def main : IO Unit := do
   for length in List.range (words.length + 3) do change length 0 magic
   for i in List.range words.length do
     let w := words.getD i 0
-    for value in WordVectors.edges ++ [w - 1, w + 1, w ^^^ 4, w ^^^ 8, 32, 64, 128, 256, 512,
-        w ^^^ 0x100000000] do
+    for value in WordVectors.edges ++ [w - 1, w + 1, w ^^^ 4, w ^^^ 8, w ^^^ 64, w ^^^ 128, 32, 64, 128, 256,
+        512, w ^^^ 0x100000000] do
       change words.length i value

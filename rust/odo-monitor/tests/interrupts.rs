@@ -85,6 +85,9 @@ impl Exited for Processor {
     fn count(&self) -> u64 {
         1000
     }
+    fn time(&self) -> u64 {
+        0
+    }
 }
 
 struct Silent;
@@ -108,6 +111,8 @@ const BOARD: Board = Board {
     devices: Devices {
         disk: false,
         network: false,
+        terminal: false,
+        entropy: false,
         window: 0,
         hears: false,
         common: 0,

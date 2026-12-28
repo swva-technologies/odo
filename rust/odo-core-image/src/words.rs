@@ -67,9 +67,9 @@ pub(crate) struct Core {
 /// The most instructions a call may cost.  This catches a core compiled badly.
 const BUDGET: u64 = 64;
 
-/// The same for a word of a guest's device tree, which has at most 1341 of them and is written
+/// The same for a word of a guest's device tree, which has at most 1496 of them and is written
 /// once, before the guest starts.
-const TREE_BUDGET: u64 = 192;
+const TREE_BUDGET: u64 = 224;
 
 /// The width of `2 ^ size` bytes.
 fn width(size: u64) -> Width {
@@ -188,7 +188,7 @@ pub(crate) const CORES: [Core; 24] = [
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 102_748,
+        fewest: 109_468,
         call: |function, [a, b, c, d, e, f, g, h, i, j, k, ..]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(
@@ -304,29 +304,27 @@ pub(crate) const CORES: [Core; 24] = [
     Core {
         name: "device tree",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
-        fewest: 138_343,
-        call: |function, [a, b, c, d, e, f, g, h, i, j, k, l]| match function {
-            0 => Some(linked::odo_core_device_tree_length(a, b, c, d, e, f, g, h)),
-            1 => Some(linked::odo_core_device_tree_word(
-                a, b, c, d, e, f, g, h, i, j, k, l,
-            )),
-            2 => Some(linked::odo_core_device_tree_fits(a, b, c, d, e, f, g, h)),
+        fewest: 107_954,
+        call: |function, [a, b, c, d, e, f, g, h, i, ..]| match function {
+            0 => Some(linked::odo_core_device_tree_length(a, b, c, d, e)),
+            1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f, g, h, i)),
+            2 => Some(linked::odo_core_device_tree_fits(a, b, c, d, e, f)),
             _ => None,
         },
         // A word of the strings, which the most comparisons come before.
         accepted: [
-            740,
+            860,
             8,
             61,
             0x1000_0000,
             0x4200_0000,
             0x4212_3456,
-            1,
-            1,
-            1,
-            0,
+            0b11_0111,
             0,
             0x200_0000,
+            0,
+            0,
+            0,
         ],
         budget: TREE_BUDGET,
     },

@@ -22,7 +22,7 @@ mod linked {
 }
 
 /// No tree is longer than this, in bytes (`length_eq`).
-pub const LONGEST: usize = 5364;
+pub const LONGEST: usize = 5984;
 
 /// Where a guest's RAM begins.
 pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
@@ -37,8 +37,20 @@ pub const NETWORK_POOL: Ipa = Ipa::new(0x4080_0000);
 /// Its size.
 pub const NETWORK_POOL_SIZE: u64 = 0x20_0000;
 
-/// Where the pool of the guest's window begins, also in a guest without the other two.
-pub const WINDOW_POOL: Ipa = Ipa::new(0x40a0_0000);
+/// Where the console's own pool begins, also in a guest without the other two.
+pub const TERMINAL_POOL: Ipa = Ipa::new(0x40a0_0000);
+
+/// Its size.
+pub const TERMINAL_POOL_SIZE: u64 = 0x20_0000;
+
+/// Where the pool for random numbers begins, also in a guest without the others.
+pub const ENTROPY_POOL: Ipa = Ipa::new(0x40c0_0000);
+
+/// Its size.
+pub const ENTROPY_POOL_SIZE: u64 = 0x20_0000;
+
+/// Where the pool of the guest's window begins, also in a guest without the others.
+pub const WINDOW_POOL: Ipa = Ipa::new(0x40e0_0000);
 
 /// Why a guest's tree is not written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,11 +89,19 @@ pub struct Guest<'a> {
 
 /// The virtio devices of a guest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one device, which a guest has or has not"
+)]
 pub struct Devices {
     /// Whether it has a disk.
     pub disk: bool,
     /// Whether it has a network device.
     pub network: bool,
+    /// Whether it has a console that it is typed to at.
+    pub terminal: bool,
+    /// Whether it has a source of random numbers.
+    pub entropy: bool,
     /// The size of its window's pool in bytes, or 0 if it has no window.
     pub window: u64,
     /// Whether it hears the keyboard and the pointer.
@@ -102,6 +122,18 @@ impl Devices {
     #[must_use]
     pub const fn network_pool(self) -> (Ipa, u64) {
         self.common_or(NETWORK_POOL, NETWORK_POOL_SIZE)
+    }
+
+    /// The same for the console.
+    #[must_use]
+    pub const fn terminal_pool(self) -> (Ipa, u64) {
+        self.common_or(TERMINAL_POOL, TERMINAL_POOL_SIZE)
+    }
+
+    /// The same for random numbers.
+    #[must_use]
+    pub const fn entropy_pool(self) -> (Ipa, u64) {
+        self.common_or(ENTROPY_POOL, ENTROPY_POOL_SIZE)
     }
 
     /// The same for the screen, the keyboard and the pointer.
@@ -125,17 +157,33 @@ impl Devices {
     pub const fn pools_end(self) -> Ipa {
         if self.common != 0 {
             Ipa::new(RAM_BASE.raw().saturating_add(self.common))
-        } else if self.disk || self.network || self.window != 0 {
+        } else if self.disk || self.network || self.terminal || self.entropy || self.window != 0 {
             Ipa::new(WINDOW_POOL.raw().saturating_add(self.window))
         } else {
             RAM_BASE
         }
     }
+
+    /// What a guest has, as the core takes it: a bit for each device.
+    fn bits(self, console: bool) -> u64 {
+        let devices = [
+            console,
+            self.disk,
+            self.network,
+            self.hears,
+            self.terminal,
+            self.entropy,
+        ];
+        let (bits, _) = devices.iter().fold((0, 1_u64), |(bits, bit), there| {
+            (if *there { bits | bit } else { bits }, bit << 1)
+        });
+        bits
+    }
 }
 
 /// How long the tree is, in bytes, for a guest with this many processors, this
-/// command line, and a console or none, and these devices.  It does not depend on where anything is, so
-/// the tree can be given its place before it is written.
+/// command line, and a console or none, and these devices.  It does not depend on where
+/// anything is, so the tree can be given its place before it is written.
 ///
 /// # Errors
 ///
@@ -147,22 +195,12 @@ pub fn length(
     devices: Devices,
 ) -> Result<usize, Refusal> {
     let text = u64::try_from(command_line.len()).map_err(|_| Refusal::TooMany)?;
-    let Devices {
-        disk,
-        network,
-        window,
-        hears,
-        common,
-    } = devices;
     match linked::odo_core_device_tree_length(
         processors,
         text,
-        console.into(),
-        disk.into(),
-        network.into(),
-        window,
-        hears.into(),
-        common,
+        devices.bits(console),
+        devices.window,
+        devices.common,
     ) {
         0 => Err(Refusal::TooMany),
         length => usize::try_from(length).map_err(|_| Refusal::TooMany),
@@ -184,28 +222,14 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
         console,
         devices,
     } = *guest;
-    let Devices {
-        disk,
-        network,
-        window,
-        hears,
-        common,
-    } = devices;
     let (start, end) = (initramfs.start.raw(), initramfs.end.raw());
+    let has = devices.bits(console);
     let length = length(processors, command_line, console, devices)?;
     if command_line.contains(&0) {
         return Err(Refusal::ZeroInCommandLine);
     }
-    if linked::odo_core_device_tree_fits(
-        ram_size,
-        start,
-        end,
-        disk.into(),
-        network.into(),
-        window,
-        hears.into(),
-        common,
-    ) != 1
+    if linked::odo_core_device_tree_fits(ram_size, start, end, has, devices.window, devices.common)
+        != 1
     {
         return Err(Refusal::Memory);
     }
@@ -220,12 +244,9 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
             ram_size,
             start,
             end,
-            console.into(),
-            disk.into(),
-            network.into(),
-            window,
-            hears.into(),
-            common,
+            has,
+            devices.window,
+            devices.common,
         );
         *bytes = match u32::try_from(word) {
             Ok(word) => word.to_be_bytes(),
@@ -263,6 +284,8 @@ mod tests {
         devices: Devices {
             disk: true,
             network: true,
+            terminal: true,
+            entropy: true,
             window: 0x100_0000,
             hears: true,
             common: 0,
@@ -329,8 +352,9 @@ mod tests {
         );
         let ram_size = 0x200_0000;
         assert_eq!(refusal(Guest { ram_size, ..GUEST }), Some(Refusal::Memory));
-        // An initial file system in the network device's pool, which no guest without a device has.
-        let initramfs = Ipa::new(0x409f_ffff)..Ipa::new(0x40a0_0000);
+        // An initial file system in the pool for random numbers, which no guest without a
+        // device has.
+        let initramfs = Ipa::new(0x40df_ffff)..Ipa::new(0x40e0_0000);
         let mut guest = Guest { initramfs, ..GUEST };
         assert_eq!(refusal(guest.clone()), Some(Refusal::Memory));
         guest.devices = Devices::default();
@@ -338,11 +362,9 @@ mod tests {
         // A window's pool of no whole blocks, and a guest that would hear without a window.
         for (window, hears) in [(0x10_0000, false), (0x4020_0000, false), (0, true)] {
             guest.devices = Devices {
-                disk: false,
-                network: false,
                 window,
                 hears,
-                common: 0,
+                ..Devices::default()
             };
             assert_eq!(refusal(guest.clone()), Some(Refusal::Memory));
         }

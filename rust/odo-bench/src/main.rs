@@ -20,6 +20,8 @@ mod desktop;
 #[cfg(target_os = "none")]
 mod disk;
 #[cfg(target_os = "none")]
+mod entropy;
+#[cfg(target_os = "none")]
 mod hardware;
 #[cfg(target_os = "none")]
 mod interrupts;
@@ -29,6 +31,8 @@ mod network;
 mod queue;
 #[cfg(target_os = "none")]
 mod shown;
+#[cfg(target_os = "none")]
+mod terminal;
 #[cfg(target_os = "none")]
 mod workplace;
 

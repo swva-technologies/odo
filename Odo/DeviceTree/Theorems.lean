@@ -276,89 +276,122 @@ open Odo.Spec.DeviceTree Odo.Spec.Board
 
 /-! ## The core's words -/
 
-open Odo.Core.DeviceTree (fill template)
-
-/-- A small guest that has the same nodes as another. -/
-private noncomputable def sample (processors : Nat) (console disk network shown hears shares : Bool) :
-    Guest :=
-  ⟨processors, 0, 0, 0, [], console, disk, network, if shown then 1 else 0, hears,
-    if shares then 1 else 0⟩
-
-/-- A token without what a property holds. -/
-private noncomputable def bare : Token → Token
-  | .property p => .property ⟨p.name, []⟩
-  | t => t
-
-/-- What a guest's tree calls its nodes and properties depends on no address or size, without
-a common pool. -/
-private theorem sample_own (g : Guest) (hc : g.common = 0) : (tree g).tokens.map bare =
-    (tree (sample g.processors g.console g.disk g.network g.shown g.hears false)).tokens.map
-      bare := by
-  have hs : (sample g.processors g.console g.disk g.network g.shown g.hears false).shown =
-      g.shown := by
-    cases h : g.shown <;> simp [sample, Guest.shown]
-  unfold tree chosen reserved pools disk screen keyboard pointer network virtio reach Guest.pooled
-  rw [hs]
-  generalize g.shown = shown
-  simp only [sample, Node.tokens, tokensOf_append, tokensOf, List.map_cons, List.map_append]
-  simp only [hc, ite_true, Bool.false_eq_true, ite_false]
-  cases g.console <;> cases g.disk <;> cases g.network <;> cases shown <;> cases g.hears <;> rfl
-
-/-- These nodes name the same things for every guest. -/
-private theorem common_bare (g h : Guest) :
-    (memory g).tokens.map bare = (memory h).tokens.map bare ∧
-      (contiguous g).tokens.map bare = (contiguous h).tokens.map bare ∧
-      (bus g).tokens.map bare = (bus h).tokens.map bare :=
-  ⟨rfl, rfl, rfl⟩
-
-/-- The same with one. -/
-private theorem sample_common (g : Guest) (hc : g.common ≠ 0) : (tree g).tokens.map bare =
-    (tree (sample g.processors g.console g.disk g.network g.shown g.hears true)).tokens.map
-      bare := by
-  have hs : (sample g.processors g.console g.disk g.network g.shown g.hears true).shown =
-      g.shown := by
-    cases h : g.shown <;> simp [sample, Guest.shown]
-  have hd : (sample g.processors g.console g.disk g.network g.shown g.hears true).common ≠ 0 :=
-    show ¬ (1 : UInt64) = 0 by decide
-  have hp : (sample g.processors g.console g.disk g.network g.shown g.hears true).pooled =
-      g.pooled := by
-    unfold Guest.pooled; rw [hs]; rfl
-  obtain ⟨h1, h2, h3⟩ := common_bare g
-    (sample g.processors g.console g.disk g.network g.shown g.hears true)
-  unfold tree chosen reserved disk screen keyboard pointer network virtio reach
-  rw [hs, hp]
-  simp only [hc, hd, ite_false, Node.tokens, tokensOf_append, tokensOf, List.map_cons,
-    List.map_append, apply_ite tokensOf, apply_ite (List.map bare), h1, h2, h3]
-  rfl
-
-private theorem sample_bare (g : Guest) : (tree g).tokens.map bare =
-    (tree (sample g.processors g.console g.disk g.network g.shown g.hears
-      (g.common != 0))).tokens.map bare := by
-  by_cases hc : g.common = 0
-  · rw [show (g.common != 0) = false by rw [hc]; rfl]
-    exact sample_own g hc
-  · rw [show (g.common != 0) = true from bne_iff_ne.mpr hc]
-    exact sample_common g hc
-
 /-- Whether the format can hold a token's name. -/
 private noncomputable def namable : Token → Bool
   | .beginNode name => !name.contains 0
   | .property p => names.contains p.name
   | .endNode => true
 
+/-- Whether the format can hold every name in a node. -/
+private noncomputable def nameable (n : Node) : Bool := n.tokens.all namable
+
+private theorem tokensOf_all (l : List Node) : (tokensOf l).all namable = l.all nameable := by
+  induction l with
+  | nil => rfl
+  | cons n l ih => rw [tokensOf, List.all_append, ih, List.all_cons, nameable]
+
+private theorem nameable_mk (name : List UInt8) (properties : List Property)
+    (children : List Node) : nameable (.mk name properties children) =
+      (!name.contains 0 && (properties.map (·.name)).all names.contains &&
+        children.all nameable) := by
+  simp [nameable, Node.tokens, tokensOf_all, namable, List.all_map, Function.comp_def,
+    Bool.and_assoc]
+
+/-- A node that is there or not. -/
+private theorem optional_all {c : Prop} [Decidable c] {l : List Node}
+    (h : l.all nameable = true) : (if c then l else []).all nameable = true := by
+  split
+  · exact h
+  · rfl
+
+/-- Shows that a node's names are in the format, when they do not depend on the guest. -/
+local macro "names_known" : tactic =>
+  `(tactic| (rw [nameable_mk]; simp only [List.map_cons, List.map_nil, List.map_append, cells,
+    texts, List.all_nil]; decide +kernel))
+
+private theorem pool_nameable {address : String} (h : (!(text
+    ("restricted-dma-pool@" ++ address)).contains 0) = true) (start size : UInt64)
+    (handle : UInt32) : nameable (pool address start size handle) = true := by
+  unfold pool
+  rw [nameable_mk, h]
+  simp only [List.map_cons, List.map_nil, cells, texts, List.all_nil]
+  decide +kernel
+
+private theorem virtio_nameable {address : String} (h : (!(text
+    ("virtio_mmio@" ++ address)).contains 0) = true) (g : Guest) (registers : UInt64)
+    (interrupt handle : UInt32) :
+    nameable (virtio g address registers interrupt handle) = true := by
+  unfold virtio reach
+  rw [nameable_mk, h]
+  split <;> simp only [List.map_cons, List.map_nil, List.map_append, cells, texts,
+    List.all_nil] <;> decide +kernel
+
+private theorem processors_nameable {n : Nat} (h : n ≤ 8) :
+    nameable (processors n) = true := by
+  have key : ∀ i : Fin 8, nameable (processor i) = true := by decide +kernel
+  unfold processors
+  rw [nameable_mk, Bool.and_eq_true]
+  refine ⟨by decide +kernel, List.all_eq_true.mpr fun x hx => ?_⟩
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
+  have := List.mem_range.mp hi
+  exact key ⟨i, by omega⟩
+
+private theorem reserved_nameable (g : Guest) : nameable (reserved g) = true := by
+  unfold reserved
+  rw [nameable_mk, Bool.and_eq_true]
+  constructor
+  · simp only [List.map_cons, List.map_nil, cells]
+    decide +kernel
+  · split
+    · unfold pools
+      simp only [List.all_append, Bool.and_eq_true]
+      refine ⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩ <;>
+        (apply optional_all; rw [List.all_cons, List.all_nil, Bool.and_true]
+         exact pool_nameable (by decide +kernel) _ _ _)
+    · rw [List.all_cons, List.all_nil, Bool.and_true]
+      unfold contiguous
+      names_known
+
+private theorem chosen_nameable (g : Guest) : nameable (chosen g) = true := by
+  unfold chosen
+  rw [nameable_mk]
+  split <;> simp only [List.map_cons, List.map_nil, List.map_append, cells, texts,
+    List.all_nil] <;> decide +kernel
+
+private theorem tree_nameable (g : Guest) (h : g.processors ≤ 8) :
+    nameable (tree g) = true := by
+  unfold tree
+  rw [nameable_mk, Bool.and_eq_true]
+  constructor
+  · simp only [List.map_cons, List.map_nil, cells, texts]
+    decide +kernel
+  · have one : ∀ {n : Node}, nameable n = true → [n].all nameable = true := by
+      intro n hn
+      rw [List.all_cons, List.all_nil, Bool.and_true, hn]
+    simp only [List.all_append, Bool.and_eq_true]
+    refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+    · simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
+      exact ⟨chosen_nameable g, by unfold memory; names_known, processors_nameable h,
+        by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+        by decide +kernel⟩
+    · exact optional_all (by decide +kernel)
+    · exact optional_all (one (reserved_nameable g))
+    · split
+      · rfl
+      · exact one (by unfold bus; names_known)
+    · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
+    · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
+    · refine optional_all ?_
+      rw [List.all_cons, Bool.and_eq_true]
+      exact ⟨virtio_nameable (by decide +kernel) _ _ _ _,
+        one (virtio_nameable (by decide +kernel) _ _ _ _)⟩
+    · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
+    · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
+    · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
+
 /-- The format can hold every guest's tree. -/
 theorem tree_valid {g : Guest} (h : g.Valid) : (tree g).Valid (reservations g) names := by
-  obtain ⟨p1, p8⟩ := h.processors
-  have all : ∀ t ∈ (tree g).tokens, namable t = true := by
-    have key : ∀ (n : Fin 8) (c d l s i w : Bool),
-        (((tree (sample (n + 1) c d l s i w)).tokens.map bare).all namable) = true := by
-      decide +kernel
-    have := key ⟨g.processors - 1, by omega⟩ g.console g.disk g.network g.shown g.hears
-      (g.common != 0)
-    rw [show g.processors - 1 + 1 = g.processors by omega, ← sample_bare, List.all_eq_true] at this
-    intro t ht
-    have := this _ (List.mem_map_of_mem ht)
-    cases t <;> exact this
+  have all := List.all_eq_true.mp (tree_nameable g h.processors.2)
   constructor
   · unfold reservations
     split

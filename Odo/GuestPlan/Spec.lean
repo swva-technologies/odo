@@ -44,6 +44,10 @@ structure Plan where
   ends : Bool
   /-- Whether it has a disk. -/
   disk : Bool
+  /-- Whether it has a console that it is typed to at. -/
+  terminal : Bool
+  /-- Whether it has a source of random numbers. -/
+  entropy : Bool
   /-- The address of its network device, or 0 if it has none. -/
   address : UInt64
   /-- The size of its window's pool in bytes, or 0 if it has no window. -/
@@ -69,7 +73,7 @@ def poolAt (place : Nat) : Nat → List Region → Nat
 /-- The size of the pool of machine `i`'s window. -/
 def windowPool (m : Manifest) (i : Nat) : Nat :=
   if m.picturesOf i = 0 then 0
-  else poolAt (Board.poolSize + Board.networkPoolSize) 0 (m.ramOf i)
+  else poolAt Board.windowPlace 0 (m.ramOf i)
 
 /-- The size of the pool that the devices of `k`, which is machine `i`, have in common. -/
 def commonPool (m : Manifest) (i : Nat) (k : Machine) : Nat :=
@@ -88,6 +92,8 @@ def plan (m : Manifest) (i : Nat) : Option Plan :=
       console := k.console
       ends := k.ends
       disk := k.disk
+      terminal := k.terminal
+      entropy := k.entropy
       address := k.address
       window := windowPool m i
       hears := m.windows.any fun w => w.machine.toNat == i && w.hears == 1
@@ -104,6 +110,8 @@ def Plan.board (p : Plan) (start stop : UInt64) (line : List UInt8) : Board.Gues
   console := p.console
   disk := p.disk
   network := p.address != 0
+  terminal := p.terminal
+  entropy := p.entropy
   window := .ofNat p.window
   hears := p.hears
   common := .ofNat p.common

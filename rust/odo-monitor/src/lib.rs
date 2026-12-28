@@ -35,8 +35,8 @@ mod virtio;
 pub use board::{Board, Unclaimed};
 pub use interrupts::{Interface, Progress};
 pub use machine::{
-    Console, End, Exited, Machine, Reply, CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE,
-    MOST_PROCESSORS,
+    Console, End, Exited, Machine, Reply, CLOCK_BASE, CONSOLE_BASE, DISTRIBUTOR_BASE,
+    INTERFACE_BASE, MOST_PROCESSORS,
 };
 pub use odo_core_device_tree::Devices;
 pub use odo_core_distributor::Offer;

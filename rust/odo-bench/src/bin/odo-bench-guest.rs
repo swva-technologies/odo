@@ -152,6 +152,12 @@ mod guest {
     /// About a millisecond, and more than many ways out of the guest and in again take.
     const TICKS: u64 = 100_000;
 
+    /// The real-time clock.
+    const CLOCK: u64 = 0x0901_0000;
+    /// When QEMU's machine starts, in seconds since the beginning of 1970, by the scripts that
+    /// start it.
+    const NOW: u32 = 1_800_000_000;
+
     /// The interrupts of the two timers.
     const VIRTUAL_TIMER: u32 = 27;
     const PHYSICAL_TIMER: u32 = 30;
@@ -307,6 +313,7 @@ mod guest {
             }
             self.start(start);
             self.console();
+            self.clock();
             self.aborts();
             self.instructions();
             self.identification();
@@ -364,6 +371,19 @@ mod guest {
             run!("str wzr, [{}]", in(reg) CONSOLE + 0x30);
             run!("ldr wzr, [{}]", in(reg) FLAGS);
             self.same("the zero register is an operand", taken(), (0, 0, 0));
+        }
+
+        fn clock(&mut self) {
+            // Also in the second run, after the first set its own.
+            let now = load(CLOCK);
+            let near = (NOW..NOW + 3600).contains(&now);
+            self.same("the clock has the machine's time", near, true);
+            let identity = [0, 1, 2, 3, 4, 5, 6, 7].map(|n| load(CLOCK + 0xfe0 + 4 * n));
+            let expected = [0x31, 0x10, 0x04, 0, 0x0d, 0xf0, 0x05, 0xb1];
+            self.same("the clock is a PL031", identity, expected);
+            store(CLOCK + 8, 7);
+            let set = (7..67).contains(&load(CLOCK));
+            self.same("the guest can set it", set, true);
         }
 
         fn aborts(&mut self) {

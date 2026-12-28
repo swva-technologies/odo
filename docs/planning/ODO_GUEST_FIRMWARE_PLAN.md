@@ -46,7 +46,7 @@ machine it needs; G1 to G11 below are the numbers of that document's section 9.
 | G3. Memory attributes and cleaning | Open; the mappings are planned in seLe4n, the cleaning is not possible today | §3.2 | VM12.8, VM15.4, X16 |
 | G4. Status reads 0 before the backend let go | Fixed in the transport (v0.2.2); holding the write is open | §3.3 | VM15.5 |
 | G5. `/chosen/stdout-path` | Closed for the development console (v0.3.2); open for the virtio console | §3.4 | VM16.3 |
-| G6. The clock's type | Open | A PL031: lean-boot drives it, and Debian, Ubuntu and Fedora all build its Linux driver | VM16.11 |
+| G6. The clock's type | Closed on the test bench (v0.3.8) | A PL031: lean-boot drives it, and Debian, Ubuntu and Fedora all build its Linux driver | VM16.11 |
 | G7. Block and console features, queue limits, empty slots | Open.  `Odo.Spec.VirtioDevice` has the fields, and nothing says which bits are offered | Block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; every queue takes at least 64 entries; an empty slot has no node | VM16.3, VM16.7 |
 | G8. The pool's size | Open: the manifest names the pool's region (v0.3.1), and the validator takes 8 MiB only.  Closed for the window of §4.1, whose size is its region's (v0.3.3) | The size of that region, 64 MiB unless it says otherwise; that is the size lean-boot tried with all three distributions.  The firmware alone needs 276 KiB with one disk | VM15.4 |
 | G9. A restart loses UEFI variables | Holds by design (VM18.5) | Accepted until lean-boot can keep them: each boot takes the disk's fallback path.  Then a disk of their own, §3.7 | VM16.16 |

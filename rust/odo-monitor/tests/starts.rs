@@ -8,11 +8,14 @@
 )]
 
 use lean_sha256::digest;
-use odo_core_device_tree::{NETWORK_POOL, NETWORK_POOL_SIZE, WINDOW_POOL};
+use odo_core_device_tree::{
+    ENTROPY_POOL, ENTROPY_POOL_SIZE, NETWORK_POOL, NETWORK_POOL_SIZE, TERMINAL_POOL,
+    TERMINAL_POOL_SIZE, WINDOW_POOL,
+};
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Begin, File, Images, Refusal};
 use odo_monitor::{
-    Board, Devices, Unclaimed, Virtio, CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE,
+    Board, Devices, Unclaimed, Virtio, CLOCK_BASE, CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE,
 };
 use odo_types::{Ipa, LinkAddress};
 
@@ -21,7 +24,7 @@ const RAM_BASE: u64 = 0x4000_0000;
 const POOL: u64 = 0x80_0000;
 /// The size of the pool of a window.
 const WINDOW: u64 = 0x20_0000;
-const RAM_SIZE: usize = 0x100_0000;
+const RAM_SIZE: usize = 0x140_0000;
 
 /// A kernel whose header asks for the start of a block of 2 MiB and for 1 MiB of memory.
 fn kernel() -> Vec<u8> {
@@ -102,18 +105,23 @@ fn the_tree_names_the_devices_that_the_machine_has() {
     // The `reg` of the interrupt controller, the console, the devices and their pools.
     let controller = [DISTRIBUTOR_BASE.raw(), 0x1000, INTERFACE_BASE.raw(), 0x2000];
     let console = [CONSOLE_BASE.raw(), 0x1000];
+    let clock = [CLOCK_BASE.raw(), 0x1000];
     let registers = Virtio::ALL.map(|device| [device.registers().raw(), 0x1000]);
     let interrupts = Virtio::ALL.map(|device| device.interrupt() - 32);
     let pool = [RAM_BASE, POOL];
     let network_pool = [NETWORK_POOL.raw(), NETWORK_POOL_SIZE];
+    let terminal_pool = [TERMINAL_POOL.raw(), TERMINAL_POOL_SIZE];
+    let entropy_pool = [ENTROPY_POOL.raw(), ENTROPY_POOL_SIZE];
     let window_pool = [WINDOW_POOL.raw(), WINDOW];
-    for shape in 0..24 {
+    for shape in 0..96 {
         let has_console = shape & 1 != 0;
         let devices = Devices {
             disk: shape & 2 != 0,
             network: shape & 4 != 0,
-            window: if shape < 8 { 0 } else { WINDOW },
-            hears: shape >= 16,
+            terminal: shape & 8 != 0,
+            entropy: shape & 16 != 0,
+            window: if shape < 32 { 0 } else { WINDOW },
+            hears: shape >= 64,
             common: 0,
         };
         let (begin, ram) = start(|_, board| {
@@ -127,6 +135,7 @@ fn the_tree_names_the_devices_that_the_machine_has() {
             tree.windows(value.len()).any(|w| w == value)
         };
         assert!(says(&controller));
+        assert!(says(&clock));
         assert_eq!(says(&console), has_console);
         // The kernel is told to write there.
         assert_eq!(
@@ -135,6 +144,8 @@ fn the_tree_names_the_devices_that_the_machine_has() {
         );
         assert_eq!(says(&pool), devices.disk);
         assert_eq!(says(&network_pool), devices.network);
+        assert_eq!(says(&terminal_pool), devices.terminal);
+        assert_eq!(says(&entropy_pool), devices.entropy);
         assert_eq!(says(&window_pool), devices.window != 0);
         let shown = devices.window != 0;
         let has = [
@@ -143,6 +154,8 @@ fn the_tree_names_the_devices_that_the_machine_has() {
             devices.hears,
             devices.hears,
             devices.network,
+            devices.terminal,
+            devices.entropy,
         ];
         for ((registers, interrupt), has) in registers.iter().zip(interrupts).zip(has) {
             assert_eq!(says(registers), has);
@@ -159,17 +172,40 @@ fn the_tree_names_the_devices_that_the_machine_has() {
 
 #[test]
 fn nothing_the_guest_starts_from_is_in_a_pool() {
-    let network_end = POOL + NETWORK_POOL_SIZE;
-    for (network, window, end) in [
-        (false, 0, network_end),
-        (true, 0, network_end),
-        (false, WINDOW, network_end + WINDOW),
-        (true, WINDOW, network_end + WINDOW),
+    let others = WINDOW_POOL.raw() - RAM_BASE;
+    let one = Devices::default();
+    for (devices, end) in [
+        (Devices { disk: true, ..one }, others),
+        (
+            Devices {
+                network: true,
+                ..one
+            },
+            others,
+        ),
+        (
+            Devices {
+                terminal: true,
+                ..one
+            },
+            others,
+        ),
+        (
+            Devices {
+                entropy: true,
+                ..one
+            },
+            others,
+        ),
+        (
+            Devices {
+                window: WINDOW,
+                ..one
+            },
+            others + WINDOW,
+        ),
     ] {
-        let (begin, ram) = start(|_, board| {
-            board.devices.network = network;
-            board.devices.window = window;
-        });
+        let (begin, ram) = start(|_, board| board.devices = devices);
         assert_eq!(begin.unwrap().entry.raw(), RAM_BASE + end);
         let pools = usize::try_from(end).unwrap();
         assert!(ram[..pools].iter().all(|byte| *byte == 0x11));

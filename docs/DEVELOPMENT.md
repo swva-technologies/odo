@@ -24,7 +24,7 @@ into `.lake/packages/`.
 | `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, guest firmware pin, file names, shellcheck, rustfmt |
 | `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
 | `test_tier2_tests.sh` | 2 | `cargo test`, the runtime's memory code in Miri, `test_gates.py` |
-| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, a guest under the monitor on the test bench, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded, three distributions booted from their own disk images |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, a guest under the monitor on the test bench, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded, three distributions booted from their own disk images, with a login to each |
 | `test_fast.sh` | 0–1 | |
 | `test_smoke.sh` | 0–2 | minimum before a PR |
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
@@ -108,7 +108,7 @@ guest, and the check is shown to fail in `scripts/test_gates.py`.
 
 The second script boots Linux in the same place: alone twice, and then two of them side by side.  The kernel and its drivers are Ubuntu 24.04's own packages, from Ubuntu's
 archive of past days, pinned by their hashes in `guests/linux.json` (100 MB, fetched once), and `dpkg-deb` unpacks them.  `odo-bench-init` is the only program in that Linux.  It
-checks memory, the clock, four processors, their timers and interrupts, a disk of 4 MiB, a screen, and a keyboard and a pointer that a script uses, and ends the machine.  Each of the two side by side has two processors, a disk and a window, and hears only
+checks memory, the clock, four processors, their timers and interrupts, a disk of 4 MiB, a console at which somebody types back what they read, random numbers, a screen, and a keyboard and a pointer that a script uses, and ends the machine.  Each of the two side by side has two processors, a disk and a window, and hears only
 what is typed while its window has the focus.  They send each other a mebibyte each way over TCP, and frames under a false address, which must not arrive.  The bench draws the windows and the bar, and checks each pixel.  What Linux printed is in
 `rust/target/linux-guest`: `alone.log`, `beside.log` with `1|` and `2|` before the lines of the two, and `screen.png` with what was
 on their screen near the end.  With `alone` or `beside` the script does only that part.
@@ -118,10 +118,11 @@ on their screen near the end.  With `alone` or `beside` the script does only tha
 ./scripts/run_distribution.py
 ```
 
-This boots Ubuntu 24.04, Debian 13 and Fedora 45 as their publishers ship them: lean-boot starts the boot loader on the disk, and so on to a login prompt.  Each takes
-one to two minutes, and with a name, as in `run_distribution.py debian`, the script boots only that one.  The images are pinned by their hashes in
+This boots Ubuntu 24.04, Debian 13 and Fedora 45: lean-boot starts the boot loader on the disk, and so on to a login prompt.  Then the script types at the guest's console.  It logs in,
+asks for random numbers (not in Fedora, whose machine has none, as `guests/fedora.toml` explains) and the time, and switches the guest off.  The images are as their publishers ship them, but for one small partition that `scripts/seed_disk.py` adds.
+Such an image has no user who can log in, and its own `cloud-init` makes one, `odo` with the password `odo`, from the files on that partition.  Each takes three to four minutes, and with a name, as in `run_distribution.py debian`, the script boots only that one.  The images are pinned by their hashes in
 `guests/distributions.json` (200, 430 and 600 MB, fetched once), the machines are described in `guests/ubuntu.toml` and its neighbors, and what each
-printed is in `rust/target/distributions`, in `ubuntu.log` and so on.  The bench reads and writes a copy of the image, a file on
+printed is in `rust/target/distributions`, in `ubuntu.log` and so on, with what was on the console in `ubuntu.console`.  The bench reads and writes a copy of the image, a file on
 the host.  `common_pool = true` in a machine's description is for a kernel built without `CONFIG_DMA_RESTRICTED_POOL`, and only for a guest that starts with lean-boot.  If lean-boot is at fault, give its maintainer that log.  Do not work around it here.  When a publisher no longer has a pinned
 image, move the pin to a newer one: the address and the hash.
 

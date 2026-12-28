@@ -468,8 +468,8 @@ fn loads() -> Result<usize, Failure> {
 fn trees() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholedevicetree.vectors"));
     let mut text = [0; 2048];
-    each(VECTORS, 454, |line| {
-        let [processors, ram_size, start, end, console, disk, network, window, hears, common] =
+    each(VECTORS, 1150, |line| {
+        let [processors, ram_size, start, end, console, disk, network, terminal, entropy, window, hears, common] =
             line.take()?;
         let command_line = text.get_mut(..line.size()?)?;
         for byte in command_line.iter_mut() {
@@ -484,6 +484,8 @@ fn trees() -> Result<usize, Failure> {
             devices: Devices {
                 disk: disk == 1,
                 network: network == 1,
+                terminal: terminal == 1,
+                entropy: entropy == 1,
                 window,
                 hears: hears == 1,
                 common,

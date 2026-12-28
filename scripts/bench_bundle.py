@@ -21,6 +21,8 @@ import make_manifest
 
 # Where `odo-bench` looks for the bundle, and for the number that says which of its runs these are.
 BUNDLE, WANTED = 0x48000000, 0x47FFF000
+# When the machine starts, which is 1,800,000,000 seconds after 1970 began.  The guests look at it.
+NOW = "2027-01-15T08:00:00"
 # Where a release build for the target leaves its programs.
 BUILT = (pathlib.Path(__file__).resolve().parent.parent
          / "rust/target/aarch64-unknown-none-softfloat/release")
@@ -61,7 +63,7 @@ def emulator(path: pathlib.Path, wanted: int) -> list[str]:
     that says which runs these are."""
     return ["qemu-system-aarch64", "-machine", "virt,virtualization=on,gic-version=2",
             "-cpu", "cortex-a76", "-smp", "4", "-m", "768M", "-nodefaults",
-            "-nographic", "-semihosting-config", "enable=on,target=native",
+            "-nographic", "-semihosting-config", "enable=on,target=native", "-rtc", f"base={NOW}",
             "-kernel", str(BUILT / "odo-bench"),
             "-device", f"loader,file={path},addr={BUNDLE:#x},force-raw=on",
             "-device", f"loader,data={wanted},data-len=8,addr={WANTED:#x}"]

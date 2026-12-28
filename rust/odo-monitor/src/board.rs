@@ -53,6 +53,8 @@ impl Board {
             devices: Devices {
                 disk: plan.disk,
                 network: plan.address != 0,
+                terminal: plan.terminal,
+                entropy: plan.entropy,
                 window: plan.window,
                 hears: plan.hears,
                 common: plan.common,

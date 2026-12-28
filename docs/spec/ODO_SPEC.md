@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.3.7`
+**Version:** `0.3.8`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -63,7 +63,7 @@ subvert its own monitor into misusing the authority it holds.
 | A guest's keyboard and pointer | `odo-core-virtio-input` | `Odo.Spec.VirtioInput`, `Odo.Core.VirtioInput`, `Odo.Refinement.VirtioInput` | proved, linked and measured |
 | Screen commands | — | `Odo.Spec.VirtioGpu` | specified; `odo-core-display` reads them |
 | What serves a guest's devices | `odo-disk`, `odo-network`, `odo-screen`, `odo-input` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
-| What serves a guest's console and gives it random bytes | `odo-terminal`, `odo-entropy` | none; they ask the cores above | tested on the host; no guest has them yet |
+| What serves a guest's console and gives it random bytes | `odo-terminal`, `odo-entropy` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
 | What draws the windows and the bar, and what chooses the window that hears | `odo-compositor`, `odo-seat` | none; they ask the cores of the windows and the focus | on the test bench (D31); not on seLe4n |
 | What keeps the frames that wait for a guest | `odo-switch` | none; it asks the core of the switch | on the test bench (D31); not on seLe4n |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
@@ -180,7 +180,8 @@ trait that offers what decision D8's message will carry, so it knows no kernel. 
 is, the guest takes an external abort or stops, by its configuration.  A guest that uses `SMC` finds it undefined.  Until
 seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too, with
 four processors, reads and writes a disk, draws on a screen and hears a keyboard and a pointer.  Two of them also run side by side,
-each with two processors, a disk and a window of its own.  The whole distribution starts from its own disk, through lean-boot, up to its login prompt, and so do Debian 13 and Fedora 45.
+each with two processors, a disk and a window of its own.  The whole distribution starts from its own disk, through lean-boot, and so do Debian 13 and Fedora 45.  A test logs in
+at the guest's console, asks for random numbers (Ubuntu and Debian) and the time, and switches the guest off.
 
 A guest has one to four processors, and each may run while the monitor works for another.  The monitor takes one call at
 a time, about the processor that the call names.  Turning a processor on or off is a power call: the monitor says where it is to
@@ -236,32 +237,34 @@ lean-boot, a UEFI firmware (D24).  Its image has a kernel's header, and Odo load
 and measures it as a kernel.  It is guest code: the monitor does nothing for it that
 it does not do for any guest, and nothing Odo proves rests on it.
 `firmware/lean-boot.json` pins its commit and its hash.  On the test bench it boots Ubuntu 24.04, Debian 13 and
-Fedora 45, each from the distribution's own disk image, up to a login prompt.
+Fedora 45, each from the distribution's own disk image, and a test logs in to them.
 
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors, power calls, a GICv2 at `0x08000000` with
-the processor's own half at `0x08010000`, the generic timer and, if the guest is to have them, the development console, a disk, a screen, and a keyboard and a pointer.  The guest learns of it
+the processor's own half at `0x08010000`, the generic timer, a real-time clock at `0x09010000` and, if the guest is to have them, the development console, a disk, a network device, a screen, a keyboard and a pointer, a
+console that it is typed to at, and a source of random numbers.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written, and the memory that it reserves.  The core gives the tree one word at a time and keeps nothing between
-two, at 180 instructions for a word of the strings; `words_eq` proves the words to
-be the specification's for every guest.  A tree has at most 5364 bytes.  The names of all properties that any guest's tree
+two, at 210 instructions for a word of the strings; `words_eq` proves the words to
+be the specification's for every guest.  A tree has at most 5984 bytes.  The names of all properties that any guest's tree
 has are in every tree, so each is at one place whichever devices the guest has.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
-seven trees in Tier 3.  They do not know that a virtio device can name a pool or the bus that it reaches memory by, though Linux reads both on any
+nine trees in Tier 3.  They do not know that a virtio device can name a pool or the bus that it reaches memory by, though Linux reads both on any
 device, and the check allows those messages.  Other virtio devices join the tree with the code that emulates them.
 
 A guest with the development console is told in `chosen` that it is where to write (`stdout-path`), and the console names a clock,
 because Linux does not use a PL011 without one.
 
 A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel keep it for the disk's driver.  The 2 MiB from
-`0x40800000` on are the network device's.  A guest with a
-window has a pool from `0x40a00000` on, which its screen, its keyboard and its pointer share.  Its size is
+`0x40800000` on are the network device's, those from `0x40a00000` on the console's that it is typed to at, and those from
+`0x40c00000` on are for random numbers.  A guest with a
+window has a pool from `0x40e00000` on, which its screen, its keyboard and its pointer share.  Its size is
 the board's to give, a multiple of 2 MiB up to 1 GiB, because it must hold every picture whole.  No
 initial file system lies in a pool (`Guest.Valid`), and the monitor places the kernel and the tree past them too.
 
 The kernels of Debian 13 and Fedora 45 do not know such pools.  A guest of theirs gets one **common pool** instead (D27): the first
-bytes of its RAM, whole pages up to 1 GiB.  The tree then says that the disk and the network device reach memory by a bus of their own
+bytes of its RAM, whole pages up to 1 GiB.  The tree then says that the disk, the network device, the console and the source of random numbers reach memory by a bus of their own
 whose `dma-ranges` is that pool, so the kernel puts their queues there and copies what lies elsewhere.  It reserves the pool,
 so that lean-boot loads nothing there; Linux started by it drops that reservation.  And it asks Linux to keep its area for
 large buffers beyond it.  The transport confines the devices to the common pool as it does to a pool of their own.
@@ -373,10 +376,11 @@ that leaves work to do, has room to write or no whole header shows a broken driv
 copy.  `odo-switch` keeps a limited number of frames for each machine.  Neither allocates.  There is no way to the outside yet
 (VM17.7).
 
-**A console, a clock and random numbers** are written and tested, and no guest's board has them yet.
+**A console, a clock and random numbers** are served on the test bench only.  Every guest has the clock.  The manifest says which guests have
+a console that they are typed to at (`terminal = true`) and which get random numbers (`entropy = true`).
 
 The console carries bytes both ways and looks at none of them.  `odo-terminal` takes at most 4096 bytes from one chain, and what is typed
-waits until the guest gives it room.
+waits until the guest gives it room.  It has 24 lines of 80 characters.  `chosen` does not name it yet (G5 of the guest firmware plan).
 
 The clock is a PL031 without an alarm (`Odo.Spec.Clock`).  What it keeps is how far its guest is ahead of the host, so a guest that
 sets its clock changes nobody else's, and the clock goes on from what was set (`read_after_set`).  It counts 32 bits of seconds, which
@@ -388,6 +392,11 @@ starts its device again, what it gets between two moments costs at most the tick
 allowances together are no more than the hardware makes, no guest can take another's.  A guest that had its share is served again
 after exactly as long as it takes for there to be a byte (`delay_correct`).  A byte is given once and then forgotten.  A guest gets its buffer back when that is full, however long it takes: a
 device may give it back sooner, but some drivers then stop (Ubuntu 24.04's at 6.8.0-151).
+
+A guest that starts with lean-boot has random numbers from its first instruction on.  Linux then puts itself at a random address
+(KASLR) and, on a Cortex-A76, separates the kernel's page tables from those of programs (KPTI).  That makes the guest safer against its own programs, and slower: on
+the emulator, Ubuntu 24.04 needed 99 seconds instead of 65 to the same point of its start (one run each, the second with `kpti=off`).  What it
+costs on a Raspberry Pi 5 is not measured.
 
 **A screen, a keyboard and a pointer** are served on the test bench only.  `Odo.Spec.VirtioGpu` has the commands of
 `virtio-gpu` without 3D, for one screen and pictures of four bytes a pixel.  `parse` gives the one command that some bytes

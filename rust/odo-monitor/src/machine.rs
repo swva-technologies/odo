@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! One guest's machine, and the answer to each of its exits.
 
+use odo_core_clock::Clock;
 use odo_core_decode::{exit, DataAbort, Kind};
 use odo_core_device_tree::RAM_BASE;
 use odo_core_exception::{deliver, Entry, Interrupted, Reason};
@@ -24,17 +25,22 @@ pub const INTERFACE_BASE: Ipa = Ipa::new(0x0801_0000);
 /// Where the development console is, if the guest has one.
 pub const CONSOLE_BASE: Ipa = Ipa::new(0x0900_0000);
 
+/// Where the real-time clock is.
+pub const CLOCK_BASE: Ipa = Ipa::new(0x0901_0000);
+
 /// The size of the distributor.
 const DISTRIBUTOR_SIZE: u64 = 0x1000;
 
 /// The slots of the devices on the bus.
 const CONSOLE: u32 = 0;
 const DISTRIBUTOR: u32 = 1;
+const CLOCK: u32 = 2;
 /// The first virtio device's.  The others follow in the order of [`Virtio::ALL`].
-const VIRTIO: u32 = 2;
+const VIRTIO: u32 = 3;
 
-/// The regions a guest's address space can have: its RAM, the two devices and those of virtio.
-const REGIONS: usize = 8;
+/// The regions a guest's address space can have: its RAM, the first three devices and those
+/// of virtio.
+const REGIONS: usize = 11;
 
 /// The interrupts of the virtual and the physical timer, which belong to the processor.
 const VIRTUAL_TIMER: u32 = 27;
@@ -62,6 +68,9 @@ pub trait Exited: Interface {
     fn identification(&self, register: IdRegister) -> u64;
     /// The system's count now.
     fn count(&self) -> u64;
+    /// The time now, in seconds since the beginning of 1970.  The guest starts from
+    /// it and is not told how sure it is.
+    fn time(&self) -> u64;
 }
 
 /// Where what the guest prints goes.
@@ -128,6 +137,7 @@ pub struct Machine {
     start: u64,
     timers: [Timer; MOST_PROCESSORS],
     interrupts: Interrupts,
+    clock: Clock,
     virtio: [Option<virtio::Registers>; Virtio::ALL.len()],
     unclaimed: Unclaimed,
 }
@@ -164,6 +174,7 @@ impl Machine {
         if console {
             map.add(Use::Device(CONSOLE), CONSOLE_BASE, odo_core_console::SIZE)?;
         }
+        map.add(Use::Device(CLOCK), CLOCK_BASE, odo_core_clock::SIZE)?;
         let mut virtio = [const { None }; Virtio::ALL.len()];
         for ((slot, device), registers) in (VIRTIO..).zip(Virtio::ALL).zip(&mut virtio) {
             if device.is_in(devices) {
@@ -178,6 +189,7 @@ impl Machine {
             start,
             timers: [Timer::new(start); MOST_PROCESSORS],
             interrupts: Interrupts::new(processors)?,
+            clock: Clock::new(),
             virtio,
             unclaimed,
         })
@@ -311,6 +323,16 @@ impl Machine {
                     None
                 } else {
                     Some(access.loaded(odo_core_console::read(place.offset())))
+                };
+                Reply::Resume { value, advance }
+            }
+            Ok(place) if place.used_for() == Use::Device(CLOCK) => {
+                let value = if abort.write {
+                    self.clock
+                        .write(place.offset(), from.operand(), from.time());
+                    None
+                } else {
+                    Some(access.loaded(self.clock.read(place.offset(), from.time())))
                 };
                 Reply::Resume { value, advance }
             }

@@ -372,12 +372,12 @@ example {g : Spec.Board.Guest} (h : g.Valid) :
     (Refinement.DeviceTree.lengthOf g).toNat =
       4 * (Spec.DeviceTree.write (Spec.Board.reservations g) Spec.Board.names
         (Spec.Board.tree g)).length ∧
-      (Refinement.DeviceTree.lengthOf g).toNat ≤ 5364 := Refinement.DeviceTree.length_eq h
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 5984 := Refinement.DeviceTree.length_eq h
 example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
     (hc : g.commandLine.length < 2 ^ 64) :
     g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧
-      Core.DeviceTree.fits g.ramSize g.initramfsStart g.initramfsEnd g.disk.toUInt64
-        g.network.toUInt64 g.window g.hears.toUInt64 g.common = 1 ∧
+      Core.DeviceTree.fits g.ramSize g.initramfsStart g.initramfsEnd (Refinement.DeviceTree.has g)
+        g.window g.common = 1 ∧
       (0 : UInt8) ∉ g.commandLine := Refinement.DeviceTree.valid_iff hp hc
 
 -- The core that hands a guest an exception does what the processor would.
@@ -818,14 +818,16 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Mani
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
     (hk : m.machines[i]? = some k) (hc : k.common = false) {x : Nat}
     (hx : (x = 0 ∧ k.disk = true) ∨ (x = Spec.Board.poolSize ∧ k.network = true) ∨
-      (x = Spec.Board.poolSize + Spec.Board.networkPoolSize ∧ m.picturesOf i ≠ 0)) :
+      (x = Spec.Board.terminalPlace ∧ k.terminal = true) ∨
+      (x = Spec.Board.entropyPlace ∧ k.entropy = true) ∨
+      (x = Spec.Board.windowPlace ∧ m.picturesOf i ≠ 0)) :
     ∃ before r after, m.ramOf i = before ++ r :: after ∧
       Spec.Manifest.lengthOf before = x ∧ r.use = 1 ∧
       k.OwnPool (m.picturesOf i) x r.length.toNat := w.pool_there hk hc hx
 -- Devices that have one in common find it where RAM begins, and all other RAM is private.
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
     (hk : m.machines[i]? = some k) (hc : k.common = true) :
-    ∃ r after, m.ramOf i = r :: after ∧ r.use = 1 ∧ (k.disk = true ∨ k.network = true) ∧
+    ∃ r after, m.ramOf i = r :: after ∧ r.use = 1 ∧ k.served = true ∧
       m.picturesOf i = 0 ∧ r.length.toNat ≤ Spec.Board.mostCommon ∧ ∀ x ∈ after, x.use = 0 :=
   w.common_there hk hc
 -- Every machine has a plan, whose pools are ones a tree can state and whose board a guest can have.
@@ -841,7 +843,7 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Mani
     Spec.GuestPlan.commonPool m i k % 4096 = 0 ∧
       Spec.GuestPlan.commonPool m i k ≤ Spec.Board.mostCommon ∧
       (Spec.GuestPlan.commonPool m i k ≠ 0 →
-        (k.disk = true ∨ k.network = true) ∧ Spec.GuestPlan.windowPool m i = 0) :=
+        k.served = true ∧ Spec.GuestPlan.windowPool m i = 0) :=
   Spec.GuestPlan.commonPool_fits w hk
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {p : Spec.GuestPlan.Plan}
     (hp : Spec.GuestPlan.plan m i = some p) {start stop : UInt64} {line : List UInt8}

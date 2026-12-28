@@ -24,13 +24,16 @@ a guest with so many processors and so much RAM:
 | `psci` | that power calls are `HVC`s |
 | `interrupt-controller@8000000` | a `GICv2`: the distributor, and the processor's own half |
 | `timer` | the interrupts of the generic timer |
-| `serial@9000000`, `uart-clock` | the development console, if the guest has one |
-| `reserved-memory` | the pools of the disk, the network device and the window, if the guest has them |
+| `apb-clock`, `rtc@9010000` | the clock that tells what time it is, and the one that it runs on |
+| `serial@9000000` | the development console, if the guest has one |
+| `reserved-memory` | the pools of the devices and the window, if the guest has them |
 | `dma-bus` | what the devices reach, if the guest has a common pool |
 | `virtio_mmio@a000000` | the disk, if the guest has one |
 | `virtio_mmio@a001000` | the screen, if the guest has a window |
 | `virtio_mmio@a002000`, `virtio_mmio@a003000` | the keyboard and the pointer, if it hears them |
 | `virtio_mmio@a004000` | the network device, if the guest has one |
+| `virtio_mmio@a005000` | the console that it is typed to at, if the guest has one |
+| `virtio_mmio@a006000` | the source of random numbers, if the guest has one |
 
 The names and values are the Devicetree Specification's and those of Linux's
 bindings.  The other virtio devices join the tree with the code that emulates them: a
@@ -38,9 +41,9 @@ guest is never told of a device that is not there.
 
 What serves the disk sees none of the guest's RAM but the disk's pool (decision D10).  The
 pool is the RAM's first 8 MiB, and the guest's driver copies through it what it reads
-and writes.  What serves the network device sees only the 2 MiB after those, and what serves
-the screen, the keyboard and the pointer only the window's pool, which begins where the network
-device's ends.  Each pool is where it is also if there is no other.  A guest keeps whole pictures
+and writes.  What serves the network device sees only the 2 MiB after those, what serves the console
+the next 2 MiB, what gives random numbers the next, and what serves
+the screen, the keyboard and the pointer only the window's pool, which begins where those end.  Each pool is where it is also if there is no other.  A guest keeps whole pictures
 in the window's, so its size is the guest's own.  Nothing that the guest starts from is in a
 pool.
 
@@ -75,6 +78,21 @@ def poolSize : Nat := 0x800000
 /-- The size of the network device's pool, which begins where the disk's ends. -/
 def networkPoolSize : Nat := 0x200000
 
+/-- The size of the console's pool, which begins where the network device's ends. -/
+def terminalPoolSize : Nat := 0x200000
+
+/-- The size of the pool for random numbers, which begins where the console's ends. -/
+def entropyPoolSize : Nat := 0x200000
+
+/-- How far the console's pool is from where RAM begins. -/
+def terminalPlace : Nat := poolSize + networkPoolSize
+
+/-- How far the pool for random numbers is from there. -/
+def entropyPlace : Nat := terminalPlace + terminalPoolSize
+
+/-- How far the window's pool is from there. -/
+def windowPlace : Nat := entropyPlace + entropyPoolSize
+
 /-- The most that a common pool can have. -/
 def mostCommon : Nat := 0x40000000
 
@@ -96,6 +114,10 @@ structure Guest where
   disk : Bool
   /-- Whether it has a network device. -/
   network : Bool
+  /-- Whether it has a console that it is typed to at. -/
+  terminal : Bool
+  /-- Whether it has a source of random numbers. -/
+  entropy : Bool
   /-- The size of its window's pool in bytes.  0 if it has no window. -/
   window : UInt64
   /-- Whether it hears the keyboard and the pointer. -/
@@ -107,13 +129,16 @@ structure Guest where
 /-- Whether it has a window. -/
 def Guest.shown (g : Guest) : Bool := g.window != 0
 
+/-- Whether it has a virtio device beside those of its window. -/
+def Guest.served (g : Guest) : Bool := g.disk || g.network || g.terminal || g.entropy
+
 /-- Whether it has any pool. -/
-def Guest.pooled (g : Guest) : Bool := g.disk || g.network || g.shown
+def Guest.pooled (g : Guest) : Bool := g.served || g.shown
 
 /-- Where its pools end.  Without any, that is where its RAM begins. -/
 def Guest.poolsEnd (g : Guest) : Nat :=
   if g.common ≠ 0 then ramBase + g.common.toNat
-  else if g.pooled then ramBase + poolSize + networkPoolSize + g.window.toNat else ramBase
+  else if g.pooled then ramBase + windowPlace + g.window.toNat else ramBase
 
 /-- What the board can be. -/
 structure Guest.Valid (g : Guest) : Prop where
@@ -134,7 +159,7 @@ structure Guest.Valid (g : Guest) : Prop where
   /-- A common pool is whole pages, and at most 1 GiB. -/
   common : g.common.toNat % 4096 = 0 ∧ g.common.toNat ≤ mostCommon
   /-- Only a guest with a device and without a window has a common pool. -/
-  sharers : g.common ≠ 0 → (g.disk || g.network) ∧ g.window = 0
+  sharers : g.common ≠ 0 → g.served ∧ g.window = 0
   /-- An arm64 kernel keeps 2048 bytes of command line, one of them its end. -/
   commandLine : g.commandLine.length < 2048
   /-- The command line has no zero, which would end it early. -/
@@ -148,7 +173,7 @@ instance (g : Guest) : Decidable g.Valid :=
       g.poolsEnd ≤ g.initramfsStart.toNat ∧
       (g.window.toNat % 0x200000 = 0 ∧ g.window.toNat ≤ 0x40000000) ∧ (g.hears → g.shown) ∧
       (g.common.toNat % 4096 = 0 ∧ g.common.toNat ≤ mostCommon) ∧
-      (g.common ≠ 0 → (g.disk || g.network) ∧ g.window = 0) ∧
+      (g.common ≠ 0 → g.served ∧ g.window = 0) ∧
       g.commandLine.length < 2048 ∧ (0 : UInt8) ∉ g.commandLine)
     ⟨fun ⟨a, b, c, d, e, f, g, h, i, j⟩ => ⟨a, b, c, d, e, f, g, h, i, j⟩,
       fun ⟨a, b, c, d, e, f, g, h, i, j⟩ => ⟨a, b, c, d, e, f, g, h, i, j⟩⟩
@@ -225,18 +250,26 @@ def timer : Node :=
     cells "interrupts" ([13, 14, 11, 10].flatMap ownInterrupt),
     cells "always-on" []] []
 
-/-- What the tree calls the console's clock. -/
+/-- What the tree calls the clock that the next two run on. -/
 def clockHandle : UInt32 := 5
 
-/-- The clock that the console's binding wants: 24 MHz, and always on.  Linux will not use the
-console without one.  Nothing depends on how fast it is, since the console has no line whose
-speed a guest could set. -/
+/-- The clock that the bindings of the console and the real-time clock want: 24 MHz, and always
+on.  Linux will not use the console without one.  Nothing depends on how fast it is, since the
+console has no line whose speed a guest could set, and the other counts seconds. -/
 def clock : Node :=
-  .mk (text "uart-clock") [
+  .mk (text "apb-clock") [
     texts "compatible" ["fixed-clock"],
     cells "#clock-cells" [0],
     cells "clock-frequency" [24000000],
     cells "phandle" [clockHandle]] []
+
+/-- The real-time clock.  It has no alarm, so it names no interrupt. -/
+def rtc : Node :=
+  .mk (text "rtc@9010000") [
+    texts "compatible" ["arm,pl031", "arm,primecell"],
+    cells "reg" (halves 0x09010000 ++ halves 0x1000),
+    cells "clocks" [clockHandle],
+    texts "clock-names" ["apb_pclk"]] []
 
 /-- The development console.  The binding wants an interrupt.  The console only
 transmits, so it never raises it. -/
@@ -257,6 +290,12 @@ def windowPool : UInt32 := 3
 /-- What the tree calls the network device's pool. -/
 def networkPool : UInt32 := 4
 
+/-- What the tree calls the console's pool. -/
+def terminalPool : UInt32 := 7
+
+/-- What the tree calls the pool for random numbers. -/
+def entropyPool : UInt32 := 8
+
 /-- RAM that the guest's kernel keeps for devices: what the node's name says after the `@`,
 where it is, its size, and what the tree calls it. -/
 def pool (address : String) (start size : UInt64) (handle : UInt32) : Node :=
@@ -271,8 +310,14 @@ def pools (g : Guest) : List Node :=
     (if g.network then
       [pool "40800000" (.ofNat (ramBase + poolSize)) (.ofNat networkPoolSize) networkPool]
     else []) ++
+    (if g.terminal then
+      [pool "40a00000" (.ofNat (ramBase + terminalPlace)) (.ofNat terminalPoolSize) terminalPool]
+    else []) ++
+    (if g.entropy then
+      [pool "40c00000" (.ofNat (ramBase + entropyPlace)) (.ofNat entropyPoolSize) entropyPool]
+    else []) ++
     if g.shown then
-      [pool "40a00000" (.ofNat (ramBase + poolSize + networkPoolSize)) g.window windowPool]
+      [pool "40e00000" (.ofNat (ramBase + windowPlace)) g.window windowPool]
     else []
 
 /-- The RAM that Linux keeps for large buffers, if the guest has a common pool: 32 MiB,
@@ -340,6 +385,12 @@ def pointer (g : Guest) : Node := virtio g "a003000" 0x0a003000 4 windowPool
 /-- The network device. -/
 def network (g : Guest) : Node := virtio g "a004000" 0x0a004000 5 networkPool
 
+/-- The console that the guest is typed to at. -/
+def terminal (g : Guest) : Node := virtio g "a005000" 0x0a005000 6 terminalPool
+
+/-- The source of random numbers. -/
+def entropy (g : Guest) : Node := virtio g "a006000" 0x0a006000 7 entropyPool
+
 /-- The guest's device tree. -/
 def tree (g : Guest) : Node :=
   .mk [] [
@@ -348,11 +399,14 @@ def tree (g : Guest) : Node :=
     texts "compatible" ["odo,virtual-board"],
     texts "model" ["Odo virtual board"],
     cells "interrupt-parent" [controllerHandle]]
-    ([chosen g, memory g, processors g.processors, psci, controller, timer] ++
-      (if g.console then [console, clock] else []) ++ (if g.pooled then [reserved g] else []) ++
+    ([chosen g, memory g, processors g.processors, psci, controller, timer, clock,
+        rtc] ++
+      (if g.console then [console] else []) ++ (if g.pooled then [reserved g] else []) ++
       (if g.common = 0 then [] else [bus g]) ++
       (if g.disk then [disk g] else []) ++ (if g.shown then [screen g] else []) ++
-      (if g.hears then [keyboard g, pointer g] else []) ++ if g.network then [network g] else [])
+      (if g.hears then [keyboard g, pointer g] else []) ++
+      (if g.network then [network g] else []) ++ (if g.terminal then [terminal g] else []) ++
+      if g.entropy then [entropy g] else [])
 
 /-- What the guest's firmware is to give to no program. -/
 def reservations (g : Guest) : List Reservation :=

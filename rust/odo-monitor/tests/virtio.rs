@@ -7,7 +7,7 @@
     reason = "clippy.toml allows it in tests, and that covers only the #[test] functions"
 )]
 
-use odo_core_device_tree::{NETWORK_POOL, WINDOW_POOL};
+use odo_core_device_tree::{ENTROPY_POOL, NETWORK_POOL, TERMINAL_POOL, WINDOW_POOL};
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
@@ -80,6 +80,9 @@ impl Exited for Processor {
     fn count(&self) -> u64 {
         0
     }
+    fn time(&self) -> u64 {
+        1_800_000_000
+    }
 }
 
 struct Silent;
@@ -114,6 +117,8 @@ impl Backends for Record {
 const ALL: Devices = Devices {
     disk: true,
     network: true,
+    terminal: true,
+    entropy: true,
     window: WINDOW,
     hears: true,
     common: 0,
@@ -268,6 +273,8 @@ fn each_device_says_what_it_is() {
         (Virtio::Keyboard, 18, [64, 64]),
         (Virtio::Pointer, 18, [64, 64]),
         (Virtio::Network, 1, [64, 64]),
+        (Virtio::Terminal, 3, [64, 64]),
+        (Virtio::Entropy, 4, [64, 0]),
     ] {
         let mut guest = Guest::new(device);
         assert_eq!(guest.load(8), id);
@@ -304,6 +311,17 @@ fn a_network_device_says_its_address_and_how_long_a_packet_can_be() {
 }
 
 #[test]
+fn a_console_says_how_large_it_is_and_random_numbers_say_nothing() {
+    let mut guest = Guest::new(Virtio::Terminal);
+    assert_eq!([0x100, 0x104].map(|at| guest.load(at)), [0x18_0050, 1]);
+    // It offers its size, and neither more ports nor a way to print before it is started.
+    assert_eq!(guest.agree() & 0xff_ffff, 1);
+    let mut guest = Guest::new(Virtio::Entropy);
+    assert_eq!([0x100, 0xffc].map(|at| guest.load(at)), [0, 0]);
+    assert_eq!(guest.agree() & 0xff_ffff, 0);
+}
+
+#[test]
 fn a_driver_asks_the_keyboard_and_the_pointer_what_they_are() {
     // What a load of four bytes gives of each name.
     for (device, name) in [
@@ -330,18 +348,28 @@ fn a_guest_has_registers_only_of_its_devices() {
         network: true,
         ..none
     };
+    let terminal = Devices {
+        terminal: true,
+        ..none
+    };
+    let entropy = Devices {
+        entropy: true,
+        ..none
+    };
     let window = Devices {
         window: WINDOW,
         ..none
     };
     for (devices, has) in [
-        (none, [false; 5]),
-        (disk, [true, false, false, false, false]),
-        (window, [false, true, false, false, false]),
-        (network, [false, false, false, false, true]),
+        (none, [false; 7]),
+        (disk, [true, false, false, false, false, false, false]),
+        (window, [false, true, false, false, false, false, false]),
+        (network, [false, false, false, false, true, false, false]),
+        (terminal, [false, false, false, false, false, true, false]),
+        (entropy, [false, false, false, false, false, false, true]),
         (
             Devices { disk: false, ..ALL },
-            [false, true, true, true, true],
+            [false, true, true, true, true, true, true],
         ),
     ] {
         for (device, has) in Virtio::ALL.into_iter().zip(has) {
@@ -354,7 +382,7 @@ fn a_guest_has_registers_only_of_its_devices() {
 
 #[test]
 fn a_machine_has_room_for_its_pools_and_hears_only_with_a_window() {
-    for (window, fits) in [(0x160_0000, true), (0x180_0000, false), (u64::MAX, false)] {
+    for (window, fits) in [(0x120_0000, true), (0x140_0000, false), (u64::MAX, false)] {
         let devices = Devices { window, ..ALL };
         assert_eq!(machine(devices).is_ok(), fits, "{window:#x}");
     }
@@ -382,10 +410,17 @@ fn devices_with_a_common_pool_reach_all_of_it_and_nothing_else() {
     let devices = Devices {
         disk: true,
         network: true,
+        terminal: true,
+        entropy: true,
         common,
         ..Devices::default()
     };
-    for device in [Virtio::Disk, Virtio::Network] {
+    for device in [
+        Virtio::Disk,
+        Virtio::Network,
+        Virtio::Terminal,
+        Virtio::Entropy,
+    ] {
         let mut guest = Guest::with(devices, device);
         assert_eq!(guest.agree() >> 32, 3);
         for at in [RAM - 0x1000, RAM + common - 0x100, RAM + common] {
@@ -427,22 +462,29 @@ fn a_device_of_the_window_is_confined_to_the_windows_pool() {
 }
 
 #[test]
-fn the_network_device_is_confined_to_its_own_pool() {
-    let pool = NETWORK_POOL.raw();
-    let mut guest = Guest::new(Virtio::Network);
-    let features = guest.agree();
-    assert_eq!(features >> 32, 3);
-    let end = WINDOW_POOL.raw();
-    for at in [RAM, pool - 0x1000, pool - 0x100, end - 0x100, end] {
-        assert!(!guest.enable(at), "{at:#x}");
+fn a_small_device_is_confined_to_its_own_pool() {
+    for (device, pool, end) in [
+        (Virtio::Network, NETWORK_POOL, TERMINAL_POOL),
+        (Virtio::Terminal, TERMINAL_POOL, ENTROPY_POOL),
+        (Virtio::Entropy, ENTROPY_POOL, WINDOW_POOL),
+    ] {
+        let (pool, end) = (pool.raw(), end.raw());
+        let mut guest = Guest::new(device);
+        let features = guest.agree();
+        assert_eq!(features >> 32, 3);
+        for at in [RAM, pool - 0x1000, pool - 0x100, end - 0x100, end] {
+            assert!(!guest.enable(at), "{at:#x}");
+        }
+        let (first, second) = (pool, end - 0x1000);
+        assert!(guest.enable_one(0, first));
+        // There is no second queue for random numbers.
+        let two = device != Virtio::Entropy;
+        assert_eq!(guest.enable_one(1, second), two);
+        guest.store(0x70, 15);
+        let queues = [Some(queue(first)), two.then(|| queue(second))];
+        let told = Told::Start(device, features, queues);
+        assert_eq!(guest.told.0, [told]);
     }
-    let (first, second) = (pool, end - 0x1000);
-    assert!(guest.enable_one(0, first));
-    assert!(guest.enable_one(1, second));
-    guest.store(0x70, 15);
-    let queues = [Some(queue(first)), Some(queue(second))];
-    let told = Told::Start(Virtio::Network, features, queues);
-    assert_eq!(guest.told.0, [told]);
 }
 
 #[test]
@@ -522,6 +564,8 @@ fn an_answer_and_a_fault_interrupt_the_driver_until_it_knows() {
         guest.enable(match device {
             Virtio::Disk => RAM,
             Virtio::Network => NETWORK_POOL.raw(),
+            Virtio::Terminal => TERMINAL_POOL.raw(),
+            Virtio::Entropy => ENTROPY_POOL.raw(),
             Virtio::Screen | Virtio::Keyboard | Virtio::Pointer => WINDOW_POOL.raw(),
         });
         guest.store(0x70, 15);

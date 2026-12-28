@@ -164,7 +164,11 @@ impl Desktop {
     fn heard(&mut self, device: Virtio) -> Option<&mut Heard> {
         let [keyboard, pointer] = &mut self.heard;
         match device {
-            Virtio::Disk | Virtio::Screen | Virtio::Network => None,
+            Virtio::Disk
+            | Virtio::Screen
+            | Virtio::Network
+            | Virtio::Terminal
+            | Virtio::Entropy => None,
             Virtio::Keyboard => Some(keyboard),
             Virtio::Pointer => Some(pointer),
         }

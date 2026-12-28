@@ -36,6 +36,10 @@ pub struct Plan {
     pub ends: bool,
     /// Whether it has a disk.
     pub disk: bool,
+    /// Whether it has a console that it is typed to at.
+    pub terminal: bool,
+    /// Whether it has a source of random numbers.
+    pub entropy: bool,
     /// The address of its network device, the first byte on the wire lowest, or 0 if it has
     /// none.
     pub address: u64,
@@ -61,7 +65,7 @@ pub struct Memory {
 }
 
 /// Where the pool of a window begins in RAM.
-const WINDOW_POOL: u64 = 0xa0_0000;
+const WINDOW_POOL: u64 = 0xe0_0000;
 
 /// What the validator asks of a machine beside its RAM.
 struct Shape {
@@ -97,6 +101,8 @@ impl Manifest<'_> {
             console: flags & 4 != 0,
             ends: flags & 8 != 0,
             disk: flags & 16 != 0,
+            terminal: flags & 64 != 0,
+            entropy: flags & 128 != 0,
             address,
             window,
             hears: self.window(machine).is_some_and(|[.., hears]| hears == 1),

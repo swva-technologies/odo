@@ -21,6 +21,9 @@ monitor = "monitor"
 image = "firmware"
 console = true
 disk = true
+terminal = true
+# No random numbers (`entropy = true`): with them the kernel separates its page tables from those of
+# programs, and is so slow on the emulator that Fedora stops waiting for its disk after 45 seconds.
 # Its kernel does not know a pool of one device.
 common_pool = true
 vcpus = [

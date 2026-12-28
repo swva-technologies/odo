@@ -8,7 +8,7 @@
 Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
 and formalized in Lean 4, focused on security and performance.  It runs as a
 seLe4n userspace component.  First hardware target: Raspberry Pi 5.
-Lean 4.37.1 toolchain, Lake build system, version 0.3.7.
+Lean 4.37.1 toolchain, Lake build system, version 0.3.8.
 
 > The line above is a version site (`scripts/version_sync.py`); keep the
 > phrase `Lake build system, version <x.y.z>` intact on one line.
@@ -49,6 +49,16 @@ plans in `docs/planning/`.
   `## v<x.y.z> — <summary>` entry at the top of `CHANGELOG.md`.
 - Gate: `scripts/version_sync.py check` (Tier 0, pre-commit).  Sites are the
   `SITES` table in that script; add a site there.
+
+## Pull requests are stacked
+
+- **While a PR is open, a new one stands on it.**  Merge the newest open PR's branch into yours, take the
+  version after it, open yours with that branch as its base, and say in the body which PR it stands on.
+  Two PRs on `main` always conflict, in the version sites and `CHANGELOG.md`.
+- The maintainer merges from the bottom up, with merge commits, never a squash.  An upper PR's head commit
+  then stays as it is, so its checks stay valid.
+- If a lower PR gets a new commit, merge it into those above.  When it has merged, the base of the
+  next one becomes `main`; set it if GitHub has not.
 
 ## Build and validate
 
