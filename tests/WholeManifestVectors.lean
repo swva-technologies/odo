@@ -7,6 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
+import Odo.Extent.Spec
 import Odo.GuestPlan.Spec
 import Odo.Manifest.Spec
 import Odo.Switch.Spec
@@ -41,7 +42,9 @@ def encode (m : Manifest) : List UInt64 :=
     m.channels.map fun c => [c.source, c.target, c.signal],
     m.desktops.map fun d => [d.screen, d.input],
     m.windows.map fun w =>
-      [w.machine, w.pictures, w.name0, w.name1, w.color, w.width, w.height, w.slots, w.hears]]
+      [w.machine, w.pictures, w.name0, w.name1, w.color, w.width, w.height, w.slots, w.hears],
+    m.disks.map fun d => [d.server, d.sectors],
+    m.extents.map fun e => [e.machine, e.disk, e.first, e.count]]
   magic :: (tables.map fun t => .ofNat t.length) ++ (tables.flatMap List.flatten)
 
 /-- Half a name, from its characters. -/
@@ -62,7 +65,8 @@ def blueMachine : Machine := ⟨2, 2, 0, 1, 11, 0x0200006f6402⟩
 
 /-- Two machines with no flow between them, red (domain 1) and blue (domain 2).
 A clock every program may read is below both and a console is above both.  Red
-has a disk service of its own, which sees only the pool red shares with it.  The
+has a disk service of its own, which sees only the pool red shares with it, and red's
+disk is two parts of the one that it serves.  The
 console draws the screen and the clock hears the keyboard, for red alone. -/
 def base : Manifest where
   domains := [⟨0, 0b1111⟩, ⟨1, 0b1010⟩, ⟨2, 0b1100⟩, ⟨3, 0b1000⟩]
@@ -89,22 +93,31 @@ def base : Manifest where
   channels := [⟨0, 1, 1⟩, ⟨1, 3, 1⟩, ⟨1, 4, 0⟩, ⟨2, 3, 1⟩]
   desktops := [⟨3, 0⟩]
   windows := [red, blue]
+  disks := [⟨4, 1000⟩]
+  extents := [⟨0, 0, 500, 100⟩, ⟨0, 0, 20, 80⟩]
 
 /-- `base`, in which the second machine is of red's domain too, so that frames flow between
-the two. -/
+the two and it can have what is between red's parts of the disk. -/
 def kin : Manifest :=
   { base with
-    machines := [redMachine, { blueMachine with monitor := 4 }]
-    regions := base.regions.set 16 ⟨0x10005000, 0x2000, 1, 0, 4⟩ }
+    machines := [redMachine, { blueMachine with monitor := 4, flags := 27 }]
+    regions := (base.regions.set 16 ⟨0x10005000, 0x2000, 1, 0, 4⟩).set 7
+      ⟨0x2000000, 0x800000, 1, 1, 1⟩
+    extents := base.extents ++ [⟨1, 0, 100, 400⟩] }
 
 /-- `base`, in which blue has a disk too, no window, and one pool for both devices that is not
-whole blocks. -/
+whole blocks.  Red's disk is nothing to blue, whose monitor serves one itself. -/
 def common : Manifest :=
   { base with
     machines := [redMachine, { blueMachine with flags := 59 }]
     regions := ((base.regions.set 7 ⟨0x2000000, 0x7ff000, 1, 1, 1⟩).set 8
       ⟨0x2800000, 0x200000, 0, 1, 1⟩).set 10 ⟨0x3000000, 0x200000, 0, 1, 1⟩
-    windows := [red] }
+    windows := [red]
+    disks := base.disks ++ [⟨2, 5⟩]
+    extents := [⟨1, 1, 4, 1⟩] ++ base.extents }
+
+/-- `kin` with another extent for blue. -/
+def bluesPart (e : Extent) : Manifest := { kin with extents := base.extents ++ [e] }
 
 /-- `common` with another region. -/
 def commonWith (i : Nat) (r : Region) : Manifest :=
@@ -252,7 +265,35 @@ def refused : List (Refusal × Manifest) := [
     (9, ⟨0x2a00000, 0x400000, 0, 1, 0⟩), (10, ⟨0x3000000, 0x200000, 0, 1, 0⟩),
     (11, ⟨0x3200000, 0x1000, 0, 1, 0⟩)]),
   (.ramSize, { base with
-    regions := base.regions ++ [⟨0x8000000000, 0x7fc0000000, 0, 1, 1⟩] })]
+    regions := base.regions ++ [⟨0x8000000000, 0x7fc0000000, 0, 1, 1⟩] }),
+  (.noSuchProgram, { base with disks := [⟨5, 1000⟩] }),
+  (.diskSize, { base with disks := [⟨4, 0⟩] }),
+  (.diskSize, { base with disks := [⟨4, 0x40000000000001⟩] }),
+  (.noSuchMachine, bluesPart ⟨2, 0, 100, 400⟩),
+  (.noSuchDisk, bluesPart ⟨1, 1, 100, 400⟩),
+  -- No sector, one past the end, and an end past the last word.
+  (.extentRange, bluesPart ⟨1, 0, 100, 0⟩),
+  (.extentRange, bluesPart ⟨1, 0, 601, 400⟩),
+  (.extentRange, bluesPart ⟨1, 0, 0xffffffffffffffff, 2⟩),
+  -- Blue is given what is free of the disk that red's service sees, then red's service is
+  -- the console, which red may write to and not hear.
+  (.diskAgainstFlow, { common with extents := base.extents ++ [⟨1, 0, 0, 10⟩] }),
+  (.diskAgainstFlow, { base with disks := [⟨3, 1000⟩] }),
+  -- Red's second part is on another disk.
+  (.twoDisks, { base with
+    disks := base.disks ++ [⟨4, 1000⟩], extents := base.extents.set 1 ⟨0, 1, 20, 80⟩ }),
+  -- Blue has the last sector of one of red's parts, then the first, then all, and then red has
+  -- one sector twice.
+  (.sectorsShared, bluesPart ⟨1, 0, 99, 400⟩),
+  (.sectorsShared, bluesPart ⟨1, 0, 101, 400⟩),
+  (.sectorsShared, bluesPart ⟨1, 0, 0, 1000⟩),
+  (.sectorsShared, { base with extents := base.extents.set 1 ⟨0, 0, 21, 480⟩ }),
+  -- A disk of nothing, and parts for a machine that has no disk.
+  (.diskMissing, { base with extents := [] }),
+  (.diskMissing, { base with
+    machines := [redMachine, { blueMachine with monitor := 4 }]
+    regions := base.regions.set 16 ⟨0x10005000, 0x2000, 1, 0, 4⟩
+    extents := kin.extents })]
 
 /-- The refusal, if the words are refused. -/
 def refusal? (words : List UInt64) : Option Refusal :=
@@ -267,7 +308,7 @@ def refusal? (words : List UInt64) : Option Refusal :=
 -- Each manifest is refused for the reason it was made for.
 #guard refused.all fun (r, m) => refusal? (encode m) = some r
 -- There is one for every reason.
-#guard (List.range 39).all fun i => refused.any fun (r, _) => r.code = i + 1
+#guard (List.range 46).all fun i => refused.any fun (r, _) => r.code = i + 1
 
 /-- Prints a manifest: its refusal by name and by code, or `ok 0`, then its
 words. -/
@@ -285,15 +326,23 @@ def optional : Option Image → List Nat
   | none => .replicate 6 0
   | some i => [1, i.item.toNat, i.hash0.toNat, i.hash1.toNat, i.hash2.toNat, i.hash3.toNat]
 
-/-- Prints what manifest `number` says of its machine `i`: its plan, and the ports that its
-frames may flow to if every machine has a network device. -/
+/-- The words of a disk with at most two extents: how many there are, the disk that they are of,
+and each one's first sector and how many it has. -/
+def parts (m : Manifest) (i : Nat) : List Nat :=
+  let extents := Odo.Spec.Extent.ofManifest m i
+  let disk := ((m.extentsOf i).head?.map (·.disk.toNat)).getD 0
+  [extents.length, disk] ++ (extents.flatMap (fun e : Odo.Spec.Extent.Extent => [e.first, e.count]) ++ [0, 0, 0, 0]).take 4
+
+/-- Prints what manifest `number` says of its machine `i`: its plan, the ports that its
+frames may flow to if every machine has a network device, and its disk. -/
 def planned (number : Nat) (m : Manifest) (i : Nat) : IO Unit := do
   let some p := Odo.Spec.GuestPlan.plan m i | throw (.userError "no plan")
   let switch := Odo.Spec.Switch.ofManifest m
   let flows := ((List.range m.machines.length).filter (switch.flows i)).foldl (· + 2 ^ ·) 0
   let words := [number, i] ++ optional (some p.kernel) ++ optional p.initramfs ++
     optional p.commandLine ++ [p.processors, p.ramSize, bit p.console, bit p.ends, bit p.disk,
-      bit p.terminal, bit p.entropy, p.address.toNat, p.window, bit p.hears, p.common, flows]
+      bit p.terminal, bit p.entropy, p.address.toNat, p.window, bit p.hears, p.common, flows] ++
+    parts m i
   IO.println (" ".intercalate (words.map toString))
 
 end WholeManifestVectors

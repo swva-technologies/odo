@@ -14,8 +14,9 @@
 //! | From | What |
 //! |---|---|
 //! | `0x40100000` | this program |
-//! | `0x44000000` | the first guest's disk, and at 4 MiB, by its manifest, the pictures of its window |
-//! | `0x45000000` | those of the second |
+//! | `0x44000000` | the disk, of which each guest has parts, unless it is a file on the host |
+//! | `0x44800000` | by the manifest, the pictures of the first guest's window |
+//! | `0x45400000` | those of the second's |
 //! | `0x46000000` | what is on the screen |
 //! | `0x47fff000` | which of [`WORKS`] the runs are to have |
 //! | `0x48000000` | the boot bundle, with a manifest for each run and what the guests start from |
@@ -31,6 +32,7 @@ use odo_core_device_tree::RAM_BASE;
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
+use odo_disk::Store;
 use odo_kernel_loader::Work as Room;
 use odo_monitor::start::prepare;
 use odo_monitor::{
@@ -42,7 +44,7 @@ use odo_untrusted::open;
 
 use crate::described::{Described, Files, Run};
 use crate::desktop::{Desktop, SLOTS, SLOTS_SIZE};
-use crate::disk::{Disk, Sectors};
+use crate::disk::{Disk, Sectors, STORE};
 use crate::entropy::Entropy;
 use crate::hardware::{
     check_stack, clean, count, finish, give, hold, identification, mark_stack, memory, put, read,
@@ -55,11 +57,11 @@ use crate::shown::{ALONE, BESIDE};
 use crate::terminal::{Person, Terminal};
 use crate::workplace::{Workplace, FRAME, WORKPLACE};
 
-/// Where the content of the first guest's disk is, and how far the second's is from it.  The disk
-/// is the bench's own: no manifest says what is on one.
-const STORAGE: u64 = 0x4400_0000;
-const STORAGE_SIZE: u64 = 0x100_0000;
-const DISK_SIZE: u64 = 0x40_0000;
+/// Where the content of the disk is.  No manifest says what is on one.
+const DISK: u64 = 0x4400_0000;
+const DISK_SIZE: u64 = 0x80_0000;
+/// Where the pictures of the first guest's window are.  Those of the second's follow.
+const PICTURES: u64 = 0x4480_0000;
 /// Where the screen's content is.
 const SCREEN: u64 = 0x4600_0000;
 /// Where the number is that says which of [`WORKS`] is wanted.
@@ -84,7 +86,7 @@ const WORKS: [Work; 4] = [
 struct Work {
     /// How each run's guests must end.
     ends: &'static [&'static [End]],
-    /// The file on the host that is the disk.  Without one, each guest has a disk in memory, and
+    /// The file on the host that is the disk.  Without one, the disk is in memory, and
     /// nobody on the host types at its console.
     disk: Option<&'static CStr>,
 }
@@ -267,12 +269,28 @@ fn first() -> ! {
     if files.runs().count() != ends.len() {
         stop(format_args!("bench: not a manifest for each run"));
     }
+    let store = disk.map_or_else(
+        // SAFETY: nothing else is there.
+        || Sectors::Memory(unsafe { memory(DISK, DISK_SIZE) }),
+        Sectors::of_file,
+    );
+    let there = store.capacity();
+    if files
+        .disks()
+        .any(|sectors| sectors != 0 && sectors != there)
+    {
+        stop(format_args!("bench: the disk has {there} sectors"));
+    }
+    *STORE.take() = Some(store);
     let mut room = Room::new();
     let most = files.runs().map(|run| processors(&run)).max().unwrap_or(0);
     (1..most).for_each(start_processor);
     // A machine that restarts keeps its disk.  The first run has new machines.
     let mut restarted = false;
     for (n, (run, ends)) in (1..).zip(files.runs().zip(*ends)) {
+        if let (false, Some(store)) = (restarted, STORE.take().as_mut()) {
+            store.renew();
+        }
         // SAFETY: nothing else is there.
         let frame = unsafe { Window::new(SCREEN, FRAME) };
         network::begin(&run);
@@ -286,15 +304,12 @@ fn first() -> ! {
             let Some(described) = described else {
                 continue;
             };
-            let mut served = kept
+            let served = kept
                 .take()
                 .take()
-                .unwrap_or_else(|| served(number, described, *disk));
+                .unwrap_or_else(|| served(number, described, disk.is_some()));
             if served.ram != described.ram {
                 stop(format_args!("bench: guest {number}'s RAM has moved"));
-            }
-            if !restarted {
-                served.disk.renew();
             }
             let beside = beside.then_some(number);
             let begun = begin(described, number, beside, served, &files, &mut room);
@@ -397,15 +412,10 @@ fn begin(
     }
 }
 
-/// What serves a guest's devices, before its first run.  To be called once for each.
-fn served(guest: usize, described: &Described, file: Option<&CStr>) -> Served {
+/// What serves a guest's devices, before its first run.  To be called once for each.  Somebody
+/// `typing` on the host is at its console.
+fn served(guest: usize, described: &Described, typing: bool) -> Served {
     let ram = described.ram;
-    let storage = STORAGE + crate::hardware::number(guest) * STORAGE_SIZE;
-    let sectors = file.map_or_else(
-        // SAFETY: nothing else is there.
-        || Sectors::Memory(unsafe { memory(storage, DISK_SIZE) }),
-        Sectors::of_file,
-    );
     let devices = described.board.devices;
     let pool = |(base, size): (Ipa, u64)| {
         // SAFETY: a device's pool is in the guest's RAM, which this program has a reference to only
@@ -415,7 +425,8 @@ fn served(guest: usize, described: &Described, file: Option<&CStr>) -> Served {
         })
     };
     let desktop = described.window.map(|window| {
-        let expected = (storage + DISK_SIZE, SLOTS_SIZE);
+        let pictures = PICTURES + crate::hardware::number(guest) * SLOTS_SIZE;
+        let expected = (pictures, SLOTS_SIZE);
         if window.pictures != expected || window.slots != crate::hardware::number(SLOTS) {
             stop(format_args!(
                 "bench: not the room there is for guest {guest}'s pictures"
@@ -426,10 +437,10 @@ fn served(guest: usize, described: &Described, file: Option<&CStr>) -> Served {
         Desktop::new(guest, slots, pool(devices.window_pool()).1)
     });
     let (base, disk_pool) = pool(devices.disk_pool());
-    let disk = Disk::new(sectors, base, disk_pool);
+    let disk = Disk::new(described.parts, base, disk_pool);
     let (base, network_pool) = pool(devices.network_pool());
     let network = Network::new(guest, base, network_pool);
-    let person = if file.is_some() {
+    let person = if typing {
         Person::Host(Serial::open())
     } else {
         Person::Mirror

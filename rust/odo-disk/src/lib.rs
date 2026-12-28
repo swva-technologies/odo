@@ -10,6 +10,9 @@
 //! **The memory is hostile.**  Each byte of a request is read once, and nothing that was read
 //! is read again.  A guest that changes its data while the disk copies it gets either.
 //!
+//! A guest's disk is [`Part`] of a store that others have parts of too.  `odo-core-extent` finds
+//! each sector of the guest's in the store, and gives none that is not the guest's.
+//!
 //! It allocates nothing, and one call does a limited number of requests, so a guest that asks
 //! without end does not keep the disk from its other guests.
 
@@ -17,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 use odo_buffers::{Bytes, Memory, Served};
+use odo_core_extent::Extents;
 use odo_core_memory_map::MemoryMap;
 use odo_core_virtio_device::{block, Block, BLOCK_HEADER};
 use odo_core_virtqueue::{Chain, Refusal, Rings, Virtqueue};
@@ -60,6 +64,49 @@ pub trait Store {
     ///
     /// If it cannot.
     fn flush(&mut self) -> Result<(), Failed>;
+}
+
+/// The part of a store that is one guest's, made of at most `N` extents.
+///
+/// It is a store itself, with the capacity of its extents, and has no sector outside them.
+#[derive(Debug)]
+pub struct Part<'a, S, const N: usize> {
+    /// Where in the store it is.
+    extents: &'a Extents<N>,
+    /// All of the store.
+    store: &'a mut S,
+}
+
+impl<'a, S: Store, const N: usize> Part<'a, S, N> {
+    /// These extents of this store.
+    #[must_use]
+    pub const fn new(extents: &'a Extents<N>, store: &'a mut S) -> Self {
+        Self { extents, store }
+    }
+}
+
+impl<S: Store, const N: usize> Store for Part<'_, S, N> {
+    fn capacity(&self) -> u64 {
+        self.extents.capacity()
+    }
+
+    fn name(&self) -> [u8; NAME] {
+        self.store.name()
+    }
+
+    fn read(&mut self, sector: u64, into: &mut [u8; SECTOR]) -> Result<(), Failed> {
+        self.store
+            .read(self.extents.locate(sector).ok_or(Failed)?, into)
+    }
+
+    fn write(&mut self, sector: u64, from: &[u8; SECTOR]) -> Result<(), Failed> {
+        self.store
+            .write(self.extents.locate(sector).ok_or(Failed)?, from)
+    }
+
+    fn flush(&mut self) -> Result<(), Failed> {
+        self.store.flush()
+    }
 }
 
 /// A disk whose queue has at most `N` entries, for which a walk needs `W` words.

@@ -7,7 +7,7 @@ mod link;
 use link::{link, Function};
 
 /// The core's functions and their parameters.
-const FUNCTIONS: [(&str, &[&str]); 21] = [
+const FUNCTIONS: [(&str, &[&str]); 25] = [
     ("odo_core_manifest_begin", &["magic", "length"]),
     (
         "odo_core_manifest_table",
@@ -137,6 +137,35 @@ const FUNCTIONS: [(&str, &[&str]); 21] = [
         "odo_core_manifest_enough",
         &["size", "flags", "address", "pictures"],
     ),
+    ("odo_core_manifest_disk", &["programs", "server", "sectors"]),
+    (
+        "odo_core_manifest_extent",
+        &[
+            "machines",
+            "disks",
+            "machine",
+            "disk",
+            "first",
+            "count",
+            "sectors",
+            "server_label",
+            "label",
+        ],
+    ),
+    (
+        "odo_core_manifest_separate",
+        &[
+            "machine",
+            "disk",
+            "first",
+            "count",
+            "other_machine",
+            "other_disk",
+            "other_first",
+            "other_count",
+        ],
+    ),
+    ("odo_core_manifest_stored", &["flags", "extents"]),
 ];
 
 fn main() {

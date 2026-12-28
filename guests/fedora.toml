@@ -16,11 +16,15 @@ firmware = { item = 1, file = "lean-boot.img" }
 [programs]
 monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget = 27000, period = 540000 }
 
+# The distribution's image and the small partition that `scripts/seed_disk.py` puts after it.
+[disks]
+image = { server = "monitor", sectors = 10487841 }
+
 [machines.fedora]
 monitor = "monitor"
 image = "firmware"
 console = true
-disk = true
+disk = [{ of = "image", first = 0, count = 10487841 }]
 terminal = true
 # No random numbers (`entropy = true`): with them the kernel separates its page tables from those of
 # programs, and is so slow on the emulator that Fedora stops waiting for its disk after 45 seconds.

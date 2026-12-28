@@ -10,9 +10,11 @@
 
 #![no_std]
 
+mod disk;
 mod plan;
 mod refusal;
 
+pub use disk::Part;
 pub use plan::{Image, Memory, Plan};
 pub use refusal::Refusal;
 
@@ -49,10 +51,14 @@ pub enum Table {
     /// Windows: machine, pictures, two words of name, color, width, height,
     /// slots, hears.
     Windows,
+    /// Disks: server, sectors.
+    Disks,
+    /// Extents: machine, disk, first, count.
+    Extents,
 }
 
 /// Every table, in the manifest's order.
-const TABLES: [Table; 11] = [
+const TABLES: [Table; 13] = [
     Table::Domains,
     Table::Images,
     Table::Programs,
@@ -64,6 +70,8 @@ const TABLES: [Table; 11] = [
     Table::Channels,
     Table::Desktops,
     Table::Windows,
+    Table::Disks,
+    Table::Extents,
 ];
 
 /// Where a table starts, in words, and how many rows it has.
@@ -77,7 +85,7 @@ struct Place {
 #[derive(Clone, Copy, Debug)]
 pub struct Manifest<'a> {
     memory: &'a [u8],
-    places: [Place; 11],
+    places: [Place; 13],
 }
 
 impl<'a> Manifest<'a> {
@@ -122,7 +130,7 @@ impl<'a> Manifest<'a> {
         let length = u64::try_from(memory.len() / 8).map_err(|_| Refusal::Layout)?;
         let header = |i| word(memory, i).ok_or(Refusal::Layout);
         let mut start = answer(linked::odo_core_manifest_begin(header(0)?, length))?;
-        let mut places = [Place::default(); 11];
+        let mut places = [Place::default(); 13];
         for (place, (table, i)) in places.iter_mut().zip((0..).zip(1..)) {
             let rows = header(i)?;
             *place = Place { start, rows };
@@ -205,7 +213,8 @@ impl<'a> Manifest<'a> {
             )
         })?;
         self.desktop(programs, machines, regions)?;
-        self.guests()
+        self.guests()?;
+        self.disks()
     }
 
     /// Checks the desktop and every window.
@@ -296,7 +305,7 @@ impl<'a> Manifest<'a> {
     }
 
     fn place(&self, table: Table) -> Place {
-        let [domains, images, programs, machines, vcpus, regions, shares, interrupts, channels, desktops, windows] =
+        let [domains, images, programs, machines, vcpus, regions, shares, interrupts, channels, desktops, windows, disks, extents] =
             self.places;
         match table {
             Table::Domains => domains,
@@ -310,6 +319,8 @@ impl<'a> Manifest<'a> {
             Table::Channels => channels,
             Table::Desktops => desktops,
             Table::Windows => windows,
+            Table::Disks => disks,
+            Table::Extents => extents,
         }
     }
 }
@@ -317,11 +328,12 @@ impl<'a> Manifest<'a> {
 /// The words of a table's row.
 const fn width(table: Table) -> usize {
     match table {
-        Table::Domains | Table::Desktops => 2,
+        Table::Domains | Table::Desktops | Table::Disks => 2,
         Table::Images | Table::Vcpus | Table::Regions => 5,
         Table::Programs | Table::Machines => 6,
         Table::Windows => 9,
         Table::Shares | Table::Interrupts | Table::Channels => 3,
+        Table::Extents => 4,
     }
 }
 

@@ -9,9 +9,10 @@
 )]
 
 use odo_buffers::{Memory, Served};
+use odo_core_extent::Extents;
 use odo_core_memory_map::{Buffer, MemoryMap, Use};
 use odo_core_virtqueue::{Refusal, Rings};
-use odo_disk::{Disk, Failed, Store, NAME, SECTOR};
+use odo_disk::{Disk, Failed, Part, Store, NAME, SECTOR};
 use odo_types::{Ipa, Untrusted};
 
 const POOL: u64 = 0x4000_0000;
@@ -109,6 +110,8 @@ struct Bench {
     guest: Guest,
     queue: Queue,
     store: Sectors,
+    /// The parts of the store that are the guest's, or all of it.
+    parts: Option<Extents<2>>,
 }
 
 impl Bench {
@@ -125,6 +128,7 @@ impl Bench {
             guest,
             queue: Queue::default(),
             store,
+            parts: None,
         }
     }
 
@@ -161,13 +165,11 @@ impl Bench {
         let mut map = MemoryMap::<1>::new();
         map.add(Use::Ram, Ipa::new(POOL), SIZE as u64).unwrap();
         let mut disk = Disk::<64, 1>::start(64, FEATURES).unwrap();
-        disk.serve(
-            &map,
-            &mut self.queue,
-            &mut self.guest,
-            &mut self.store,
-            most,
-        )
+        let (queue, guest, store) = (&mut self.queue, &mut self.guest, &mut self.store);
+        match &self.parts {
+            Some(parts) => disk.serve(&map, queue, guest, &mut Part::new(parts, store), most),
+            None => disk.serve(&map, queue, guest, store, most),
+        }
     }
 
     /// Does the one request there is, and gives how many bytes the disk says it wrote.
@@ -244,6 +246,45 @@ fn a_sector_that_the_disk_does_not_have_fails_and_moves_nothing() {
             .all(|byte| *byte == 0xee));
         assert_eq!(bench.store.data, before);
     }
+}
+
+/// A guest whose disk is sectors 5 and 6 of the store and then sector 1.
+fn sharer() -> Bench {
+    let mut bench = Bench::new();
+    let mut parts = Extents::new();
+    parts.add(5, 2).unwrap();
+    parts.add(1, 1).unwrap();
+    bench.parts = Some(parts);
+    bench
+}
+
+#[test]
+fn a_request_goes_on_from_one_part_to_the_next() {
+    let mut bench = sharer();
+    bench.ask(0, 1, &[1024, 1], 0);
+    assert_eq!(bench.written(), 1025);
+    let data = &bench.guest.pool[0x1000..0x1400];
+    assert!(data[..512].iter().all(|byte| *byte == 7));
+    assert!(data[512..].iter().all(|byte| *byte == 2));
+}
+
+#[test]
+fn a_write_changes_only_the_guests_own_parts() {
+    let mut bench = sharer();
+    let mut after = bench.store.data.clone();
+    bench.guest.pool[0x1000..0x1600].fill(0x77);
+    bench.ask(1, 0, &[1536, 1], 1);
+    ends(&mut bench, 0, 1, 0x1600);
+    for own in [1, 5, 6] {
+        after[own] = [0x77; SECTOR];
+    }
+    assert_eq!(bench.store.data, after);
+    // The store has a sector 3, and the guest's disk ends before it.
+    let mut bench = sharer();
+    let before = bench.store.data.clone();
+    bench.ask(1, 3, &[512, 1], 1);
+    ends(&mut bench, 1, 1, 0x1200);
+    assert_eq!(bench.store.data, before);
 }
 
 #[test]

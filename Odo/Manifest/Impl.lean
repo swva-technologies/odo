@@ -31,24 +31,26 @@ namespace Odo.Core.Manifest
 @[inline] def width (table : UInt64) : UInt64 :=
   if table == 0 then 2 else if table == 1 then 5 else if table == 2 then 6
   else if table == 3 then 6 else if table == 4 then 5 else if table == 5 then 5
-  else if table == 9 then 2 else if table == 10 then 9 else 3
+  else if table == 9 then 2 else if table == 10 then 9 else if table == 11 then 2
+  else if table == 12 then 4 else 3
 
 /-- The most rows of each table. -/
 @[inline] def limit (table : UInt64) : UInt64 :=
   if table == 0 then 32 else if table == 1 then 64 else if table == 2 then 64
   else if table == 3 then 32 else if table == 4 then 128
-  else if table == 9 then 1 else if table == 10 then 32 else 256
+  else if table == 9 then 1 else if table == 10 then 32 else if table == 11 then 8
+  else if table == 12 then 128 else 256
 
 /-- The word the first table starts at. -/
 @[export odo_core_manifest_begin] def begin (magic length : UInt64) : UInt64 :=
-  need (magic == 0x3354464e4d4f444f && decide (12 ≤ length)) 1 12
+  need (magic == 0x3454464e4d4f444f && decide (14 ≤ length)) 1 14
 
 /-- The word after table `table`, which has `count` rows and starts at word
 `start` of `length`.  The last table must end the manifest. -/
 @[export odo_core_manifest_table] def table (table start count length : UInt64) : UInt64 :=
-  need (decide (table < 11) && decide (count ≤ limit table) && decide (length < 0x100000000) &&
+  need (decide (table < 13) && decide (count ≤ limit table) && decide (length < 0x100000000) &&
       decide (start ≤ length) && decide (width table * count ≤ length - start) &&
-      (table != 10 || width table * count == length - start)) 1
+      (table != 12 || width table * count == length - start)) 1
     (start + width table * count)
 
 /-- Whether information may flow from one label to another. -/
@@ -240,5 +242,29 @@ for its window's pictures. -/
 @[export odo_core_manifest_enough] def enough (size flags address pictures : UInt64) : UInt64 :=
   need (decide (0 < size) && (common flags || (!served flags address && pictures == 0) ||
     decide (0xe00000 < size))) 39 0
+
+/-- One disk. -/
+@[export odo_core_manifest_disk] def disk (programs server sectors : UInt64) : UInt64 :=
+  need (decide (server < programs)) 8 <|
+  need (decide (0 < sectors) && decide (sectors ≤ 0x40000000000000)) 41 0
+
+/-- One extent, of a disk with so many sectors and a server with this label, for a machine with
+label `label`. -/
+@[export odo_core_manifest_extent] def extent
+    (machines disks machine disk first count sectors serverLabel label : UInt64) : UInt64 :=
+  need (decide (machine < machines)) 9 <| need (decide (disk < disks)) 40 <|
+  need (decide (0 < count) && decide (count ≤ sectors) && decide (first ≤ sectors - count)) 42 <|
+  need (flowsTo label serverLabel && flowsTo serverLabel label) 43 0
+
+/-- One extent against another. -/
+@[export odo_core_manifest_separate] def separate
+    (machine disk first count otherMachine otherDisk otherFirst otherCount : UInt64) : UInt64 :=
+  need (machine != otherMachine || disk == otherDisk) 44 <|
+  need (disk != otherDisk || decide (first + count ≤ otherFirst) ||
+    decide (otherFirst + otherCount ≤ first)) 45 0
+
+/-- A machine with these flags has so many extents. -/
+@[export odo_core_manifest_stored] def stored (flags extents : UInt64) : UInt64 :=
+  need ((flags &&& 16 == 16) == decide (0 < extents)) 46 0
 
 end Odo.Core.Manifest

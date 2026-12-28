@@ -305,12 +305,38 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   rw [forall_laterPairs] at h15
   have h16 := pass_each (guest_eq_ok m) m.machines.zipIdx 0
   simp only [Prod.forall, List.mem_zipIdx_iff_getElem?] at h16
+  have h17 := pass_each (step := m.disk)
+    (P := fun d => d.server.toNat < m.programs.length ∧ 0 < d.sectors.toNat ∧
+      d.sectors.toNat ≤ mostSectors)
+    (by intro c x n; simp only [Manifest.disk, need_eq_ok, Except.ok.injEq]; grind) m.disks 0
+  have h18 := pass_each (step := m.extent)
+    (P := fun e => e.machine.toNat < m.machines.length ∧
+      ∃ d, m.disks[e.disk.toNat]? = some d ∧ e.Within d.sectors.toNat ∧
+        Served (m.labelOf (m.keeper 1 e.machine)) (m.labelOf d.server.toNat))
+    (by
+      intro c x n
+      cases h : m.disks[x.disk.toNat]? with
+      | none => simp [Manifest.extent, need_eq_ok, h]
+      | some d =>
+        simp only [Manifest.extent, need_eq_ok, h, Except.ok.injEq, Option.some.injEq,
+          exists_eq_left']
+        grind) m.extents 0
+  have h19 := pass_each (step := separate)
+    (P := fun x => (x.1.machine = x.2.machine → x.1.disk = x.2.disk) ∧ x.1.Apart x.2)
+    (by intro c x n; simp only [separate, need_eq_ok, Except.ok.injEq]; grind)
+    (laterPairs m.extents) 0
+  rw [forall_laterPairs, List.pairwise_and_iff] at h19
+  have h20 := pass_each (step := m.stored)
+    (P := fun x => x.1.disk = true ↔ 0 < (m.extentsOf x.2).length)
+    (by intro c x n; simp only [Manifest.stored, need_eq_ok, Except.ok.injEq]; grind)
+    m.machines.zipIdx 0
+  simp only [Prod.forall, List.mem_zipIdx_iff_getElem?] at h20
   simp only [Nat.zero_le, and_true, Nat.succ_le_iff] at h3 h5 h7 h8 h9 h10 h12
   unfold Manifest.check
   simp only [bind_eq_ok]
   constructor
   · rintro ⟨n, _, c1, _, c2, _, c3, u, c4, _, c5, v, c6, _, c7, _, c8, _, c9, _, c10, _, c11, _, c12, _,
-      c13, _, c14, _, c15, _, c16, _⟩
+      c13, _, c14, _, c15, _, c16, _, c17, _, c18, _, c19, _, c20, _⟩
     obtain ⟨p1, p2, p3⟩ := h4.1 u c4
     obtain ⟨q1, q2, q3⟩ := (h6 u p2).1 v c6
     have fits : ∀ core : UInt64,
@@ -335,7 +361,8 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
       fun r hr => (r1 r hr).1, fun r hr => (r1 r hr).2, r2, s1, s2, t1, t2, e1, e2,
       h11.mp ⟨_, c11⟩, (h12.mp ⟨_, c12⟩).1, (h12.mp ⟨_, c12⟩).2, h13.mp ⟨_, c13⟩,
       h14.mp ⟨_, c14⟩, h15.mp ⟨_, c15⟩, fun i k h => (h16.mp ⟨_, c16⟩ k i h).1,
-      fun i k h => (h16.mp ⟨_, c16⟩ k i h).2⟩
+      fun i k h => (h16.mp ⟨_, c16⟩ k i h).2, h17.mp ⟨_, c17⟩, h18.mp ⟨_, c18⟩,
+      (h19.mp ⟨_, c19⟩).1, (h19.mp ⟨_, c19⟩).2, fun i k h => h20.mp ⟨_, c20⟩ k i h⟩
   · intro w
     obtain ⟨_, c1⟩ := h1.mpr w.labels
     obtain ⟨_, c2⟩ := h2.mpr w.flows
@@ -357,8 +384,12 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
     obtain ⟨_, c14⟩ := h14.mpr w.windowsApart
     obtain ⟨_, c15⟩ := h15.mpr w.addressesOnce
     obtain ⟨_, c16⟩ := h16.mpr fun k i h => ⟨w.processors i k h, w.ram i k h⟩
+    obtain ⟨_, c17⟩ := h17.mpr w.disks
+    obtain ⟨_, c18⟩ := h18.mpr w.extents
+    obtain ⟨_, c19⟩ := h19.mpr ⟨w.oneDisk, w.extentsApart⟩
+    obtain ⟨_, c20⟩ := h20.mpr fun k i h => w.stored i k h
     exact ⟨_, _, c1, _, c2, _, c3, _, c4, _, c5, _, c6, _, c7, _, c8, _, c9, _, c10,
-      _, c11, _, c12, _, c13, _, c14, _, c15, _, c16, rfl⟩
+      _, c11, _, c12, _, c13, _, c14, _, c15, _, c16, _, c17, _, c18, _, c19, _, c20, rfl⟩
 
 noncomputable instance (m : Manifest) : Decidable m.WellFormed :=
   match h : m.check with

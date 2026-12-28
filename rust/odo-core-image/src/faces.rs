@@ -5,7 +5,8 @@
 //! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
 //! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors`,
 //! `WholeWindowsVectors`, `WholeDisplayVectors`, `WholeFocusVectors`,
-//! `WholeVirtioInputVectors`, `WholeSwitchVectors` and `WholeAllowanceVectors`).
+//! `WholeVirtioInputVectors`, `WholeSwitchVectors`, `WholeAllowanceVectors` and
+//! `WholeExtentVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -17,6 +18,7 @@ use odo_core_device_tree::{length, write, Devices, Guest, LONGEST};
 use odo_core_display::{self as display, Display, Request};
 use odo_core_distributor::{Distributor, Offer};
 use odo_core_elf::{Permission, Program};
+use odo_core_extent::Extents;
 use odo_core_focus::{Keys, Listener, Said, Seat};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_memory_map::{MemoryMap, Use};
@@ -43,7 +45,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 16] = [
+pub(crate) const FACES: [Face; 17] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -107,6 +109,10 @@ pub(crate) const FACES: [Face; 16] = [
     Face {
         name: "whole allowances",
         replay: allowances,
+    },
+    Face {
+        name: "whole disks",
+        replay: disks,
     },
 ];
 
@@ -608,6 +614,27 @@ fn allowances() -> Result<usize, Failure> {
                     && allowance.take(now, wanted) == granted
                     && allowance.delay(now) == after,
             )
+        }
+        _ => None,
+    })
+}
+
+/// Finds the sectors of whole disks.
+fn disks() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholeextent.vectors"));
+    let mut disk = Extents::<8>::new();
+    each(VECTORS, 5489, |line| match line.next()? {
+        0 => {
+            disk = Extents::new();
+            while let Some(first) = line.next() {
+                disk.add(first, line.next()?)?;
+            }
+            Some(true)
+        }
+        1 => Some(disk.capacity() == line.next()?),
+        2 => {
+            let [sector, there, place] = line.take()?;
+            Some(disk.locate(sector) == (there == 1).then_some(place))
         }
         _ => None,
     })

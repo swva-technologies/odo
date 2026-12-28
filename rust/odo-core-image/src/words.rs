@@ -26,6 +26,7 @@ mod linked {
     include!(env!("ODO_CORE_DISTRIBUTOR_EXTERN"));
     include!(env!("ODO_CORE_ELF_EXTERN"));
     include!(env!("ODO_CORE_EXCEPTION_EXTERN"));
+    include!(env!("ODO_CORE_EXTENT_EXTERN"));
     include!(env!("ODO_CORE_FOCUS_EXTERN"));
     include!(env!("ODO_CORE_KERNEL_IMAGE_EXTERN"));
     include!(env!("ODO_CORE_MANIFEST_EXTERN"));
@@ -93,7 +94,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 24] = [
+pub(crate) const CORES: [Core; 25] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -188,7 +189,7 @@ pub(crate) const CORES: [Core; 24] = [
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 109_468,
+        fewest: 131_742,
         call: |function, [a, b, c, d, e, f, g, h, i, j, k, ..]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(
@@ -215,6 +216,10 @@ pub(crate) const CORES: [Core; 24] = [
             16 => Some(linked::odo_core_manifest_processors(a)),
             17 => Some(linked::odo_core_manifest_piece(a, b, c, d, e, f, g, h, i)),
             18 => Some(linked::odo_core_manifest_enough(a, b, c, d)),
+            19 => Some(linked::odo_core_manifest_disk(a, b, c)),
+            20 => Some(linked::odo_core_manifest_extent(a, b, c, d, e, f, g, h, i)),
+            21 => Some(linked::odo_core_manifest_separate(a, b, c, d, e, f, g, h)),
+            22 => Some(linked::odo_core_manifest_stored(a, b)),
             _ => None,
         },
         accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1, 0],
@@ -578,6 +583,17 @@ pub(crate) const CORES: [Core; 24] = [
         },
         // Reads the time.
         accepted: [0, 1_800_000_000, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
+    },
+    Core {
+        name: "extent",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/extent.vectors")),
+        fewest: 5165,
+        call: |function, [a, b, c, ..]| match function {
+            1 => Some(linked::odo_core_extent_place(a, b, c)),
+            _ => None,
+        },
+        accepted: [99, 5000, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {

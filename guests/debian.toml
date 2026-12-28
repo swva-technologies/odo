@@ -16,11 +16,15 @@ firmware = { item = 1, file = "lean-boot.img" }
 [programs]
 monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget = 27000, period = 540000 }
 
+# The distribution's image and the small partition that `scripts/seed_disk.py` puts after it.
+[disks]
+image = { server = "monitor", sectors = 6293537 }
+
 [machines.debian]
 monitor = "monitor"
 image = "firmware"
 console = true
-disk = true
+disk = [{ of = "image", first = 0, count = 6293537 }]
 terminal = true
 entropy = true
 # Its kernel does not know a pool of one device.

@@ -507,6 +507,111 @@ theorem apart_agrees (c : UInt64) (x : Machine × Machine) :
     Agrees (Core.Manifest.apart x.1.address x.2.address) (apart c.toNat x) :=
   need_agrees (by simp; grind) rfl fun _ => ⟨rfl, by decide⟩
 
+/-- **Refinement**, for a disk. -/
+theorem disk_agrees (m : Manifest) (c np : UInt64) (d : Disk)
+    (hp : np.toNat = m.programs.length) :
+    Agrees (Core.Manifest.disk np d.server d.sectors) (m.disk c.toNat d) :=
+  need_agrees (by agree) rfl fun _ => need_agrees (by unfold mostSectors; agree) rfl fun _ =>
+    ⟨rfl, by decide⟩
+
+/-- **Refinement**, for an extent. -/
+theorem extent_agrees (m : Manifest) (c nk nd : UInt64) (e : Extent) (d : Disk)
+    (hk : nk.toNat = m.machines.length) (hd : nd.toNat = m.disks.length)
+    (hs : ∀ d', m.disks[e.disk.toNat]? = some d' → d = d') :
+    Agrees (Core.Manifest.extent nk nd e.machine e.disk e.first e.count d.sectors
+      (m.labelOf d.server.toNat) (m.labelOf (m.keeper 1 e.machine))) (m.extent c.toNat e) := by
+  refine need_agrees (by agree) rfl fun _ => ?_
+  cases h : m.disks[e.disk.toNat]? with
+  | none =>
+    have : ¬ e.disk < nd := by
+      rw [UInt64.lt_iff_toNat_lt, hd]; simpa using h
+    simp only [Core.Manifest.need, this, decide_false, Bool.false_eq_true, ite_false]
+    exact rfl
+  | some d' =>
+    cases hs d' h
+    have h2 : e.disk < nd := by
+      rw [UInt64.lt_iff_toNat_lt, hd]; exact (List.getElem?_eq_some_iff.mp h).1
+    rw [Core.Manifest.need, decide_eq_true h2, ite_eq_left rfl]
+    refine need_agrees ?_ rfl fun _ => need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq, Extent.Within, Extent.endSector]
+      constructor
+      · rintro ⟨⟨h1, h2⟩, h3⟩
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h2] at h3
+        rw [UInt64.le_iff_toNat_le] at h2
+        exact ⟨UInt64.lt_iff_toNat_lt.mp h1, by omega⟩
+      · rintro ⟨h1, h2⟩
+        have h3 : e.count ≤ d.sectors := UInt64.le_iff_toNat_le.mpr (by omega)
+        refine ⟨⟨UInt64.lt_iff_toNat_lt.mpr h1, h3⟩, ?_⟩
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h3]; omega
+    · simp [Core.Manifest.flowsTo, flowsTo, Served]
+
+/-- **Refinement**, for two extents that end before 2^64. -/
+theorem separate_agrees (c : UInt64) (x : Extent × Extent)
+    (h : x.1.endSector < 2 ^ 64 ∧ x.2.endSector < 2 ^ 64) :
+    Agrees (Core.Manifest.separate x.1.machine x.1.disk x.1.first x.1.count x.2.machine x.2.disk
+      x.2.first x.2.count) (separate c.toNat x) := by
+  unfold Extent.endSector at h
+  have h1 : (x.1.first + x.1.count).toNat = x.1.endSector := by
+    rw [UInt64.toNat_add]; unfold Extent.endSector; omega
+  have h2 : (x.2.first + x.2.count).toNat = x.2.endSector := by
+    rw [UInt64.toNat_add]; unfold Extent.endSector; omega
+  refine need_agrees (by simp; grind) rfl fun _ => need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
+  simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, UInt64.le_iff_toNat_le, h1, h2,
+    Extent.Apart]
+  grind
+
+/-- What each step of a pass that succeeds makes sure of holds of every row. -/
+theorem fold_each {α : Type} {s : Nat → α → Except Refusal Nat} {P : α → Prop}
+    (each : ∀ c x n, s c x = .ok n → P x) {xs : List α} {c n : Nat}
+    (h : xs.foldlM s c = .ok n) : ∀ x ∈ xs, P x := by
+  induction xs generalizing c with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.foldlM_cons, bind_eq_ok] at h
+    obtain ⟨a, h1, h2⟩ := h
+    exact List.forall_mem_cons.mpr ⟨each _ _ _ h1, ih h2⟩
+
+/-- Both of a pair are in the list. -/
+theorem mem_laterPairs {α : Type} {xs : List α} {x : α × α} (h : x ∈ laterPairs xs) :
+    x.1 ∈ xs ∧ x.2 ∈ xs := by
+  induction xs with
+  | nil => simp [laterPairs] at h
+  | cons a xs ih =>
+    rcases List.mem_append.mp h with h | h
+    · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
+      exact ⟨.head _, .tail _ hb⟩
+    · exact ⟨.tail _ (ih h).1, .tail _ (ih h).2⟩
+
+/-- An extent of a disk that passed ends before 2^64. -/
+theorem extent_end {m : Manifest} {a b : Nat} (hd : m.disks.foldlM m.disk 0 = .ok a)
+    (he : m.extents.foldlM m.extent 0 = .ok b) {e : Extent} (h : e ∈ m.extents) :
+    e.endSector < 2 ^ 64 := by
+  have h1 := fold_each (P := fun d : Disk => d.sectors.toNat ≤ mostSectors)
+    (by intro c x n h; simp only [Manifest.disk, need_eq_ok] at h; exact h.2.1.2) hd
+  have h2 := fold_each (P := fun e : Extent => ∃ d ∈ m.disks, e.endSector ≤ d.sectors.toNat)
+    (by
+      intro c x n h
+      simp only [Manifest.extent, need_eq_ok] at h
+      replace h := h.2
+      split at h
+      · cases h
+      · next d hx =>
+        simp only [need_eq_ok] at h
+        exact ⟨d, List.mem_of_getElem? hx, h.1.2⟩) he
+  obtain ⟨d, hm, hl⟩ := h2 e h
+  have := h1 d hm
+  unfold mostSectors at this; omega
+
+/-- **Refinement**, for whether a machine has extents. -/
+theorem stored_agrees (m : Manifest) (c : UInt64) (x : Machine × Nat)
+    (h : (m.extentsOf x.2).length < 2 ^ 64) :
+    Agrees (Core.Manifest.stored x.1.flags (UInt64.ofNat (m.extentsOf x.2).length))
+      (m.stored c.toNat x) := by
+  refine need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
+  rw [show (x.1.flags &&& 16 == 16) = x.1.disk from rfl, beq_iff_eq, Bool.eq_iff_iff,
+    decide_eq_true_eq, UInt64.lt_iff_toNat_lt, UInt64.toNat_ofNat', Nat.mod_eq_of_lt h]
+  exact Iff.rfl
+
 /-- **Refinement**, for a virtual CPU that is counted. -/
 theorem tally_agrees (c i : UInt64) (v : Vcpu) (hc : c.toNat ≤ mostProcessors) :
     Agrees (Core.Manifest.tally c i v.machine) (tally i.toNat c.toNat v) := by
@@ -641,7 +746,7 @@ noncomputable def validate (words : List UInt64) : UInt64 :=
   let m := tables words
   andThen (Core.Manifest.begin (wordAt words 0) length) fun first =>
   andThen (pass (fun a t => Core.Manifest.table (UInt64.ofNat t) a (count t) length) first
-    (List.range 11)) fun _ =>
+    (List.range 13)) fun _ =>
   andThen (pass (fun _ d => Core.Manifest.domain (count 0) d.label d.reach) 0 m.domains) fun _ =>
   andThen (pass (fun _ x => Core.Manifest.flow x.1.label x.1.reach (UInt64.ofNat x.2.2)
     x.2.1.label) 0 m.pairs) fun _ =>
@@ -676,7 +781,16 @@ noncomputable def validate (words : List UInt64) : UInt64 :=
     x.2.name0 x.2.name1 x.2.color x.2.pictures) 0 (laterPairs m.windows)) fun _ =>
   andThen (pass (fun _ x => Core.Manifest.apart x.1.address x.2.address) 0
     (laterPairs m.machines)) fun _ =>
-  andThen (pass (fun _ x => guest m x.1 (UInt64.ofNat x.2)) 0 m.machines.zipIdx) fun _ => used
+  andThen (pass (fun _ x => guest m x.1 (UInt64.ofNat x.2)) 0 m.machines.zipIdx) fun _ =>
+  andThen (pass (fun _ d => Core.Manifest.disk (count 2) d.server d.sectors) 0 m.disks) fun _ =>
+  andThen (pass (fun _ e =>
+    let d := (m.disks[e.disk.toNat]?).getD ⟨0, 0⟩
+    Core.Manifest.extent (count 3) (count 11) e.machine e.disk e.first e.count d.sectors
+      (m.labelOf d.server.toNat) (m.labelOf (m.keeper 1 e.machine))) 0 m.extents) fun _ =>
+  andThen (pass (fun _ x => Core.Manifest.separate x.1.machine x.1.disk x.1.first x.1.count
+    x.2.machine x.2.disk x.2.first x.2.count) 0 (laterPairs m.extents)) fun _ =>
+  andThen (pass (fun _ x => Core.Manifest.stored x.1.flags
+    (UInt64.ofNat (m.extentsOf x.2).length)) 0 m.machines.zipIdx) fun _ => used
 
 /-- Going on agrees with going on. -/
 theorem andThen_agrees {w : UInt64} {x : Except Refusal Nat} {f : UInt64 → UInt64}
@@ -774,11 +888,12 @@ theorem guest_agrees (m : Manifest) (c : Nat) (k : Machine) (n : UInt64) :
   exact enough_agrees k _ _
 
 /-- The last word a table may end at, if it is within its limit. -/
-theorem width_mul_le {t n : Nat} (ht : t < 11) (h : n ≤ limits.getD t 0) :
+theorem width_mul_le {t n : Nat} (ht : t < 13) (h : n ≤ limits.getD t 0) :
     widths.getD t 0 * n ≤ 1280 := by
   have : t = 0 ∨ t = 1 ∨ t = 2 ∨ t = 3 ∨ t = 4 ∨ t = 5 ∨ t = 6 ∨ t = 7 ∨ t = 8 ∨
-    t = 9 ∨ t = 10 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    t = 9 ∨ t = 10 ∨ t = 11 ∨ t = 12 := by omega
+  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl <;>
     simp [widths, limits] at * <;> omega
 
 /-- Two choices with equivalent conditions and equal answers. -/
@@ -790,19 +905,19 @@ theorem ite_of_iff {p q : Prop} [Decidable p] [Decidable q] {a b c : UInt64} (h 
   · rw [ite_eq_right hq, ite_eq_right (fun hp => hq (h.mp hp))]
 
 /-- What the core asks of one table. -/
-theorem table_eq {t : Nat} (ht : t < 11) (a n l : UInt64) :
+theorem table_eq {t : Nat} (ht : t < 13) (a n l : UInt64) :
     Core.Manifest.table (UInt64.ofNat t) a n l =
       if n.toNat ≤ limits.getD t 0 ∧ l.toNat < 2 ^ 32 ∧ a.toNat ≤ l.toNat ∧
           a.toNat + widths.getD t 0 * n.toNat ≤ l.toNat ∧
-          (t = 10 → a.toNat + widths.getD t 0 * n.toNat = l.toNat) then
+          (t = 12 → a.toNat + widths.getD t 0 * n.toNat = l.toNat) then
         UInt64.ofNat (a.toNat + widths.getD t 0 * n.toNat)
       else 0x8000000000000001 := by
   have hw : (Core.Manifest.width (UInt64.ofNat t)).toNat = widths.getD t 0 ∧
       (Core.Manifest.limit (UInt64.ofNat t)).toNat = limits.getD t 0 ∧
-      UInt64.ofNat t < 11 ∧ (UInt64.ofNat t ≠ 10 ↔ t ≠ 10) := by
-    have : ∀ t : Fin 11, (Core.Manifest.width (UInt64.ofNat t)).toNat = widths.getD t 0 ∧
+      UInt64.ofNat t < 13 ∧ (UInt64.ofNat t ≠ 12 ↔ t ≠ 12) := by
+    have : ∀ t : Fin 13, (Core.Manifest.width (UInt64.ofNat t)).toNat = widths.getD t 0 ∧
       (Core.Manifest.limit (UInt64.ofNat t)).toNat = limits.getD t 0 ∧
-      UInt64.ofNat t < 11 ∧ (UInt64.ofNat t ≠ 10 ↔ t.val ≠ 10) := by decide
+      UInt64.ofNat t < 13 ∧ (UInt64.ofNat t ≠ 12 ↔ t.val ≠ 12) := by decide
     exact this ⟨t, ht⟩
   obtain ⟨w1, w2, w3, w4⟩ := hw
   by_cases hn : n.toNat ≤ limits.getD t 0 ∧ a.toNat ≤ l.toNat
@@ -834,12 +949,12 @@ theorem start_mono (words : List UInt64) {s t : Nat} (h : s ≤ t) :
 
 /-- From table `s` on, no table is too long and the last one ends the manifest. -/
 def Fits (words : List UInt64) (s : Nat) : Prop :=
-  (∀ t < 11, s ≤ t → rowCount words t ≤ limits.getD t 0) ∧ start words 11 = words.length
+  (∀ t < 13, s ≤ t → rowCount words t ≤ limits.getD t 0) ∧ start words 13 = words.length
 
 /-- The loop over the tables, from table `s` on: it ends at the manifest's end or
 refuses the layout. -/
 theorem places_eq (words : List UInt64) (hl : words.length < 2 ^ 32) (k s : Nat) (a : UInt64)
-    (hs : s + k = 11) (hk : 0 < k) (ha : a.toNat = start words s) :
+    (hs : s + k = 13) (hk : 0 < k) (ha : a.toNat = start words s) :
     let w := pass (fun a t => Core.Manifest.table (UInt64.ofNat t) a (wordAt words (t + 1))
         (UInt64.ofNat words.length)) a (List.range' s k)
     (Fits words s → w = UInt64.ofNat words.length) ∧
@@ -855,10 +970,10 @@ theorem places_eq (words : List UInt64) (hl : words.length < 2 ^ 32) (k s : Nat)
     have hr : (wordAt words (s + 1)).toNat = rowCount words s := rfl
     have hst : start words s + widths.getD s 0 * rowCount words s = start words (s + 1) := rfl
     rw [hr, hst]
-    have h9 := start_mono words (show s + 1 ≤ 11 by omega)
+    have h9 := start_mono words (show s + 1 ≤ 13 by omega)
     have h0 := start_mono words (show s ≤ s + 1 by omega)
     by_cases hc : rowCount words s ≤ limits.getD s 0 ∧ start words (s + 1) ≤ words.length ∧
-        (s = 10 → start words (s + 1) = words.length)
+        (s = 12 → start words (s + 1) = words.length)
     · obtain ⟨c1, c2, c3⟩ := hc
       rw [ite_eq_left ⟨c1, hl, by omega, c2, c3⟩]
       have hn : (UInt64.ofNat (start words (s + 1))).toNat = start words (s + 1) := by
@@ -867,10 +982,10 @@ theorem places_eq (words : List UInt64) (hl : words.length < 2 ^ 32) (k s : Nat)
       rw [ite_eq_left (by rw [UInt64.lt_iff_toNat_lt, hn]; show _ < 9223372036854775808; omega)]
       cases k with
       | zero =>
-        have h8 : s = 10 := by omega
+        have h8 : s = 12 := by omega
         subst h8
         refine ⟨fun _ => by simp [pass, c3 rfl], fun h => absurd ⟨fun t h1 h2 => ?_, c3 rfl⟩ h⟩
-        have : t = 10 := by omega
+        have : t = 12 := by omega
         subst this; exact c1
       | succ k =>
         have hf : Fits words s ↔ Fits words (s + 1) := by
@@ -889,7 +1004,7 @@ theorem places_eq (words : List UInt64) (hl : words.length < 2 ^ 32) (k s : Nat)
 theorem LaidOut.length_lt {words : List UInt64} (h : LaidOut words) :
     words.length < 2 ^ 32 := by
   obtain ⟨_, h1, h2⟩ := h
-  have : ∀ t ≤ 11, start words t ≤ 12 + 1280 * t := by
+  have : ∀ t ≤ 13, start words t ≤ 14 + 1280 * t := by
     intro t ht
     induction t with
     | zero => exact Nat.le_refl _
@@ -897,7 +1012,7 @@ theorem LaidOut.length_lt {words : List UInt64} (h : LaidOut words) :
       have := ih (by omega)
       have := width_mul_le (by omega) (h1 t (by omega))
       simp only [start]; omega
-  have := this 11 (Nat.le_refl _)
+  have := this 13 (Nat.le_refl _)
   omega
 
 /-- **The validator is the specification**: on every sequence of words it gives
@@ -911,14 +1026,14 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
   · rw [ite_eq_left h]
     have hs := LaidOut.length_lt h
     obtain ⟨h0, h1, h2⟩ := h
-    have h12 : 12 ≤ words.length := h2 ▸ start_mono words (Nat.zero_le 11)
-    have hp := (places_eq words hs 11 0 12 rfl (by decide) rfl).1 ⟨fun t ht _ => h1 t ht, h2⟩
+    have h14 : 14 ≤ words.length := h2 ▸ start_mono words (Nat.zero_le 13)
+    have hp := (places_eq words hs 13 0 14 rfl (by decide) rfl).1 ⟨fun t ht _ => h1 t ht, h2⟩
     rw [← List.range_eq_range'] at hp
-    have hb : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) = 12 := by
+    have hb : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) = 14 := by
       unfold Core.Manifest.begin Core.Manifest.need
       refine ite_eq_left ?_
       rw [h0, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, hlen]
-      exact ⟨rfl, h12⟩
+      exact ⟨rfl, h14⟩
     unfold validate
     simp only [hb]
     rw [andThen, ite_eq_left (by decide), hp, andThen,
@@ -939,6 +1054,11 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
       simp [tables, table, rowCount]
     have n9 : (wordAt words 10).toNat = (tables words).desktops.length := by
       simp [tables, table, rowCount]
+    have n11 : (wordAt words 12).toNat = (tables words).disks.length := by
+      simp [tables, table, rowCount]
+    have n12 : (wordAt words 13).toNat = (tables words).extents.length := by
+      simp [tables, table, rowCount]
+    have c12 : (wordAt words 13).toNat ≤ 128 := h1 12 (by decide)
     have c3 : (wordAt words 4).toNat ≤ 32 := h1 3 (by decide)
     generalize tables words = m at *
     unfold Manifest.check
@@ -979,13 +1099,22 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
     · have hj := (List.getElem?_eq_some_iff.mp (List.mem_zipIdx_iff_getElem?.mp hx)).1
       have := guest_agrees m c.toNat x.1 (UInt64.ofNat x.2)
       rwa [show (UInt64.ofNat x.2).toNat = x.2 by rw [UInt64.toNat_ofNat']; omega] at this
+    refine andThen_agrees (pass_agrees _ 0 z fun c d _ => disk_agrees m c _ d n2) fun _ hd => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c e _ => extent_agrees m c _ _ e _ n3 n11
+      (by intro d' hd'; simp [hd'])) fun _ he => ?_
+    refine andThen_agrees (pass_agrees _ 0 z fun c x hx => separate_agrees c x ?_) fun _ _ => ?_
+    · have := mem_laterPairs hx
+      exact ⟨extent_end hd he this.1, extent_end hd he this.2⟩
+    refine andThen_agrees (pass_agrees _ 0 z fun c x _ => stored_agrees m c x ?_) fun _ _ => ?_
+    · have := List.length_filter_le (fun e : Extent => e.machine.toNat == x.2) m.extents
+      unfold Manifest.extentsOf; omega
     exact ⟨rfl, hv⟩
   · rw [ite_eq_right h]
     suffices validate words = 0x8000000000000001 by rw [this]; exact rfl
     have fail : ∀ f, andThen 0x8000000000000001 f = 0x8000000000000001 := fun _ => rfl
     unfold validate
-    by_cases hb : wordAt words 0 = magic ∧ 12 ≤ words.length
-    · have hb' : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) = 12 := by
+    by_cases hb : wordAt words 0 = magic ∧ 14 ≤ words.length
+    · have hb' : Core.Manifest.begin (wordAt words 0) (UInt64.ofNat words.length) = 14 := by
         unfold Core.Manifest.begin Core.Manifest.need
         refine ite_eq_left ?_
         rw [hb.1, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, hlen]
@@ -993,12 +1122,12 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
       simp only [hb']
       rw [andThen, ite_eq_left (by decide)]
       by_cases hs : words.length < 2 ^ 32
-      · have hp := (places_eq words hs 11 0 12 rfl (by decide) rfl).2
+      · have hp := (places_eq words hs 13 0 14 rfl (by decide) rfl).2
           fun hc => h ⟨hb.1, fun t ht => hc.1 t ht (Nat.zero_le _), hc.2⟩
         rw [← List.range_eq_range'] at hp
         rw [hp, fail]
       · have : pass (fun a t => Core.Manifest.table (UInt64.ofNat t) a (wordAt words (t + 1))
-            (UInt64.ofNat words.length)) 12 (List.range 11) = 0x8000000000000001 := by
+            (UInt64.ofNat words.length)) 14 (List.range 13) = 0x8000000000000001 := by
           rw [List.range_eq_range', List.range'_succ]
           simp only [pass]
           rw [table_eq (by decide), hlen, ite_eq_right (by omega), fail]

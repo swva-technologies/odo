@@ -14,6 +14,7 @@ odo-compositor = { workspace = true }
 odo-core-allowance = { workspace = true }
 odo-core-bundle = { workspace = true }
 odo-core-manifest = { workspace = true }
+odo-core-extent = { workspace = true }
 odo-core-power = { workspace = true }
 odo-core-exception = { workspace = true }
 odo-core-system-register = { workspace = true }

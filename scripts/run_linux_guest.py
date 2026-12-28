@@ -16,7 +16,7 @@ hashes.  Odo loads the kernel as a file and links none of it, as with the guest 
 pointer, and one program, `odo-bench-init`.  It checks memory, the clock, four processors, their
 timers, the disk, the screen, the keyboard and the pointer from inside Linux, then restarts the
 machine the first time and switches it off the second.  Of two Linux side by side, each has two
-processors and a window of its own, and checks its disk and that it hears what is typed for it and
+processors and a window of its own, and checks its parts of the one disk that they share and that it hears what is typed for it and
 nothing else.  `odo-bench` stands in for the kernel at EL2 (decision D31), draws the screen and
 looks at it.
 
