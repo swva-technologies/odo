@@ -3,6 +3,13 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.2.21 — odo-drive's three drivers are done (WS-VM, X20, documents only)
+
+- Need X20 is met at odo-drive `f58a063` (its v0.1.11), for the SD card, Ethernet and USB, on emulated machines and not on a
+  real board.  VM17.8 and VM17.9 no longer wait for a fix.  Odo still adds the dependency with VM16.5.
+- VM16.5 names the caller's duties, now C1 to C11.  It starts with the SD card's slot fixed at 3.3 volts.
+- VM17.8 takes the numbers of the USB 2 ports from the controller.
+
 ## v0.2.20 — Two Linux guests, each in a window, on the test bench (WS-VM, parts of VM16.23 to VM16.25)
 
 - `odo-bench` runs two guests side by side, each on processors, in memory and with a disk of its own.  Both are Ubuntu's unmodified
