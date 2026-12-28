@@ -30,7 +30,7 @@ mod init {
     use core::panic::PanicInfo;
     use core::ptr::{with_exposed_provenance, with_exposed_provenance_mut};
 
-    use crate::shown::{place, Drawing, ADDRESSES, ALONE, BESIDE, CHANGED, POINTED};
+    use crate::shown::{place, Drawing, ALONE, BESIDE, CHANGED, POINTED};
 
     // Linux starts a program with its arguments on the stack.
     global_asm!(
@@ -44,6 +44,9 @@ mod init {
     );
 
     // The numbers of the calls, for arm64.
+    /// The addresses of the two that run side by side, as `guests/linux_beside.toml` has them.
+    const ADDRESSES: [[u8; 6]; 2] = [[2, 0x64, 0x6f, 0, 0, 1], [2, 0x64, 0x6f, 0, 0, 2]];
+
     const CONTROL: usize = 29;
     const MOUNT: usize = 40;
     const OPEN: usize = 56;

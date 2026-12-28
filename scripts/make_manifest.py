@@ -13,14 +13,18 @@ nothing trusts this program: the validator on the target checks the whole
 manifest.
 """
 
+import collections.abc
 import hashlib
 import pathlib
+import re
 import struct
 import sys
 import tomllib
 
 USES = {"memory": 0, "shareable": 1, "device": 2, "bus-master": 3}
 KINDS = {"call": 0, "signal": 1}
+# What an access to an address where nothing is does to a machine.
+UNCLAIMED = {"abort": 0, "end": 1}
 WINDOW = ("color", "width", "height", "slots")
 RUN = ("core", "priority", "budget", "period")
 
@@ -46,8 +50,8 @@ class Row:
             raise Mistake(f"{self.where}: {key} is not a 64-bit number")
         return value
 
-    def find(self, key: str, names: dict[str, int]) -> int:
-        return self.look_up(self.take(key, str), names)
+    def find(self, key: str, names: dict[str, int], default: str | None = None) -> int:
+        return self.look_up(self.take(key, str, default), names)
 
     def find_all(self, key: str, names: dict[str, int]) -> list[int]:
         return [self.look_up(name, names) for name in self.take(key, list, [])]
@@ -64,6 +68,15 @@ class Row:
             raise Mistake(f"{self.where}: {key} has more than 16 characters")
         return struct.unpack("<2Q", value.ljust(16, b"\0"))
 
+    def address(self, key: str) -> int:
+        """The address of a network device, as in `02:00:00:00:00:01`, or 0 without one."""
+        text = self.take(key, str, "")
+        if not text:
+            return 0
+        if not re.fullmatch("[0-9a-f]{2}(:[0-9a-f]{2}){5}", text):
+            raise Mistake(f"{self.where}: {key} is no address")
+        return int.from_bytes(bytes.fromhex(text.replace(":", "")), "little")
+
     def order(self, key: str) -> int:
         """The number a row is sorted by; `take` refuses one that is not."""
         value = self.entry.get(key)
@@ -74,7 +87,8 @@ class Row:
             raise Mistake(f"{self.where}: unknown {', '.join(self.entry)}")
 
 
-def manifest(source: dict, images: pathlib.Path) -> bytes:
+def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> bytes:
+    """The manifest, if `read` gives an image's file by its name."""
     top = Row("the source", source)
     named = {k: top.take(k, dict, {}) for k in ("domains", "images", "programs", "machines")}
     desktop = top.take("desktop", dict, {})
@@ -104,7 +118,7 @@ def manifest(source: dict, images: pathlib.Path) -> bytes:
         reach = {i, *row.find_all("reaches", domains)}
         tables[0].append((label, sum(1 << j for j in reach)))
     for row in rows["images"]:
-        contents = (images / row.take("file", str)).read_bytes()
+        contents = read(row.take("file", str))
         digest = struct.unpack("<4Q", hashlib.sha256(contents).digest())
         tables[1].append((row.take("item", int), *digest))
     for row in rows["programs"]:
@@ -116,8 +130,15 @@ def manifest(source: dict, images: pathlib.Path) -> bytes:
     seat.end()
     windows = {}
     for i, row in enumerate(rows["machines"]):
-        flags = row.take("debugged", bool, False) | row.take("exposed", bool, False) << 1
-        tables[3].append((row.find("monitor", programs), row.find("image", files), flags))
+        flags = (row.take("debugged", bool, False), row.take("exposed", bool, False),
+                 row.take("console", bool, False),
+                 row.find("unclaimed", UNCLAIMED, "abort"),
+                 row.take("disk", bool, False))
+        # These two name an image from 1 on, and 0 is none.
+        others = [row.find(key, files) + 1 if key in row.entry else 0
+                  for key in ("initramfs", "command_line")]
+        tables[3].append((row.find("monitor", programs), row.find("image", files), *others,
+                          sum(flag << i for i, flag in enumerate(flags)), row.address("network")))
         for j, entry in enumerate(row.take("vcpus", list)):
             vcpu = Row(f"{row.where}: vcpus[{j}]", entry)
             vcpus.append((i, *(vcpu.take(key, int) for key in RUN)))
@@ -153,7 +174,7 @@ def manifest(source: dict, images: pathlib.Path) -> bytes:
 
     words = [len(table) for table in tables]
     words += [word for table in tables for row in table for word in row]
-    return b"ODOMNFT2" + struct.pack(f"<{len(words)}Q", *words)
+    return b"ODOMNFT3" + struct.pack(f"<{len(words)}Q", *words)
 
 
 def main() -> int:
@@ -163,7 +184,7 @@ def main() -> int:
     source, output, images = map(pathlib.Path, sys.argv[1:])
     try:
         with source.open("rb") as file:
-            words = manifest(tomllib.load(file), images)
+            words = manifest(tomllib.load(file), lambda name: (images / name).read_bytes())
     except (Mistake, tomllib.TOMLDecodeError, OSError) as mistake:
         print(f"{source}: {mistake}", file=sys.stderr)
         return 1

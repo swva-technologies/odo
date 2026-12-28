@@ -90,9 +90,9 @@ and each VM's domain pays for its own.
 * A window of ordinary memory (D27) uses the same bounce buffer, so the same holds for it.  That is read from the
   code, not measured.
 
-So a machine with a window has a pool for it beside the disk's, with room for as many pictures as it has slots.  The board takes its
-size, and the test bench gives 16 MiB for 1024 by 768.  The
-validator does not check that; the size of the pool is not in the manifest yet.
+So a machine with a window has a pool for it beside the disk's, with room for as many pictures as it has slots.  It is the
+region of the machine's RAM that begins there, and the validator refuses one that is smaller than the pictures
+that are kept.  The test bench gives 16 MiB for 1024 by 768.
 
 ## 4. Who drives USB and Ethernet
 

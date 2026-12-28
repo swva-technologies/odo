@@ -10,9 +10,11 @@
 use odo_core_device_tree::{NETWORK_POOL, NETWORK_POOL_SIZE, WINDOW_POOL};
 use odo_core_sha256::digest;
 use odo_kernel_loader::Work;
-use odo_monitor::start::{prepare, Begin, Images, Refusal};
-use odo_monitor::{Devices, Virtio, CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE};
-use odo_types::Ipa;
+use odo_monitor::start::{prepare, Begin, File, Images, Refusal};
+use odo_monitor::{
+    Board, Devices, Unclaimed, Virtio, CONSOLE_BASE, DISTRIBUTOR_BASE, INTERFACE_BASE,
+};
+use odo_types::{Ipa, LinkAddress};
 
 const RAM_BASE: u64 = 0x4000_0000;
 /// The size of the disk's pool.
@@ -31,25 +33,34 @@ fn kernel() -> Vec<u8> {
     file
 }
 
+/// A file with its own hash.
+fn file(content: &[u8]) -> File<'_> {
+    let hash = digest(content).unwrap();
+    File { content, hash }
+}
+
 /// Prepares a guest, in RAM that held something else.
-fn start(change: impl Fn(&mut Images<'_>)) -> (Result<Begin, Refusal>, Vec<u8>) {
+fn start(change: impl Fn(&mut Images<'_>, &mut Board)) -> (Result<Begin, Refusal>, Vec<u8>) {
     let (kernel, initramfs) = (kernel(), [0x5a; 5000]);
     let mut images = Images {
-        kernel: &kernel,
-        kernel_hash: &digest(&kernel).unwrap(),
-        initramfs: &initramfs,
-        initramfs_hash: &digest(&initramfs).unwrap(),
-        command_line: b"console=ttyAMA0",
+        kernel: file(&kernel),
+        initramfs: Some(file(&initramfs)),
+        command_line: Some(file(b"console=ttyAMA0")),
+    };
+    let mut board = Board {
+        ram: RAM_SIZE.try_into().unwrap(),
         processors: 1,
         console: true,
         devices: Devices {
             disk: true,
             ..Devices::default()
         },
+        address: LinkAddress::default(),
+        unclaimed: Unclaimed::Abort,
     };
-    change(&mut images);
+    change(&mut images, &mut board);
     let mut ram = vec![0x11; RAM_SIZE];
-    let begin = prepare(&images, &mut ram, &mut Box::new(Work::new()));
+    let begin = prepare(&images, &board, &mut ram, &mut Box::new(Work::new()));
     (begin, ram)
 }
 
@@ -73,7 +84,7 @@ fn property(tree: &[u8], name: &[u8]) -> u64 {
 
 #[test]
 fn the_images_and_the_tree_are_where_the_guest_looks() {
-    let (begin, ram) = start(|_| {});
+    let (begin, ram) = start(|_, _| {});
     let begin = begin.unwrap();
     let at = |address: Ipa| usize::try_from(address.raw() - RAM_BASE).unwrap();
     assert_eq!(ram[at(begin.entry)..][..0x2000], kernel());
@@ -104,9 +115,9 @@ fn the_tree_names_the_devices_that_the_machine_has() {
             window: if shape < 8 { 0 } else { WINDOW },
             hears: shape >= 16,
         };
-        let (begin, ram) = start(|images| {
-            images.console = has_console;
-            images.devices = devices;
+        let (begin, ram) = start(|_, board| {
+            board.console = has_console;
+            board.devices = devices;
         });
         let tree = &ram[usize::try_from(begin.unwrap().tree.raw() - RAM_BASE).unwrap()..];
         let tree = &tree[..word(tree, 4)];
@@ -149,33 +160,71 @@ fn nothing_the_guest_starts_from_is_in_a_pool() {
         (false, WINDOW, network_end + WINDOW),
         (true, WINDOW, network_end + WINDOW),
     ] {
-        let (begin, ram) = start(|images| {
-            images.devices.network = network;
-            images.devices.window = window;
+        let (begin, ram) = start(|_, board| {
+            board.devices.network = network;
+            board.devices.window = window;
         });
         assert_eq!(begin.unwrap().entry.raw(), RAM_BASE + end);
         let pools = usize::try_from(end).unwrap();
         assert!(ram[..pools].iter().all(|byte| *byte == 0x11));
     }
     // Without a device there is no pool.
-    let (begin, _) = start(|images| images.devices.disk = false);
+    let (begin, _) = start(|_, board| board.devices.disk = false);
     assert_eq!(begin.unwrap().entry.raw(), RAM_BASE);
 }
 
 #[test]
 fn a_file_without_its_hash_is_not_started() {
-    let (begin, ram) = start(|images| images.initramfs_hash = &[0; 4]);
-    assert_eq!(begin, Err(Refusal::InitramfsHash));
-    assert_eq!(ram, vec![0x11; RAM_SIZE]);
-    let (begin, ram) = start(|images| images.kernel_hash = &[0; 4]);
-    let refusal = Refusal::Kernel(odo_kernel_loader::Refusal::WrongHash);
-    assert_eq!(begin, Err(refusal));
+    let wrong = |file: &mut File<'_>| file.hash = [0; 4];
+    for (which, refusal) in [
+        Refusal::Kernel(odo_kernel_loader::Refusal::WrongHash),
+        Refusal::InitramfsHash,
+        Refusal::CommandLineHash,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (begin, ram) = start(|images, _| {
+            let Images {
+                kernel,
+                initramfs,
+                command_line,
+            } = images;
+            wrong(
+                [
+                    kernel,
+                    initramfs.as_mut().unwrap(),
+                    command_line.as_mut().unwrap(),
+                ][which],
+            );
+        });
+        assert_eq!(begin, Err(refusal));
+        assert_eq!(ram, vec![0x11; RAM_SIZE]);
+    }
+}
+
+#[test]
+fn a_guest_may_have_only_a_kernel() {
+    let (begin, ram) = start(|images, _| {
+        images.initramfs = None;
+        images.command_line = None;
+    });
+    let tree = &ram[usize::try_from(begin.unwrap().tree.raw() - RAM_BASE).unwrap()..];
+    let [first, last] =
+        [&b"linux,initrd-start\0"[..], b"linux,initrd-end\0"].map(|name| property(tree, name));
+    assert_eq!(first, last);
+}
+
+#[test]
+fn ram_of_another_size_than_the_boards_is_refused() {
+    let (begin, ram) = start(|_, board| board.ram += 0x1000);
+    assert_eq!(begin, Err(Refusal::Ram));
     assert_eq!(ram, vec![0x11; RAM_SIZE]);
 }
 
 #[test]
 fn a_command_line_that_ends_early_is_not_started() {
-    let (begin, _) = start(|images| images.command_line = b"a\0b");
+    let (begin, _) = start(|images, _| images.command_line = Some(file(b"a\0b")));
     let refusal = odo_core_device_tree::Refusal::ZeroInCommandLine;
     assert_eq!(begin, Err(Refusal::Board(refusal)));
 }

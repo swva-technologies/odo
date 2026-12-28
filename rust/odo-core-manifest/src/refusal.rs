@@ -74,11 +74,26 @@ pub enum Refusal {
     PictureRoom,
     /// Two windows have one name and color, or one region for their pictures.
     WindowsAlike,
+    /// A machine's network address is a group's, or has more than 48 bits.
+    Address,
+    /// Two machines have one network address.
+    AddressShared,
+    /// A machine has no virtual CPU, or more than its monitor can keep.
+    Processors,
+    /// Memory of a machine that may be shared is not the pool of a device it
+    /// has.
+    Pool,
+    /// Memory of a machine that may not be shared is where the pool of a device
+    /// it has is to be.
+    PoolMissing,
+    /// A machine has no RAM, too little for the devices it has, or more than a
+    /// guest's addresses reach.
+    RamSize,
 }
 
 impl Refusal {
     /// Every refusal, in the order of their codes.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 39] = [
         Self::Layout,
         Self::Label,
         Self::ForbiddenFlow,
@@ -112,6 +127,12 @@ impl Refusal {
         Self::WindowSize,
         Self::PictureRoom,
         Self::WindowsAlike,
+        Self::Address,
+        Self::AddressShared,
+        Self::Processors,
+        Self::Pool,
+        Self::PoolMissing,
+        Self::RamSize,
     ];
 
     /// The number the specification gives it.

@@ -154,15 +154,6 @@ enum Configuration {
     Input(input::Configuration),
 }
 
-/// What a guest's devices say of themselves, beyond which of them there are.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Particulars {
-    /// How many sectors of 512 bytes its disk has.
-    pub sectors: u64,
-    /// The address of its network device, which must be the one that the switch knows it by.
-    pub address: LinkAddress,
-}
-
 /// One device as the guest's driver sees it.
 #[derive(Clone, Debug)]
 pub(crate) struct Registers {
@@ -172,13 +163,14 @@ pub(crate) struct Registers {
 }
 
 impl Registers {
-    /// A device of a guest with these, reset.
+    /// A device of a guest with these, reset.  `sectors` is of its disk, and `address` of its
+    /// network device.
     pub(crate) fn new(
         device: Virtio,
         devices: Devices,
-        particulars: Particulars,
+        sectors: u64,
+        address: LinkAddress,
     ) -> Result<Self, OdoError> {
-        let Particulars { sectors, address } = particulars;
         let (id, offered, limits) = match device {
             // The driver finds no second queue.
             Virtio::Disk => (2, COMMON | OF_DISK, [QUEUE_LIMIT, 0]),

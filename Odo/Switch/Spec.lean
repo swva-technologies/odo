@@ -125,4 +125,14 @@ def ofDomains (domains : List Manifest.Domain) (ports : List Port) : Switch wher
     | some a, some b => (domains[a.domain]?.map fun d => d.reaches b.domain).getD false
     | _, _ => false
 
+/-- The ports of the machines that have a network device, in the manifest's order. -/
+def portsOf (m : Manifest.Manifest) : List Port :=
+  m.machines.filterMap fun k =>
+    if k.address = 0 then none
+    else some ⟨k.address.toNat, (m.domainOf k.monitor.toNat).toNat⟩
+
+/-- **The switch of a system**: its machines' addresses are the manifest's, and frames flow
+where it declares that information may. -/
+def ofManifest (m : Manifest.Manifest) : Switch := ofDomains m.domains (portsOf m)
+
 end Odo.Spec.Switch

@@ -61,6 +61,8 @@ import Odo.Grant.Theorems
 import Odo.GuestMem.Refinement
 import Odo.GuestMem.Spec
 import Odo.GuestMem.Theorems
+import Odo.GuestPlan.Spec
+import Odo.GuestPlan.Theorems
 import Odo.KernelImage.Impl
 import Odo.KernelImage.Refinement
 import Odo.KernelImage.Spec

@@ -762,6 +762,33 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (a : Spec.Manifest.Windo
         (m.labelOf (m.keeper 1 a.machine)) = true) := (w.windows a ha).2.2.2.2.2
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (d : Spec.Manifest.Desktop)
     (hd : d ∈ m.desktops) : d.screen ≠ d.input := (w.desktops d hd).2.2
+-- Only a device's pool may be shared, and every device has its pool.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
+    (hk : m.machines[i]? = some k) {before after : List Spec.Manifest.Region}
+    {r : Spec.Manifest.Region} (h : m.ramOf i = before ++ r :: after) (hr : r.use = 1) :
+    k.Pool (m.picturesOf i) (Spec.Manifest.lengthOf before) r.length.toNat :=
+  w.shared_is_pool hk h hr
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
+    (hk : m.machines[i]? = some k) {x : Nat}
+    (hx : (x = 0 ∧ k.disk = true) ∨ (x = Spec.Board.poolSize ∧ k.network = true) ∨
+      (x = Spec.Board.poolSize + Spec.Board.networkPoolSize ∧ m.picturesOf i ≠ 0)) :
+    ∃ before r after, m.ramOf i = before ++ r :: after ∧
+      Spec.Manifest.lengthOf before = x ∧ r.use = 1 ∧
+      k.Pool (m.picturesOf i) x r.length.toNat := w.pool_there hk hx
+-- Every machine has a plan, whose window's pool holds its pictures and whose board a guest can have.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
+    (hk : m.machines[i]? = some k) : (Spec.GuestPlan.plan m i).isSome :=
+  Spec.GuestPlan.plan_isSome w hk
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
+    (hk : m.machines[i]? = some k) :
+    (m.picturesOf i).toNat ≤ Spec.GuestPlan.windowPool m i :=
+  (Spec.GuestPlan.windowPool_fits w hk).2.2.1
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {p : Spec.GuestPlan.Plan}
+    (hp : Spec.GuestPlan.plan m i = some p) {start stop : UInt64} {line : List UInt8}
+    (h1 : (p.board start stop line).poolsEnd ≤ start.toNat) (h2 : start.toNat ≤ stop.toNat)
+    (h3 : stop.toNat ≤ Spec.Board.ramBase + p.ramSize) (h4 : line.length < 2048)
+    (h5 : (0 : UInt8) ∉ line) : (p.board start stop line).Valid :=
+  Spec.GuestPlan.board_valid w hp h1 h2 h3 h4 h5
 
 -- The core's loops compute the hash the standard defines, its tables included.
 example {load : Nat → UInt64} {m : List UInt8} (hm : m.length < 2 ^ 61)
@@ -1859,6 +1886,8 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {ports : List Port}
     ∃ a b c d, ports[i]? = some a ∧ ports[j]? = some b ∧ m.domains[a.domain]? = some c ∧
       m.domains[b.domain]? = some d ∧ Spec.Manifest.flowsTo c.label d.label = true :=
   forward_respects_labels w h
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) : (ofManifest m).Valid :=
+  ofManifest_valid w
 -- The linked code answers as the specification does.
 example {s : Switch} {flows i j own address destination source : UInt64}
     (hj : j.toNat < 64) (hf : flows.toNat.testBit j.toNat = s.flows i.toNat j.toNat)

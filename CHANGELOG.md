@@ -3,6 +3,29 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.3.1 — The manifest describes a whole guest, and the test bench starts Linux from it (WS-VM, ahead of VM12.12 and VM16.23)
+
+- A machine's row names its command line, and says whether it has a disk and the development console, the address of its
+  network device, and what an access to an address where nothing is does.
+- A machine's RAM is its regions put one after another.  Every device has its pool where the device tree says
+  (`pool_there`), only pools may be shared unless the machine is marked exposed (`shared_is_pool`), and a window's pool holds
+  every picture that is kept (`windowPool_fits`).
+- Six more reasons to refuse a manifest: an address that is none, two machines with one address, no virtual CPU or more than
+  four, a shared region that is no pool, a device without its pool, and RAM of a size no guest can have.  `check_iff` and
+  `validate_eq_spec` hold as before.
+- **The manifest's format changes.**  It starts with `ODOMNFT3`.  `scripts/make_manifest.py` writes it, and
+  `examples/two_guests.toml` has the new fields.
+- New unit `Odo.Spec.GuestPlan`: what the manifest says of one machine, and a proof that its board is one that a guest can have
+  (`board_valid`).  `odo_core_manifest::Manifest::plan` gives it to Rust, and `Manifest::flows` the ports of the switch
+  (`Odo.Spec.Switch.ofManifest`).
+- `odo_monitor::Board` is what one guest has, made from its plan.  `start::prepare` and `Machine::new` both take it, so the device
+  tree and the monitor cannot differ.  The kernel, the initial file system and now the command line start only with the manifest's hashes.
+- The test bench has no description of its guests of its own.  It reads a boot bundle and starts each run from a manifest,
+  Linux alone and two of them side by side.  `scripts/bench_bundle.py` makes the bundles from `guests/small.toml`,
+  `guests/linux_alone.toml` and `guests/linux_beside.toml`.
+- The manifest does not say which program serves a disk or carries the frames; `docs/REGISTERED_DEBT.md` has a row for that.
+- Eight new planted faults.
+
 ## v0.3.0 — Two Linux guests talk with each other on the test bench (WS-VM, VM16.8 and VM16.9 ahead of the kernel)
 
 - New proved core `odo-core-switch`: where a frame between machines goes.  Each machine has one address, which Odo chose, and the

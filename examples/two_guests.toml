@@ -37,6 +37,8 @@ disk = { item = 4, file = "disk.elf" }
 linux = { item = 5, file = "Image" }
 screen = { item = 6, file = "screen.elf" }
 input = { item = 7, file = "input.elf" }
+files = { item = 8, file = "initramfs" }
+line = { item = 9, file = "command_line" }
 
 # Budgets and periods are in ticks.  Those on one core must fit in it.
 [programs]
@@ -53,9 +55,16 @@ input = { domain = "seat", image = "input", core = 0, priority = 150, budget = 2
 screen = "screen"
 input = "input"
 
+# A machine starts from its kernel, and an initial file system and a file with the
+# kernel's command line if it names them.  `unclaimed` says what an access to an address
+# where nothing is does: the guest takes an `abort`, or the machine is to `end`.
 [machines.red]
 monitor = "red-monitor"
 image = "linux"
+initramfs = "files"
+command_line = "line"
+disk = true
+network = "02:64:6f:00:00:01"
 vcpus = [
   { core = 1, priority = 90, budget = 108000, period = 540000 },
   { core = 3, priority = 90, budget = 108000, period = 540000 },
@@ -68,12 +77,19 @@ window = { name = "red", color = 0xcc2020, width = 1280, height = 720, slots = 2
 monitor = "blue-monitor"
 image = "linux"
 debugged = true
+console = true
+unclaimed = "end"
 vcpus = [{ core = 2, priority = 90, budget = 162000, period = 540000 }]
 window = { name = "blue", color = 0x2040cc, width = 1280, height = 720, slots = 2, hears = true }
 
 # `use` is memory, shareable, device or bus-master.  The owner is a program or a
 # machine, and a share gives a region to one more program.  A region that is for the
 # `pictures` of a machine's window is shared with the screen's program.
+#
+# A machine's RAM is the memory it owns, in the order of the addresses.  What of it may be
+# shared is its devices' pools, and each has its place: the disk's is the first 8 MiB, the
+# network device's the 2 MiB after those, and the window's comes next, in blocks of 2 MiB and
+# at least as large as the region for the pictures.
 [[regions]]
 base = 0x1000_0000
 length = 0x1000
@@ -83,20 +99,45 @@ readers = ["red-monitor", "blue-monitor"]
 
 [[regions]]
 base = 0x2000_0000
-length = 0x400_0000
-use = "memory"
-owner = "red"
-
-[[regions]]
-base = 0x2400_0000
-length = 0x20_0000
+length = 0x80_0000
 use = "shareable"
 owner = "red"
 writers = ["red-disk"]
 
 [[regions]]
+base = 0x2080_0000
+length = 0x20_0000
+use = "shareable"
+owner = "red"
+
+[[regions]]
+base = 0x20a0_0000
+length = 0x100_0000
+use = "shareable"
+owner = "red"
+
+[[regions]]
+base = 0x21a0_0000
+length = 0x260_0000
+use = "memory"
+owner = "red"
+
+# Blue has neither a disk nor a network device, so what is before its window's pool is its own.
+[[regions]]
 base = 0x3000_0000
-length = 0x400_0000
+length = 0xa0_0000
+use = "memory"
+owner = "blue"
+
+[[regions]]
+base = 0x30a0_0000
+length = 0x100_0000
+use = "shareable"
+owner = "blue"
+
+[[regions]]
+base = 0x31a0_0000
+length = 0x260_0000
 use = "memory"
 owner = "blue"
 

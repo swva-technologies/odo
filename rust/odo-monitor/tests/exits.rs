@@ -10,10 +10,10 @@ use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Particulars, Progress,
-    Reply, Unclaimed, CONSOLE_BASE, DISTRIBUTOR_BASE,
+    Board, Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Progress, Reply,
+    Unclaimed, CONSOLE_BASE, DISTRIBUTOR_BASE,
 };
-use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
+use odo_types::{Ipa, LinkAddress, OdoError, Untrusted, VcpuId};
 
 /// A processor that exited with this syndrome at this address, whose other registers all
 /// hold `operand`.
@@ -78,21 +78,32 @@ impl Console for Printed {
     }
 }
 
+/// A guest with 2 MiB and no devices.
+const BOARD: Board = Board {
+    ram: 0x20_0000,
+    processors: 1,
+    console: true,
+    devices: Devices {
+        disk: false,
+        network: false,
+        window: 0,
+        hears: false,
+    },
+    address: LinkAddress::new([0; 6]),
+    unclaimed: Unclaimed::Abort,
+};
+
 /// A reply in words that can be compared, and what was printed.
 type Said = (&'static str, Option<u64>, u8, Vec<u8>);
 
 /// What a new machine replies to one exit.
 fn reply(console: bool, unclaimed: Unclaimed, syndrome: u64, accessed: u64, operand: u64) -> Said {
-    let mut machine = Machine::new(
-        0x20_0000,
-        1,
+    let board = Board {
         console,
-        Devices::default(),
-        Particulars::default(),
         unclaimed,
-        0,
-    )
-    .unwrap();
+        ..BOARD
+    };
+    let mut machine = Machine::new(&board, 0, 0).unwrap();
     let from = Processor {
         syndrome,
         accessed,
@@ -240,16 +251,8 @@ fn other_exits_are_the_guests_or_not_the_monitors() {
 #[test]
 fn ram_that_is_no_whole_page_is_refused() {
     let machine = |ram| {
-        Machine::new(
-            ram,
-            1,
-            true,
-            Devices::default(),
-            Particulars::default(),
-            Unclaimed::Abort,
-            0,
-        )
-        .map(|_| ())
+        let board = Board { ram, ..BOARD };
+        Machine::new(&board, 0, 0).map(|_| ())
     };
     assert_eq!(machine(0x20_0000), Ok(()));
     assert_eq!(machine(0x20_0001), Err(OdoError::Misaligned));
@@ -259,16 +262,11 @@ fn ram_that_is_no_whole_page_is_refused() {
 #[test]
 fn a_guest_has_one_to_four_processors() {
     let machine = |processors| {
-        Machine::new(
-            0x20_0000,
+        let board = Board {
             processors,
-            true,
-            Devices::default(),
-            Particulars::default(),
-            Unclaimed::Abort,
-            0,
-        )
-        .map(|_| ())
+            ..BOARD
+        };
+        Machine::new(&board, 0, 0).map(|_| ())
     };
     for processors in 1..=4 {
         assert_eq!(machine(processors), Ok(()));

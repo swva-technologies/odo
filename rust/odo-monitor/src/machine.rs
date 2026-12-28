@@ -2,7 +2,7 @@
 //! One guest's machine, and the answer to each of its exits.
 
 use odo_core_decode::{exit, DataAbort, Kind};
-use odo_core_device_tree::{Devices, RAM_BASE};
+use odo_core_device_tree::RAM_BASE;
 use odo_core_exception::{deliver, Entry, Interrupted, Reason};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
@@ -10,8 +10,9 @@ use odo_core_system_register::{classify, Answer, IdRegister};
 use odo_core_timer::Timer;
 use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
 
+use crate::board::{Board, Unclaimed};
 use crate::interrupts::{place, Interface, Interrupts};
-use crate::virtio::{self, Backends, Particulars, Virtio};
+use crate::virtio::{self, Backends, Virtio};
 
 /// Where the distributor of the guest's interrupt controller is.
 pub const DISTRIBUTOR_BASE: Ipa = Ipa::new(0x0800_0000);
@@ -118,15 +119,6 @@ pub enum End {
     Unexpected,
 }
 
-/// What an access to an address where nothing is does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unclaimed {
-    /// The guest takes an external abort, as on hardware.
-    Abort,
-    /// The guest stops.
-    Stop,
-}
-
 /// The machine of one guest, as its monitor keeps it.
 #[derive(Clone, Debug)]
 pub struct Machine {
@@ -141,23 +133,24 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// A machine with `ram` bytes of RAM and so many processors, of which the first is on,
-    /// before its first instruction.  `particulars` is what its devices say of themselves.  `start` is the system's count, from which the guest counts.
+    /// A machine with this board, before its first instruction.  The first of its processors is
+    /// on.  Its disk has so many sectors of 512 bytes, if it has one.  `start` is the system's
+    /// count, from which the guest counts.
     ///
     /// # Errors
     ///
     /// Why there is no such RAM, or [`OdoError::InvalidRange`] unless it has 1 to
     /// [`MOST_PROCESSORS`] processors, room for the devices' pools, and a window if it hears the
     /// keyboard.
-    pub fn new(
-        ram: u64,
-        processors: u32,
-        console: bool,
-        devices: Devices,
-        particulars: Particulars,
-        unclaimed: Unclaimed,
-        start: u64,
-    ) -> Result<Self, OdoError> {
+    pub fn new(board: &Board, sectors: u64, start: u64) -> Result<Self, OdoError> {
+        let Board {
+            ram,
+            processors,
+            console,
+            devices,
+            address,
+            unclaimed,
+        } = *board;
         let room = RAM_BASE.raw().saturating_add(ram);
         if usize::try_from(processors).is_ok_and(|count| count > MOST_PROCESSORS)
             || devices.pools_end().raw() > room
@@ -174,7 +167,7 @@ impl Machine {
         for ((slot, device), registers) in (VIRTIO..).zip(Virtio::ALL).zip(&mut virtio) {
             if device.is_in(devices) {
                 map.add(Use::Device(slot), device.registers(), virtio::SIZE)?;
-                *registers = Some(virtio::Registers::new(device, devices, particulars)?);
+                *registers = Some(virtio::Registers::new(device, devices, sectors, address)?);
             }
         }
         map.add(Use::Ram, RAM_BASE, ram)?;

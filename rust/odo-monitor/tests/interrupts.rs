@@ -13,10 +13,10 @@ use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Particulars, Progress,
-    Reply, Unclaimed, DISTRIBUTOR_BASE,
+    Board, Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Progress, Reply,
+    Unclaimed, DISTRIBUTOR_BASE,
 };
-use odo_types::{Ipa, Untrusted, VcpuId};
+use odo_types::{Ipa, LinkAddress, Untrusted, VcpuId};
 
 /// A processor and the interrupts it holds.
 #[derive(Default)]
@@ -100,6 +100,21 @@ const PHYSICAL: u32 = 30;
 /// The exit of a power call.
 const CALL: u64 = 0x16 << 26 | 1 << 25;
 
+/// A guest with 2 MiB and no devices.
+const BOARD: Board = Board {
+    ram: 0x20_0000,
+    processors: 1,
+    console: false,
+    devices: Devices {
+        disk: false,
+        network: false,
+        window: 0,
+        hears: false,
+    },
+    address: LinkAddress::new([0; 6]),
+    unclaimed: Unclaimed::Abort,
+};
+
 struct Guest {
     machine: Machine,
     processors: Vec<Processor>,
@@ -111,16 +126,11 @@ impl Guest {
     /// One with so many processors that has switched its controller, and the first
     /// processor's timers' interrupts, on.
     fn new(processors: u32) -> Self {
-        let machine = Machine::new(
-            0x20_0000,
+        let board = Board {
             processors,
-            false,
-            Devices::default(),
-            Particulars::default(),
-            Unclaimed::Abort,
-            0,
-        )
-        .unwrap();
+            ..BOARD
+        };
+        let machine = Machine::new(&board, 0, 0).unwrap();
         let mut guest = Self {
             machine,
             processors: (0..processors).map(|_| Processor::default()).collect(),

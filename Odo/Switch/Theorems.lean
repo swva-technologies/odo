@@ -187,4 +187,22 @@ theorem forward_respects_labels {m : Manifest} (w : m.WellFormed) {ports : List 
       exact ⟨a, b, c, _, ha, hb, hc, hd, (w.flows c mc _ _ hd).mp hf⟩
   · cases hf
 
+/-- **A well-formed manifest gives a switch that is one**: every address is a machine's own, and
+no two machines have the same. -/
+theorem ofManifest_valid {m : Manifest} (w : m.WellFormed) : (ofManifest m).Valid := by
+  constructor
+  · intro a ha
+    simp only [ofManifest, ofDomains, portsOf, List.mem_map, List.mem_filterMap] at ha
+    obtain ⟨p, ⟨k, hk, hp⟩, rfl⟩ := ha
+    split at hp
+    · cases hp
+    · cases hp
+      have := (w.machines k hk).2.2.2.2
+      simp [isGroup, this]
+  · simp only [ofManifest, ofDomains, portsOf, List.Nodup, List.pairwise_map,
+      List.pairwise_filterMap]
+    refine w.addressesOnce.imp fun {a b} h p hp q hq => ?_
+    split at hp <;> split at hq <;> cases hp <;> cases hq
+    next ha _ => exact fun e => h ha (UInt64.toNat_inj.mp e)
+
 end Odo.Spec.Switch

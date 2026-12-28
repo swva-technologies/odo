@@ -11,9 +11,10 @@ publish = false
 [dependencies]
 odo-buffers = { workspace = true }
 odo-compositor = { workspace = true }
+odo-core-bundle = { workspace = true }
+odo-core-manifest = { workspace = true }
 odo-core-power = { workspace = true }
 odo-core-exception = { workspace = true }
-odo-core-sha256 = { workspace = true }
 odo-core-system-register = { workspace = true }
 odo-core-device-tree = { workspace = true }
 odo-core-display = { workspace = true }
