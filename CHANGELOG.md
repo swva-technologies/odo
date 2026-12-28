@@ -21,6 +21,7 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - `odo-bench-init` checks from inside Linux that 32 KiB typed back at the console come whole, and that random numbers come no faster than they may.
   `odo-bench-guest` reads and sets the clock.
 - Six new planted faults.
+- `CLAUDE.md` says how pull requests are stacked, so that one that merges makes no conflict in the next.
 
 ## v0.3.6 — A console, a clock and random numbers for guests: the cores and services (WS-VM, VM16.3, VM16.4 and VM16.11 ahead of the kernel)
 
