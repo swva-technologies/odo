@@ -1165,7 +1165,7 @@ mod init {
         const DRIVER: &CStr = c"/virtio-rng.ko.zst";
         /// What the guest may take at once, and then in a second.
         const AT_ONCE: usize = 4096;
-        const PER_SECOND: u64 = 16_384;
+        const PER_SECOND: u64 = 4096;
         check("Linux knows the source of random numbers", load(DRIVER));
         let file = open(c"/dev/hwrng", READ_ONLY);
         let mut bytes = [0_u8; 4 * AT_ONCE];

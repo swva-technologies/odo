@@ -16,7 +16,8 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   a tree is written once, before its guest starts.  The longest is 6232 bytes.
 - On the test bench two Linux guests send each other a mebibyte each way over a socket, and find that a connection to the host or to a guest that is not there is refused.
 - When a Linux check fails, the script now says which one at the end of what it prints.
-- Eleven new planted faults.  The one that gives out random numbers too fast gives them 16 times too fast, because a busy machine could hide twice.
+- Eleven new planted faults.  The one that gives out random numbers too fast could hide on a busy machine, so the bench gives them out
+  four times more slowly, 4 KiB a second, and the fault is 16 times too fast instead of twice.
 
 ## v0.3.10 — Several guests share one disk, each with its own parts of it (WS-VM, VM16.6 ahead of the kernel)
 
