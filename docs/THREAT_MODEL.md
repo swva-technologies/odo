@@ -25,10 +25,22 @@ support*) no isolation claim is made.
 | **A VM on the shared screen** | Its own pictures and drawing commands.  It may try to draw over another VM or a frame, read another's window, or hear keys that are not for it | D28's cores: `pixel_has_one_owner`, `frame_is_ours`, `copy_in_bounds`, `event_reaches_focus_only` | `odo-screen` and `odo-input` carry the bytes, `odo-compositor` draws and `odo-seat` chooses who hears; they have run on the test bench alone (D31), with two Linux guests.  Gap: VM16.22 to VM16.25.  A false frame inside its own window is possible; the bar outside it is what to believe |
 | **A VM on the network between guests** | Every frame it sends: its addresses, its length, how many.  It may try to reach a VM that it may not, speak as another, fill what others need, or signal back where only one direction is permitted | `forward_respects_labels`, `source_is_the_senders`, `heard_from_flows_only`, `waiting_bounded` | `odo-switch` and `odo-network`, which have run on the test bench alone (D31), with two Linux guests.  A VM can still flood one that it may send to, whose frames from others are then lost.  Where the switch serves everyone in turn, how long that takes is a timing channel (T7).  Gap: VM16.8, VM16.9, VM17.7 |
 | **A hostile USB device** | Every descriptor and report, and what it claims to be | A native driver with a proved parser; a keyboard plugged in later is used only once the user accepts it | Gap: VM17.8, VM17.9 |
+| **A hostile disk** | Every block it returns, its size and its silence.  An NVMe disk is its own bus master, so it can also read and write whatever its way to memory lets it | Memory: odo-drive's theorems for what a driver asks for, and for an NVMe disk the windows of its bridge (`OdoDrive.Bridge.plan_keeps`).  Data: the guest that owns them, *Encrypted disks* below | Gap: VM16.5, VM17.12.  That the bridge honours its windows waits for the hardware experiment VM4.9 |
 | **A supply-chain attacker** | Upstream packages, actions and downloads | D17's gate; pins by commit and SHA-256 | `check_dependency_policy.py`; `setup_env.sh` checks each archive's hash before using it; CI actions pinned by SHA |
 
 Out of scope: physical access to the board, its firmware and signed boot, and
 faults in the hardware itself.
+
+## Encrypted disks
+
+Encrypting and authenticating a disk's data belongs in the guest.  Odo holds no key for it and needs no cryptography for it (D13).
+Odo keeps one guest's blocks from another; it does not show that a disk returns what was written.
+
+- For a Linux guest this means LUKS2 with authenticated encryption, which uses `dm-crypt` and `dm-integrity`.  The guest then
+  finds data that the disk changed.
+- **It does not find an old copy.**  A disk can give back what was once written there, and that passes the check.  A guest that must
+  notice this has to keep a count or a hash somewhere else.
+- A disk can always withhold data or stop.
 
 ## Trust assumptions
 
