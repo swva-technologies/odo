@@ -71,10 +71,13 @@ example : ['A'.toNat, 'R'.toNat, 'M'.toNat, 0x64].foldr (fun b n => b + 256 * n)
     0x644d5241 := by decide
 
 -- A device tree is big-endian; its header begins with 0xd00dfeed and its length.
-example : (DeviceTree.write [] (.mk [] [] [])).flatMap DeviceTree.bytes =
+example : (DeviceTree.write [] [] (.mk [] [] [])).flatMap DeviceTree.bytes =
     [0xd0, 0x0d, 0xfe, 0xed, 0, 0, 0, 72, 0, 0, 0, 56, 0, 0, 0, 72, 0, 0, 0, 40, 0, 0, 0, 17,
       0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16] ++ List.replicate 16 0 ++
       [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 9] := by decide +kernel
+-- Memory that it reserves comes before the zeros.
+example : (DeviceTree.write [⟨0x40000000, 0x2300000⟩] [] (.mk [] [] [])).drop 10 =
+    [0, 0x40000000, 0, 0x2300000, 0, 0, 0, 0, 1, 0, 2, 9] := by decide +kernel
 
 /-- Two processors, the first running. -/
 def two : Power.State := [.on, .off]

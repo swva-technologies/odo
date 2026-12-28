@@ -85,15 +85,36 @@ theorem windowPool_fits {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine
   by_cases h0 : m.picturesOf i = 0
   · simp [h0]
   · rw [ite_eq_right h0]
-    obtain ⟨b, r, t, e, h1, h2, h3⟩ := w.pool_there hk (.inr (.inr ⟨rfl, h0⟩))
+    have hc : k.common = false := by
+      cases hc : k.common
+      · rfl
+      · obtain ⟨_, _, _, _, _, h, _⟩ := w.common_there hk hc
+        exact absurd h h0
+    obtain ⟨b, r, t, e, h1, h2, h3⟩ := w.pool_there hk hc (.inr (.inr ⟨rfl, h0⟩))
     have pos : ∀ x ∈ b, 0 < x.length.toNat := fun x hx =>
       (w.regions x (mem_ramOf (e ▸ List.mem_append_left _ hx))).2.2.2.2.1
     have size : lengthOf (m.ramOf i) = lengthOf b + r.length.toNat + lengthOf t := by
       rw [e]; simp [lengthOf]; omega
     rw [size, e, poolAt_eq 0 (by omega) h2 pos]
-    unfold Machine.Pool Board.poolSize Board.networkPoolSize at h3
+    unfold Machine.OwnPool Board.poolSize Board.networkPoolSize at h3
     unfold Board.poolSize Board.networkPoolSize at *
     omega
+
+/-- **The common pool is what a board can have**: whole pages, at most 1 GiB, and only of a
+machine with a device and without a window. -/
+theorem commonPool_fits {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine}
+    (hk : m.machines[i]? = some k) :
+    commonPool m i k % 4096 = 0 ∧ commonPool m i k ≤ Board.mostCommon ∧
+      (commonPool m i k ≠ 0 → (k.disk = true ∨ k.network = true) ∧ windowPool m i = 0) := by
+  unfold commonPool
+  cases hc : k.common
+  · exact ⟨rfl, Nat.zero_le _, fun h => absurd rfl h⟩
+  · obtain ⟨r, t, e, hu, hd, hp, hl, _⟩ := w.common_there hk hc
+    have pages : r.length.toNat % 4096 = 0 :=
+      (w.regions r (mem_ramOf (e ▸ List.mem_cons_self))).2.2.2.1
+    rw [ite_eq_left rfl, e, ← List.nil_append (r :: t),
+      poolAt_eq (place := 0) (before := []) 0 rfl hu (fun x hx => by cases hx)]
+    exact ⟨pages, hl, fun _ => ⟨hd, by unfold windowPool; rw [ite_eq_left hp]⟩⟩
 
 /-- **A plan's board is one that a guest can have**, if the initial file system is put in RAM
 beyond the pools, and the command line is a text that a kernel takes. -/
@@ -110,6 +131,7 @@ theorem board_valid {m : Manifest} (w : m.WellFormed) {i : Nat} {p : Plan}
     obtain ⟨r1, ⟨r2, _⟩, _⟩ := w.ram i k hk
     obtain ⟨q1, q2⟩ := w.processors i k hk
     obtain ⟨w1, w2, w3, _⟩ := windowPool_fits w hk
+    obtain ⟨c1, c2, c3⟩ := commonPool_fits w hk
     have pages := lengthOf_pages (regions := m.ramOf i) fun r hr =>
       (w.regions r (mem_ramOf hr)).2.2.2.1
     have hm : mostRam = 548682072064 := rfl
@@ -118,11 +140,16 @@ theorem board_valid {m : Manifest} (w : m.WellFormed) {i : Nat} {p : Plan}
       rw [UInt64.toNat_ofNat']; omega
     have pool : (UInt64.ofNat (windowPool m i)).toNat = windowPool m i := by
       rw [UInt64.toNat_ofNat']; omega
+    have shared : (UInt64.ofNat (commonPool m i k)).toNat = commonPool m i k := by
+      unfold Board.mostCommon at c2
+      rw [UInt64.toNat_ofNat']; omega
     unfold mostProcessors at q2
     have base : Board.ramBase ≤ start.toNat := by
       refine Nat.le_trans ?_ h1
-      unfold Board.Guest.poolsEnd; split <;> omega
-    refine ⟨⟨q1, by show m.processorsOf i ≤ 8; omega⟩, ?_, ⟨base, h2, ?_⟩, h1, ?_, ?_, h4, h5⟩
+      unfold Board.Guest.poolsEnd; split <;> try split
+      all_goals omega
+    refine ⟨⟨q1, by show m.processorsOf i ≤ 8; omega⟩, ?_, ⟨base, h2, ?_⟩, h1, ?_, ?_, ?_, ?_, h4,
+      h5⟩
     · simp only [Plan.board, size, hb]; omega
     · simp only [Plan.board, size]; exact h3
     · simp only [Plan.board, pool]; exact ⟨w1, w2⟩
@@ -133,5 +160,14 @@ theorem board_valid {m : Manifest} (w : m.WellFormed) {i : Nat} {p : Plan}
       simp only [Board.Guest.shown, Plan.board, bne_iff_ne, ne_eq, ← UInt64.toNat_inj, pool]
       rw [ne_eq, ← UInt64.toNat_inj] at h0
       show ¬ _ = 0; change ¬ _ = 0 at h0; omega
+    · simp only [Plan.board, shared]; exact ⟨c1, c2⟩
+    · intro hne
+      simp only [Plan.board, ne_eq, ← UInt64.toNat_inj, shared] at hne ⊢
+      obtain ⟨hd, hw⟩ := c3 hne
+      refine ⟨?_, by rw [hw]; rfl⟩
+      rcases hd with hd | hd
+      · rw [hd]; rfl
+      · unfold Machine.network at hd
+        rw [hd, Bool.or_true]
 
 end Odo.Spec.GuestPlan

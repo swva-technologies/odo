@@ -95,6 +95,7 @@ fn a_machines_plan_is_what_its_source_says() {
         address: u64::from_le_bytes([2, 0x64, 0x6f, 0, 0, 1, 0, 0]),
         window: 0x100_0000,
         hears: true,
+        common: 0,
     };
     assert_eq!(manifest.plan(0), Some(red));
     let blue = Plan {

@@ -87,7 +87,8 @@ and each VM's domain pays for its own.
   (`dma_sync_sgtable_for_device` in `virtgpu_vq.c` of Linux 6.8).  Odo copies only the part that the driver then names.
   On the test bench Ubuntu's 6.8.0-151 named the whole picture too, although the program had said which part it drew
   (`DIRTYFB`), so a small change cost a copy of all of it.  VM16.23 must measure this before it sets a budget for drawing.
-* A window of ordinary memory (D27) uses the same bounce buffer, so the same holds for it.  That is read from the
+* A window of ordinary memory (D27) uses the same bounce buffer, so the same holds for it, and the validator refuses
+  the two together (v0.3.3).  That is read from the
   code, not measured.
 
 So a machine with a window has a pool for it beside the disk's, with room for as many pictures as it has slots.  It is the

@@ -5,11 +5,11 @@
 //! guest's monitor or a component beside it serves the device.  Here the processor of the guest
 //! that sends puts the frame in the switch, and calls a processor of the guest that is to have it.
 
-use odo_core_device_tree::{NETWORK_POOL, NETWORK_POOL_SIZE};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_monitor::{Machine, Queue, Virtio, QUEUE, QUEUES};
 use odo_network::{Frames, LONGEST_FRAME};
 use odo_switch::{Inbox, Switch};
+use odo_types::Ipa;
 
 use crate::described::Run;
 use crate::hardware::{stop, Lock, Window, MOST_GUESTS};
@@ -78,6 +78,8 @@ pub(crate) struct Network {
     /// Whose it is.
     guest: usize,
     pool: Window,
+    /// Where the guest has it.
+    base: Ipa,
     map: MemoryMap<1>,
     serving: Option<(Queues, [Option<Areas>; QUEUES])>,
     /// Whether the guest may have sent something.
@@ -87,15 +89,16 @@ pub(crate) struct Network {
 type Queues = odo_network::Network<QUEUE, { QUEUE.div_ceil(64) }>;
 
 impl Network {
-    /// The device of a guest that has this pool.
-    pub(crate) fn new(guest: usize, pool: Window) -> Self {
+    /// The device of a guest that has this pool at `base`.
+    pub(crate) fn new(guest: usize, base: Ipa, pool: Window) -> Self {
         let mut map = MemoryMap::new();
-        if map.add(Use::Ram, NETWORK_POOL, NETWORK_POOL_SIZE).is_err() {
+        if map.add(Use::Ram, base, pool.size()).is_err() {
             stop(format_args!("bench: no pool for the network"));
         }
         Self {
             guest,
             pool,
+            base,
             map,
             serving: None,
             sends: false,
@@ -110,6 +113,7 @@ impl Network {
             map,
             serving,
             sends,
+            ..
         } = self;
         let Some((queues, places)) = serving else {
             return false;
@@ -155,7 +159,7 @@ impl Network {
     /// The guest's driver starts it.  What came before that is not for this driver.
     pub(crate) fn start(&mut self, features: u64, queues: [Option<Queue>; QUEUES]) {
         with(|between| between.switch.inbox(self.guest).map(Inbox::clear));
-        let places = queues.map(|queue| queue.map(|queue| Areas::new(&queue, NETWORK_POOL)));
+        let places = queues.map(|queue| queue.map(|queue| Areas::new(&queue, self.base)));
         let sizes = queues.map(|queue| queue.map(|queue| queue.size));
         self.serving = Queues::start(sizes, features).map(|queues| (queues, places));
         self.sends = true;

@@ -43,6 +43,8 @@ pub struct Plan {
     pub window: u64,
     /// Whether it hears the keyboard and the pointer.
     pub hears: bool,
+    /// The size of the pool that its devices have in common in bytes, or 0 if each has its own.
+    pub common: u64,
 }
 
 /// A region of a machine's RAM.
@@ -77,10 +79,13 @@ impl Manifest<'_> {
         let [_, kernel, initramfs, command_line, flags, address] =
             self.row(Table::Machines, machine)?;
         let named = |field: u64| self.image(field.checked_sub(1)?);
-        let mut window = 0;
+        let (mut window, mut common) = (0, 0);
         let ram = self.memory(machine, |part| {
             if part.offset == WINDOW_POOL && part.shareable {
                 window = part.length;
+            }
+            if part.offset == 0 && flags & 32 != 0 {
+                common = part.length;
             }
         })?;
         Some(Plan {
@@ -95,6 +100,7 @@ impl Manifest<'_> {
             address,
             window,
             hears: self.window(machine).is_some_and(|[.., hears]| hears == 1),
+            common,
         })
     }
 

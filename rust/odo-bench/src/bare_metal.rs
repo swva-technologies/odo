@@ -27,7 +27,7 @@ use core::ffi::CStr;
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
-use odo_core_device_tree::{NETWORK_POOL, NETWORK_POOL_SIZE, POOL_SIZE, RAM_BASE, WINDOW_POOL};
+use odo_core_device_tree::RAM_BASE;
 use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
@@ -384,13 +384,14 @@ fn served(guest: usize, described: &Described, file: Option<&CStr>) -> Served {
         || Sectors::Memory(unsafe { memory(storage, DISK_SIZE) }),
         Sectors::of_file,
     );
-    // SAFETY: the disk's pool is the start of the guest's RAM, which this program has a reference
-    // to only before a run.  The devices are served and asked only during one.
-    let disk_pool = unsafe { Window::new(ram, POOL_SIZE) };
-    let [network_pool, window_pool] =
-        [NETWORK_POOL, WINDOW_POOL].map(|pool| ram + (pool.raw() - RAM_BASE.raw()));
-    // SAFETY: the network device's pool is in the guest's RAM too, after the disk's.
-    let network_pool = unsafe { Window::new(network_pool, NETWORK_POOL_SIZE) };
+    let devices = described.board.devices;
+    let pool = |(base, size): (Ipa, u64)| {
+        // SAFETY: a device's pool is in the guest's RAM, which this program has a reference to only
+        // before a run.  The devices are served and asked only during one.
+        (base, unsafe {
+            Window::new(ram + (base.raw() - RAM_BASE.raw()), size)
+        })
+    };
     let desktop = described.window.map(|window| {
         let expected = (storage + DISK_SIZE, SLOTS_SIZE);
         if window.pictures != expected || window.slots != crate::hardware::number(SLOTS) {
@@ -398,16 +399,17 @@ fn served(guest: usize, described: &Described, file: Option<&CStr>) -> Served {
                 "bench: not the room there is for guest {guest}'s pictures"
             ));
         }
-        // SAFETY: the window's pool is in the guest's RAM too, after the network device's.
-        let pool = unsafe { Window::new(window_pool, described.board.devices.window) };
         // SAFETY: nothing else is there.
         let slots = unsafe { Window::new(expected.0, expected.1) };
-        Desktop::new(guest, slots, pool)
+        Desktop::new(guest, slots, pool(devices.window_pool()).1)
     });
+    let (base, disk_pool) = pool(devices.disk_pool());
+    let disk = Disk::new(sectors, base, disk_pool);
+    let (base, network_pool) = pool(devices.network_pool());
     Served {
         ram,
-        disk: Disk::new(sectors, disk_pool),
-        network: Network::new(guest, network_pool),
+        disk,
+        network: Network::new(guest, base, network_pool),
         desktop,
     }
 }
