@@ -15,7 +15,7 @@ source = "git+https://github.com/swva-technologies/lean-gz?rev=e53c6394cfa57f515
 [[package]]
 name = "lean-sha256"
 version = "0.1.0"
-source = "git+https://github.com/swva-technologies/lean-sha256?rev=cd7bb7e7c05af1cad6b9ce258654957c9d25e019#cd7bb7e7c05af1cad6b9ce258654957c9d25e019"
+source = "git+https://github.com/swva-technologies/lean-sha256?rev=b7459e13b821a43fe927ce53b643c164b7ef1b73#b7459e13b821a43fe927ce53b643c164b7ef1b73"
 
 [[package]]
 name = "odo-bench"
