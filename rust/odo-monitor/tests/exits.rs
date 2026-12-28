@@ -88,6 +88,7 @@ const BOARD: Board = Board {
         network: false,
         window: 0,
         hears: false,
+        common: 0,
     },
     address: LinkAddress::new([0; 6]),
     unclaimed: Unclaimed::Abort,

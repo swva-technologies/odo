@@ -20,11 +20,14 @@ fn main() {
                     "network",
                     "window",
                     "hears",
+                    "common",
                 ],
             },
             Function {
                 symbol: "odo_core_device_tree_fits",
-                parameters: &["ram", "start", "stop", "disk", "network", "window", "hears"],
+                parameters: &[
+                    "ram", "start", "stop", "disk", "network", "window", "hears", "common",
+                ],
             },
             Function {
                 symbol: "odo_core_device_tree_word",
@@ -40,6 +43,7 @@ fn main() {
                     "network",
                     "window",
                     "hears",
+                    "common",
                 ],
             },
         ],

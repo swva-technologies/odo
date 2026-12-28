@@ -19,14 +19,14 @@ as a list of them:
 | Words | Content |
 |---|---|
 | 0 to 9 | the header |
-| 10 to 13 | the memory reservation block: its end, and nothing reserved |
-| from 14 | the structure block: the tree as a sequence of tokens |
+| from 10 | the memory reservation block: four words for each reservation, and four zeros |
+| after it | the structure block: the tree as a sequence of tokens |
 | after it | the strings block: names, among them those of the properties |
 
-`write` gives the words, for a strings block that holds the names it is given, and `read`
-is a reader of the format.  `read_write` states that the reader finds in what was written
-the tree that was meant, for every tree that is `Valid`: that is what it is for the output
-to be well formed.
+`write` gives the words, for the reservations and a strings block that holds the names it is
+given, and `read` is a reader of the format.  `read_write` states that the reader finds in what
+was written the reservations and the tree that were meant, for every tree that is `Valid`: that
+is what it is for the output to be well formed.
 
 Choices the format leaves open: names in the strings block are padded to whole words,
 some may be of properties that this tree does not have, and nothing follows the block.
@@ -184,26 +184,52 @@ def readNode : List Token → Option Node
     | _ => none
   | _ => none
 
+/-! ## The memory reservation block -/
+
+/-- Memory that the guest is to leave alone. -/
+structure Reservation where
+  /-- Its first address. -/
+  start : UInt64
+  /-- Its size in bytes. -/
+  size : UInt64
+  deriving DecidableEq, Repr
+
+/-- A 64-bit number as two 32-bit ones, the high half first. -/
+def halves (x : UInt64) : List UInt32 := [(x >>> 32).toUInt32, x.toUInt32]
+
+/-- Two 32-bit numbers as one, the first the high half. -/
+def joined (high low : UInt32) : UInt64 := high.toUInt64 <<< 32 ||| low.toUInt64
+
+/-- The memory reservation block with these. -/
+def reservationBlock (reservations : List Reservation) : List UInt32 :=
+  reservations.flatMap (fun r => halves r.start ++ halves r.size) ++ [0, 0, 0, 0]
+
+/-- Reads reservations up to the zeros that end them. -/
+def readReservations : List UInt32 → Option (List Reservation)
+  | a :: b :: c :: d :: rest =>
+    if a = 0 ∧ b = 0 ∧ c = 0 ∧ d = 0 then some []
+    else (readReservations rest).map (⟨joined a b, joined c d⟩ :: ·)
+  | _ => none
+
 /-! ## The whole -/
 
 /-- The structure block, where the strings block holds `names`. -/
 def Node.structureBlock (names : List (List UInt8)) (n : Node) : List UInt32 :=
   n.tokens.flatMap (Token.words names) ++ [9]
 
-/-- Where the structure block begins, in bytes: after the header and the memory
-reservation block. -/
-def structureOffset : Nat := 56
+/-- The header, for blocks of these sizes in words.  The first begins after it. -/
+def header (reservedWords structureWords stringsWords : Nat) : List UInt32 :=
+  [0xd00dfeed, .ofNat (4 * (10 + reservedWords + structureWords + stringsWords)),
+    .ofNat (4 * (10 + reservedWords)), .ofNat (4 * (10 + reservedWords + structureWords)),
+    40, 17, 16, 0, .ofNat (4 * stringsWords), .ofNat (4 * structureWords)]
 
-/-- The header, for blocks of these sizes in words. -/
-def header (structureWords stringsWords : Nat) : List UInt32 :=
-  [0xd00dfeed, .ofNat (structureOffset + 4 * structureWords + 4 * stringsWords),
-    .ofNat structureOffset, .ofNat (structureOffset + 4 * structureWords), 40, 17, 16, 0,
-    .ofNat (4 * stringsWords), .ofNat (4 * structureWords)]
-
-/-- A tree in the flattened format, with these names in its strings block. -/
-def write (names : List (List UInt8)) (n : Node) : List UInt32 :=
-  header (n.structureBlock names).length (strings names).length ++ [0, 0, 0, 0] ++
-    n.structureBlock names ++ strings names
+/-- A tree in the flattened format, with these reservations, and these names in its strings
+block. -/
+def write (reservations : List Reservation) (names : List (List UInt8)) (n : Node) :
+    List UInt32 :=
+  header (reservationBlock reservations).length (n.structureBlock names).length
+      (strings names).length ++
+    reservationBlock reservations ++ n.structureBlock names ++ strings names
 
 /-- The words of a block, by the byte offset and size the header gives. -/
 def block (ws : List UInt32) (offset size : UInt32) : Option (List UInt32) :=
@@ -211,24 +237,29 @@ def block (ws : List UInt32) (offset size : UInt32) : Option (List UInt32) :=
     some ((ws.drop (offset.toNat / 4)).take (size.toNat / 4))
   else none
 
-/-- A reader of the format, for a tree laid out in whole words that reserves no
-memory. -/
-def read (ws : List UInt32) : Option Node :=
+/-- A reader of the format, for a tree laid out in whole words: the reservations, and the
+tree. -/
+def read (ws : List UInt32) : Option (List Reservation × Node) :=
   match ws with
   | magic :: total :: structureAt :: stringsAt :: reservedAt :: version :: compatible :: _ ::
       stringsSize :: structureSize :: _ =>
     if magic = 0xd00dfeed ∧ total.toNat = 4 * ws.length ∧ version = 17 ∧ compatible = 16 ∧
-        reservedAt.toNat % 8 = 0 ∧ block ws reservedAt 16 = some [0, 0, 0, 0] then do
+        reservedAt.toNat % 8 = 0 then do
+      let reservations ← readReservations (ws.drop (reservedAt.toNat / 4))
       let structure_ ← block ws structureAt structureSize
       let names ← block ws stringsAt stringsSize
       let tokens ← readTokens names (structure_.length + 1) structure_
-      readNode tokens
+      return (reservations, ← readNode tokens)
     else none
   | _ => none
 
 /-- What a tree must be for the format to hold it with these names: no name has a zero in
-it, every property's is there, and the whole is shorter than 4 GiB. -/
-structure Node.Valid (names : List (List UInt8)) (n : Node) : Prop where
+it, every property's is there, no reservation looks like the end of them, and the whole is
+shorter than 4 GiB. -/
+structure Node.Valid (reservations : List Reservation) (names : List (List UInt8)) (n : Node) :
+    Prop where
+  /-- No reservation is all zeros. -/
+  unended : ⟨0, 0⟩ ∉ reservations
   /-- No node's name has a zero. -/
   nodes : ∀ name, Token.beginNode name ∈ n.tokens → (0 : UInt8) ∉ name
   /-- None of the names has a zero. -/
@@ -236,6 +267,6 @@ structure Node.Valid (names : List (List UInt8)) (n : Node) : Prop where
   /-- They are the names of all the properties. -/
   properties : ∀ p, Token.property p ∈ n.tokens → p.name ∈ names
   /-- The length fits its field. -/
-  size : 4 * (write names n).length < 2 ^ 32
+  size : 4 * (write reservations names n).length < 2 ^ 32
 
 end Odo.Spec.DeviceTree

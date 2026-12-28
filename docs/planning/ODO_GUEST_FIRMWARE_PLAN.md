@@ -41,14 +41,14 @@ machine it needs; G1 to G11 below are the numbers of that document's section 9.
 
 | Gap | State | Fix | Row |
 |---|---|---|---|
-| G1. No device offers `VIRTIO_F_ACCESS_PLATFORM` | Fixed in the transport (v0.2.2); the device tree is open | §3.1 | VM15.4 |
+| G1. No device offers `VIRTIO_F_ACCESS_PLATFORM` | Fixed in the transport (v0.2.2), and the device tree says what the devices reach (v0.3.3) | §3.1 | VM15.4 |
 | G2. A queue outside the pool is accepted | Fixed (v0.2.2) | §3.1 | VM15.4 |
 | G3. Memory attributes and cleaning | Open; the mappings are planned in seLe4n, the cleaning is not possible today | §3.2 | VM12.8, VM15.4, X16 |
 | G4. Status reads 0 before the backend let go | Fixed in the transport (v0.2.2); holding the write is open | §3.3 | VM15.5 |
 | G5. `/chosen/stdout-path` | Closed for the development console (v0.3.2); open for the virtio console | §3.4 | VM16.3 |
 | G6. The clock's type | Open | A PL031: lean-boot drives it, and Debian, Ubuntu and Fedora all build its Linux driver | VM16.11 |
 | G7. Block and console features, queue limits, empty slots | Open.  `Odo.Spec.VirtioDevice` has the fields, and nothing says which bits are offered | Block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; every queue takes at least 64 entries; an empty slot has no node | VM16.3, VM16.7 |
-| G8. The pool's size | Open: the manifest names the pool's region (v0.3.1), and the validator takes 8 MiB only | The size of that region, 64 MiB unless it says otherwise; that is the size lean-boot tried with all three distributions.  The firmware alone needs 276 KiB with one disk | VM15.4 |
+| G8. The pool's size | Open: the manifest names the pool's region (v0.3.1), and the validator takes 8 MiB only.  Closed for the window of §4.1, whose size is its region's (v0.3.3) | The size of that region, 64 MiB unless it says otherwise; that is the size lean-boot tried with all three distributions.  The firmware alone needs 276 KiB with one disk | VM15.4 |
 | G9. A restart loses UEFI variables | Holds by design (VM18.5) | Accepted until lean-boot can keep them: each boot takes the disk's fallback path.  Then a disk of their own, §3.7 | VM16.16 |
 | G10. The state at entry | The placement is specified; the registers are not | §3.5 | VM12.8, VM18.3 |
 | G11. An access to an unclaimed address | Manifest policy (VM12.4) | None: the firmware makes no such access | none |
@@ -215,6 +215,9 @@ lean-boot sends the final contract after its row 11.1 and before it builds row 1
 
 ## 4. Two distributions cannot use the pool
 
+Built in v0.3.3, where the code and the manifest call the window of this section the devices' **common pool**, since "window" there means
+a guest's window on the desktop.  `Odo.Spec.Board` has the nodes, and `read_words` proves that the tree says them.
+
 Linux uses a `restricted-dma-pool` only if it was built with `CONFIG_DMA_RESTRICTED_POOL`.  Read
 from the distributions' own arm64 kernel packages on 2026-12-26:
 
@@ -255,7 +258,7 @@ area; the need for the rest was read in Linux's source and in lean-boot's contra
 | A node of type `simple-bus`, a child of the root with a nonzero `phandle` and its own `#address-cells` and `#size-cells`, whose `dma-ranges` maps the window to the same addresses.  Each virtio node names it by the first entry of `interconnects`, with `interconnect-names = "dma-mem"` and no `memory-region` | A device takes its limit from its parent for DMA.  The virtio nodes have to stay children of the root, where lean-boot looks for them.  lean-boot stops if another name comes first, and prefers a pool if a node names both.  Without the type, Linux waits for a driver of the node that never comes |
 | `VIRTIO_F_ACCESS_PLATFORM`, offered and required (§3.1) | Without it Linux does not use its DMA interface at all |
 | The window in the tree's reservation block, whole and in one entry | lean-boot then gives none of it out except to the devices themselves, so the kernel, which its EFI stub places at random, cannot land there.  In a test without this it did.  The EFI stub drops the block before Linux starts, so Linux can use the window.  lean-boot will not use a window for its devices that is split over several entries |
-| The default area for contiguous memory (`linux,cma-default`) outside the window | Linux would put 32 or 64 MiB of it into the window.  Debian then finds 4 MiB for its bounce buffer, fills it and stops |
+| The default area for contiguous memory (`linux,cma-default`, 32 MiB) outside the window | Linux would put 32 or 64 MiB of it into the window.  Debian then finds 4 MiB for its bounce buffer, fills it and stops |
 
 **The firmware's own queues and buffers** lie in the window too, since lean-boot 0.10.0.  It needs 276 KiB there with
 one disk and 260 KiB more for each further disk, and gives a device up rather than use ordinary RAM.  Version 0.9.0 did not know
@@ -283,8 +286,16 @@ more than 63 % full.  With three slow disks and 96 requests of 1 MiB at once it 
 tries them again: there was no error, and memory held up as before.  A network device was not tried with a full buffer; its driver may drop packets
 then.  The size is a field of the manifest.
 
-The loader puts lean-boot, and any kernel it loads itself, above the window.  A kernel that Odo loads without
-firmware gets no reservation, since it would honour it.
+The loader puts lean-boot above the window.  A kernel that Odo loads without firmware is not to have a window: it would honour
+the reservation, and so have no room for its bounce buffer.  Odo cannot tell which of the two an image is, so nothing refuses that manifest;
+the guest finds no working device, and no other guest is harmed.
+
+A guest with a window for its devices has no window on the desktop, and the validator refuses the two together.  The size above
+was chosen for a disk, and the pictures of a screen would need as much again, or fill the bounce buffer.
+`docs/REGISTERED_DEBT.md` has a row for it.
+
+All the devices of a guest share the window, where each has a pool of its own otherwise.  So what serves the disk can read and change the frames
+that the network device's driver put there, and the other way round.
 
 **What the window does not promise.**  A restricted pool holds only what a driver put there.  A window
 also has a little ordinary memory, which Linux gives out last.  Linux keeps back 1/256 of the memory
@@ -321,7 +332,7 @@ RAM, against D20.
 On 2026-12-26, on an emulated Cortex-A76 with 1 GiB of RAM, two processors, two disks, a console and entropy,
 with lean-boot 0.10.0 and the unmodified disk images that its `scripts/distributions.py` names.  QEMU 8.2.2 was
 changed so that its virtio devices **fail** on any address outside the window, instead of reaching all of RAM.  Not one
-address was outside.  Nothing of this ran under Odo or on hardware.
+address was outside.  Nothing of this ran under Odo or on hardware; §5 says what does since.
 
 | Guest | Window or pool | Ordinary memory found in it, with memory short |
 |---|---|---|
@@ -363,8 +374,10 @@ while three machines and a build shared the host; the same run alone passed.
 
 On seLe4n nothing here can run yet: at the pinned commit it has no virtual processors (X1).  On the test bench (D31)
 Ubuntu 24.04 goes from the image that Canonical publishes to its login prompt since v0.3.2, with 512 MiB, two processors and the 8 MiB pool
-(`scripts/run_distribution.py`).  Nothing in lean-boot or in the image had to be changed.  Debian 13 and Fedora 45 follow with the
-window of §4.1.  The order on seLe4n:
+(`scripts/run_distribution.py`).  Nothing in lean-boot or in the image had to be changed.  Since v0.3.3 Debian 13 and Fedora 45 do the same with the
+window of §4.1, of 35 MiB.  The same Debian with the pool of 8 MiB finds its disk and never mounts it, and with a tree that lets the devices reach all
+of RAM lean-boot's own queue is refused.  How much ordinary memory lands in the window when memory is short was not measured again under Odo.
+The order on seLe4n:
 
 1. **Interrupts by level** (VM16.14).  Odo's virtio lines are level-triggered.  Since 0.10.0 lean-boot's own
    tests start all three distributions with such lines on QEMU, where a line stays up until it is acknowledged.  Odo's distributor is what gives a guest its levels, so the emulated board

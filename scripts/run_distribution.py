@@ -34,7 +34,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PINS = ROOT / "guests/distributions.json"
 KEPT = ROOT / "rust/target/distributions"
 SHAPES = {
-    "image": r"https://cloud-images\.ubuntu\.com/[A-Za-z0-9/._+-]+",
+    "image": r"https://(cloud-images\.ubuntu\.com|cloud\.debian\.org|dl\.fedoraproject\.org)"
+             "/[A-Za-z0-9/._+-]+",
     "sha256": "[0-9a-f]{64}",
 }
 # What the bench knows this work by.
@@ -45,7 +46,8 @@ STAGES = {
     "it starts the disk's boot loader": rb"\\EFI\\BOOT\\BOOTAA64\.EFI starts",
     "the kernel finds the firmware": rb"efi: EFI v[\d.]+ by lean-boot",
     "the kernel has both processors": rb"smp: Brought up 1 node, 2 CPUs",
-    "the kernel mounts the disk": rb"\(vda\d+\): mounted filesystem",
+    "the kernel mounts the disk": rb"\(vda\d+\): mounted filesystem|"
+                                  rb"\(device vda\d+\): first mount of filesystem",
     "a login prompt": rb"^\w+ login: ",
 }
 SECONDS = 300

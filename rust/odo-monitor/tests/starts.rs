@@ -114,6 +114,7 @@ fn the_tree_names_the_devices_that_the_machine_has() {
             network: shape & 4 != 0,
             window: if shape < 8 { 0 } else { WINDOW },
             hears: shape >= 16,
+            common: 0,
         };
         let (begin, ram) = start(|_, board| {
             board.console = has_console;
@@ -176,6 +177,37 @@ fn nothing_the_guest_starts_from_is_in_a_pool() {
     // Without a device there is no pool.
     let (begin, _) = start(|_, board| board.devices.disk = false);
     assert_eq!(begin.unwrap().entry.raw(), RAM_BASE);
+}
+
+#[test]
+fn a_common_pool_takes_the_place_of_the_others() {
+    let common = 0x40_3000;
+    let (begin, ram) = start(|_, board| {
+        board.devices.network = true;
+        board.devices.common = common;
+    });
+    let Begin { entry, tree } = begin.unwrap();
+    // The kernel is at the first block of 2 MiB beyond it.
+    assert_eq!(entry.raw(), RAM_BASE + 0x60_0000);
+    let pool = usize::try_from(common).unwrap();
+    assert!(ram[..pool].iter().all(|byte| *byte == 0x11));
+    let tree = &ram[usize::try_from(tree.raw() - RAM_BASE).unwrap()..];
+    let tree = &tree[..word(tree, 4)];
+    // The firmware is told to leave it alone, in the one entry before the zeros that end them.
+    let reserved: Vec<u8> = [RAM_BASE, common, 0, 0]
+        .iter()
+        .flat_map(|w| w.to_be_bytes())
+        .collect();
+    assert_eq!(tree[40..72], reserved);
+    let has = |text: &[u8]| {
+        tree.windows(text.len())
+            .filter(|part| *part == text)
+            .count()
+    };
+    assert_eq!(has(b"restricted-dma-pool"), 0);
+    // Both devices name the bus that reaches it.
+    assert_eq!(has(b"dma-mem\0"), 2);
+    assert_eq!(has(b"dma-bus\0"), 1);
 }
 
 #[test]

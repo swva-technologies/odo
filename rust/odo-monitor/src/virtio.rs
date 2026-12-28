@@ -3,9 +3,7 @@
 //! them.
 
 use odo_core_decode::Width;
-use odo_core_device_tree::{
-    Devices, NETWORK_POOL, NETWORK_POOL_SIZE, POOL_SIZE, RAM_BASE, WINDOW_POOL,
-};
+use odo_core_device_tree::Devices;
 use odo_core_memory_map::MemoryMap;
 use odo_core_virtio_device::{self as fixed, BlockLimits};
 use odo_core_virtio_input as input;
@@ -120,9 +118,8 @@ impl Virtio {
 
 /// What serves the guest's virtio devices.
 ///
-/// It reaches no memory of the guest but a device's pool: for the disk the first
-/// [`POOL_SIZE`] bytes of RAM, for the network device the [`NETWORK_POOL_SIZE`] from
-/// [`NETWORK_POOL`] on, and for the others the window's, from [`WINDOW_POOL`] on.
+/// It reaches no memory of the guest but a device's pool, which [`Devices`] gives.  That may be one
+/// that all the devices have in common.
 pub trait Backends {
     /// The guest's driver agreed to `features` and gave these queues, which may hold buffers
     /// already.  It never gives one that is not here now.
@@ -186,9 +183,9 @@ impl Registers {
             limits,
         };
         let (pool, size) = match device {
-            Virtio::Disk => (RAM_BASE, POOL_SIZE),
-            Virtio::Network => (NETWORK_POOL, NETWORK_POOL_SIZE),
-            Virtio::Screen | Virtio::Keyboard | Virtio::Pointer => (WINDOW_POOL, devices.window),
+            Virtio::Disk => devices.disk_pool(),
+            Virtio::Network => devices.network_pool(),
+            Virtio::Screen | Virtio::Keyboard | Virtio::Pointer => devices.window_pool(),
         };
         let configuration = match device {
             Virtio::Disk => Configuration::Fixed(fixed::Configuration::block(BlockLimits {
