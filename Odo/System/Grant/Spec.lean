@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import Cada.Spec.Block
+import Cada.Block.Spec
 import SeLe4n.Model.Object.Types
 
 /-!

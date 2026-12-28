@@ -382,7 +382,7 @@ Reopening one changes the rows that cite it.
   block trees and goes on, and the VMs keep running. It reads the untypeds it still
   holds from the kernel, and trusts no record of its own, because it may have crashed
   from a fault of its own. Cada checks the blocks before it builds the tree
-  (`from_blocks`). If the check fails, that reserve is revoked and starts fresh. No
+  (`from_all_blocks`). If the check fails, that reserve is revoked and starts fresh. No
   isolation theorem rests on the rebuild. A small supervisor of its own starts the
   manager again, because whatever can restart the manager can control it. *Alternatives:*
   always revoke and start fresh, which proves nothing new but stops every VM; the

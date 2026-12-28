@@ -84,6 +84,14 @@ def returned : List (Nat × Request) :=
 #guard answer returned 0 (.ask [⟨22, 0, 0⟩]) = .done
 #guard answer (returned ++ [(0, .ask [⟨22, 0, 0⟩])]) 0 .next = .step (.merge ⟨0x40400000, 22⟩)
 
+-- That demand needs a merge and no split, as its block is larger than any that is free.  So
+-- nothing is set aside, and the merge leaves two more ids and slots.
+#guard ((after (returned ++ [(0, .ask [⟨22, 0, 0⟩])]))[0]?.map
+  fun r => (r.splits, r.ids, r.slots)) = some (0, 2, 11)
+#guard ((after (returned ++
+  [(0, .ask [⟨22, 0, 0⟩]), (0, .commit (.merge ⟨0x40400000, 22⟩))]))[0]?.map
+  fun r => (r.splits, r.ids, r.slots, r.pending.length)) = some (0, 4, 13, 1)
+
 -- While that demand waits there is nothing to tidy.  Dropped, it leaves its two halves to
 -- join, and once they and those above them are joined domain 0 has its first reserve again.
 #guard answer returned 0 .tidy = .step (.merge ⟨0x40400000, 22⟩)
