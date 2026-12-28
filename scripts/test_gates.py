@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Show that every gate fails on a change that breaks what it checks.
 
-    scripts/test_gates.py [hygiene|lean|rust]      # one lane, or all
+    scripts/test_gates.py [hygiene|lean|rust|emulator]      # one lane, or all
 
 Each case takes a copy of the working tree, applies one change, runs one gate and
 requires it to fail *with the diagnostic for that change*: a gate that fails
@@ -573,7 +573,7 @@ CASES = [
     ("rust", "a capability used with rights it lacks", CARGO_BUILD,
      component("call(s.filled::<sele4n_sys::cap::GrantRights>().cap()); let _ = (t, n);"),
      "expected `Cap<Endpoint, ReadOnly>`, found `Cap<Endpoint, GrantRights>`"),
-    ("rust", "a component that formats text", FORMATTING,
+    ("emulator", "a component that formats text", FORMATTING,
      edit("rust/odo-rt/examples/empty.rs", "fn component(_argument: u64) {}",
           "struct Sink(u64);\n"
           "impl core::fmt::Write for Sink {\n"
@@ -628,7 +628,7 @@ CASES = [
      edit("rust/odo-monitor/src/start.rs", "if !File::is_right(images.command_line.as_ref()) {",
           "if !File::is_right(images.initramfs.as_ref()) {"),
      "a_file_without_its_hash_is_not_started ... FAILED"),
-    ("rust", "a guest that goes on after an access that is to end it", BENCH,
+    ("emulator", "a guest that goes on after an access that is to end it", BENCH,
      edit(BOARD, "unclaimed: if plan.ends {", "unclaimed: if plan.ends && plan.disk {"),
      "bench: expected Unclaimed"),
     ("rust", "unsafe code that allows itself", CENSUS,
@@ -641,10 +641,10 @@ CASES = [
             "#[allow(clippy::disallowed_methods)]\npub unsafe fn planted(p: *const u32) -> u32 {\n"
             "    // SAFETY: none.\n    unsafe { p.read_volatile() }\n}\n"),
      "odo-rt/src/start.rs:82: a volatile access"),
-    ("rust", "a return reported as a panic", STOPS,
+    ("emulator", "a return reported as a panic", STOPS,
      edit(START, "returned = const RETURNED", "returned = const PANICKED"),
      "FAIL empty: SIGTRAP, brk #0xd01"),
-    ("rust", "a stack above the component's data", STOPS,
+    ("emulator", "a stack above the component's data", STOPS,
      both(edit("rust/odo-rt/component.ld", "  .stack (NOLOAD) : { KEEP(*(.bss.component_stack)) __stack_top = .; } :stack\n", ""),
           edit("rust/odo-rt/component.ld", "  .bss (NOLOAD)", "  .stack (NOLOAD) : ALIGN(0x1000) "
                "{ KEEP(*(.bss.component_stack)) __stack_top = .; } :stack\n  .bss (NOLOAD)")),
@@ -817,25 +817,25 @@ CASES = [
     ("rust", "a console that sends what is written to any register", REPLAY,
      edit("Odo/Console/Impl.lean", "if offset == 0 then 0x100", "if offset <= 0x18 then 0x100"),
      "console: Err(DiffersAt("),
-    ("rust", "an access to nothing that seems to work", BENCH,
+    ("emulator", "an access to nothing that seems to work", BENCH,
      edit(MACHINE, "Err(_) => self.refuse(from)",
           "Err(_) => Reply::Resume { value: Some(0), advance }"),
      "guest: NOT a load from nothing aborts"),
-    ("rust", "a loaded value not fitted to its register", BENCH,
+    ("emulator", "a loaded value not fitted to its register", BENCH,
      edit(MACHINE, "Some(access.loaded(odo_core_console::read(place.offset())))",
           "Some(odo_core_console::read(place.offset()))"),
      "guest: NOT a signed load fills its register"),
-    ("rust", "a guest whose performance monitor does not trap", BENCH,
+    ("emulator", "a guest whose performance monitor does not trap", BENCH,
      edit("rust/odo-bench/src/hardware.rs", "0xe60 |", "0xe00 |"),
      "guest: NOT a performance monitor is undefined"),
-    ("rust", "an interrupt whose line dropped left on offer", BENCH,
+    ("emulator", "an interrupt whose line dropped left on offer", BENCH,
      edit(OFFERS, "if self.distributor.takes_back(cpu, offer)? {",
           "if self.distributor.takes_back(cpu, offer)? && offer.interrupt == 0 {"),
      "guest: NOT a line that drops is taken back"),
-    ("rust", "a full processor that keeps its least urgent interrupt", BENCH,
+    ("emulator", "a full processor that keeps its least urgent interrupt", BENCH,
      edit(OFFERS, "offer.priority > next.priority", "offer.priority < next.priority"),
      "guest: NOT and the most urgent comes first"),
-    ("rust", "a timer that asks for no turn", BENCH,
+    ("emulator", "a timer that asks for no turn", BENCH,
      edit(MACHINE, "timer.delay(count) })", "timer.delay(count).filter(|_| false) })"),
      "bench: the guest waits for nothing"),
     ("rust", "a device tree that names the console of a guest without one", REPLAY,
@@ -844,25 +844,25 @@ CASES = [
     ("rust", "a device tree that has a guest without a console write to it", REPLAY,
      edit("Odo/DeviceTree/Impl.lean", "skip (console has) 65 7 (", "skip 1 65 7 ("),
      "device tree: Err(DiffersAt("),
-    ("rust", "a guest that the bench expects to end otherwise", BENCH,
+    ("emulator", "a guest that the bench expects to end otherwise", BENCH,
      edit("rust/odo-bench/src/bare_metal.rs", "&[&[End::Reset], &[End::Shutdown], &[",
           "&[&[End::Shutdown], &[End::Shutdown], &["),
      "bench: expected Shutdown"),
-    ("rust", "a Linux that restarts because it panicked and not because it was done", LINUX_ALONE,
+    ("emulator", "a Linux that restarts because it panicked and not because it was done", LINUX_ALONE,
      edit("rust/odo-bench/src/bin/odo-bench-init.rs", "        let end = if first_run {",
           "        check(\"planted\", !first_run);\n        let end = if first_run {"),
      "ended with 0, and 1 of 2 runs passed their checks"),
-    ("rust", "a disk that forgets what a guest wrote", LINUX_ALONE,
+    ("emulator", "a disk that forgets what a guest wrote", LINUX_ALONE,
      edit("rust/odo-bench/src/disk.rs", "*self::sector(content, sector)? = *from;",
           "let _ = from;\n                self::sector(content, sector)?;"),
      "init: FAILED: the disk holds what was written"),
-    ("rust", "a console that brings what nobody typed", LINUX_ALONE,
+    ("emulator", "a console that brings what nobody typed", LINUX_ALONE,
      edit("rust/odo-bench/src/terminal.rs", "typed.add(!byte)", "typed.add(!byte | 1)"),
      "init: FAILED: what is typed at the console comes, all of it"),
-    ("rust", "random numbers that come faster than they may", LINUX_ALONE,
+    ("emulator", "random numbers that come faster than they may", LINUX_ALONE,
      edit("rust/odo-bench/src/entropy.rs", "Rate::new(cost,", "Rate::new(cost / 2,"),
      "init: FAILED: and no faster than they may"),
-    ("rust", "a clock that is wrong by a day", BENCH,
+    ("emulator", "a clock that is wrong by a day", BENCH,
      edit("rust/odo-bench/src/hardware.rs", "load(CLOCK).into()", "u64::from(load(CLOCK)) + 86_400"),
      "guest: NOT the clock has the machine's time"),
     ("rust", "a device that is not told to let go of a guest's memory", MONITOR,
@@ -875,7 +875,7 @@ CASES = [
     ("rust", "an interrupt that two processors hold", MONITOR,
      edit(OFFERS, "offer.interrupt >= FIRST_SHARED", "offer.interrupt > INTERRUPTS"),
      "an_interrupt_that_moves_is_never_with_two_processors ... FAILED"),
-    ("rust", "processors that all have one number", LINUX_ALONE,
+    ("emulator", "processors that all have one number", LINUX_ALONE,
      edit("rust/odo-bench/src/hardware.rs", "1 << 31 | u64::from(cpu)", "1 << 31 | u64::from(cpu / 4)"),
      "init: FAILED: each has its own number"),
     ("rust", "a kernel in the memory that the devices share", MONITOR,
@@ -971,10 +971,10 @@ CASES = [
      edit("rust/odo-switch/src/lib.rs", "        if self.count >= F {\n            return;\n",
           "        if self.count >= F {\n            self.pass();\n"),
      "a_full_inbox_loses_what_comes_and_the_sender_learns_nothing ... FAILED"),
-    ("rust", "a guest that speaks under another's address", LINUX_BESIDE,
+    ("emulator", "a guest that speaks under another's address", LINUX_BESIDE,
      edit("Odo/Switch/Impl.lean", "source == own &&", "own ≤ 0xffffffffffff && source ≤ 0xffffffffffff &&"),
      "init: FAILED: no frame comes under a false address"),
-    ("rust", "a network device whose address is not the switch's", LINUX_BESIDE,
+    ("emulator", "a network device whose address is not the switch's", LINUX_BESIDE,
      edit(BOARD, "plan.address.to_le_bytes();", "(plan.address ^ 3 << 40).to_le_bytes();"),
      "init: FAILED: the network device has its address"),
     ("rust", "a keyboard that says keys it does not have", REPLAY,
@@ -986,22 +986,22 @@ CASES = [
     ("rust", "a guest that is never told a key went up while it did not listen", INPUT,
      edit("rust/odo-input/src/lib.rs", "told.settle(&held,", "told.settle(&told,"),
      "a_guest_that_does_not_listen_is_told_what_is_so_in_the_end ... FAILED"),
-    ("rust", "a screen that shows each piece from its beginning", LINUX_ALONE,
+    ("emulator", "a screen that shows each piece from its beginning", LINUX_ALONE,
      edit("rust/odo-bench/src/desktop.rs", "run.piece.offset() + run.from", "run.piece.offset()"),
      "a guest's window did not show both pictures"),
-    ("rust", "a pointer that is told nothing", LINUX_ALONE,
+    ("emulator", "a pointer that is told nothing", LINUX_ALONE,
      edit("rust/odo-bench/src/desktop.rs", "for device in &mut self.heard {", "for device in self.heard.iter_mut().take(1) {"),
      "init: FAILED: so does the pointer"),
-    ("rust", "a guest that hears what is typed for the one beside it", LINUX_BESIDE,
+    ("emulator", "a guest that hears what is typed for the one beside it", LINUX_BESIDE,
      edit("rust/odo-bench/src/workplace.rs", "said.to == Some(name(*n))", "said.to.is_some_and(|to| to >= name(*n))"),
      "init: FAILED: the keyboard says what it is to say"),
-    ("rust", "a window that shows another guest's picture", LINUX_BESIDE,
+    ("emulator", "a window that shows another guest's picture", LINUX_BESIDE,
      edit("rust/odo-bench/src/workplace.rs", "find(|(n, _)| name(*n) == machine)", "find(|(n, _)| name(*n) <= machine)"),
      "bench: the screen is wrong at"),
-    ("rust", "a stack of the bench that is too small", BENCH,
+    ("emulator", "a stack of the bench that is too small", BENCH,
      edit("rust/odo-bench/src/hardware.rs", "const STACK: u64 = 1 << 20;", "const STACK: u64 = 1 << 18;"),
      "bench: the stack of processor 0 is full"),
-    ("rust", "two guests with one disk", LINUX_BESIDE,
+    ("emulator", "two guests with one disk", LINUX_BESIDE,
      edit("rust/odo-bench/src/bare_metal.rs", "memory(storage, DISK_SIZE)",
           "memory(storage.min(STORAGE), DISK_SIZE)"),
      "init: FAILED: the disk holds what"),
@@ -1018,9 +1018,9 @@ CASES = [
      edit("rust/odo-seat/src/lib.rs", "            self.choose(machine, say);\n        }\n    }\n",
           "            self.choose(VmId::new(1), say);\n            let _ = machine;\n        }\n    }\n"),
      "FAILED"),
-    ("rust", "a Linux package that is not the pinned one", LINUX_FETCH,
+    ("emulator", "a Linux package that is not the pinned one", LINUX_FETCH,
      edit(LINUX_PIN, "5a61cf403a471cde", "0" * 16), "and not the pinned one"),
-    ("rust", "a Linux package from elsewhere", LINUX_FETCH,
+    ("emulator", "a Linux package from elsewhere", LINUX_FETCH,
      edit(LINUX_PIN, '"kernel": {\n    "package": "https://snapshot.ubuntu.com',
           '"kernel": {\n    "package": "https://snapshot.example.invalid'),
      "linux guest: linux.json: wrong kernel.package"),
@@ -1039,7 +1039,11 @@ CASES = [
 
 
 RUST_ROOM = tempfile.TemporaryDirectory(prefix="odo-gates-")
-RUST_TREES: queue.SimpleQueue = queue.SimpleQueue()
+
+
+# The lanes that build the Rust.  `emulator` has the gates that run something under QEMU.
+RUST_LANES = {"rust", "emulator"}
+RUST_TREES = {lane: queue.SimpleQueue() for lane in RUST_LANES}
 
 
 def copy_tree(dest: pathlib.Path, lane: str) -> None:
@@ -1052,7 +1056,7 @@ def copy_tree(dest: pathlib.Path, lane: str) -> None:
             (dest / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, dest / name)
     subprocess.run(["git", "init", "-q"], cwd=dest, check=True)
-    if lane == "rust":
+    if lane in RUST_LANES:
         # What `restore` goes back to.
         subprocess.run(["git", "add", "-A"], cwd=dest, check=True)
         subprocess.run(["git", "-c", "user.name=gates", "-c", "user.email=gates@invalid",
@@ -1062,7 +1066,7 @@ def copy_tree(dest: pathlib.Path, lane: str) -> None:
         # The fetched kernel is shared read-only: it is already built.
         shutil.copytree(ROOT / ".lake/build", dest / ".lake/build")
         (dest / ".lake/packages").symlink_to(ROOT / ".lake/packages")
-    if lane == "rust":
+    if lane == "emulator":
         # Fetched once, below, and not for each case.
         for package in LINUX_PACKAGES:
             (dest / package).parent.mkdir(parents=True, exist_ok=True)
@@ -1079,17 +1083,18 @@ def restore(tree: pathlib.Path) -> None:
 @contextlib.contextmanager
 def tree_for(lane: str):
     """A copy of the repository for one case.  A build of all the Rust takes longer than most cases, so
-    those of that lane take turns in a few copies."""
-    if lane == "rust":
+    those of its lanes take turns in a few copies."""
+    if lane in RUST_LANES:
+        trees = RUST_TREES[lane]
         try:
-            tree = RUST_TREES.get_nowait()
+            tree = trees.get_nowait()
         except queue.Empty:
             tree = pathlib.Path(tempfile.mkdtemp(prefix="odo-gate-", dir=RUST_ROOM.name))
             copy_tree(tree, lane)
         # Not given back if this fails: the next case then makes a new one.
         yield tree
         restore(tree)
-        RUST_TREES.put(tree)
+        trees.put(tree)
         return
     with tempfile.TemporaryDirectory(prefix="odo-gate-") as tmp:
         tree = pathlib.Path(tmp) / "tree"
@@ -1120,7 +1125,7 @@ def run_case(case) -> str | None:
 
 
 def main() -> int:
-    lanes = {"hygiene", "lean", "rust"}
+    lanes = {"hygiene", "lean"} | RUST_LANES
     if len(sys.argv) > 2 or not set(sys.argv[1:]) <= lanes:
         print(__doc__, file=sys.stderr)
         return 2
@@ -1129,7 +1134,7 @@ def main() -> int:
         subprocess.run([*BUILD], cwd=ROOT, check=True, capture_output=True)
     if "lean" in wanted:
         subprocess.run([*AUDIT], cwd=ROOT, check=True, capture_output=True)
-    if "rust" in wanted:
+    if "emulator" in wanted:
         subprocess.run([*LINUX_FETCH], cwd=ROOT, check=True)
     cases = [c for c in CASES if c[0] in wanted]
     gates = {(c[0], tuple(c[2])) for c in cases}

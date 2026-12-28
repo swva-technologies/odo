@@ -3,6 +3,11 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.3.9 — The planted faults that take the emulator to find have a job of their own on GitHub
+
+- The Rust job took 21 to 40 of its 45 minutes, by the speed of the machine it got.  Its planted faults are in two lanes now: `rust` has what the host can
+  find, and `emulator` what takes QEMU, 27 of the 153.  `--lane` and `scripts/test_gates.py` know both.  No check is gone.
+
 ## v0.3.8 — A test logs in to Ubuntu, Debian and Fedora: a console, a clock and random numbers on the guest's board (WS-VM, VM16.3, VM16.4 and VM16.11 ahead of the kernel)
 
 - Every guest has a clock at `0x09010000`.  `terminal = true` in a machine's description gives it a console that it is typed to at, and `entropy = true`

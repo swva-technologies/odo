@@ -8,7 +8,7 @@
 # A tier stops at its first failing check unless `--continue` is passed
 # (or ODO_CONTINUE=1), in which case every failure is collected first.
 #
-# Every step belongs to one lane: `hygiene`, `lean` or `rust`.  All lanes run
+# Every step belongs to one lane: `hygiene`, `lean`, `rust` or `emulator`.  All lanes run
 # unless `--lane <name>` (or ODO_LANE) selects one; CI runs one job per lane.
 set -euo pipefail
 
@@ -35,9 +35,9 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 case "${ODO_LANE}" in
-  all|hygiene|lean|rust) ;;
+  all|hygiene|lean|rust|emulator) ;;
   *)
-    echo "unknown lane: '${ODO_LANE}' (expected hygiene, lean or rust)" >&2
+    echo "unknown lane: '${ODO_LANE}' (expected hygiene, lean, rust or emulator)" >&2
     exit 2 ;;
 esac
 export ODO_CONTINUE ODO_LANE
@@ -54,7 +54,7 @@ run_step() {
   local lane="$1" label="$2"
   shift 2
   case "${lane}" in
-    hygiene|lean|rust) ;;
+    hygiene|lean|rust|emulator) ;;
     *)
       echo "step '${label}' names no lane: '${lane}'" >&2
       exit 2 ;;

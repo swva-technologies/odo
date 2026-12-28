@@ -30,7 +30,8 @@ into `.lake/packages/`.
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
 
 Every script accepts `--continue` to run past failures and `--lane hygiene`,
-`--lane lean` or `--lane rust` to run one lane; CI runs one job per lane.
+`--lane lean`, `--lane rust` or `--lane emulator` to run one lane; CI runs one job per lane.
+`emulator` has the planted faults that take QEMU to find.
 
 `scripts/test_gates.py [lane]` plants a violation for each gate in a copy of
 the tree and requires the gate to report it.  A new gate gets a case in its
