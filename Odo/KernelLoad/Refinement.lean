@@ -10,13 +10,13 @@
 import LeanGz.Refinement.Gzip
 import Odo.KernelImage.Refinement
 import Odo.KernelLoad.Spec
-import Odo.Sha256.Refinement
+import LeanSha256.Hash.Refinement
 
 /-!
 # How a guest kernel is loaded: the steps meet their specification
 
 `run` is the steps of `rust/odo-kernel-loader` in the order it makes them, on the
-memory it is given.  It hashes with the loops of `Odo.Refinement.Sha256`, places with
+memory it is given.  It hashes with the loops of `LeanSha256.Refinement.hash`, places with
 the calls of `Odo.Refinement.KernelImage`, and unpacks with `LeanGz.gunzipDecoder`, the
 decoder that runs.  What is proved of it:
 
@@ -140,7 +140,7 @@ noncomputable def finish (ram : Region) (m : Memory) (start length : Nat) (initr
 /-- The loader's steps. -/
 noncomputable def run (ram : Region) (hash : List UInt64) (load : Nat → UInt64) (file : List UInt8)
     (initramfs tree : UInt64) (m : Memory) : Outcome :=
-  if ¬ (file.length < 2 ^ 61 ∧ Sha256.hash load (.ofNat file.length) = hash) then
+  if ¬ (file.length < 2 ^ 61 ∧ LeanSha256.Refinement.hash load (.ofNat file.length) = hash) then
     ⟨.error .wrongHash, m, 0, 0⟩
   else
     let seen := look file m
@@ -326,7 +326,7 @@ variable {ram : Region} {hash : List UInt64} {load : Nat → UInt64} {file : Lis
   {initramfs tree : UInt64} {m : Memory}
 
 /-- Where the steps end, by what the specification says of the file. -/
-theorem run_cases (real : Real ram) (hload : Sha256.Loads load file) :
+theorem run_cases (real : Real ram) (hload : LeanSha256.Spec.Loads load file) :
     let o := run ram hash load file initramfs tree m
     let seen := look file m
     (¬ HasHash file hash ∧ o = ⟨.error .wrongHash, m, 0, 0⟩) ∨
@@ -338,10 +338,10 @@ theorem run_cases (real : Real ram) (hload : Sha256.Loads load file) :
           | .error e => .error e
           | .ok length => finish ram filled.2.1 l.kernel length initramfs tree,
         filled.2.1, seen.2.2, filled.2.2⟩) := by
-  have hashed : (file.length < 2 ^ 61 ∧ Sha256.hash load (.ofNat file.length) = hash) ↔
+  have hashed : (file.length < 2 ^ 61 ∧ LeanSha256.Refinement.hash load (.ofNat file.length) = hash) ↔
       HasHash file hash :=
-    ⟨fun ⟨a, b⟩ => ⟨a, by rw [← Sha256.sha256_eq_spec hload a]; exact b⟩,
-      fun ⟨a, b⟩ => ⟨a, by rw [Sha256.sha256_eq_spec hload a]; exact b⟩⟩
+    ⟨fun ⟨a, b⟩ => ⟨a, by rw [← LeanSha256.Refinement.sha256_eq_spec hload a]; exact b⟩,
+      fun ⟨a, b⟩ => ⟨a, by rw [LeanSha256.Refinement.sha256_eq_spec hload a]; exact b⟩⟩
   intro o seen
   by_cases hh : HasHash file hash
   · refine .inr ?_
@@ -368,7 +368,7 @@ theorem run_cases (real : Real ram) (hload : Sha256.Loads load file) :
 
 /-- **Refinement.**  The steps accept and refuse what the specification does, for the same
 reason, with the same layout and the kernel's exact length. -/
-theorem run_eq_spec (real : Real ram) (hload : Sha256.Loads load file) :
+theorem run_eq_spec (real : Real ram) (hload : LeanSha256.Spec.Loads load file) :
     (run ram hash load file initramfs tree m).answer =
       match Spec.KernelLoad.load ram hash file initramfs.toNat tree.toNat with
       | .ok l => .ok (l.layout, l.kernel.length)

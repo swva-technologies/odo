@@ -95,10 +95,6 @@ import Odo.Power.Impl
 import Odo.Power.Refinement
 import Odo.Power.Spec
 import Odo.Power.Theorems
-import Odo.Sha256.Impl
-import Odo.Sha256.Refinement
-import Odo.Sha256.Spec
-import Odo.Sha256.Theorems
 import Odo.Switch.Impl
 import Odo.Switch.Refinement
 import Odo.Switch.Spec

@@ -5,7 +5,7 @@
 # under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.3.6"
+version = "0.3.7"
 defaultTargets = ["Odo"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
@@ -18,7 +18,7 @@ relaxedAutoImplicit = false
 warningAsError = true
 linter.missingDocs = true
 
-# Odo's Lean dependencies are seLe4n, Cada and Lean-gz (no Mathlib, no Batteries).  seLe4n
+# Odo's Lean dependencies are seLe4n, Cada, Lean-gz and Lean-sha256 (no Mathlib, no Batteries).  seLe4n
 # is pinned to one commit; a Rust crate that uses seLe4n's crates pins the same one.  Only the
 # `OdoSystem` library imports it, so `lake build` of the default targets
 # never compiles the kernel.
@@ -41,6 +41,13 @@ rev = "c0c61df79a2d3de85c1f1604c3439961c239885c"
 name = "LeanGz"
 git = "https://github.com/swva-technologies/lean-gz"
 rev = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
+
+# The proved SHA-256 (decision D33), pinned the same way.  Its library `LeanSha256` rests
+# on nothing but Lean's `Init` and `Std`.
+[[require]]
+name = "LeanSha256"
+git = "https://github.com/swva-technologies/lean-sha256"
+rev = "605911acb1f43183f86d6edebf260d7a529c5f29"
 
 # The VMM's specifications, its proved cores (written in Lean) and the
 # refinement proofs between them.  Kernel-independent.
@@ -80,8 +87,6 @@ roots = [
   "tests.MessageVectors",
   "tests.ManifestVectors",
   "tests.WholeManifestVectors",
-  "tests.Sha256Vectors",
-  "tests.WholeSha256Vectors",
   "tests.ExitVectors",
   "tests.MemoryMapVectors",
   "tests.WholeMemoryMapVectors",

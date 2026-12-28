@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::{fs, io};
 
+use lean_sha256::digest;
 use odo_core_manifest::{Image, Manifest, Plan, Refusal, Table};
-use odo_core_sha256::digest;
 
 /// Compiles the example with one line replaced, or gives nothing if the tool
 /// refuses it.

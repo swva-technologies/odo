@@ -9,7 +9,7 @@
 
 import LeanGz.Spec.Gzip
 import Odo.KernelImage.Spec
-import Odo.Sha256.Spec
+import LeanSha256.Hash.Spec
 
 /-!
 # How a guest kernel is loaded: specification
@@ -31,7 +31,8 @@ each image goes, or the first reason to refuse them.
 So what `peek` says decides where to unpack, and the layout does not rest on it.
 `peek_agrees` says that it always tells the truth about a file that unpacks.
 
-`LeanGz.gunzip` is Lean-gz's specification of gzip (decision D23).
+`LeanGz.gunzip` is Lean-gz's specification of gzip (decision D23), and `LeanSha256.Spec.digest` is
+Lean-sha256's of the hash (D33).
 -/
 
 namespace Odo.Spec.KernelLoad
@@ -71,7 +72,7 @@ def isGzip (file : List UInt8) : Bool := file.take 2 == [0x1f, 0x8b]
 
 /-- The file has this hash, as the manifest holds it. -/
 def HasHash (file : List UInt8) (hash : List UInt64) : Prop :=
-  file.length < 2 ^ 61 ∧ (List.range 4).map (Sha256.digest file).manifestWord = hash
+  file.length < 2 ^ 61 ∧ (List.range 4).map (LeanSha256.Spec.digest file).word = hash
 
 instance (file : List UInt8) (hash : List UInt64) : Decidable (HasHash file hash) :=
   inferInstanceAs (Decidable (_ ∧ _))

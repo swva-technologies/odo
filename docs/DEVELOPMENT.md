@@ -48,8 +48,8 @@ seLe4n's model is under `Odo/System/`.
 | `Refinement.lean` | the proof that the core is the specification, and its lemmas | `Spec`, `Impl`, `Refinement` |
 | `Theorems.lean` | everything else that is proved | anything |
 
-- Every file may import `Odo.Prelude`.  Of Cada and Lean-gz, a `Spec` may import only
-  their specifications: the `Spec` files of Cada's units, and `LeanGz.Spec`.
+- Every file may import `Odo.Prelude`.  Of Cada, Lean-gz and Lean-sha256, a `Spec` may import only
+  their specifications: the `Spec` files of Cada's units, `LeanGz.Spec`, and a `Spec` file of `LeanSha256`.
 - Write only the files that have something in them.  `Odo/Lanes/` has no core.
 - A specification stays runnable, because it prints the test vectors.  A definition in
   `Refinement` or `Theorems` is `noncomputable`, so that nothing there is compiled.
@@ -169,7 +169,8 @@ if a theorem Odo cites is gone or weaker; report that to Cada, and do not weaken
 the statement in Odo.
 
 Lean-gz's decoder follows the same steps: `lake update LeanGz`, `LEAN_GZ_COMMIT` in that
-script, and Lean-gz's `lean/LeanGz/Promises.lean`.
+script, and Lean-gz's `lean/LeanGz/Promises.lean`.  So does Lean-sha256's hash:
+`lake update LeanSha256`, `LEAN_SHA256_COMMIT`, and its `lean/LeanSha256/Hash/Spec.lean`.
 
 The guest firmware's pin is a file, `firmware/lean-boot.json`; the
 [guest firmware plan](planning/ODO_GUEST_FIRMWARE_PLAN.md) §6 says how to move it.

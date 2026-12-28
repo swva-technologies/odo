@@ -18,7 +18,7 @@ use odo_core_windows::{Desk, Place};
 use odo_types::{Ipa, Untrusted, VcpuId, VmId};
 
 use crate::replay::Failure;
-use crate::{direct, exit_of, exits, faces, hashes, linked, manifests, maps, replay_all, words};
+use crate::{direct, exit_of, exits, faces, linked, manifests, maps, replay_all, words};
 
 /// The most instructions one call may add to the same decoder written directly
 /// in Rust.
@@ -37,10 +37,6 @@ const DRAW_BUDGET: u64 = 640;
 /// The most instructions a request to copy a part of a picture may cost for each line of it, if
 /// the lines are not whole.
 const COPY_BUDGET: u64 = 64;
-
-/// The most instructions hashing may cost for each byte of an image.  Most of
-/// it is the 64 rounds of each block, one call each.
-const HASH_BUDGET: u64 = 80;
 
 /// The most instructions choosing the next interrupt to offer may cost, for a
 /// guest with 4 processors and 256 interrupts, of which one block has some to offer.
@@ -155,7 +151,6 @@ extern "C" fn image_main() -> ! {
     let search_cost = search_cost();
     within(&mut out, "whole memory maps", search_cost, SEARCH_BUDGET);
     within(&mut out, "whole desks", draw_cost(), DRAW_BUDGET);
-    check_hashes(&mut out);
     for face in &faces::FACES {
         agreed(&mut out, face.name, (face.replay)());
     }
@@ -301,19 +296,6 @@ fn offer_cost() -> u64 {
         exit(1);
     }
     count(|_| guest.next_offer(cpu, black_box(&[held]))).saturating_sub(count(|i| i))
-}
-
-/// Replays the whole hashes and counts what hashing [`CALLS`] bytes costs.
-fn check_hashes(out: &mut Console) {
-    agreed(out, "whole hashes", hashes::replay(odo_core_sha256::digest));
-    let start = retired();
-    black_box(odo_core_sha256::digest_of(black_box(CALLS), black_box));
-    let cost = retired().saturating_sub(start);
-    let _ = writeln!(out, "whole hashes: {} instructions per byte", Tenths(cost));
-    if cost == 0 || cost > HASH_BUDGET * CALLS {
-        let _ = writeln!(out, "whole hashes: over budget, or nothing was counted");
-        exit(1);
-    }
 }
 
 /// Instructions retired by [`CALLS`] calls of `f` on data-abort syndromes that
