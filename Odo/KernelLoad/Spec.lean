@@ -32,7 +32,7 @@ So what `peek` says decides where to unpack, and the layout does not rest on it.
 `peek_agrees` says that it always tells the truth about a file that unpacks.
 
 `LeanGz.gunzip` is Lean-gz's specification of gzip (decision D23), and `LeanSha256.Spec.digest` is
-Lean-sha256's of the hash (D32).
+Lean-sha256's of the hash (D33).
 -/
 
 namespace Odo.Spec.KernelLoad

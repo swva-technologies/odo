@@ -3,9 +3,9 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
-## v0.3.4 — SHA-256 comes from Lean-sha256, which lean-boot uses too (WS-VM)
+## v0.3.7 — SHA-256 comes from Lean-sha256, which lean-boot uses too (WS-VM)
 
-- Decision D32: Lean-sha256 is a first-party dependency, pinned to one commit, as Cada and Lean-gz are.  Odo and lean-boot
+- Decision D33: Lean-sha256 is a first-party dependency, pinned to one commit (its version 0.3.0, which has no trusted load or store), as Cada and Lean-gz are.  Odo and lean-boot
   each had a copy of the same specification, functions and proofs, and Odo's copy is now that repository.
 - `Odo/Sha256`, `odo-core-sha256` and their vectors are gone.  `lean-sha256` has the same `digest` and `digest_of`, from the same
   Lean code.  Its own checks replay the same vectors on the host and the target, hold the same budget of 80 instructions a byte,
@@ -15,6 +15,16 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
   audit covers the library, the module audit lets a specification import only what it specifies, and
   `tests/TheoremSurface.lean` restates the theorems that Odo relies on.
 - Seven new planted faults.  The two about the hash core and its loops moved with the code.
+
+## v0.3.4 — odo-drive has a driver for NVMe disks (WS-VM, X20, documents only)
+
+- Need X20 is met at odo-drive `399f4cd` (its v0.1.17), for the SD card, Ethernet, USB and NVMe disks, on emulated machines and
+  not on a real board.  Odo still adds the dependency with VM16.5.
+- Decision D32: the first release serves an NVMe disk on the external connector, and waits for a test on a real board that the connector's
+  bridge confines it.  The new row VM17.12 builds it, VM4.9 has the test, and F5 says why only a real board can tell.
+- VM16.5 names two more of the caller's duties, the chip's true kind (C13) and a pause for the SD card's registers (C14).
+- The threat model has a hostile disk.  Encrypting and authenticating a disk's data belongs in the guest, and does not find an old copy
+  that the disk gives back as new.  VM21.5 puts this in the user guide.
 
 ## v0.3.3 — Debian 13 and Fedora 45 boot from their own disk images on the test bench (WS-VM, VM15.4 and VM16.15 ahead of the kernel)
 

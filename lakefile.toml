@@ -5,7 +5,7 @@
 # under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 
 name = "odo"
-version = "0.3.4"
+version = "0.3.7"
 defaultTargets = ["Odo"]
 
 # Proof hygiene: no auto-bound implicits, and every warning (including
@@ -42,7 +42,7 @@ name = "LeanGz"
 git = "https://github.com/swva-technologies/lean-gz"
 rev = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
 
-# The proved SHA-256 (decision D32), pinned the same way.  Its library `LeanSha256` rests
+# The proved SHA-256 (decision D33), pinned the same way.  Its library `LeanSha256` rests
 # on nothing but Lean's `Init` and `Std`.
 [[require]]
 name = "LeanSha256"

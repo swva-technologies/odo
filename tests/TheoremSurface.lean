@@ -808,7 +808,7 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {p : Spec.Gues
     (h5 : (0 : UInt8) ∉ line) : (p.board start stop line).Valid :=
   Spec.GuestPlan.board_valid w hp h1 h2 h3 h4 h5
 
--- What Odo relies on of Lean-sha256 (decision D32): the core's loops compute the hash the
+-- What Odo relies on of Lean-sha256 (decision D33): the core's loops compute the hash the
 -- standard defines, its tables included.
 example {load : Nat → UInt64} {m : List UInt8} (hm : m.length < 2 ^ 61)
     (hload : ∀ i j, j < 8 → ∀ h : 8 * i + j < m.length,

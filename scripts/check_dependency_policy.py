@@ -17,7 +17,7 @@ dependency graph of every target and platform, and fails unless every package is
   repository at CADA_COMMIT,
 * Lean-gz's proved gzip decoder (decision D23), fetched from the Lean-gz
   repository at LEAN_GZ_COMMIT, or
-* Lean-sha256's proved hash (decision D32), fetched from the Lean-sha256
+* Lean-sha256's proved hash (decision D33), fetched from the Lean-sha256
   repository at LEAN_SHA256_COMMIT.
 
 A package it cannot classify is refused (fail closed).  What each package
