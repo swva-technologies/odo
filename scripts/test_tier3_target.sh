@@ -19,6 +19,6 @@ run_step rust "a component has no text formatting code" python3 scripts/check_co
 run_step rust "built components load from a built bundle" in_rust cargo test --locked -p odo-core-bundle --test built_components -- --ignored
 run_step rust "guests' device trees agree with Linux's bindings" python3 scripts/check_device_tree.py
 run_step rust "the pinned guest firmware builds to its hash, and the loader takes it" python3 scripts/check_guest_firmware.py build
-run_step rust "a distribution boots from its own disk to its login prompt" python3 scripts/run_distribution.py
+run_step rust "distributions boot from their own disks to their login prompts" python3 scripts/run_distribution.py
 [[ "${BASH_SOURCE[0]}" == "$0" ]] && finish
 true

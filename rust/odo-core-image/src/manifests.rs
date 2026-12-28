@@ -10,10 +10,10 @@ use crate::replay::Failure;
 const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholemanifest.vectors"));
 
 /// Fewer manifests than this means the generator lost some.
-pub(crate) const FEWEST: usize = 6178;
+pub(crate) const FEWEST: usize = 6184;
 
 /// And fewer machines' plans.
-const PLANS: usize = 4;
+const PLANS: usize = 6;
 
 /// A manifest's words, as bytes, and how many bytes it has.
 struct Bytes([u8; LONGEST], usize);
@@ -45,7 +45,7 @@ pub(crate) fn replay(
     named: impl Fn(&str, Option<Refusal>),
 ) -> Result<usize, Failure> {
     let mut count = 0;
-    let mut planned = [const { None }; 2];
+    let mut planned = [const { None }; 3];
     let mut lines = VECTORS.lines();
     let mut check = |code: &str, bytes: &Bytes| {
         let malformed = Failure::Malformed(count);
@@ -76,7 +76,7 @@ pub(crate) fn replay(
         }
         plans += 1;
     }
-    let [Some(first), _] = planned else {
+    let [Some(first), ..] = planned else {
         return Err(Failure::Malformed(0));
     };
     for line in lines {
@@ -89,16 +89,16 @@ pub(crate) fn replay(
     Ok(count)
 }
 
-/// The words that say what a manifest has for a machine: three images, nine more of its plan,
+/// The words that say what a manifest has for a machine: three images, ten more of its plan,
 /// and where its frames may go.
-type Planned = [u64; 27];
+type Planned = [u64; 28];
 
 /// Reads a machine's plan: the number of its manifest, its own, and the rest.
 fn plan(line: &str) -> Option<(usize, u64, Planned)> {
     let mut numbers = line.split(' ').map(|word| word.parse::<u64>().ok());
     let number = usize::try_from(numbers.next()??).ok()?;
     let machine = numbers.next()??;
-    let mut words = [0; 27];
+    let mut words = [0; 28];
     for word in &mut words {
         *word = numbers.next()??;
     }
@@ -119,8 +119,9 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         address,
         window,
         hears,
+        common,
     } = manifest.plan(machine)?;
-    let mut words = [0; 27];
+    let mut words = [0; 28];
     let (images, rest) = words.split_at_mut(18);
     let named = [Some(kernel), initramfs, command_line];
     for (words, image) in images.as_chunks_mut().0.iter_mut().zip(named) {
@@ -138,6 +139,7 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         address,
         window,
         hears.into(),
+        common,
         manifest.flows(machine),
     ]);
     Some(words)

@@ -65,6 +65,9 @@ Choices:
   RAM has no hole.  What others may share of it is only the pools of the devices that it
   has, each a region of its own exactly where `Odo.Spec.Board` puts it, and every device
   has its pool.
+* **A machine whose kernel knows no such pools says so** (decision D27), and has one common pool
+  in their place: its first region.  How large that is is the manifest's choice.  A machine with
+  a window cannot have one.
 * **A machine's network address is Odo's choice** and no other machine's.  Address 0 is no
   network device.  Where its frames may go is not said here but follows from the domains'
   flows, by `Odo.Spec.Switch.ofManifest`.
@@ -237,7 +240,7 @@ structure Machine where
   /-- Bit 0: debugged from outside (decision D22).  Bit 1: exposed, so that all
   its memory may be shared (decision D10).  Bit 2: it has the development console.
   Bit 3: it ends when it accesses an address where nothing is, and does not take an
-  abort.  Bit 4: it has a disk. -/
+  abort.  Bit 4: it has a disk.  Bit 5: its devices have one pool in common. -/
   flags : UInt64
   /-- The address of its network device, the first byte on the wire lowest, or 0 if it
   has none. -/
@@ -258,6 +261,9 @@ def Machine.ends (k : Machine) : Bool := k.flags &&& 8 == 8
 
 /-- Whether the machine has a disk. -/
 def Machine.disk (k : Machine) : Bool := k.flags &&& 16 == 16
+
+/-- Whether the machine's devices have one pool in common. -/
+def Machine.common (k : Machine) : Bool := k.flags &&& 32 == 32
 
 /-- Whether the machine has a network device. -/
 def Machine.network (k : Machine) : Bool := k.address != 0
@@ -613,7 +619,7 @@ def Manifest.machine (m : Manifest) (lowest : Nat) (k : Machine) : Except Refusa
   need (lowest ≤ k.monitor.toNat) .monitorShared <|
   need (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
     k.commandLine.toNat ≤ m.images.length) .noSuchImage <|
-  need (k.flags.toNat < 32) .field <|
+  need (k.flags.toNat < 64) .field <|
   need (k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0) .address <|
   .ok (k.monitor.toNat + 1)
 
@@ -734,38 +740,54 @@ def mostRam : Nat := 2 ^ 39 - Board.ramBase
 def Region.IsRamOf (r : Region) (i : Nat) : Prop :=
   r.guest = 1 ∧ r.owner.toNat = i ∧ r.use.toNat < 2
 
-/-- So many bytes, `offset` bytes from where RAM begins, are the pool of a device that the
-machine has.  That of its window has room for every picture that is kept of it. -/
-def Machine.Pool (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
+/-- So many bytes, `offset` bytes from where RAM begins, are the pool that the devices of a
+machine have in common.  It has some, and no window. -/
+def Machine.CommonPool (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
+  offset = 0 ∧ (k.disk = true ∨ k.network = true) ∧ pictures = 0 ∧ length ≤ Board.mostCommon
+
+/-- They are the pool of one device that the machine has.  That of its window has room for every
+picture that is kept of it. -/
+def Machine.OwnPool (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
   (offset = 0 ∧ k.disk = true ∧ length = Board.poolSize) ∨
   (offset = Board.poolSize ∧ k.network = true ∧ length = Board.networkPoolSize) ∨
   (offset = Board.poolSize + Board.networkPoolSize ∧ pictures ≠ 0 ∧
     pictures.toNat ≤ length ∧ length % 0x200000 = 0 ∧ length ≤ 0x40000000)
 
-/-- No pool of a device that the machine has begins in these bytes. -/
+/-- They are a pool that the machine is to have. -/
+def Machine.Pool (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
+  if k.common then k.CommonPool pictures offset length else k.OwnPool pictures offset length
+
+/-- No pool that the machine is to have begins in these bytes. -/
 def Machine.Private (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
-  (k.disk = true → 0 < offset) ∧
-  (k.network = true → Board.poolSize < offset ∨ offset + length ≤ Board.poolSize) ∧
-  (pictures ≠ 0 → Board.poolSize + Board.networkPoolSize < offset ∨
-    offset + length ≤ Board.poolSize + Board.networkPoolSize)
+  if k.common then 0 < offset
+  else (k.disk = true → 0 < offset) ∧
+    (k.network = true → Board.poolSize < offset ∨ offset + length ≤ Board.poolSize) ∧
+    (pictures ≠ 0 → Board.poolSize + Board.networkPoolSize < offset ∨
+      offset + length ≤ Board.poolSize + Board.networkPoolSize)
 
 /-- So many bytes are enough RAM: some, and more than what comes before the last pool if
-the machine has any. -/
+the machine's devices have pools of their own. -/
 def Machine.Enough (k : Machine) (pictures : UInt64) (size : Nat) : Prop :=
-  0 < size ∧ (k.disk = true ∨ k.network = true ∨ pictures ≠ 0 →
+  0 < size ∧ (k.common = false → k.disk = true ∨ k.network = true ∨ pictures ≠ 0 →
     Board.poolSize + Board.networkPoolSize < size)
 
 instance (r : Region) (i : Nat) : Decidable (r.IsRamOf i) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
-instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.Pool p o l) :=
+instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.CommonPool p o l) :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _ ∧ _))
+
+instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.OwnPool p o l) :=
   inferInstanceAs (Decidable ((_ ∧ _ ∧ _) ∨ (_ ∧ _ ∧ _) ∨ (_ ∧ _ ∧ _ ∧ _ ∧ _)))
 
-instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.Private p o l) :=
-  inferInstanceAs (Decidable ((_ → _) ∧ (_ → _) ∧ (_ → _)))
+instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.Pool p o l) := by
+  unfold Machine.Pool; infer_instance
+
+instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.Private p o l) := by
+  unfold Machine.Private; infer_instance
 
 instance (k : Machine) (p : UInt64) (s : Nat) : Decidable (k.Enough p s) :=
-  inferInstanceAs (Decidable (_ ∧ (_ → _)))
+  inferInstanceAs (Decidable (_ ∧ (_ → _ → _)))
 
 /-- One region, when the RAM of machine `i` is put together.  `offset` is what there is of
 it already. -/
@@ -849,7 +871,7 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
   /-- Every machine has a monitor and images, and a network address that is no group's. -/
   machines : ∀ k ∈ m.machines, k.monitor.toNat < m.programs.length ∧
     (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
-      k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 32 ∧
+      k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 64 ∧
     k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0
   /-- No program monitors two machines. -/
   monitorsOnce : m.machines.Pairwise fun a b => a.monitor.toNat < b.monitor.toNat

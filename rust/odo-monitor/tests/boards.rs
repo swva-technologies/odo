@@ -22,6 +22,7 @@ fn a_board_has_what_the_plan_says_and_no_more() {
         address: 0,
         window: 0,
         hears: false,
+        common: 0,
     };
     let mut board = Board {
         ram: 0x1000_0000,
@@ -48,6 +49,10 @@ fn a_board_has_what_the_plan_says_and_no_more() {
         network: true,
         window: 0x40_0000,
         hears: true,
+        common: 0,
     };
+    assert_eq!(Board::of(&plan), Ok(board));
+    plan.common = 0x230_0000;
+    board.devices.common = 0x230_0000;
     assert_eq!(Board::of(&plan), Ok(board));
 }

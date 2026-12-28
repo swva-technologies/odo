@@ -26,6 +26,7 @@ a guest with so many processors and so much RAM:
 | `timer` | the interrupts of the generic timer |
 | `serial@9000000`, `uart-clock` | the development console, if the guest has one |
 | `reserved-memory` | the pools of the disk, the network device and the window, if the guest has them |
+| `dma-bus` | what the devices reach, if the guest has a common pool |
 | `virtio_mmio@a000000` | the disk, if the guest has one |
 | `virtio_mmio@a001000` | the screen, if the guest has a window |
 | `virtio_mmio@a002000`, `virtio_mmio@a003000` | the keyboard and the pointer, if it hears them |
@@ -42,6 +43,16 @@ the screen, the keyboard and the pointer only the window's pool, which begins wh
 device's ends.  Each pool is where it is also if there is no other.  A guest keeps whole pictures
 in the window's, so its size is the guest's own.  Nothing that the guest starts from is in a
 pool.
+
+Not every kernel knows such pools (decision D27).  A guest whose kernel does not has one **common
+pool** in their place: the first part of its RAM, of a size of its own, which is all that what
+serves any of its devices sees.  Its tree says so in four ways, with nothing that a kernel must
+have been built for.  `dma-bus` says that a device on it reaches the common pool alone, and each
+device names that node as its way to memory, so the kernel copies through a buffer there.  The
+tree's reservation block names the pool, so that the firmware gives none of it to a program and
+the kernel is not placed in it.  A kernel drops that reservation if firmware started it, and would
+otherwise keep to it, so a guest with a common pool is one that starts with firmware.  And the RAM
+that the kernel sets aside for large buffers is asked for outside the pool, which it would fill.
 
 A guest with a console is told in `chosen` that it is where to write.  A distribution that
 was made for no board in particular looks there.
@@ -63,6 +74,9 @@ def poolSize : Nat := 0x800000
 
 /-- The size of the network device's pool, which begins where the disk's ends. -/
 def networkPoolSize : Nat := 0x200000
+
+/-- The most that a common pool can have. -/
+def mostCommon : Nat := 0x40000000
 
 /-- What differs between guests. -/
 structure Guest where
@@ -86,6 +100,8 @@ structure Guest where
   window : UInt64
   /-- Whether it hears the keyboard and the pointer. -/
   hears : Bool
+  /-- The size of the pool that its devices have in common in bytes.  0 if each has its own. -/
+  common : UInt64
   deriving DecidableEq, Repr
 
 /-- Whether it has a window. -/
@@ -96,7 +112,8 @@ def Guest.pooled (g : Guest) : Bool := g.disk || g.network || g.shown
 
 /-- Where its pools end.  Without any, that is where its RAM begins. -/
 def Guest.poolsEnd (g : Guest) : Nat :=
-  if g.pooled then ramBase + poolSize + networkPoolSize + g.window.toNat else ramBase
+  if g.common ≠ 0 then ramBase + g.common.toNat
+  else if g.pooled then ramBase + poolSize + networkPoolSize + g.window.toNat else ramBase
 
 /-- What the board can be. -/
 structure Guest.Valid (g : Guest) : Prop where
@@ -114,6 +131,10 @@ structure Guest.Valid (g : Guest) : Prop where
   window : g.window.toNat % 0x200000 = 0 ∧ g.window.toNat ≤ 0x40000000
   /-- Only a guest with a window hears. -/
   hears : g.hears → g.shown
+  /-- A common pool is whole pages, and at most 1 GiB. -/
+  common : g.common.toNat % 4096 = 0 ∧ g.common.toNat ≤ mostCommon
+  /-- Only a guest with a device and without a window has a common pool. -/
+  sharers : g.common ≠ 0 → (g.disk || g.network) ∧ g.window = 0
   /-- An arm64 kernel keeps 2048 bytes of command line, one of them its end. -/
   commandLine : g.commandLine.length < 2048
   /-- The command line has no zero, which would end it early. -/
@@ -126,9 +147,11 @@ instance (g : Guest) : Decidable g.Valid :=
         g.initramfsEnd.toNat ≤ ramBase + g.ramSize.toNat) ∧
       g.poolsEnd ≤ g.initramfsStart.toNat ∧
       (g.window.toNat % 0x200000 = 0 ∧ g.window.toNat ≤ 0x40000000) ∧ (g.hears → g.shown) ∧
+      (g.common.toNat % 4096 = 0 ∧ g.common.toNat ≤ mostCommon) ∧
+      (g.common ≠ 0 → (g.disk || g.network) ∧ g.window = 0) ∧
       g.commandLine.length < 2048 ∧ (0 : UInt8) ∉ g.commandLine)
-    ⟨fun ⟨a, b, c, d, e, f, g, h⟩ => ⟨a, b, c, d, e, f, g, h⟩,
-      fun ⟨a, b, c, d, e, f, g, h⟩ => ⟨a, b, c, d, e, f, g, h⟩⟩
+    ⟨fun ⟨a, b, c, d, e, f, g, h, i, j⟩ => ⟨a, b, c, d, e, f, g, h, i, j⟩,
+      fun ⟨a, b, c, d, e, f, g, h, i, j⟩ => ⟨a, b, c, d, e, f, g, h, i, j⟩⟩
 
 /-! ## Values -/
 
@@ -142,9 +165,6 @@ def texts (name : String) (values : List String) : Property :=
 /-- A property that holds 32-bit numbers. -/
 def cells (name : String) (values : List UInt32) : Property :=
   ⟨text name, values.flatMap bytes⟩
-
-/-- A 64-bit number as two 32-bit ones, the high half first. -/
-def halves (x : UInt64) : List UInt32 := [(x >>> 32).toUInt32, x.toUInt32]
 
 /-! ## The nodes -/
 
@@ -245,45 +265,80 @@ def pool (address : String) (start size : UInt64) (handle : UInt32) : Node :=
     cells "reg" (halves start ++ halves size),
     cells "phandle" [handle]] []
 
+/-- The pools of the devices that a guest has. -/
+def pools (g : Guest) : List Node :=
+  (if g.disk then [pool "40000000" (.ofNat ramBase) (.ofNat poolSize) diskPool] else []) ++
+    (if g.network then
+      [pool "40800000" (.ofNat (ramBase + poolSize)) (.ofNat networkPoolSize) networkPool]
+    else []) ++
+    if g.shown then
+      [pool "40a00000" (.ofNat (ramBase + poolSize + networkPoolSize)) g.window windowPool]
+    else []
+
+/-- The RAM that Linux keeps for large buffers, if the guest has a common pool: 32 MiB,
+anywhere beyond that. -/
+def contiguous (g : Guest) : Node :=
+  .mk (text "linux,cma") [
+    texts "compatible" ["shared-dma-pool"],
+    cells "reusable" [],
+    cells "linux,cma-default" [],
+    cells "size" (halves 0x2000000),
+    cells "alignment" (halves 0x400000),
+    cells "alloc-ranges" (halves (.ofNat ramBase + g.common) ++ halves (g.ramSize - g.common))] []
+
 /-- The RAM that the guest's kernel keeps for the devices it has. -/
 def reserved (g : Guest) : Node :=
   .mk (text "reserved-memory") [
     cells "#address-cells" [2],
     cells "#size-cells" [2],
     cells "ranges" []]
-    ((if g.disk then [pool "40000000" (.ofNat ramBase) (.ofNat poolSize) diskPool] else []) ++
-      (if g.network then
-        [pool "40800000" (.ofNat (ramBase + poolSize)) (.ofNat networkPoolSize) networkPool]
-      else []) ++
-      if g.shown then
-        [pool "40a00000" (.ofNat (ramBase + poolSize + networkPoolSize)) g.window windowPool]
-      else [])
+    (if g.common = 0 then pools g else [contiguous g])
+
+/-- What the tree calls the devices' way to a common pool. -/
+def busHandle : UInt32 := 6
+
+/-- The devices' way to a common pool: they reach that and nothing else. -/
+def bus (g : Guest) : Node :=
+  .mk (text "dma-bus") [
+    texts "compatible" ["simple-bus"],
+    cells "#address-cells" [2],
+    cells "#size-cells" [2],
+    cells "ranges" [],
+    cells "dma-ranges"
+      (halves (.ofNat ramBase) ++ halves (.ofNat ramBase) ++ halves g.common),
+    cells "#interconnect-cells" [0],
+    cells "phandle" [busHandle]] []
+
+/-- What a device says of the RAM it reaches: its own pool, or the common one. -/
+def reach (g : Guest) (handle : UInt32) : List Property :=
+  if g.common = 0 then [cells "memory-region" [handle]]
+  else [cells "interconnects" [busHandle], texts "interconnect-names" ["dma-mem"]]
 
 /-- A virtio device: what its name says after the `@`, where its registers are, its
-interrupt, which is level-sensitive and active high, and its pool.  What serves it reads and
-writes the pool as the guest's processors do. -/
-def virtio (address : String) (registers : UInt64) (interrupt handle : UInt32) : Node :=
-  .mk (text ("virtio_mmio@" ++ address)) [
+interrupt, which is level-sensitive and active high, and the RAM it reaches.  What serves it
+reads and writes that as the guest's processors do. -/
+def virtio (g : Guest) (address : String) (registers : UInt64) (interrupt handle : UInt32) :
+    Node :=
+  .mk (text ("virtio_mmio@" ++ address)) ([
     texts "compatible" ["virtio,mmio"],
     cells "reg" (halves registers ++ halves 0x1000),
     cells "interrupts" [0, interrupt, 4],
-    cells "dma-coherent" [],
-    cells "memory-region" [handle]] []
+    cells "dma-coherent" []] ++ reach g handle) []
 
 /-- The disk. -/
-def disk : Node := virtio "a000000" 0x0a000000 1 diskPool
+def disk (g : Guest) : Node := virtio g "a000000" 0x0a000000 1 diskPool
 
 /-- The screen that a guest draws its window on. -/
-def screen : Node := virtio "a001000" 0x0a001000 2 windowPool
+def screen (g : Guest) : Node := virtio g "a001000" 0x0a001000 2 windowPool
 
 /-- The keyboard. -/
-def keyboard : Node := virtio "a002000" 0x0a002000 3 windowPool
+def keyboard (g : Guest) : Node := virtio g "a002000" 0x0a002000 3 windowPool
 
 /-- The pointer. -/
-def pointer : Node := virtio "a003000" 0x0a003000 4 windowPool
+def pointer (g : Guest) : Node := virtio g "a003000" 0x0a003000 4 windowPool
 
 /-- The network device. -/
-def network : Node := virtio "a004000" 0x0a004000 5 networkPool
+def network (g : Guest) : Node := virtio g "a004000" 0x0a004000 5 networkPool
 
 /-- The guest's device tree. -/
 def tree (g : Guest) : Node :=
@@ -295,8 +350,13 @@ def tree (g : Guest) : Node :=
     cells "interrupt-parent" [controllerHandle]]
     ([chosen g, memory g, processors g.processors, psci, controller, timer] ++
       (if g.console then [console, clock] else []) ++ (if g.pooled then [reserved g] else []) ++
-      (if g.disk then [disk] else []) ++ (if g.shown then [screen] else []) ++
-      (if g.hears then [keyboard, pointer] else []) ++ if g.network then [network] else [])
+      (if g.common = 0 then [] else [bus g]) ++
+      (if g.disk then [disk g] else []) ++ (if g.shown then [screen g] else []) ++
+      (if g.hears then [keyboard g, pointer g] else []) ++ if g.network then [network g] else [])
+
+/-- What the guest's firmware is to give to no program. -/
+def reservations (g : Guest) : List Reservation :=
+  if g.common = 0 then [] else [⟨.ofNat ramBase, g.common⟩]
 
 /-- The names of every guest's properties.  A guest's tree holds all of them, whichever
 devices it has, so that each is at one place. -/
@@ -305,9 +365,10 @@ def names : List (List UInt8) :=
     "linux,initrd-end", "bootargs", "device_type", "reg", "enable-method", "method",
     "#interrupt-cells", "interrupt-controller", "phandle", "interrupts", "always-on", "ranges",
     "dma-coherent", "memory-region", "stdout-path", "#clock-cells", "clock-frequency", "clocks",
-    "clock-names"].map text
+    "clock-names", "dma-ranges", "#interconnect-cells", "interconnects", "interconnect-names",
+    "reusable", "linux,cma-default", "size", "alignment", "alloc-ranges"].map text
 
 /-- The device tree as the guest finds it in memory. -/
-def blob (g : Guest) : List UInt8 := (write names (tree g)).flatMap bytes
+def blob (g : Guest) : List UInt8 := (write (reservations g) names (tree g)).flatMap bytes
 
 end Odo.Spec.Board

@@ -94,6 +94,19 @@ def kin : Manifest :=
     machines := [redMachine, { blueMachine with monitor := 4 }]
     regions := base.regions.set 13 ⟨0x10005000, 0x2000, 1, 0, 4⟩ }
 
+/-- `base`, in which blue has a disk too, no window, and one pool for both devices that is not
+whole blocks. -/
+def common : Manifest :=
+  { base with
+    machines := [redMachine, { blueMachine with flags := 59 }]
+    regions := ((base.regions.set 5 ⟨0x2000000, 0x7ff000, 1, 1, 1⟩).set 6
+      ⟨0x2800000, 0x200000, 0, 1, 1⟩).set 7 ⟨0x3000000, 0x200000, 0, 1, 1⟩
+    windows := [red] }
+
+/-- `common` with another region. -/
+def commonWith (i : Nat) (r : Region) : Manifest :=
+  { common with regions := common.regions.set i r }
+
 /-- `base` with another machine for blue. -/
 def bluer (k : Machine) : Manifest := { base with machines := base.machines.set 1 k }
 
@@ -134,8 +147,8 @@ def refused : List (Refusal × Manifest) := [
   (.overcommitted, { base with vcpus := base.vcpus.set 2 ⟨1, ⟨2, 90, 3, 3⟩⟩ }),
   -- Red's monitor for both machines.
   (.monitorShared, bluer { blueMachine with monitor := 1 }),
-  -- A sixth flag.
-  (.field, bluer { blueMachine with flags := 32 }),
+  -- A seventh flag.
+  (.field, bluer { blueMachine with flags := 64 }),
   -- Half a page.
   (.regionShape, { base with regions := base.regions.set 8 ⟨0x3200000, 0x800, 0, 1, 1⟩ }),
   -- Red's pool runs into the next.
@@ -210,6 +223,18 @@ def refused : List (Refusal × Manifest) := [
   (.pool, placed [(13, ⟨0x10005000, 0x400000, 1, 0, 2⟩)]),
   -- More of blue may be shared than its pools.
   (.pool, placed [(8, ⟨0x3200000, 0x1000, 1, 1, 1⟩)]),
+  -- The common pool a page longer than it may be, all else red's, then a second one, then a window beside it,
+  -- then no device for it.
+  (.pool, { common with
+    regions := common.regions.map (fun r =>
+      if r.guest = 1 ∧ r.use < 2 ∧ r.owner = 1 then { r with use := 0, owner := 0 } else r) ++
+        [⟨0x40000000, 0x40001000, 1, 1, 1⟩] }),
+  (.pool, commonWith 6 ⟨0x2800000, 0x200000, 1, 1, 1⟩),
+  (.pool, { common with windows := base.windows }),
+  (.pool, { common with
+    machines := [redMachine, { blueMachine with flags := 43, address := 0 }] }),
+  -- Private memory where the common pool should be.
+  (.poolMissing, commonWith 5 ⟨0x2000000, 0x7ff000, 0, 1, 1⟩),
   -- Private memory where a pool should be: red's window's, and that of a disk for blue.
   (.poolMissing, placed [(3, ⟨0xc00000, 0x400000, 0, 1, 0⟩)]),
   (.poolMissing, bluer { blueMachine with flags := 27 }),
@@ -230,6 +255,7 @@ def refusal? (words : List UInt64) : Option Refusal :=
 -- The words of `base` are read back as `base`.
 #guard (read (encode base)).toOption = some base
 #guard (read (encode kin)).toOption = some kin
+#guard (read (encode common)).toOption = some common
 -- Each manifest is refused for the reason it was made for.
 #guard refused.all fun (r, m) => refusal? (encode m) = some r
 -- There is one for every reason.
@@ -259,22 +285,23 @@ def planned (number : Nat) (m : Manifest) (i : Nat) : IO Unit := do
   let flows := ((List.range m.machines.length).filter (switch.flows i)).foldl (· + 2 ^ ·) 0
   let words := [number, i] ++ optional (some p.kernel) ++ optional p.initramfs ++
     optional p.commandLine ++ [p.processors, p.ramSize, bit p.console, bit p.ends, bit p.disk,
-      p.address.toNat, p.window, bit p.hears, flows]
+      p.address.toNat, p.window, bit p.hears, p.common, flows]
   IO.println (" ".intercalate (words.map toString))
 
 end WholeManifestVectors
 
 open WholeManifestVectors in
-/-- Entry point.  After the whole manifests come the plans of the machines of the first two,
+/-- Entry point.  After the whole manifests come the plans of the machines of the first three,
 and then changes to the first: a code, the number of words that are left, a word's position
 and its new value. -/
 def main : IO Unit := do
   let words := encode base
   whole words
   whole (encode kin)
+  whole (encode common)
   for (_, m) in refused do whole (encode m)
   IO.println "plans"
-  for (number, m) in [(0, base), (1, kin)] do
+  for (number, m) in [(0, base), (1, kin), (2, common)] do
     for i in [0, 1] do planned number m i
   IO.println "changes"
   let change := fun (length i : Nat) (value : UInt64) =>

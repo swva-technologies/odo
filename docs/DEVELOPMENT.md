@@ -24,7 +24,7 @@ into `.lake/packages/`.
 | `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, guest firmware pin, file names, shellcheck, rustfmt |
 | `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
 | `test_tier2_tests.sh` | 2 | `cargo test`, the runtime's memory code in Miri, `test_gates.py` |
-| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, a guest under the monitor on the test bench, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded, a distribution booted from its own disk image |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, a guest under the monitor on the test bench, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded, three distributions booted from their own disk images |
 | `test_fast.sh` | 0–1 | |
 | `test_smoke.sh` | 0–2 | minimum before a PR |
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
@@ -91,8 +91,8 @@ downloads, the first time, the device tree validator and Linux's bindings, at th
 versions `scripts/check_device_tree.py` pins; it needs Python 3.12 or later with
 `venv`, a C compiler and Git.  One of its last steps builds the pinned guest firmware, which
 takes some ten minutes the first time; the image is kept in `rust/target/guest-firmware`
-and used again while it has the pinned hash.  The last step boots a distribution from its disk
-image and needs `qemu-img` (Debian and Ubuntu: `qemu-utils`).
+and used again while it has the pinned hash.  The last step boots three distributions from their disk
+images and needs `qemu-img` (Debian and Ubuntu: `qemu-utils`).
 
 ### Running a guest
 
@@ -118,10 +118,11 @@ on their screen near the end.  With `alone` or `beside` the script does only tha
 ./scripts/run_distribution.py
 ```
 
-This boots Ubuntu 24.04 as its publisher ships it: lean-boot starts the boot loader on the disk, and so on to a login prompt.  It takes about
-a minute.  The image is pinned by its hash in `guests/distributions.json` (200 MB, fetched once), the machine is described in
-`guests/ubuntu.toml`, and what it printed is in `rust/target/distributions/ubuntu.log`.  The bench reads and writes a copy of the image, a file on
-the host.  If lean-boot is at fault, give its maintainer that log.  Do not work around it here.  When a publisher no longer has a pinned
+This boots Ubuntu 24.04, Debian 13 and Fedora 45 as their publishers ship them: lean-boot starts the boot loader on the disk, and so on to a login prompt.  Each takes
+one to two minutes, and with a name, as in `run_distribution.py debian`, the script boots only that one.  The images are pinned by their hashes in
+`guests/distributions.json` (200, 430 and 600 MB, fetched once), the machines are described in `guests/ubuntu.toml` and its neighbors, and what each
+printed is in `rust/target/distributions`, in `ubuntu.log` and so on.  The bench reads and writes a copy of the image, a file on
+the host.  `common_pool = true` in a machine's description is for a kernel built without `CONFIG_DMA_RESTRICTED_POOL`, and only for a guest that starts with lean-boot.  If lean-boot is at fault, give its maintainer that log.  Do not work around it here.  When a publisher no longer has a pinned
 image, move the pin to a newer one: the address and the hash.
 
 ## 4. Writing a component

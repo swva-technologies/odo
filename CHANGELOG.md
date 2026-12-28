@@ -13,6 +13,25 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - The threat model has a hostile disk.  Encrypting and authenticating a disk's data belongs in the guest, and does not find an old copy
   that the disk gives back as new.  VM21.5 puts this in the user guide.
 
+## v0.3.3 — Debian 13 and Fedora 45 boot from their own disk images on the test bench (WS-VM, VM15.4 and VM16.15 ahead of the kernel)
+
+- The two distributions whose kernels know no restricted pools start unmodified under Odo's monitor, through lean-boot, up to their login
+  prompts, with two processors and 512 MiB.  Tier 3 boots them beside Ubuntu 24.04.  `guests/distributions.json` pins their images, and
+  `guests/debian.toml` and `guests/fedora.toml` describe the machines.
+- **The devices' common pool** (D27, "the window" in the plan): such a guest's disk and network device share the first bytes of its RAM, 35 MiB here, and
+  reach nothing else.  Its device tree says that they reach memory by a bus of their own, reserves the pool for the firmware to see, and keeps
+  Linux's area for large buffers out of it.
+- `Odo.Spec.DeviceTree` now has the memory that a tree reserves: `write` takes it, and `read` gives it back with the tree (`read_write`,
+  `read_words`).  The core is proved again (`words_eq`, `length_eq`, `valid_iff`).  A word costs 180 instructions instead of 108, and a tree is
+  written once, before its guest starts.  The longest tree is 5364 bytes.
+- A machine's flag 5 in the manifest says that its devices have a common pool, `common_pool = true` in the description.  The validator wants it as the
+  first region of the machine's RAM, up to 1 GiB, with all other RAM private (`common_there`), for a machine that has a disk or a network device
+  and no window.  `pool_there` is about the other machines now, and `commonPool_fits` and `board_valid` hold for all.  The format stays
+  `ODOMNFT3`: a manifest without the flag means what it meant, and older validators refuse the flag.
+- `odo_core_device_tree::Devices` says which pool each device has, and the monitor and the bench both ask it.
+- Four new planted faults.  Two more were tried by hand, because each takes a boot: Debian with a pool of the disk's own, and a tree that says that
+  the devices reach all of RAM.
+
 ## v0.3.2 — Ubuntu 24.04 boots from its own disk image on the test bench (WS-VM, VM16.15 ahead of the kernel)
 
 - The disk image that the distribution publishes starts unmodified under Odo's monitor: lean-boot finds the boot loader on the disk, and

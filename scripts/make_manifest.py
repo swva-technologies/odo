@@ -133,7 +133,7 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
         flags = (row.take("debugged", bool, False), row.take("exposed", bool, False),
                  row.take("console", bool, False),
                  row.find("unclaimed", UNCLAIMED, "abort"),
-                 row.take("disk", bool, False))
+                 row.take("disk", bool, False), row.take("common_pool", bool, False))
         # These two name an image from 1 on, and 0 is none.
         others = [row.find(key, files) + 1 if key in row.entry else 0
                   for key in ("initramfs", "command_line")]

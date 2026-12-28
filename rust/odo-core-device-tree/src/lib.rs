@@ -5,7 +5,8 @@
 //! A guest learns what its board has from this tree alone.  [`write`] asks the
 //! core for each word in turn.  `Odo.Refinement.DeviceTree.words_eq` proves the
 //! words to be those of the tree `Odo.Spec.Board` gives the guest, and
-//! `read_words` that a reader of the format finds that tree in them.
+//! `read_words` that a reader of the format finds that tree in them, and the memory that it
+//! reserves.
 
 #![no_std]
 #![deny(clippy::arithmetic_side_effects)]
@@ -21,16 +22,16 @@ mod linked {
 }
 
 /// No tree is longer than this, in bytes (`length_eq`).
-pub const LONGEST: usize = 5228;
+pub const LONGEST: usize = 5364;
 
 /// Where a guest's RAM begins.
 pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
 
-/// The size of the disk's pool, the RAM that the guest's driver shares with what serves the
+/// The size of the disk's own pool, the RAM that the guest's driver shares with what serves the
 /// disk.  It begins at [`RAM_BASE`].
 pub const POOL_SIZE: u64 = 0x80_0000;
 
-/// Where the pool of the network device begins, also in a guest without a disk.
+/// Where the network device's own pool begins, also in a guest without a disk.
 pub const NETWORK_POOL: Ipa = Ipa::new(0x4080_0000);
 
 /// Its size.
@@ -49,7 +50,8 @@ pub enum Refusal {
     ZeroInCommandLine,
     /// The RAM is not whole pages below 2^39, or does not hold the initial file
     /// system beyond the pools; or the window's pool is not whole blocks of 2 MiB up to
-    /// 1 GiB; or a guest without a window is to hear.
+    /// 1 GiB; or a guest without a window is to hear; or a common pool is not whole pages up to
+    /// 1 GiB, or a guest has one with a window or without a device to use it.
     Memory,
     /// The buffer is shorter than the tree.
     NoRoom,
@@ -84,14 +86,46 @@ pub struct Devices {
     pub window: u64,
     /// Whether it hears the keyboard and the pointer.
     pub hears: bool,
+    /// The size of the pool that they have in common in bytes, or 0 if each has its own.  It is
+    /// for a guest whose kernel knows no pools, and starts with firmware.
+    pub common: u64,
 }
 
 impl Devices {
+    /// The RAM that what serves the disk may reach: where it begins, and its size.
+    #[must_use]
+    pub const fn disk_pool(self) -> (Ipa, u64) {
+        self.common_or(RAM_BASE, POOL_SIZE)
+    }
+
+    /// The same for the network device.
+    #[must_use]
+    pub const fn network_pool(self) -> (Ipa, u64) {
+        self.common_or(NETWORK_POOL, NETWORK_POOL_SIZE)
+    }
+
+    /// The same for the screen, the keyboard and the pointer.
+    #[must_use]
+    pub const fn window_pool(self) -> (Ipa, u64) {
+        self.common_or(WINDOW_POOL, self.window)
+    }
+
+    /// The common pool if there is one, or else a device's own.
+    const fn common_or(self, start: Ipa, size: u64) -> (Ipa, u64) {
+        if self.common == 0 {
+            (start, size)
+        } else {
+            (RAM_BASE, self.common)
+        }
+    }
+
     /// Where the pools of these devices end in the guest's RAM.  Without any, that is where
-    /// the RAM begins.  For a window that no guest can have, the answer means nothing.
+    /// the RAM begins.  For a pool that no guest can have, the answer means nothing.
     #[must_use]
     pub const fn pools_end(self) -> Ipa {
-        if self.disk || self.network || self.window != 0 {
+        if self.common != 0 {
+            Ipa::new(RAM_BASE.raw().saturating_add(self.common))
+        } else if self.disk || self.network || self.window != 0 {
             Ipa::new(WINDOW_POOL.raw().saturating_add(self.window))
         } else {
             RAM_BASE
@@ -118,6 +152,7 @@ pub fn length(
         network,
         window,
         hears,
+        common,
     } = devices;
     match linked::odo_core_device_tree_length(
         processors,
@@ -127,6 +162,7 @@ pub fn length(
         network.into(),
         window,
         hears.into(),
+        common,
     ) {
         0 => Err(Refusal::TooMany),
         length => usize::try_from(length).map_err(|_| Refusal::TooMany),
@@ -153,6 +189,7 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
         network,
         window,
         hears,
+        common,
     } = devices;
     let (start, end) = (initramfs.start.raw(), initramfs.end.raw());
     let length = length(processors, command_line, console, devices)?;
@@ -167,6 +204,7 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
         network.into(),
         window,
         hears.into(),
+        common,
     ) != 1
     {
         return Err(Refusal::Memory);
@@ -187,6 +225,7 @@ pub fn write<'b>(guest: &Guest<'_>, buffer: &'b mut [u8]) -> Result<&'b [u8], Re
             network.into(),
             window,
             hears.into(),
+            common,
         );
         *bytes = match u32::try_from(word) {
             Ok(word) => word.to_be_bytes(),
@@ -226,6 +265,7 @@ mod tests {
             network: true,
             window: 0x100_0000,
             hears: true,
+            common: 0,
         },
     };
 
@@ -302,8 +342,51 @@ mod tests {
                 network: false,
                 window,
                 hears,
+                common: 0,
             };
             assert_eq!(refusal(guest.clone()), Some(Refusal::Memory));
+        }
+        // A common pool that ends where the initial file system begins, then one byte more, one a
+        // page larger, and one of a guest without a device or with a window.
+        let disk = Devices {
+            disk: true,
+            common: 0xa0_0000,
+            ..Devices::default()
+        };
+        guest.initramfs = Ipa::new(0x40a0_0000)..Ipa::new(0x40a0_0000);
+        for (devices, answer) in [
+            (disk, None),
+            (
+                Devices {
+                    common: 0xa0_0001,
+                    ..disk
+                },
+                Some(Refusal::Memory),
+            ),
+            (
+                Devices {
+                    common: 0xa0_1000,
+                    ..disk
+                },
+                Some(Refusal::Memory),
+            ),
+            (
+                Devices {
+                    disk: false,
+                    ..disk
+                },
+                Some(Refusal::Memory),
+            ),
+            (
+                Devices {
+                    window: 0x20_0000,
+                    ..disk
+                },
+                Some(Refusal::Memory),
+            ),
+        ] {
+            guest.devices = devices;
+            assert_eq!(refusal(guest.clone()), answer);
         }
     }
 }

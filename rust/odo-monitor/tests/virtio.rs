@@ -116,6 +116,7 @@ const ALL: Devices = Devices {
     network: true,
     window: WINDOW,
     hears: true,
+    common: 0,
 };
 
 const ADDRESS: LinkAddress = LinkAddress::new([2, 0x64, 0x6f, 1, 2, 3]);
@@ -359,6 +360,39 @@ fn a_machine_has_room_for_its_pools_and_hears_only_with_a_window() {
     }
     let devices = Devices { window: 0, ..ALL };
     assert_eq!(machine(devices).err(), Some(OdoError::InvalidRange));
+    // A common pool that is as large as RAM, then a page larger, then beside a window.
+    for (common, window, fits) in [
+        (0x200_0000, 0, true),
+        (0x200_1000, 0, false),
+        (0x100_0000, WINDOW, false),
+    ] {
+        let devices = Devices {
+            disk: true,
+            window,
+            common,
+            ..Devices::default()
+        };
+        assert_eq!(machine(devices).is_ok(), fits, "{common:#x}");
+    }
+}
+
+#[test]
+fn devices_with_a_common_pool_reach_all_of_it_and_nothing_else() {
+    let common = 0xb0_3000;
+    let devices = Devices {
+        disk: true,
+        network: true,
+        common,
+        ..Devices::default()
+    };
+    for device in [Virtio::Disk, Virtio::Network] {
+        let mut guest = Guest::with(devices, device);
+        assert_eq!(guest.agree() >> 32, 3);
+        for at in [RAM - 0x1000, RAM + common - 0x100, RAM + common] {
+            assert!(!guest.enable(at), "{at:#x}");
+        }
+        assert!(guest.enable(RAM + common - 0x1000));
+    }
 }
 
 #[test]
