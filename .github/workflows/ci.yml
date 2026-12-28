@@ -90,9 +90,18 @@ jobs:
       - name: Lean steps of Tier 0-2
         run: ./scripts/test_smoke.sh --continue --lane lean
 
+  # Two jobs: what runs on the host, and the planted faults that take the emulator to find.
   rust:
-    name: Rust host lane
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: rust
+            name: Rust host lane
+          - lane: emulator
+            name: Emulator lane
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,10 +113,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: ${{ runner.os }}-odo-rust-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ github.sha }}
+          key: ${{ runner.os }}-odo-${{ matrix.lane }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-odo-rust-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
-            ${{ runner.os }}-odo-rust-
+            ${{ runner.os }}-odo-${{ matrix.lane }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
+            ${{ runner.os }}-odo-${{ matrix.lane }}-
 
       - name: Install the pinned Rust toolchain and target
         working-directory: rust
@@ -136,7 +145,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-system-arm qemu-user
 
       - name: Rust steps of Tier 0-2
-        run: ./scripts/test_smoke.sh --continue --lane rust
+        run: ./scripts/test_smoke.sh --continue --lane ${{ matrix.lane }}
 
   target:
     name: Target build (Tier 3, aarch64-unknown-none-softfloat)

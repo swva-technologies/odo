@@ -10,5 +10,6 @@ run_step rust "the runtime's memory code has no undefined behavior in Miri" ./sc
 run_step hygiene "gates fail when broken (hygiene)" python3 scripts/test_gates.py hygiene
 run_step lean "gates fail when broken (Lean)" python3 scripts/test_gates.py lean
 run_step rust "gates fail when broken (Rust)" python3 scripts/test_gates.py rust
+run_step emulator "gates fail when broken (under QEMU)" python3 scripts/test_gates.py emulator
 [[ "${BASH_SOURCE[0]}" == "$0" ]] && finish
 true
