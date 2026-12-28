@@ -3,6 +3,16 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.3.4 — odo-drive has a driver for NVMe disks (WS-VM, X20, documents only)
+
+- Need X20 is met at odo-drive `399f4cd` (its v0.1.17), for the SD card, Ethernet, USB and NVMe disks, on emulated machines and
+  not on a real board.  Odo still adds the dependency with VM16.5.
+- New row VM17.12, a stretch row: an NVMe disk on the external connector, confined by the windows of its bridge.  F5 and VM4.9 say
+  that only a real board can confirm that the windows hold.
+- VM16.5 names two more of the caller's duties, the chip's true kind (C13) and a pause for the SD card's registers (C14).
+- The threat model has a hostile disk.  Encrypting and authenticating a disk's data belongs in the guest, and does not find an old copy
+  that the disk gives back as new.  VM21.5 puts this in the user guide.
+
 ## v0.3.2 — Ubuntu 24.04 boots from its own disk image on the test bench (WS-VM, VM16.15 ahead of the kernel)
 
 - The disk image that the distribution publishes starts unmodified under Odo's monitor: lean-boot finds the boot loader on the disk, and
