@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.3.5`
+**Version:** `0.3.6`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -49,18 +49,21 @@ subvert its own monitor into misusing the authority it holds.
 | The guest's board and its device tree | `odo-core-device-tree` | `Odo.Spec.DeviceTree`, `Odo.Spec.Board`, `Odo.Core.DeviceTree`, `Odo.Refinement.DeviceTree` | proved, linked and measured |
 | Interrupt distributor (GICv2) | `odo-core-distributor` | `Odo.Spec.Distributor`, `Odo.Core.Distributor`, `Odo.Refinement.Distributor` | proved, linked and measured |
 | Interrupt delivery (GICv2) | `odo-core-distributor` | `Odo.Spec.Delivery`, `Odo.Core.Distributor`, `Odo/Delivery/Refinement.lean` | proved, linked and measured |
+| A guest's real-time clock | `odo-core-clock` | `Odo.Spec.Clock`, `Odo.Core.Clock`, `Odo.Refinement.Clock` | proved, linked and measured |
+| How much of a scarce thing a guest takes | `odo-core-allowance` | `Odo.Spec.Allowance`, `Odo.Core.Allowance`, `Odo.Refinement.Allowance` | proved, linked and measured |
 | Trapped system registers | `odo-core-system-register` | `Odo.Spec.SystemRegister`, `Odo.Core.SystemRegister`, `Odo.Refinement.SystemRegister` | proved, linked and measured |
 | Exceptions handed to a guest | `odo-core-exception` | `Odo.Spec.Exception`, `Odo.Core.Exception`, `Odo.Refinement.Exception` | proved, linked and measured |
 | Virtio transport | `odo-core-virtio-transport` | `Odo.Spec.VirtioTransport`, `Odo.Core.VirtioTransport`, `Odo.Refinement.VirtioTransport` | proved, linked and measured |
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
 | The switch between guests | `odo-core-switch` | `Odo.Spec.Switch`, `Odo.Core.Switch`, `Odo.Refinement.Switch` | proved, linked and measured |
-| Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's and the network device's are proved, linked and measured; the others are specified |
+| Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | the disk's, the network device's and the console's are proved, linked and measured; the socket's is specified |
 | A guest's screen device | `odo-core-display` | `Odo.Spec.Display`, `Odo.Core.Display`, `Odo.Refinement.Display` | proved, linked and measured |
 | Windows on the screen | `odo-core-windows` | `Odo.Spec.Windows`, `Odo.Core.Windows`, `Odo.Refinement.Windows` | proved, linked and measured |
 | Who hears the keyboard | `odo-core-focus` | `Odo.Spec.Focus`, `Odo.Core.Focus`, `Odo.Refinement.Focus` | proved, linked and measured |
 | A guest's keyboard and pointer | `odo-core-virtio-input` | `Odo.Spec.VirtioInput`, `Odo.Core.VirtioInput`, `Odo.Refinement.VirtioInput` | proved, linked and measured |
 | Screen commands | — | `Odo.Spec.VirtioGpu` | specified; `odo-core-display` reads them |
 | What serves a guest's devices | `odo-disk`, `odo-network`, `odo-screen`, `odo-input` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
+| What serves a guest's console and gives it random bytes | `odo-terminal`, `odo-entropy` | none; they ask the cores above | tested on the host; no guest has them yet |
 | What draws the windows and the bar, and what chooses the window that hears | `odo-compositor`, `odo-seat` | none; they ask the cores of the windows and the focus | on the test bench (D31); not on seLe4n |
 | What keeps the frames that wait for a guest | `odo-switch` | none; it asks the core of the switch | on the test bench (D31); not on seLe4n |
 | Exit decoder | `odo-core-decode` | `Odo.Spec.Exit`, `Odo.Spec.Decode`, `Odo.Core.Decode`, `Odo.Refinement.Exit`, `Odo.Refinement.Decode` | proved, linked and measured |
@@ -369,6 +372,22 @@ that leaves work to do, has room to write or no whole header shows a broken driv
 (`network_eq_spec`, `sent_in_buffers`).  `odo-network` copies a frame out of the guest's memory once, and the switch decides about that
 copy.  `odo-switch` keeps a limited number of frames for each machine.  Neither allocates.  There is no way to the outside yet
 (VM17.7).
+
+**A console, a clock and random numbers** are written and tested, and no guest's board has them yet.
+
+The console carries bytes both ways and looks at none of them.  `odo-terminal` takes at most 4096 bytes from one chain, and what is typed
+waits until the guest gives it room.
+
+The clock is a PL031 without an alarm (`Odo.Spec.Clock`).  What it keeps is how far its guest is ahead of the host, so a guest that
+sets its clock changes nobody else's, and the clock goes on from what was set (`read_after_set`).  It counts 32 bits of seconds, which
+end in the year 2106.
+
+Random bytes come from hardware that makes them slowly for all guests, so `odo-entropy` gives each guest no more than its allowance
+(`Odo.Spec.Allowance`): one byte every so many ticks, and a limited number at once.  Whatever a guest asks for, and however often it
+starts its device again, what it gets between two moments costs at most the ticks between them and one burst (`run_bounded`).  If all the
+allowances together are no more than the hardware makes, no guest can take another's.  A guest that had its share is served again
+after exactly as long as it takes for there to be a byte (`delay_correct`).  A byte is given once and then forgotten.  A guest gets its buffer back when that is full, however long it takes: a
+device may give it back sooner, but some drivers then stop (Ubuntu 24.04's at 6.8.0-151).
 
 **A screen, a keyboard and a pointer** are served on the test bench only.  `Odo.Spec.VirtioGpu` has the commands of
 `virtio-gpu` without 3D, for one screen and pictures of four bytes a pixel.  `parse` gives the one command that some bytes

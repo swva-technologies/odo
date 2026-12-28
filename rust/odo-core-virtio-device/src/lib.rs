@@ -71,6 +71,15 @@ impl Configuration<2> {
             words: [address.raw() | 1 << 48, 1 | u64::from(longest_packet) << 16],
         }
     }
+
+    /// The configuration of a console of this size with one port
+    /// (`Odo.Refinement.VirtioDevice.space_consoleWords`).
+    #[must_use]
+    pub fn console(columns: u16, rows: u16) -> Self {
+        Self {
+            words: [u64::from(columns) | u64::from(rows) << 16 | 1 << 32, 0],
+        }
+    }
 }
 
 impl<const N: usize> Configuration<N> {

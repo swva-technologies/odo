@@ -42,6 +42,8 @@ MIRI = ["./scripts/check_undefined_behavior.sh"]
 MONITOR = ["cargo", "test", "--locked", "-p", "odo-monitor"]
 DISK = ["cargo", "test", "--locked", "-p", "odo-disk"]
 NETWORK = ["cargo", "test", "--locked", "-p", "odo-network"]
+TERMINAL = ["cargo", "test", "--locked", "-p", "odo-terminal"]
+ENTROPY = ["cargo", "test", "--locked", "-p", "odo-entropy"]
 SWITCH = ["cargo", "test", "--locked", "-p", "odo-switch"]
 SCREEN = ["cargo", "test", "--locked", "-p", "odo-screen"]
 INPUT = ["cargo", "test", "--locked", "-p", "odo-input"]
@@ -900,6 +902,33 @@ CASES = [
      edit("rust/odo-network/src/lib.rs", "    to.write(memory, &RECEIVED);\n    to.write(memory, frame);\n    u32::try_from(to.passed())",
           "    to.write(memory, &RECEIVED);\n    let header = to.passed();\n    to.write(memory, frame);\n    u32::try_from(to.passed().saturating_sub(header))"),
      "frames_come_in_order_behind_a_header ... FAILED"),
+    ("rust", "a clock that a guest sets by writing to the time", REPLAY,
+     edit("Odo/Clock/Impl.lean", "if offset == 8 then", "if offset ≤ 8 then"),
+     "clock: Err(DiffersAt("),
+    ("rust", "a guest that is given more than its allowance", REPLAY,
+     edit("Odo/Allowance/Impl.lean", "then (burst - owed) / cost", "then burst / cost"),
+     "allowance: Err(DiffersAt("),
+    ("rust", "an allowance that forgets what was taken", REPLAY,
+     edit("rust/odo-core-allowance/src/lib.rs", "after(now, self.whole, granted, cost)",
+          "after(now, self.whole, granted.min(1), cost)"),
+     "whole allowances: Err(DiffersAt("),
+    ("rust", "random bytes that two guests get", ENTROPY,
+     edit("rust/odo-entropy/src/lib.rs", "            supply.pass(count);\n", ""),
+     "each_byte_is_given_once ... FAILED"),
+    ("rust", "a guest whose random bytes are not counted", ENTROPY,
+     edit("rust/odo-entropy/src/lib.rs", "allowance.take(now, left.min(there))",
+          "allowance.take(now, 1).max(left.min(there))"),
+     "a_greedy_guest_gets_its_allowance_and_waits ... FAILED"),
+    ("rust", "random bytes in a buffer that is given back too soon", ENTROPY,
+     edit("rust/odo-entropy/src/lib.rs", "if self.filled >= room {", "if self.filled > 0 {"),
+     "a_buffer_that_is_filled_in_pieces_is_whole ... FAILED"),
+    ("rust", "typed text that is lost where it does not fit", TERMINAL,
+     edit("rust/odo-terminal/src/lib.rs", "typed.pass(usize::try_from(written).unwrap_or(usize::MAX));",
+          "typed.pass(typed.waiting().len());"),
+     "what_is_typed_fills_the_buffers_and_the_rest_waits ... FAILED"),
+    ("rust", "a guest whose one line of text never ends", TERMINAL,
+     edit("rust/odo-terminal/src/lib.rs", "size.min(LONGEST_TEXT)", "size"),
+     "a_chain_without_end_gives_no_more_than_the_longest_text ... FAILED"),
     ("rust", "a full inbox that loses what waits and not what comes", SWITCH,
      edit("rust/odo-switch/src/lib.rs", "        if self.count >= F {\n            return;\n",
           "        if self.count >= F {\n            self.pass();\n"),

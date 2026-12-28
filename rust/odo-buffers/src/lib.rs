@@ -24,6 +24,15 @@ pub trait Memory {
     fn write(&mut self, buffer: &Buffer, at: u64, from: &[u8]);
 }
 
+/// Bytes that wait for a guest, in the order it gets them.
+pub trait Supply {
+    /// The next of them.  There may be more after them, and there are some if any wait.
+    fn waiting(&self) -> &[u8];
+
+    /// Forgets as many of those, which the guest got.
+    fn pass(&mut self, count: usize);
+}
+
 /// What a backend leaves to do when it has served a queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]

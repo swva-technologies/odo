@@ -233,6 +233,31 @@ theorem space_networkWords (address : UInt64) (mtu : UInt16) (h : address.toNat 
   simp only [List.append_assoc]
   rfl
 
+/-- The words that hold a console's configuration: its size, and one port. -/
+noncomputable def consoleWords (columns rows : UInt16) : List UInt64 :=
+  [columns.toUInt64 ||| rows.toUInt64 <<< 16 ||| 0x100000000, 0]
+
+/-- Those words are the configuration that the specification gives. -/
+theorem space_consoleWords (columns rows : UInt16) :
+    space (consoleWords columns rows) =
+      consoleConfiguration columns.toNat rows.toNat ++ encode 4 0 := by
+  have hc := columns.toNat_lt
+  have hr := rows.toNat_lt
+  have h1 : (columns.toUInt64 ||| rows.toUInt64 <<< 16 ||| 0x100000000).toNat =
+      columns.toNat + 256 ^ 2 * (rows.toNat + 256 ^ 2 * 1) := by
+    rw [UInt64.toNat_or, UInt64.toNat_or, UInt64.toNat_shiftLeft, UInt16.toNat_toUInt64,
+      UInt16.toNat_toUInt64, show (16 : UInt64).toNat % 64 = 16 from rfl,
+      show (0x100000000 : UInt64).toNat = 2 ^ 32 * 1 from rfl, Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt (by omega), Nat.or_comm columns.toNat, Nat.mul_comm rows.toNat,
+      ← Nat.two_pow_add_eq_or_of_lt (by omega), Nat.or_comm,
+      ← Nat.two_pow_add_eq_or_of_lt (by omega)]
+    omega
+  simp only [space, consoleWords, consoleConfiguration, List.flatMap_cons, List.flatMap_nil,
+    List.append_nil, h1]
+  rw [← encode_append 2 6 _ _ (by omega), ← encode_append 2 4 _ _ (by omega)]
+  simp only [List.append_assoc]
+  rfl
+
 /-! ## Block requests -/
 
 /-- Reads the word the core answers a request with. -/

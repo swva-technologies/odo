@@ -625,7 +625,8 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   VM12.3, VM12.5 to VM12.9, VM13.1, VM13.2, VM13.4, VM14.3 and VM15.1 to VM15.3,
   taken in that order; VM15.8's tests come with VM15.2. The core of VM16.7, a disk's
   requests, follows them, so that Linux can use a disk on the test bench (D31), and so does that of VM16.8, the
-  switch, with VM16.9's network device, so that two Linux can talk there. What is left of each
+  switch, with VM16.9's network device, so that two Linux can talk there. So do the console, the
+  random numbers and the clock of VM16.3, VM16.4 and VM16.11, so that a test can log in there. What is left of each
   row, the shell that uses its core on a running guest, stays in its phase, and
   the row closes there. This takes
   the time VM11.4 to VM11.8 and VM11.11 spend waiting for seLe4n (X9, X13,
@@ -633,7 +634,7 @@ VM4 ─ VM5 ─ VM6 ─ VM7 ─ VM8 ─ VM9 (kernel) ─────────
   be written ahead in the same way, in their order.
 - **The shells of VM12 and VM13 may run ahead of the kernel on the test bench** (D31), in their
   order, and so may what VM14.3 to VM14.5 and VM14.7 need of the monitor, and what serves a
-  guest's devices, draws the windows and says who hears in VM16.7, VM16.8, VM16.9 and VM16.23 to VM16.25. Each row still closes with a guest under seLe4n.
+  guest's devices, draws the windows and says who hears in VM16.3, VM16.4, VM16.7, VM16.8, VM16.9, VM16.11 and VM16.23 to VM16.25. Each row still closes with a guest under seLe4n.
 - **Within VM16**, the device groups (console, entropy, block, network,
   socket, clock and watchdog, desktop) may run in parallel once VM15 is closed. Rows
   inside a group are sequential.

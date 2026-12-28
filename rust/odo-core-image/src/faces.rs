@@ -4,12 +4,13 @@
 //! `WholeBundleVectors`, `WholePowerVectors`, `WholeKernelImageVectors`,
 //! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
 //! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors`,
-//! `WholeWindowsVectors`, `WholeDisplayVectors`, `WholeFocusVectors` and
-//! `WholeVirtioInputVectors`).
+//! `WholeWindowsVectors`, `WholeDisplayVectors`, `WholeFocusVectors`,
+//! `WholeVirtioInputVectors`, `WholeSwitchVectors` and `WholeAllowanceVectors`).
 
 use core::ptr;
 use core::str::Split;
 
+use odo_core_allowance::{Allowance, Rate};
 use odo_core_bundle::{Bundle, Kind};
 use odo_core_decode::Width;
 use odo_core_device_tree::{length, write, Devices, Guest, LONGEST};
@@ -42,7 +43,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 15] = [
+pub(crate) const FACES: [Face; 16] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -102,6 +103,10 @@ pub(crate) const FACES: [Face; 15] = [
     Face {
         name: "whole switches",
         replay: switches,
+    },
+    Face {
+        name: "whole allowances",
+        replay: allowances,
     },
 ];
 
@@ -580,6 +585,29 @@ fn distributors() -> Result<usize, Failure> {
             _ => return None,
         };
         Some(event.is_ok() == (interrupt < interrupts))
+    })
+}
+
+/// Follows a guest that takes from its allowance.
+fn allowances() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholeallowance.vectors"));
+    let mut allowance = None;
+    each(VECTORS, 2411, |line| match line.next()? {
+        0 => {
+            let [cost, burst, valid] = line.take()?;
+            allowance = Rate::new(cost, burst).map(Allowance::new);
+            Some(allowance.is_some() == (valid == 1))
+        }
+        1 => {
+            let allowance = allowance.as_mut()?;
+            let [now, wanted, before, granted, after] = line.take()?;
+            Some(
+                allowance.delay(now) == before
+                    && allowance.take(now, wanted) == granted
+                    && allowance.delay(now) == after,
+            )
+        }
+        _ => None,
     })
 }
 
