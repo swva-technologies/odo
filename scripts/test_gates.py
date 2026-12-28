@@ -74,7 +74,7 @@ MACHINE = "rust/odo-monitor/src/machine.rs"
 OFFERS = "rust/odo-monitor/src/interrupts.rs"
 BOARD = "rust/odo-monitor/src/board.rs"
 LOAD = "rust/odo-kernel-loader/src/lib.rs"
-CADA_HEAP = ".lake/packages/Cada/lean/Cada/Refinement/Heap.lean"
+CADA_HEAP = ".lake/packages/Cada/lean/Cada/Heap/Refinement.lean"
 LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Theorems/RoundTrip.lean"
 
 
@@ -175,7 +175,7 @@ def extra_package(packages):
 
 
 CADA = "https://github.com/swva-technologies/cada"
-CADA_COMMIT = "baa72403d89b854d27ff601a677ad93ad8c8cd98"
+CADA_COMMIT = "c0c61df79a2d3de85c1f1604c3439961c239885c"
 LEAN_BOOT = "https://github.com/swva-technologies/lean-boot"
 LEAN_BOOT_COMMIT = "7222794c0ebe07feedf3882f55293d73aea39c95"
 LEAN_BOOT_IMAGE = "b16a4dbc367fd31151687e1543094a4f73f9f4dfb82e874fb4f429c45ded2b34"
@@ -444,8 +444,16 @@ CASES = [
      planted_module("Odo.Planted.Spec", "LeanGz.Core.Gzip"),
      "Odo.Planted.Spec: imports LeanGz.Core.Gzip, which is not a specification"),
     ("lean", "a specification importing Cada's theorems", MODULES,
-     planted_module("Odo.Planted.Spec", "Cada.Theorems.Division"),
-     "Odo.Planted.Spec: imports Cada.Theorems.Division, which is not a specification"),
+     planted_module("Odo.Planted.Spec", "Cada.BlockTree.Theorems"),
+     "Odo.Planted.Spec: imports Cada.BlockTree.Theorems, which is not a specification"),
+    ("lean", "a specification importing a part of Cada's code", MODULES,
+     planted_module("Odo.Planted.Spec", "Cada.Pool.Impl.State"),
+     "Odo.Planted.Spec: imports Cada.Pool.Impl.State, which is not a specification"),
+    ("lean", "a specification importing all of Cada", MODULES,
+     planted_module("Odo.Planted.Spec", "Cada"),
+     "Odo.Planted.Spec: imports Cada, which is not a specification"),
+    ("lean", "a specification importing a unit's within a unit of Cada", MODULES,
+     planted_module("Odo.Planted.Spec", "Cada.BlockTree.Number.Spec"), ""),
     ("lean", "a module in no unit", MODULES,
      planted_module("Odo.Planted", "Odo.Prelude"), "Odo.Planted: outside the layout"),
     ("lean", "a unit's file of a fifth kind", MODULES,

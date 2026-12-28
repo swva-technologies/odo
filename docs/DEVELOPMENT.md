@@ -49,7 +49,7 @@ seLe4n's model is under `Odo/System/`.
 | `Theorems.lean` | everything else that is proved | anything |
 
 - Every file may import `Odo.Prelude`.  Of Cada and Lean-gz, a `Spec` may import only
-  their specifications.
+  their specifications: the `Spec` files of Cada's units, and `LeanGz.Spec`.
 - Write only the files that have something in them.  `Odo/Lanes/` has no core.
 - A specification stays runnable, because it prints the test vectors.  A definition in
   `Refinement` or `Theorems` is `noncomputable`, so that nothing there is compiled.
