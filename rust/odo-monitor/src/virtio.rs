@@ -91,7 +91,8 @@ impl Virtio {
     ];
 
     /// Its place in that order.
-    pub(crate) const fn place(self) -> usize {
+    #[must_use]
+    pub const fn place(self) -> usize {
         match self {
             Self::Disk => 0,
             Self::Screen => 1,

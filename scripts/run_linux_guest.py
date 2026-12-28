@@ -18,7 +18,8 @@ timers, the disk, the screen, the keyboard and the pointer from inside Linux, th
 machine the first time and switches it off the second.  Of two Linux side by side, each has two
 processors and a window of its own, and checks its parts of the one disk that they share, that it
 hears what is typed for it and nothing else, and that it can talk to the other over the network and
-over sockets, and to nobody else.  `odo-bench` stands in for the kernel at EL2 (decision D31), draws the screen and
+over sockets, and to nobody else.  Then the second restarts while the first runs on, and they talk
+again.  `odo-bench` stands in for the kernel at EL2 (decision D31), draws the screen and
 looks at it.
 
 Needs `dpkg-deb`, QEMU, and a release build for the target (Tier 3 makes one).  The packages
@@ -51,8 +52,8 @@ SHAPES = {
 PACKAGES = {"kernel", "modules"}
 # What the bench can do, and the number that it knows it by.
 RUNS = {"alone": 1, "beside": 2}
-# How many Linux are to pass their checks in either, and the size of the screen.
-LINUXES = 2
+# How often Linux is to pass its checks in each, and the size of the screen.
+PASSES = {"alone": 2, "beside": 3}
 SCREEN = (1280, 1024)
 SECONDS = 240
 
@@ -160,12 +161,12 @@ def boot(name: str, files: dict[str, bytes]) -> None:
     text = log.read_text(errors="replace")
     # A panic restarts the machine too, so how a run ended does not say enough.
     passed = text.count("init: every check passed")
-    if ended != 0 or passed != LINUXES:
+    if ended != 0 or passed != PASSES[name]:
         print("\n".join(text.splitlines()[-60:]))
         how = f"took over {SECONDS} seconds" if ended is None else f"ended with {ended}"
         # What failed comes last, since much may be printed after it.
         failed = "".join(f"\n{line}" for line in text.splitlines() if "init: FAILED" in line)
-        sys.exit(f"linux guest, {name}: the bench {how}, and {passed} of {LINUXES} runs passed their "
+        sys.exit(f"linux guest, {name}: the bench {how}, and {passed} of {PASSES[name]} runs passed their "
                  f"checks{failed}")
     for line in text.splitlines():
         if "init: ok: " in line or line.startswith("bench: "):

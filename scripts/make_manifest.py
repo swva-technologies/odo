@@ -145,7 +145,7 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
                  row.find("unclaimed", UNCLAIMED, "abort"),
                  bool(parts), row.take("common_pool", bool, False),
                  row.take("terminal", bool, False), row.take("entropy", bool, False),
-                 row.take("sockets", bool, False))
+                 row.take("sockets", bool, False), row.take("restart", bool, False))
         # These two name an image from 1 on, and 0 is none.
         others = [row.find(key, files) + 1 if key in row.entry else 0
                   for key in ("initramfs", "command_line")]

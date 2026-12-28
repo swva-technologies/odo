@@ -29,6 +29,7 @@ mod linked {
     include!(env!("ODO_CORE_EXTENT_EXTERN"));
     include!(env!("ODO_CORE_FOCUS_EXTERN"));
     include!(env!("ODO_CORE_KERNEL_IMAGE_EXTERN"));
+    include!(env!("ODO_CORE_LIFECYCLE_EXTERN"));
     include!(env!("ODO_CORE_MANIFEST_EXTERN"));
     include!(env!("ODO_CORE_MEMORY_MAP_EXTERN"));
     include!(env!("ODO_CORE_MESSAGE_EXTERN"));
@@ -95,7 +96,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 26] = [
+pub(crate) const CORES: [Core; 27] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -623,6 +624,22 @@ pub(crate) const CORES: [Core; 26] = [
         },
         // Gives some of what is wanted.
         accepted: [5000, 5100, 64, 100, 1000, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
+    },
+    Core {
+        name: "lifecycle",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/lifecycle.vectors")),
+        fewest: 6000,
+        call: |function, [a, b, c, d, e, ..]| match function {
+            0 => Some(linked::odo_core_lifecycle_asks(a, b, c)),
+            1 => Some(linked::odo_core_lifecycle_next(a, b, c, d)),
+            2 => Some(linked::odo_core_lifecycle_origin(a, b, c, d, e)),
+            3 => Some(linked::odo_core_lifecycle_since(a, b, c)),
+            4 => Some(linked::odo_core_lifecycle_starts(a, b)),
+            _ => None,
+        },
+        // Starts a guest again that hung.
+        accepted: [0, 8, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
 ];

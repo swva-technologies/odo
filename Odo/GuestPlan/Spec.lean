@@ -50,6 +50,8 @@ structure Plan where
   entropy : Bool
   /-- Whether it has sockets to other machines. -/
   sockets : Bool
+  /-- Whether it is started again when it ends by itself, unless it switched itself off. -/
+  restarts : Bool
   /-- The address of its network device, or 0 if it has none. -/
   address : UInt64
   /-- The size of its window's pool in bytes, or 0 if it has no window. -/
@@ -97,6 +99,7 @@ def plan (m : Manifest) (i : Nat) : Option Plan :=
       terminal := k.terminal
       entropy := k.entropy
       sockets := k.sockets
+      restarts := k.restarts
       address := k.address
       window := windowPool m i
       hears := m.windows.any fun w => w.machine.toNat == i && w.hears == 1

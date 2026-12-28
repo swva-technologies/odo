@@ -227,7 +227,7 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   have h5 := pass_ordered (step := m.machine)
     (P := fun k => k.monitor.toNat < m.programs.length ∧
       (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
-        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 512 ∧
+        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 1024 ∧
       k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0)
     (first := fun k => k.monitor.toNat) (last := fun k => k.monitor.toNat + 1)
     (by intro c x n; simp only [Manifest.machine, need_eq_ok, Except.ok.injEq]; grind)

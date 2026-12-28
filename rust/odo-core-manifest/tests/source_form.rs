@@ -95,6 +95,7 @@ fn a_machines_plan_is_what_its_source_says() {
         terminal: true,
         entropy: true,
         sockets: true,
+        restarts: true,
         address: u64::from_le_bytes([2, 0x64, 0x6f, 0, 0, 1, 0, 0]),
         window: 0x100_0000,
         hears: true,
@@ -111,6 +112,7 @@ fn a_machines_plan_is_what_its_source_says() {
         terminal: false,
         entropy: false,
         sockets: false,
+        restarts: false,
         address: 0,
         ..red
     };

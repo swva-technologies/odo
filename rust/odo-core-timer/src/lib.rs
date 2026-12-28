@@ -44,6 +44,12 @@ impl Timer {
         }
     }
 
+    /// The guest goes on after it was held, and counts from here now.  So what it set its timer to is
+    /// as far away as it was then.
+    pub fn resumed(&mut self, offset: u64) {
+        self.offset = offset;
+    }
+
     /// What the guest reads.
     #[must_use]
     pub fn read(&self, register: TimerRegister, system: u64) -> u64 {
@@ -110,5 +116,16 @@ mod tests {
         assert!(!timer.line(5050));
         assert_eq!(timer.delay(5050), None);
         assert_eq!(timer.read(TimerRegister::Control, 5050), 7);
+    }
+
+    #[test]
+    fn a_guest_that_was_held_waits_no_less() {
+        let mut timer = Timer::new(1000);
+        timer.write(TimerRegister::Remaining, Untrusted::new(50), 5000);
+        timer.write(TimerRegister::Control, Untrusted::new(1), 5000);
+        // Held from 5010 to 9010.
+        timer.resumed(5000);
+        assert_eq!(timer.read(TimerRegister::Count, 9010), 4010);
+        assert_eq!(timer.delay(9010), Some(40));
     }
 }

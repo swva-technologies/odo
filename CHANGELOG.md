@@ -3,6 +3,18 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.4.1 — A guest is held, goes on and is started again (WS-VM, VM18.2, VM18.5 and VM18.7 ahead of the kernel)
+
+- `Odo.Spec.Lifecycle` says what happens to a guest as a whole, and the proved core `odo-core-lifecycle` decides it, in 19 instructions.  A guest that is held counts
+  no further (`paused_count`), and nothing in the middle of its life moves its count (`count_step`).
+- `restart = true` in a machine's row (flag 9 of the manifest, whose format stays `ODOMNFT4`) has a guest started again after it asks for it, hangs or breaks.
+  A guest that keeps ending gets only as many starts as its allowance permits (`restarts_bounded`).  A guest without the flag stays off, as before.
+- The test bench holds every guest for three seconds now and then, and starts one again while another runs on.  Its memory is cleared and loaded anew,
+  its devices let go first, and the monitor's state for it is made from nothing.  A small guest looks for what it left behind, and Linux finds its disk as it left it, and the other
+  guest reaches it again over the network and sockets.
+- New in the debt register: the manifest does not say how often a guest may be started again, and the bench has one rate for all.
+- Nine new planted faults.
+
 ## v0.4.0 — Guests open sockets to each other where the manifest permits it (WS-VM, VM16.10 ahead of the kernel)
 
 - A machine with `sockets = true` (flag 8 of the manifest, whose format stays `ODOMNFT4`) has a virtio socket device, and Linux programs in it use `AF_VSOCK`.

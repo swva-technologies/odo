@@ -472,6 +472,15 @@ mod init {
             }) && call(SYNC, [self.file, 0, 0, 0, 0, 0]) == 0
         }
 
+        /// Its second word.  The first is 0 before and after this program writes there.
+        fn second_word(&mut self) -> usize {
+            self.pass(READ_AT, 0);
+            let [_, second, ..] = self.piece.as_chunks().0 else {
+                return 0;
+            };
+            usize::from_le_bytes(*second)
+        }
+
         /// Its size, as Linux has it.
         fn size(&self) -> usize {
             const SIZE: usize = 0x8008_1272;
@@ -524,6 +533,18 @@ mod init {
         }
         check("the disk holds what was written", disk.holds(written));
         call(CLOSE, [disk.file, 0, 0, 0, 0, 0]);
+    }
+
+    /// Whether an earlier life of this guest wrote this to its disk, which is all that a guest keeps.
+    fn wrote_before(written: fn(usize) -> usize) -> bool {
+        let mut disk = Disk {
+            file: open(c"/dev/vda", READ_ONLY),
+            processors: 1,
+            piece: &mut [0; PIECE],
+        };
+        let second = disk.second_word();
+        call(CLOSE, [disk.file, 0, 0, 0, 0, 0]);
+        second == written(1)
     }
 
     /// Loads one of the distribution's drivers, which Linux unpacks by itself.
@@ -857,7 +878,7 @@ mod init {
             let (name, value) = wanted.split_at_mut(16);
             name.get_mut(..4)?.copy_from_slice(b"eth0");
             let value = value.first_chunk_mut::<16>()?;
-            *value = Self::place(number);
+            *value = Self::place(number, 0);
             if !control(datagrams, SET_ADDRESS, &mut wanted) {
                 return None;
             }
@@ -882,9 +903,27 @@ mod init {
             bound.then_some(Self { other, frames })
         }
 
-        /// Where a guest listens, as Linux's calls have it: the family, a port and `10.0.0.x`.
-        const fn place(number: u8) -> [u8; 16] {
-            [2, 0, 0x1f, 0x90, 10, 0, 0, number, 0, 0, 0, 0, 0, 0, 0, 0]
+        /// Where a guest listens, as Linux's calls have it: the family, a port and `10.0.0.x`.  The port
+        /// is another one after the other guest was started again.
+        const fn place(number: u8, port: u8) -> [u8; 16] {
+            [
+                2,
+                0,
+                0x1f,
+                0x90 + port,
+                10,
+                0,
+                0,
+                number,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ]
         }
 
         /// Sends frames under an address that is not its own, and then one under its own, until
@@ -1033,22 +1072,42 @@ mod init {
         }
     }
 
-    /// Checks the sockets between this guest and the other.
-    fn check_sockets(other: bool) {
+    /// Checks the sockets between this guest and the other, and gives the stream between them.
+    /// `again` says that the other was started again, or that this one was.
+    fn check_sockets(other: bool, again: bool) -> usize {
         const NUMBER: usize = 0x7b9;
         const REFUSED: isize = -104;
         /// Where something listens: the family, a port, and the number of a guest.
-        const fn place(guest: u8) -> [u8; 16] {
-            [40, 0, 0, 0, 0x90, 0x1f, 0, 0, guest, 0, 0, 0, 0, 0, 0, 0]
+        const fn place(guest: u8, port: u8) -> [u8; 16] {
+            [
+                40,
+                0,
+                0,
+                0,
+                0x90 + port,
+                0x1f,
+                0,
+                0,
+                guest,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ]
         }
-        let loaded = [
-            c"/vsock.ko.zst",
-            c"/vmw_vsock_virtio_transport_common.ko.zst",
-            c"/vmw_vsock_virtio_transport.ko.zst",
-        ]
-        .into_iter()
-        .all(load);
-        check("Linux knows the sockets", loaded);
+        if other || !again {
+            let loaded = [
+                c"/vsock.ko.zst",
+                c"/vmw_vsock_virtio_transport_common.ko.zst",
+                c"/vmw_vsock_virtio_transport.ko.zst",
+            ]
+            .into_iter()
+            .all(load);
+            check("Linux knows the sockets", loaded);
+        }
         let file = open(c"/dev/vsock", READ_ONLY);
         let mut number = 0_u32;
         let said = control(file, NUMBER, &mut number);
@@ -1059,7 +1118,7 @@ mod init {
         // Linux would wait for two seconds.
         for nobody in [2, 9] {
             let begin = now();
-            let (stream, done) = connect(place(nobody));
+            let (stream, done) = connect(place(nobody, 0));
             let took = now() - begin;
             call(CLOSE, [stream, 0, 0, 0, 0, 0]);
             check(
@@ -1067,17 +1126,41 @@ mod init {
                 done == REFUSED && took < 1000 * MILLISECOND,
             );
         }
-        let Some(stream) = stream(other, place(3)) else {
+        let Some(stream) = stream(other, place(3, again.into())) else {
             fail(format_args!("no socket of the other guest answers"));
         };
         check(
             "a mebibyte goes over a socket, and another comes",
             passes(stream, other),
         );
+        stream
     }
 
-    /// Checks the network between this guest and the other.
-    fn check_network(other: bool) {
+    /// The other guest is started again while this one runs on.  Its end of a stream is gone with it,
+    /// which this one is told, and then it can be talked to as before.
+    fn check_other_restarts(old: usize) {
+        let begin = now();
+        let mut cut = false;
+        while !cut && now() - begin < 60_000 * MILLISECOND {
+            let byte = [0_u8; 1];
+            let at = byte.as_ptr().expose_provenance();
+            cut = call(WRITE, [old, at, 1, 0, 0, 0]) < 0;
+            sleep(20 * MILLISECOND);
+        }
+        check("a stream to a guest that is started again ends", cut);
+        let Some(stream) = stream(false, Network::place(1, 1)) else {
+            fail(format_args!("the other guest does not come back"));
+        };
+        check(
+            "the other guest comes back, and the network works",
+            passes(stream, false),
+        );
+        check_sockets(false, true);
+    }
+
+    /// Checks the network between this guest and the other.  `again` says that this one was started
+    /// again.
+    fn check_network(other: bool, again: bool) {
         let mut room = [0; 32];
         let address = read(c"/sys/class/net/eth0/address", &mut room);
         let expected: &[u8] = if other {
@@ -1091,15 +1174,17 @@ mod init {
         let Some(network) = Network::new(other) else {
             fail(format_args!("no network"));
         };
-        let Some(stream) = stream(other, Network::place(1)) else {
+        let Some(stream) = stream(other, Network::place(1, again.into())) else {
             fail(format_args!("the other guest does not answer"));
         };
         check(
             "a mebibyte goes to the other guest, and another comes",
             passes(stream, other),
         );
-        let honest = network.frames_are_honest(stream);
-        check("no frame comes under a false address", honest);
+        if !again {
+            let honest = network.frames_are_honest(stream);
+            check("no frame comes under a false address", honest);
+        }
     }
 
     /// How much goes over the console, and how much of it at once.
@@ -1183,7 +1268,8 @@ mod init {
         }
         let even = counts.iter().all(|count| (16..160).contains(count));
         check("no value is much more frequent than others", even);
-        let rest = u64::try_from(bytes.len() - AT_ONCE).unwrap_or(0);
+        // If this guest was held meanwhile, as many as at first came for the time that it did not count.
+        let rest = u64::try_from(bytes.len() - 2 * AT_ONCE).unwrap_or(0);
         let least = rest * 1000 * MILLISECOND / PER_SECOND;
         check("and no faster than they may", took >= least * 9 / 10);
     }
@@ -1279,23 +1365,27 @@ mod init {
             .into_iter()
             .zip(BESIDE)
             .find(|(word, _)| told(stack, word));
-        let first_run = told(stack, c"run=first");
+        let mut first_run = told(stack, c"run=first");
         if let Some((_, drawing)) = beside {
             // Each writes other words, so that either would find what the other wrote.
             if drawing.other {
-                check_disk(
-                    true,
-                    2,
-                    |n| first_of(RIGHT, n),
-                    |n| first_word(n).swap_bytes(),
-                );
+                let written = |n| first_word(n).swap_bytes();
+                first_run = !wrote_before(written);
+                check_disk(first_run, 2, |n| first_of(RIGHT, n), written);
             } else {
                 check_disk(true, 2, |n| first_of(LEFT, n), |n| !first_word(n));
             }
             check_random();
-            check_desktop(drawing);
-            check_network(drawing.other);
-            check_sockets(drawing.other);
+            // Whoever is in front of the screen comes only once.
+            let again = drawing.other && !first_run;
+            if !again {
+                check_desktop(drawing);
+            }
+            check_network(drawing.other, again);
+            let stream = check_sockets(drawing.other, again);
+            if !drawing.other {
+                check_other_restarts(stream);
+            }
         } else {
             check_processors();
             let before = interrupts(DISK);
@@ -1316,6 +1406,14 @@ mod init {
             POWER_OFF
         };
         say(format_args!("init: every check passed"));
+        if first_run && beside.is_some() {
+            // At once: Linux does not make its devices let go of its memory first, as it does below.
+            let trigger = open(c"/proc/sysrq-trigger", WRITE_ONLY);
+            call(
+                WRITE,
+                [trigger, c"b".as_ptr().expose_provenance(), 1, 0, 0, 0],
+            );
+        }
         let [first, second] = MAGIC;
         let refused = call(REBOOT, [first, second, end, 0, 0, 0]);
         fail(format_args!("no end: {refused}"))

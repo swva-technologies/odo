@@ -93,7 +93,7 @@ namespace Odo.Core.Manifest
   need (decide (monitor < programs)) 8 <| need (decide (lowest ≤ monitor)) 14 <|
   need (decide (image < images) && decide (initramfs ≤ images) &&
     decide (commandLine ≤ images)) 7 <|
-  need (decide (flags < 512)) 15 <|
+  need (decide (flags < 1024)) 15 <|
   need (decide (address < 0x1000000000000) && address &&& 1 == 0) 34 (monitor + 1)
 
 /-- One virtual CPU. -/

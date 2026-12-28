@@ -11,7 +11,7 @@
 
 use odo_monitor::{Offer, Progress};
 
-use crate::hardware::{isb, load, read, store, wait, write};
+use crate::hardware::{count, isb, load, read, store, wait, write};
 
 /// The physical distributor and CPU interface of QEMU's machine.
 const DISTRIBUTOR: u64 = 0x0800_0000;
@@ -157,6 +157,15 @@ pub(crate) fn turn_ends_at(count: Option<u64>, told: bool) {
     write!("cnthp_cval_el2", count.unwrap_or(u64::MAX));
     write!("cnthp_ctl_el2", u64::from(count.is_some()));
     enable(VIRTUAL_TIMER, !told);
+}
+
+/// Waits until a count, on a processor that runs no guest now.
+pub(crate) fn wait_until(at: u64) {
+    while count() < at {
+        heard();
+        turn_ends_at(Some(at), true);
+        wait_for_end_of_turn(true);
+    }
 }
 
 /// Waits for what would end the guest's turn, and says whether anything can.  If it is not

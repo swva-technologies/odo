@@ -312,7 +312,11 @@ mod guest {
                 return SYSTEM_OFF;
             }
             self.start(start);
+            if matches!(run, Run::Again) {
+                return self.again();
+            }
             self.console();
+            self.held();
             self.clock();
             self.aborts();
             self.instructions();
@@ -340,6 +344,65 @@ mod guest {
                 ZERO.each_ref().map(|word| word.load(Relaxed)),
                 [0; 8],
             );
+        }
+
+        /// Marks what a guest can change, and asks to be started again.  If a mark of the last time is
+        /// there, it does not.
+        fn again(&mut self) -> u64 {
+            const TIMER: u32 = 1 << VIRTUAL_TIMER;
+            /// Where RAM has neither this program nor the device tree, and one word in each page
+            /// there.
+            const FREE: core::ops::Range<u64> = 0x4800_0000..0x5000_0000;
+            let marks = || FREE.step_by(4096).map(|page| page + page / 4096 % 512 * 8);
+            let memory = marks().find(|word| {
+                let found: u64;
+                run!("ldr {}, [{}]", out(reg) found, in(reg) *word);
+                found != 0
+            });
+            self.same("no memory of its last life is left", memory, None);
+            self.same("no timer is on", read!("cntv_ctl_el0"), 0);
+            self.same("nor an interrupt", load(ENABLE) & TIMER, 0);
+            let near = (NOW..NOW + 3600).contains(&load(CLOCK));
+            self.same("the clock has the machine's time", near, true);
+            let young = read!("cntvct_el0") < read!("cntfrq_el0");
+            self.same("it counts from its own beginning", young, true);
+            for word in marks() {
+                run!("str {}, [{}]", in(reg) word, in(reg) word);
+            }
+            run!("msr cntv_cval_el0, xzr", "msr cntv_ctl_el0, {}", "isb", in(reg) 1_u64);
+            store(ENABLE, TIMER);
+            store(CLOCK + 8, 7);
+            if self.failed == 0 {
+                SYSTEM_RESET
+            } else {
+                SYSTEM_OFF
+            }
+        }
+
+        /// The bench holds this guest for three seconds, which its clock shows and nothing that counts
+        /// for it does.
+        fn held(&mut self) {
+            let second = read!("cntfrq_el0");
+            let (begin, clock) = (read!("cntvct_el0"), u64::from(load(CLOCK)));
+            let counted = loop {
+                let counted = (read!("cntvct_el0") - begin) / second;
+                // Each may be about to count one more.
+                if u64::from(load(CLOCK)) - clock >= counted + 2 || counted > 30 {
+                    break counted;
+                }
+            };
+            self.same(
+                "time stands still while the guest is held",
+                counted <= 30,
+                true,
+            );
+            let (before, physical, after) = (
+                read!("cntvct_el0"),
+                read!("cntpct_el0"),
+                read!("cntvct_el0"),
+            );
+            let between = before <= physical && physical <= after;
+            self.same("for the physical count too", between, true);
         }
 
         fn console(&mut self) {
@@ -584,6 +647,7 @@ mod guest {
         First,
         Second,
         Stopped,
+        Again,
     }
 
     /// Finds the run's name in the device tree's bytes.
@@ -602,6 +666,7 @@ mod guest {
             (Run::First, &b"run=first\0"[..]),
             (Run::Second, b"run=second\0"),
             (Run::Stopped, b"run=stopped\0"),
+            (Run::Again, b"run=again\0"),
         ]
         .into_iter()
         .find(|(_, name)| bytes.windows(name.len()).any(|w| w == *name))

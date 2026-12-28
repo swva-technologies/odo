@@ -639,6 +639,11 @@ impl Signal {
         Self(AtomicU64::new(0))
     }
 
+    /// Counts from 0 again.  Nobody may wait for it.
+    pub(crate) fn clear(&self) {
+        self.0.store(0, Release);
+    }
+
     /// Counts one more.  Whoever waits for that sees everything done before this.
     pub(crate) fn raise(&self) {
         self.0.fetch_add(1, Release);

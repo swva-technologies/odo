@@ -15,6 +15,88 @@ mod lake;
 
 use lake::lake;
 
+/// The generators of vectors, `tests/<name>Vectors.lean`.
+const GENERATORS: &[&str] = &[
+    "Console",
+    "Decode",
+    "Load",
+    "Elf",
+    "WholeElf",
+    "Bundle",
+    "WholeBundle",
+    "Message",
+    "Manifest",
+    "WholeManifest",
+    "Exit",
+    "MemoryMap",
+    "WholeMemoryMap",
+    "Exception",
+    "SystemRegister",
+    "Power",
+    "WholePower",
+    "KernelImage",
+    "WholeKernelImage",
+    "WholeKernelLoad",
+    "DeviceTree",
+    "WholeDeviceTree",
+    "Display",
+    "WholeDisplay",
+    "Extent",
+    "WholeExtent",
+    "Socket",
+    "WholeSocket",
+    "Focus",
+    "WholeFocus",
+    "Switch",
+    "WholeSwitch",
+    "Distributor",
+    "WholeDistributor",
+    "Clock",
+    "Allowance",
+    "WholeAllowance",
+    "Lifecycle",
+    "WholeLifecycle",
+    "Timer",
+    "WholeTimer",
+    "VirtioDevice",
+    "VirtioInput",
+    "WholeVirtioInput",
+    "VirtioTransport",
+    "WholeVirtioTransport",
+    "Virtqueue",
+    "WholeVirtqueue",
+    "Windows",
+    "WholeWindows",
+];
+
+/// The cores whose functions are declared in this program too.
+const DECLARED: &[&str] = &[
+    "ODO_CORE_ALLOWANCE",
+    "ODO_CORE_BUNDLE",
+    "ODO_CORE_CLOCK",
+    "ODO_CORE_DEVICE_TREE",
+    "ODO_CORE_DISPLAY",
+    "ODO_CORE_DISTRIBUTOR",
+    "ODO_CORE_ELF",
+    "ODO_CORE_EXCEPTION",
+    "ODO_CORE_EXTENT",
+    "ODO_CORE_FOCUS",
+    "ODO_CORE_KERNEL_IMAGE",
+    "ODO_CORE_LIFECYCLE",
+    "ODO_CORE_MANIFEST",
+    "ODO_CORE_MEMORY_MAP",
+    "ODO_CORE_MESSAGE",
+    "ODO_CORE_POWER",
+    "ODO_CORE_SOCKET",
+    "ODO_CORE_SWITCH",
+    "ODO_CORE_SYSTEM_REGISTER",
+    "ODO_CORE_TIMER",
+    "ODO_CORE_VIRTIO_INPUT",
+    "ODO_CORE_VIRTIO_TRANSPORT",
+    "ODO_CORE_VIRTQUEUE",
+    "ODO_CORE_WINDOWS",
+];
+
 fn main() -> Result<(), Box<dyn Error>> {
     let here = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let root = here.join("../..").canonicalize()?;
@@ -22,62 +104,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     for input in ["Odo", "tests", "lean-toolchain", "rust/core-build"] {
         println!("cargo::rerun-if-changed={}", root.join(input).display());
     }
-    let cores = [
-        "Console",
-        "Decode",
-        "Load",
-        "Elf",
-        "WholeElf",
-        "Bundle",
-        "WholeBundle",
-        "Message",
-        "Manifest",
-        "WholeManifest",
-        "Exit",
-        "MemoryMap",
-        "WholeMemoryMap",
-        "Exception",
-        "SystemRegister",
-        "Power",
-        "WholePower",
-        "KernelImage",
-        "WholeKernelImage",
-        "WholeKernelLoad",
-        "DeviceTree",
-        "WholeDeviceTree",
-        "Display",
-        "WholeDisplay",
-        "Extent",
-        "WholeExtent",
-        "Socket",
-        "WholeSocket",
-        "Focus",
-        "WholeFocus",
-        "Switch",
-        "WholeSwitch",
-        "Distributor",
-        "WholeDistributor",
-        "Clock",
-        "Allowance",
-        "WholeAllowance",
-        "Timer",
-        "WholeTimer",
-        "VirtioDevice",
-        "VirtioInput",
-        "WholeVirtioInput",
-        "VirtioTransport",
-        "WholeVirtioTransport",
-        "Virtqueue",
-        "WholeVirtqueue",
-        "Windows",
-        "WholeWindows",
-    ];
     // Builds what the generators import as well.
-    let targets = cores.map(|core| format!("tests.{core}Vectors"));
+    let targets: Vec<_> = GENERATORS
+        .iter()
+        .map(|core| format!("tests.{core}Vectors"))
+        .collect();
     let mut build = vec!["build"];
     build.extend(targets.iter().map(String::as_str));
     lake(&root, &build)?;
-    for core in cores {
+    for core in GENERATORS {
         fs::write(
             out.join(format!("{}.vectors", core.to_lowercase())),
             vectors(&root, core)?,
@@ -85,31 +120,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     // Where each core's build script wrote the declaration of its functions.
-    for core in [
-        "ODO_CORE_ALLOWANCE",
-        "ODO_CORE_BUNDLE",
-        "ODO_CORE_CLOCK",
-        "ODO_CORE_DEVICE_TREE",
-        "ODO_CORE_DISPLAY",
-        "ODO_CORE_DISTRIBUTOR",
-        "ODO_CORE_ELF",
-        "ODO_CORE_EXCEPTION",
-        "ODO_CORE_EXTENT",
-        "ODO_CORE_FOCUS",
-        "ODO_CORE_KERNEL_IMAGE",
-        "ODO_CORE_MANIFEST",
-        "ODO_CORE_MEMORY_MAP",
-        "ODO_CORE_MESSAGE",
-        "ODO_CORE_POWER",
-        "ODO_CORE_SOCKET",
-        "ODO_CORE_SWITCH",
-        "ODO_CORE_SYSTEM_REGISTER",
-        "ODO_CORE_TIMER",
-        "ODO_CORE_VIRTIO_INPUT",
-        "ODO_CORE_VIRTIO_TRANSPORT",
-        "ODO_CORE_VIRTQUEUE",
-        "ODO_CORE_WINDOWS",
-    ] {
+    for core in DECLARED {
         let declaration = env::var(format!("DEP_{core}_EXTERN"))?;
         println!("cargo::rustc-env={core}_EXTERN={declaration}");
     }

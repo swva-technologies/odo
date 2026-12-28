@@ -99,10 +99,11 @@ def base : Manifest where
   extents := [⟨0, 0, 500, 100⟩, ⟨0, 0, 20, 80⟩]
 
 /-- `base`, in which the second machine is of red's domain too, so that frames flow between
-the two.  It has sockets, and what is between red's parts of the disk. -/
+the two.  It has sockets, is started again if it ends, and has what is between
+red's parts of the disk. -/
 def kin : Manifest :=
   { base with
-    machines := [redMachine, { blueMachine with monitor := 4, flags := 283 }]
+    machines := [redMachine, { blueMachine with monitor := 4, flags := 795 }]
     regions := ((base.regions.set 18 ⟨0x10005000, 0x2000, 1, 0, 4⟩).set 8
       ⟨0x2000000, 0x800000, 1, 1, 1⟩).set 11 ⟨0x2e00000, 0x200000, 1, 1, 1⟩
     extents := base.extents ++ [⟨1, 0, 100, 400⟩] }
@@ -175,7 +176,7 @@ def refused : List (Refusal × Manifest) := [
   -- Red's monitor for both machines.
   (.monitorShared, bluer { blueMachine with monitor := 1 }),
   -- A tenth flag.
-  (.field, bluer { blueMachine with flags := 512 }),
+  (.field, bluer { blueMachine with flags := 1024 }),
   -- Half a page.
   (.regionShape, { base with regions := base.regions.set 13 ⟨0x3200000, 0x800, 0, 1, 1⟩ }),
   -- Red's pool runs into the next.
@@ -358,7 +359,7 @@ def planned (number : Nat) (m : Manifest) (i : Nat) : IO Unit := do
   let peers := ((List.range m.machines.length).filter (Odo.Spec.Socket.reachOf m i)).foldl (· + 2 ^ ·) 0
   let words := [number, i] ++ optional (some p.kernel) ++ optional p.initramfs ++
     optional p.commandLine ++ [p.processors, p.ramSize, bit p.console, bit p.ends, bit p.disk,
-      bit p.terminal, bit p.entropy, bit p.sockets, p.address.toNat, p.window, bit p.hears, p.common, flows, peers] ++
+      bit p.terminal, bit p.entropy, bit p.sockets, bit p.restarts, p.address.toNat, p.window, bit p.hears, p.common, flows, peers] ++
     parts m i
   IO.println (" ".intercalate (words.map toString))
 
@@ -386,5 +387,5 @@ def main : IO Unit := do
   for i in List.range words.length do
     let w := words.getD i 0
     for value in WordVectors.edges ++ [w - 1, w + 1, w ^^^ 4, w ^^^ 8, w ^^^ 64, w ^^^ 128, w ^^^ 256, 32, 64, 128,
-        256, 512, 1024, w ^^^ 0x100000000] do
+        256, 512, 1024, 2048, w ^^^ 0x100000000] do
       change words.length i value

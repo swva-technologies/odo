@@ -136,6 +136,7 @@ fn machine(devices: Devices) -> Result<Machine, OdoError> {
         address: ADDRESS,
         number: 4,
         unclaimed: Unclaimed::Abort,
+        restarts: false,
     };
     Machine::new(&board, SECTORS, 0)
 }
