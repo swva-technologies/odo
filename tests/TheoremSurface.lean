@@ -356,18 +356,18 @@ example {ram : Region} (hbase : ram.base.toNat % 4096 = 0) (hsize : ram.size.toN
 
 -- A reader of the flattened format gets back any tree that was written, and what
 -- the core emits is the tree the specification gives the guest.
-example {n : Spec.DeviceTree.Node} (h : n.Valid) :
-    Spec.DeviceTree.read (Spec.DeviceTree.write n) = some n := Spec.DeviceTree.read_write h
+example {names : List (List UInt8)} {n : Spec.DeviceTree.Node} (h : n.Valid names) :
+    Spec.DeviceTree.read (Spec.DeviceTree.write names n) = some n := Spec.DeviceTree.read_write h
 example {g : Spec.Board.Guest} (h : g.Valid) :
-    Refinement.DeviceTree.words g = Spec.DeviceTree.write (Spec.Board.tree g) :=
+    Refinement.DeviceTree.words g = Spec.DeviceTree.write Spec.Board.names (Spec.Board.tree g) :=
   Refinement.DeviceTree.words_eq h
 example {g : Spec.Board.Guest} (h : g.Valid) :
     Spec.DeviceTree.read (Refinement.DeviceTree.words g) = some (Spec.Board.tree g) :=
   Refinement.DeviceTree.read_words h
 example {g : Spec.Board.Guest} (h : g.Valid) :
     (Refinement.DeviceTree.lengthOf g).toNat =
-      4 * (Spec.DeviceTree.write (Spec.Board.tree g)).length ∧
-      (Refinement.DeviceTree.lengthOf g).toNat ≤ 4992 := Refinement.DeviceTree.length_eq h
+      4 * (Spec.DeviceTree.write Spec.Board.names (Spec.Board.tree g)).length ∧
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 5228 := Refinement.DeviceTree.length_eq h
 example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
     (hc : g.commandLine.length < 2 ^ 64) :
     g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧

@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+# Ubuntu 24.04 on its own disk on the test bench, for `scripts/bench_bundle.py`.  lean-boot, a UEFI
+# firmware, starts the boot loader that it finds on the disk.  Addresses are those of QEMU's `virt`
+# machine.
+
+[[runs]]
+ubuntu = {}
+
+[domains.bench]
+
+# The bench does the work of every program.
+[images]
+bench = { item = 0, file = "odo-bench" }
+firmware = { item = 1, file = "lean-boot.img" }
+
+[programs]
+monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget = 27000, period = 540000 }
+
+[machines.ubuntu]
+monitor = "monitor"
+image = "firmware"
+console = true
+disk = true
+vcpus = [
+  { core = 0, priority = 90, budget = 270000, period = 540000 },
+  { core = 1, priority = 90, budget = 270000, period = 540000 },
+]
+
+# The disk's pool, and the rest of its RAM.
+[[regions]]
+base = 0x5000_0000
+length = 0x80_0000
+use = "shareable"
+owner = "ubuntu"
+
+[[regions]]
+base = 0x5080_0000
+length = 0x1f80_0000
+use = "memory"
+owner = "ubuntu"

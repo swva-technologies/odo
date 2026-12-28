@@ -60,6 +60,8 @@ LINUX_ALONE, LINUX_BESIDE = (
     ["bash", "-c", "(cd rust && cargo build --locked --release --target "
      f"aarch64-unknown-none-softfloat -p odo-bench) && python3 scripts/run_linux_guest.py {runs}"]
     for runs in ("alone", "beside"))
+DISTRIBUTION_PINS = "guests/distributions.json"
+DISTRIBUTIONS = ["python3", "scripts/run_distribution.py", "pins"]
 LINUX_FETCH = ["python3", "scripts/run_linux_guest.py", "fetch"]
 LINUX_PIN = "guests/linux.json"
 LINUX_PACKAGES = [f"rust/target/linux-guest/{name}.deb" for name in ("kernel", "modules")]
@@ -362,6 +364,12 @@ CASES = [
     ("hygiene", "firmware from another repository", FIRMWARE,
      edit(FIRMWARE_PIN, LEAN_BOOT, "https://example.invalid/lean-boot"),
      "guest firmware: lean-boot.json: wrong repository"),
+    ("hygiene", "a distribution's image from elsewhere", DISTRIBUTIONS,
+     edit(DISTRIBUTION_PINS, "https://cloud-images.ubuntu.com", "https://cloud-images.example.invalid"),
+     "distribution: distributions.json: wrong ubuntu.image"),
+    ("hygiene", "a distribution's image that no hash pins", DISTRIBUTIONS,
+     edit(DISTRIBUTION_PINS, '"sha256"', '"sha1"'),
+     "distribution: distributions.json: wrong ubuntu.sha1, ubuntu.sha256"),
     ("hygiene", "the firmware's code linked into Odo", SAVED_METADATA,
      saved_crates(("lean-boot-queue", f"git+{LEAN_BOOT}?rev={LEAN_BOOT_COMMIT}#{LEAN_BOOT_COMMIT}")),
      "lean-boot-queue: third-party dependency"),
@@ -676,7 +684,7 @@ CASES = [
      edit(LOAD, "layout.kernel)? != start", "layout.kernel)? > start"),
      "a_kernel_away_from_the_address_its_header_asks_for_is_refused ... FAILED"),
     ("rust", "a device tree whose processors all have the same number", REPLAY,
-     edit("Odo/DeviceTree/Impl.lean", "else if k == 108 then i\n", "else if k == 108 then 0\n"),
+     edit("Odo/DeviceTree/Impl.lean", "else if k == 115 then i\n", "else if k == 115 then 0\n"),
      "device tree: Err(DiffersAt("),
     ("rust", "a command line cut to whole words", REPLAY,
      edit("rust/odo-core-device-tree/src/lib.rs", "command_line.chunks(4)",
@@ -801,7 +809,10 @@ CASES = [
      edit(MACHINE, "timer.delay(count) })", "timer.delay(count).filter(|_| false) })"),
      "bench: the guest waits for nothing"),
     ("rust", "a device tree that names the console of a guest without one", REPLAY,
-     edit("Odo/DeviceTree/Impl.lean", "skip console 201 28 k", "skip (console ||| 1) 201 28 k"),
+     edit("Odo/DeviceTree/Impl.lean", "skip console 208 64 k", "skip (console ||| 1) 208 64 k"),
+     "device tree: Err(DiffersAt("),
+    ("rust", "a device tree that has a guest without a console write to it", REPLAY,
+     edit("Odo/DeviceTree/Impl.lean", "skip console 61 7 (", "skip 1 61 7 ("),
      "device tree: Err(DiffersAt("),
     ("rust", "a guest that the bench expects to end otherwise", BENCH,
      edit("rust/odo-bench/src/bare_metal.rs", "&[&[End::Reset], &[End::Shutdown], &[",
@@ -812,7 +823,8 @@ CASES = [
           "        check(\"planted\", !first_run);\n        let end = if first_run {"),
      "ended with 0, and 1 of 2 runs passed their checks"),
     ("rust", "a disk that forgets what a guest wrote", LINUX_ALONE,
-     edit("rust/odo-bench/src/disk.rs", "*self.sector(sector)? = *from;", "let _ = from;\n        self.sector(sector)?;"),
+     edit("rust/odo-bench/src/disk.rs", "*self::sector(content, sector)? = *from;",
+          "let _ = from;\n                self::sector(content, sector)?;"),
      "init: FAILED: the disk holds what was written"),
     ("rust", "a device that is not told to let go of a guest's memory", MONITOR,
      edit("rust/odo-monitor/src/virtio.rs", "                backends.release(device);\n                self.transport.released();",
@@ -831,10 +843,10 @@ CASES = [
      edit("rust/odo-monitor/src/start.rs", "devices.pools_end();", "RAM_BASE;"),
      "nothing_the_guest_starts_from_is_in_a_pool ... FAILED"),
     ("rust", "a disk's pool that the device tree puts elsewhere", REPLAY,
-     edit("Odo/DeviceTree/Impl.lean", "k == 133 then 0x40", "k == 133 then 0x41"),
+     edit("Odo/DeviceTree/Impl.lean", "k == 154 then 0x40", "k == 154 then 0x41"),
      "device tree: Err(DiffersAt("),
     ("rust", "a window's pool of another size than the guest's", REPLAY,
-     edit("Odo/DeviceTree/Impl.lean", "else if k == 326 then window %", "else if k == 326 then (window + ram) %"),
+     edit("Odo/DeviceTree/Impl.lean", "else if k == 369 then window %", "else if k == 369 then (window + ram) %"),
      "device tree: Err(DiffersAt("),
     ("rust", "a screen whose queues may be in the disk's pool", MONITOR,
      edit("rust/odo-monitor/src/virtio.rs", "=> (WINDOW_POOL, devices.window),", "=> (RAM_BASE, POOL_SIZE),"),
@@ -844,7 +856,7 @@ CASES = [
           "=> (RAM_BASE, POOL_SIZE + NETWORK_POOL_SIZE),"),
      "the_network_device_is_confined_to_its_own_pool ... FAILED"),
     ("rust", "a network device's pool that the device tree puts elsewhere", REPLAY,
-     edit("Odo/DeviceTree/Impl.lean", "k == 147 then 0x40800000", "k == 147 then 0x40a00000"),
+     edit("Odo/DeviceTree/Impl.lean", "k == 169 then 0x40800000", "k == 169 then 0x40a00000"),
      "device tree: Err(DiffersAt("),
     ("rust", "a frame that goes where none may flow", REPLAY,
      edit("Odo/Switch/Impl.lean", "(flows >>> j) &&& 1 == 1", "(flows >>> j) &&& 1 ≤ 1"),

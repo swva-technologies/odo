@@ -133,32 +133,11 @@ theorem readNode_tokens (n : Node) : readNode n.tokens = some n := by
 
 /-! ## The whole -/
 
-theorem mem_distinct {l : List (List UInt8)} {a : List UInt8} : a ∈ distinct l ↔ a ∈ l := by
-  induction l with
-  | nil => rfl
-  | cons b rest ih =>
-    simp only [distinct, List.mem_cons, List.mem_filter, ih, bne_iff_ne, ne_eq]
-    by_cases h : a = b <;> simp [h]
-
 private theorem header_length (a b : Nat) : (header a b).length = 10 := rfl
 
-theorem write_length (n : Node) :
-    (write n).length = 14 + n.structureBlock.length + (strings n.names).length := by
+theorem write_length (names : List (List UInt8)) (n : Node) : (write names n).length =
+    14 + (n.structureBlock names).length + (strings names).length := by
   simp only [write, List.length_append, header_length, List.length_cons, List.length_nil]
-
-theorem Node.mem_names {n : Node} {p : Property} (h : Token.property p ∈ n.tokens) :
-    p.name ∈ n.names := by
-  unfold Node.names
-  rw [mem_distinct, List.mem_filterMap]
-  exact ⟨_, h, rfl⟩
-
-theorem Node.names_nonzero {n : Node} (h : n.Valid) : ∀ m ∈ n.names, (0 : UInt8) ∉ m := by
-  intro m hm
-  unfold Node.names at hm
-  rw [mem_distinct, List.mem_filterMap] at hm
-  obtain ⟨t, ht, he⟩ := hm
-  cases t <;> simp only [Token.propertyName, Option.some.injEq, reduceCtorEq] at he
-  exact he ▸ h.properties _ ht
 
 private theorem length_le_flatMap {α β : Type} (f : α → List β) {l : List α} {a : α} (h : a ∈ l) :
     (f a).length ≤ (l.flatMap f).length := by
@@ -171,63 +150,65 @@ private theorem length_le_flatMap {α β : Type} (f : α → List β) {l : List 
     · have := ih h; omega
 
 /-- **The output is well formed**: the reader finds in it the tree that was meant. -/
-theorem read_write {n : Node} (h : n.Valid) : read (write n) = some n := by
+theorem read_write {names : List (List UInt8)} {n : Node} (h : n.Valid names) :
+    read (write names n) = some n := by
   have hsize := h.size
-  have hlen := write_length n
-  have hz := Node.names_nonzero h
-  have hfits : ∀ t ∈ n.tokens, t.Fits n.names := by
+  have hlen := write_length names n
+  have hz := h.nonzero
+  have hfits : ∀ t ∈ n.tokens, t.Fits names := by
     intro t ht
     cases t with
     | beginNode name => exact h.nodes _ ht
     | endNode => trivial
     | property p =>
-      refine ⟨Node.mem_names ht, ?_⟩
-      have h1 := length_le_flatMap (Token.words n.names) ht
+      refine ⟨h.properties _ ht, ?_⟩
+      have h1 := length_le_flatMap (Token.words names) ht
       have h2 := pad_length p.value
       simp only [Token.words, List.length_cons, wordsFor] at h1 h2
       simp only [Node.structureBlock, List.length_append] at hlen
       omega
-  have hcount : n.tokens.length < n.structureBlock.length + 1 := by
-    have : ∀ ts : List Token, ts.length ≤ (ts.flatMap (Token.words n.names)).length := by
+  have hcount : n.tokens.length < (n.structureBlock names).length + 1 := by
+    have : ∀ ts : List Token, ts.length ≤ (ts.flatMap (Token.words names)).length := by
       intro ts
       induction ts with
       | nil => simp
       | cons t rest ih =>
-        have : 0 < (t.words n.names).length := by cases t <;> simp [Token.words]
+        have : 0 < (t.words names).length := by cases t <;> simp [Token.words]
         rw [List.flatMap_cons, List.length_append, List.length_cons]; omega
     have := this n.tokens
     simp only [Node.structureBlock, List.length_append, List.length_singleton]; omega
   have htokens := readTokens_words hz (by omega) hfits hcount
-  have hw : write n = header n.structureBlock.length (strings n.names).length ++
-      ([0, 0, 0, 0] ++ (n.structureBlock ++ strings n.names)) := by
+  have hw : write names n = header (n.structureBlock names).length (strings names).length ++
+      ([0, 0, 0, 0] ++ (n.structureBlock names ++ strings names)) := by
     simp only [write, List.append_assoc]
   have f : ∀ k, k < 2 ^ 32 → (UInt32.ofNat k).toNat = k := fun k hk =>
     UInt32.toNat_ofNat_of_lt' hk
-  generalize hS : n.structureBlock = S at *
-  generalize hN : strings n.names = N at *
-  have hb1 : block (write n) 40 16 = some [0, 0, 0, 0] := by
+  generalize hS : n.structureBlock names = S at *
+  generalize hN : strings names = N at *
+  have hb1 : block (write names n) 40 16 = some [0, 0, 0, 0] := by
     unfold block
     rw [ite_eq_left ⟨rfl, rfl, by show 56 ≤ _; omega⟩, hw]
     rfl
-  have hb2 : block (write n) (.ofNat structureOffset) (.ofNat (4 * S.length)) = some S := by
+  have hb2 : block (write names n) (.ofNat structureOffset) (.ofNat (4 * S.length)) = some S := by
     unfold block structureOffset
     rw [f _ (by omega), f _ (by omega), ite_eq_left (by omega), hw]
     simp [header]
-  have hb3 : block (write n) (.ofNat (structureOffset + 4 * S.length)) (.ofNat (4 * N.length)) =
-      some N := by
+  have hb3 : block (write names n) (.ofNat (structureOffset + 4 * S.length))
+      (.ofNat (4 * N.length)) = some N := by
     unfold block structureOffset
     rw [f _ (by omega), f _ (by omega), ite_eq_left (by omega), hw,
       show (56 + 4 * S.length) / 4 = 14 + S.length by omega]
     simp [header, Nat.add_comm 14]
   have htotal : (UInt32.ofNat (structureOffset + 4 * S.length + 4 * N.length)).toNat =
-      4 * (write n).length := by
+      4 * (write names n).length := by
     unfold structureOffset; rw [f _ (by omega)]; omega
-  have hr : read (write n) = (do
-      let structure_ ← block (write n) (.ofNat structureOffset) (.ofNat (4 * S.length))
-      let names ← block (write n) (.ofNat (structureOffset + 4 * S.length)) (.ofNat (4 * N.length))
+  have hr : read (write names n) = (do
+      let structure_ ← block (write names n) (.ofNat structureOffset) (.ofNat (4 * S.length))
+      let names ← block (write names n) (.ofNat (structureOffset + 4 * S.length))
+        (.ofNat (4 * N.length))
       let tokens ← readTokens names (structure_.length + 1) structure_
       readNode tokens) := by
-    generalize write n = ws at *
+    generalize write names n = ws at *
     subst hw
     simp only [read, header, List.cons_append]
     rw [ite_eq_left]
@@ -248,33 +229,51 @@ open Odo.Spec.DeviceTree Odo.Spec.Board
 
 open Odo.Core.DeviceTree (fill template)
 
-/-- The name a token begins a node with. -/
-private noncomputable def nodeName : Token → Option (List UInt8)
-  | .beginNode name => some name
-  | _ => none
+/-- A small guest that has the same nodes as another. -/
+private noncomputable def sample (processors : Nat) (console disk network shown hears : Bool) :
+    Guest :=
+  ⟨processors, 0, 0, 0, [], console, disk, network, if shown then 1 else 0, hears⟩
 
-private theorem bare_node (ts : List Token) :
-    (ts.map bare).filterMap nodeName = ts.filterMap nodeName := by
-  rw [List.filterMap_map]
-  congr 1
-  funext t
-  cases t <;> rfl
+/-- A token without what a property holds. -/
+private noncomputable def bare : Token → Token
+  | .property p => .property ⟨p.name, []⟩
+  | t => t
+
+/-- What a guest's tree calls its nodes and properties depends on no address or size. -/
+private theorem sample_bare (g : Guest) : (tree g).tokens.map bare =
+    (tree (sample g.processors g.console g.disk g.network g.shown g.hears)).tokens.map bare := by
+  have hs : (sample g.processors g.console g.disk g.network g.shown g.hears).shown = g.shown := by
+    cases h : g.shown <;> simp [sample, Guest.shown]
+  unfold tree chosen reserved Guest.pooled
+  rw [hs]
+  generalize g.shown = shown
+  simp only [sample, Node.tokens, tokensOf_append, tokensOf, List.map_cons, List.map_append]
+  cases g.console <;> cases g.disk <;> cases g.network <;> cases shown <;> cases g.hears <;> rfl
+
+/-- Whether the format can hold a token's name. -/
+private noncomputable def namable : Token → Bool
+  | .beginNode name => !name.contains 0
+  | .property p => names.contains p.name
+  | .endNode => true
 
 /-- The format can hold every guest's tree. -/
-theorem tree_valid {g : Guest} (h : g.Valid) : (tree g).Valid := by
+theorem tree_valid {g : Guest} (h : g.Valid) : (tree g).Valid names := by
   obtain ⟨p1, p8⟩ := h.processors
-  constructor
-  · intro name hn
+  have all : ∀ t ∈ (tree g).tokens, namable t = true := by
     have key : ∀ (n : Fin 8) (c d l s i : Bool),
-        ∀ m ∈ (tree (sample (n + 1) c d l s i)).tokens.filterMap nodeName, (0 : UInt8) ∉ m := by
+        (((tree (sample (n + 1) c d l s i)).tokens.map bare).all namable) = true := by
       decide +kernel
     have := key ⟨g.processors - 1, by omega⟩ g.console g.disk g.network g.shown g.hears
-    rw [show g.processors - 1 + 1 = g.processors by omega,
-      ← bare_node, ← sample_bare, bare_node] at this
-    exact this name (List.mem_filterMap.mpr ⟨.beginNode name, hn, rfl⟩)
+    rw [show g.processors - 1 + 1 = g.processors by omega, ← sample_bare, List.all_eq_true] at this
+    intro t ht
+    have := this _ (List.mem_map_of_mem ht)
+    cases t <;> exact this
+  constructor
+  · intro name hn
+    simpa [namable] using all _ hn
+  · decide +kernel
   · intro p hp
-    have key : ∀ (d : Bool), ∀ m ∈ names d, (0 : UInt8) ∉ m := by decide +kernel
-    exact key _ _ (names_eq h.processors h.hears ▸ Node.mem_names hp)
+    simpa [namable] using all _ hp
   · have := length_eq h
     omega
 

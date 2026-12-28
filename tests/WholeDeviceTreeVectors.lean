@@ -26,7 +26,7 @@ open Odo.Spec.Board
 /-- Prints a guest and its tree. -/
 def say (g : Guest) : IO Unit :=
   let answer := if g.Valid then
-      let words := Odo.Spec.DeviceTree.write (tree g)
+      let words := Odo.Spec.DeviceTree.write names (tree g)
       1 :: words.length :: words.map UInt32.toNat
     else [0]
   IO.println (" ".intercalate ((g.processors :: g.ramSize.toNat :: g.initramfsStart.toNat ::

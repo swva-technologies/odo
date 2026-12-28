@@ -21,14 +21,15 @@ as a list of them:
 | 0 to 9 | the header |
 | 10 to 13 | the memory reservation block: its end, and nothing reserved |
 | from 14 | the structure block: the tree as a sequence of tokens |
-| after it | the strings block: the names of the properties, each once |
+| after it | the strings block: names, among them those of the properties |
 
-`write` gives the words and `read` is a reader of the format.  `read_write` states
-that the reader finds in what was written the tree that was meant, for every tree
-that is `Valid`: that is what it is for the output to be well formed.
+`write` gives the words, for a strings block that holds the names it is given, and `read`
+is a reader of the format.  `read_write` states that the reader finds in what was written
+the tree that was meant, for every tree that is `Valid`: that is what it is for the output
+to be well formed.
 
-Choices the format leaves open: names in the strings block are padded to whole
-words, and nothing follows the strings block.
+Choices the format leaves open: names in the strings block are padded to whole words,
+some may be of properties that this tree does not have, and nothing follows the block.
 -/
 
 namespace Odo.Spec.DeviceTree
@@ -185,21 +186,9 @@ def readNode : List Token → Option Node
 
 /-! ## The whole -/
 
-/-- The name a token adds to the strings block. -/
-def Token.propertyName : Token → Option (List UInt8)
-  | .property p => some p.name
-  | _ => none
-
-/-- A list without its repetitions, in the order of first sight. -/
-def distinct : List (List UInt8) → List (List UInt8)
-  | [] => []
-  | a :: rest => a :: (distinct rest).filter (· != a)
-
-/-- The names of a tree's properties, each once, in the order they are met. -/
-def Node.names (n : Node) : List (List UInt8) := distinct (n.tokens.filterMap Token.propertyName)
-
-/-- The structure block. -/
-def Node.structureBlock (n : Node) : List UInt32 := n.tokens.flatMap (Token.words n.names) ++ [9]
+/-- The structure block, where the strings block holds `names`. -/
+def Node.structureBlock (names : List (List UInt8)) (n : Node) : List UInt32 :=
+  n.tokens.flatMap (Token.words names) ++ [9]
 
 /-- Where the structure block begins, in bytes: after the header and the memory
 reservation block. -/
@@ -211,10 +200,10 @@ def header (structureWords stringsWords : Nat) : List UInt32 :=
     .ofNat structureOffset, .ofNat (structureOffset + 4 * structureWords), 40, 17, 16, 0,
     .ofNat (4 * stringsWords), .ofNat (4 * structureWords)]
 
-/-- A tree in the flattened format. -/
-def write (n : Node) : List UInt32 :=
-  header n.structureBlock.length (strings n.names).length ++ [0, 0, 0, 0] ++ n.structureBlock ++
-    strings n.names
+/-- A tree in the flattened format, with these names in its strings block. -/
+def write (names : List (List UInt8)) (n : Node) : List UInt32 :=
+  header (n.structureBlock names).length (strings names).length ++ [0, 0, 0, 0] ++
+    n.structureBlock names ++ strings names
 
 /-- The words of a block, by the byte offset and size the header gives. -/
 def block (ws : List UInt32) (offset size : UInt32) : Option (List UInt32) :=
@@ -237,14 +226,16 @@ def read (ws : List UInt32) : Option Node :=
     else none
   | _ => none
 
-/-- What a tree must be for the format to hold it: no name has a zero in it, and
-the whole is shorter than 4 GiB. -/
-structure Node.Valid (n : Node) : Prop where
+/-- What a tree must be for the format to hold it with these names: no name has a zero in
+it, every property's is there, and the whole is shorter than 4 GiB. -/
+structure Node.Valid (names : List (List UInt8)) (n : Node) : Prop where
   /-- No node's name has a zero. -/
   nodes : ∀ name, Token.beginNode name ∈ n.tokens → (0 : UInt8) ∉ name
-  /-- No property's name has a zero. -/
-  properties : ∀ p, Token.property p ∈ n.tokens → (0 : UInt8) ∉ p.name
+  /-- None of the names has a zero. -/
+  nonzero : ∀ m ∈ names, (0 : UInt8) ∉ m
+  /-- They are the names of all the properties. -/
+  properties : ∀ p, Token.property p ∈ n.tokens → p.name ∈ names
   /-- The length fits its field. -/
-  size : 4 * (write n).length < 2 ^ 32
+  size : 4 * (write names n).length < 2 ^ 32
 
 end Odo.Spec.DeviceTree

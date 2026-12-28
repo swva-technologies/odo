@@ -71,7 +71,7 @@ example : ['A'.toNat, 'R'.toNat, 'M'.toNat, 0x64].foldr (fun b n => b + 256 * n)
     0x644d5241 := by decide
 
 -- A device tree is big-endian; its header begins with 0xd00dfeed and its length.
-example : (DeviceTree.write (.mk [] [] [])).flatMap DeviceTree.bytes =
+example : (DeviceTree.write [] (.mk [] [] [])).flatMap DeviceTree.bytes =
     [0xd0, 0x0d, 0xfe, 0xed, 0, 0, 0, 72, 0, 0, 0, 56, 0, 0, 0, 72, 0, 0, 0, 40, 0, 0, 0, 17,
       0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16] ++ List.replicate 16 0 ++
       [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 9] := by decide +kernel

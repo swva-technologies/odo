@@ -42,7 +42,7 @@ def length (processors text console disk network window hears : UInt64) : Nat :=
 stands: its words begin at word 60. -/
 def words (g : Guest) : IO Unit := do
   let text := g.commandLine.length
-  for (w, n) in (Odo.Spec.DeviceTree.write (tree g)).zipIdx do
+  for (w, n) in (Odo.Spec.DeviceTree.write names (tree g)).zipIdx do
     let answer := if 60 ≤ n ∧ n < 60 + Odo.Spec.DeviceTree.wordsFor (text + 1) then
       2 ^ 32 + (n - 60) else w.toNat
     line 1 [.ofNat n, .ofNat g.processors, .ofNat text, g.ramSize, g.initramfsStart, g.initramfsEnd,

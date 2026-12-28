@@ -3,6 +3,22 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.3.2 — Ubuntu 24.04 boots from its own disk image on the test bench (WS-VM, VM16.15 ahead of the kernel)
+
+- The disk image that the distribution publishes starts unmodified under Odo's monitor: lean-boot finds the boot loader on the disk, and
+  Ubuntu comes up to its login prompt, with two processors, 512 MiB and the disk's pool.  `scripts/run_distribution.py` checks it in Tier 3.
+  `guests/distributions.json` pins the image, and `guests/ubuntu.toml` describes the machine.
+- The device tree tells a guest with the development console to write there (`stdout-path`), and gives that console a clock, because
+  Linux does not use it without one.  The core is proved again, and `read_words`, `words_eq` and `valid_iff` hold as before.
+- Every tree now holds the names of all properties that any guest's tree has.  `Odo.Spec.DeviceTree.write` takes the names,
+  and `read_write` holds for any list of them that has those of the tree.  The longest tree is 5228 bytes.
+- The bench serves a disk from a file on the host, and prints what a lone guest writes at once and not by whole lines, since a
+  prompt does not end its line.
+- A guest of the bench may have no command line of its own.
+- Linux's own console driver now prints on the bench too, so the two older Linux tests no longer keep the early console beside it.
+- Three new planted faults, two of them in the pins.  Three more were tried by hand, because each takes a boot: a disk read at the wrong place, a disk
+  that forgets what is written, and a console clock that Linux does not know.
+
 ## v0.3.1 — The manifest describes a whole guest, and the test bench starts Linux from it (WS-VM, ahead of VM12.12 and VM16.23)
 
 - A machine's row names its command line, and says whether it has a disk and the development console, the address of its

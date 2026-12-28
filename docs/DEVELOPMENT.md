@@ -24,7 +24,7 @@ into `.lake/packages/`.
 | `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, guest firmware pin, file names, shellcheck, rustfmt |
 | `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
 | `test_tier2_tests.sh` | 2 | `cargo test`, the runtime's memory code in Miri, `test_gates.py` |
-| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, a guest under the monitor on the test bench, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, a guest under the monitor on the test bench, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded, a distribution booted from its own disk image |
 | `test_fast.sh` | 0–1 | |
 | `test_smoke.sh` | 0–2 | minimum before a PR |
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
@@ -89,9 +89,10 @@ too, for the gates' own tests.  Tier 2 also installs, with `rustup`, the nightly
 toolchain that `scripts/check_undefined_behavior.sh` pins, which has Miri.  Tier 3
 downloads, the first time, the device tree validator and Linux's bindings, at the
 versions `scripts/check_device_tree.py` pins; it needs Python 3.12 or later with
-`venv`, a C compiler and Git.  Its last step builds the pinned guest firmware, which
+`venv`, a C compiler and Git.  One of its last steps builds the pinned guest firmware, which
 takes some ten minutes the first time; the image is kept in `rust/target/guest-firmware`
-and used again while it has the pinned hash.
+and used again while it has the pinned hash.  The last step boots a distribution from its disk
+image and needs `qemu-img` (Debian and Ubuntu: `qemu-utils`).
 
 ### Running a guest
 
@@ -111,6 +112,17 @@ checks memory, the clock, four processors, their timers and interrupts, a disk o
 what is typed while its window has the focus.  They send each other a mebibyte each way over TCP, and frames under a false address, which must not arrive.  The bench draws the windows and the bar, and checks each pixel.  What Linux printed is in
 `rust/target/linux-guest`: `alone.log`, `beside.log` with `1|` and `2|` before the lines of the two, and `screen.png` with what was
 on their screen near the end.  With `alone` or `beside` the script does only that part.
+
+```bash
+./scripts/check_guest_firmware.py build
+./scripts/run_distribution.py
+```
+
+This boots Ubuntu 24.04 as its publisher ships it: lean-boot starts the boot loader on the disk, and so on to a login prompt.  It takes about
+a minute.  The image is pinned by its hash in `guests/distributions.json` (200 MB, fetched once), the machine is described in
+`guests/ubuntu.toml`, and what it printed is in `rust/target/distributions/ubuntu.log`.  The bench reads and writes a copy of the image, a file on
+the host.  If lean-boot is at fault, give its maintainer that log.  Do not work around it here.  When a publisher no longer has a pinned
+image, move the pin to a newer one: the address and the hash.
 
 ## 4. Writing a component
 

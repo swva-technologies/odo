@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.3.1`
+**Version:** `0.3.2`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -177,7 +177,7 @@ trait that offers what decision D8's message will carry, so it knows no kernel. 
 is, the guest takes an external abort or stops, by its configuration.  A guest that uses `SMC` finds it undefined.  Until
 seLe4n runs guests, `odo-bench` takes its place under QEMU and `odo-bench-guest` checks what a guest sees.  Ubuntu 24.04's unmodified kernel starts there too, with
 four processors, reads and writes a disk, draws on a screen and hears a keyboard and a pointer.  Two of them also run side by side,
-each with two processors, a disk and a window of its own.
+each with two processors, a disk and a window of its own.  The whole distribution starts from its own disk, through lean-boot, up to its login prompt.
 
 A guest has one to four processors, and each may run while the monitor works for another.  The monitor takes one call at
 a time, about the processor that the call names.  Turning a processor on or off is a power call: the monitor says where it is to
@@ -232,7 +232,8 @@ so the guest must not start and its memory must be scrubbed.
 lean-boot, a UEFI firmware (D24).  Its image has a kernel's header, and Odo loads
 and measures it as a kernel.  It is guest code: the monitor does nothing for it that
 it does not do for any guest, and nothing Odo proves rests on it.
-`firmware/lean-boot.json` pins its commit and its hash.
+`firmware/lean-boot.json` pins its commit and its hash.  On the test bench it boots Ubuntu 24.04 from
+the distribution's own disk image up to a login prompt.
 
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors, power calls, a GICv2 at `0x08000000` with
@@ -240,11 +241,15 @@ the processor's own half at `0x08010000`, the generic timer and, if the guest is
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written.  The core gives the tree one word at a time and keeps nothing between
-two, at 107 instructions for a word of the strings; `words_eq` proves the words to
-be the specification's for every guest.  A tree has at most 4992 bytes.  Whether
+two, at 108 instructions for a word of the strings; `words_eq` proves the words to
+be the specification's for every guest.  A tree has at most 5228 bytes.  The names of all properties that any guest's tree
+has are in every tree, so each is at one place whichever devices the guest has.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
 six trees in Tier 3.  They do not know that a virtio device can name a pool, though Linux reads it on any
 device, and the check allows that one message.  Other virtio devices join the tree with the code that emulates them.
+
+A guest with the development console is told in `chosen` that it is where to write (`stdout-path`), and the console names a clock,
+because Linux does not use a PL011 without one.
 
 A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel keep it for the disk's driver.  The 2 MiB from
 `0x40800000` on are the network device's.  A guest with a
