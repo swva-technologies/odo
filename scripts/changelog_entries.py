@@ -23,6 +23,7 @@ breaks each relation and requires the matching failure.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -151,6 +152,26 @@ def check(root: Path) -> list[str]:
     return problems
 
 
+_LINK = re.compile(r"(\]\()([^)\s#][^)\s]*)(\))")
+
+
+def rebase_links(text: str, source: Path, target: Path) -> str:
+    """Rewrite each relative Markdown link written in `source` to resolve from `target`.
+
+    Both are directories relative to the repository root.  A URL, an absolute
+    path and a bare `#fragment` are left alone.
+    """
+    def fix(m: re.Match) -> str:
+        link = m.group(2)
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", link) or link.startswith("/"):
+            return m.group(0)
+        path, _, fragment = link.partition("#")
+        resolved = os.path.normpath(os.path.join(source.as_posix(), path))
+        new = os.path.relpath(resolved, target.as_posix())
+        return m.group(1) + new + ("#" + fragment if fragment else "") + m.group(3)
+    return _LINK.sub(fix, text)
+
+
 def fold(root: Path) -> list[Path]:
     """Move every closed series' entries into one archive file per series."""
     current = current_version(root)
@@ -169,7 +190,8 @@ def fold(root: Path) -> list[Path]:
                 f"`{ENTRY_DIR.as_posix()}/` when the v{series[0]}.{series[1]} series closed.",
                 "The index is the root [`CHANGELOG.md`](../../CHANGELOG.md).", ""]
         for version in versions:
-            body.append(found[version].read_text(encoding="utf-8").rstrip("\n"))
+            text = found[version].read_text(encoding="utf-8").rstrip("\n")
+            body.append(rebase_links(text, ENTRY_DIR, ARCHIVE_DIR))
             body.append("")
         (root / name).write_text("\n".join(body), encoding="utf-8")
         for version in versions:
