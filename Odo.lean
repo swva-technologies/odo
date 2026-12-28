@@ -99,6 +99,10 @@ import Odo.Power.Impl
 import Odo.Power.Refinement
 import Odo.Power.Spec
 import Odo.Power.Theorems
+import Odo.Socket.Impl
+import Odo.Socket.Refinement
+import Odo.Socket.Spec
+import Odo.Socket.Theorems
 import Odo.Switch.Impl
 import Odo.Switch.Refinement
 import Odo.Switch.Spec

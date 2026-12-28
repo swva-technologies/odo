@@ -22,7 +22,7 @@ mod linked {
 }
 
 /// No tree is longer than this, in bytes (`length_eq`).
-pub const LONGEST: usize = 5984;
+pub const LONGEST: usize = 6232;
 
 /// Where a guest's RAM begins.
 pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
@@ -49,8 +49,14 @@ pub const ENTROPY_POOL: Ipa = Ipa::new(0x40c0_0000);
 /// Its size.
 pub const ENTROPY_POOL_SIZE: u64 = 0x20_0000;
 
+/// Where the sockets' pool begins, also in a guest without the others.
+pub const SOCKET_POOL: Ipa = Ipa::new(0x40e0_0000);
+
+/// Its size.
+pub const SOCKET_POOL_SIZE: u64 = 0x20_0000;
+
 /// Where the pool of the guest's window begins, also in a guest without the others.
-pub const WINDOW_POOL: Ipa = Ipa::new(0x40e0_0000);
+pub const WINDOW_POOL: Ipa = Ipa::new(0x4100_0000);
 
 /// Why a guest's tree is not written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +108,8 @@ pub struct Devices {
     pub terminal: bool,
     /// Whether it has a source of random numbers.
     pub entropy: bool,
+    /// Whether it has sockets to other guests.
+    pub socket: bool,
     /// The size of its window's pool in bytes, or 0 if it has no window.
     pub window: u64,
     /// Whether it hears the keyboard and the pointer.
@@ -136,6 +144,12 @@ impl Devices {
         self.common_or(ENTROPY_POOL, ENTROPY_POOL_SIZE)
     }
 
+    /// The same for sockets.
+    #[must_use]
+    pub const fn socket_pool(self) -> (Ipa, u64) {
+        self.common_or(SOCKET_POOL, SOCKET_POOL_SIZE)
+    }
+
     /// The same for the screen, the keyboard and the pointer.
     #[must_use]
     pub const fn window_pool(self) -> (Ipa, u64) {
@@ -157,7 +171,13 @@ impl Devices {
     pub const fn pools_end(self) -> Ipa {
         if self.common != 0 {
             Ipa::new(RAM_BASE.raw().saturating_add(self.common))
-        } else if self.disk || self.network || self.terminal || self.entropy || self.window != 0 {
+        } else if self.disk
+            || self.network
+            || self.terminal
+            || self.entropy
+            || self.socket
+            || self.window != 0
+        {
             Ipa::new(WINDOW_POOL.raw().saturating_add(self.window))
         } else {
             RAM_BASE
@@ -173,6 +193,7 @@ impl Devices {
             self.hears,
             self.terminal,
             self.entropy,
+            self.socket,
         ];
         let (bits, _) = devices.iter().fold((0, 1_u64), |(bits, bit), there| {
             (if *there { bits | bit } else { bits }, bit << 1)
@@ -286,6 +307,7 @@ mod tests {
             network: true,
             terminal: true,
             entropy: true,
+            socket: true,
             window: 0x100_0000,
             hears: true,
             common: 0,
@@ -352,9 +374,9 @@ mod tests {
         );
         let ram_size = 0x200_0000;
         assert_eq!(refusal(Guest { ram_size, ..GUEST }), Some(Refusal::Memory));
-        // An initial file system in the pool for random numbers, which no guest without a
+        // An initial file system in the sockets' pool, which no guest without a
         // device has.
-        let initramfs = Ipa::new(0x40df_ffff)..Ipa::new(0x40e0_0000);
+        let initramfs = Ipa::new(0x40ff_ffff)..Ipa::new(0x4100_0000);
         let mut guest = Guest { initramfs, ..GUEST };
         assert_eq!(refusal(guest.clone()), Some(Refusal::Memory));
         guest.devices = Devices::default();

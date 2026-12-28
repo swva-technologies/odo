@@ -681,6 +681,7 @@ theorem piece_agrees (k : Machine) (c i p : UInt64) (r : Region) (hc : c.toNat ‚
             bne_iff_ne, beq_iff_eq, ne_eq, block_iff] <;>
           simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, Machine.OwnPool,
             Machine.CommonPool, Machine.disk, Machine.network, Machine.terminal, Machine.entropy,
+            Machine.sockets, Odo.Spec.Board.socketPoolSize, Odo.Spec.Board.socketPlace,
             Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize,
             Odo.Spec.Board.terminalPoolSize, Odo.Spec.Board.entropyPoolSize,
             Odo.Spec.Board.terminalPlace, Odo.Spec.Board.entropyPlace,
@@ -693,6 +694,7 @@ theorem piece_agrees (k : Machine) (c i p : UInt64) (r : Region) (hc : c.toNat ‚
           simp only [Bool.false_eq_true, ite_true, ite_false, Bool.or_eq_true, Bool.and_eq_true,
             bne_iff_ne, beq_iff_eq, ne_eq, decide_eq_true_eq, UInt64.lt_iff_toNat_lt,
             without_iff sum, Machine.disk, Machine.network, Machine.terminal, Machine.entropy,
+            Machine.sockets, Odo.Spec.Board.socketPoolSize, Odo.Spec.Board.socketPlace,
             Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize,
             Odo.Spec.Board.terminalPoolSize, Odo.Spec.Board.entropyPoolSize,
             Odo.Spec.Board.terminalPlace, Odo.Spec.Board.entropyPlace,
@@ -713,6 +715,7 @@ theorem enough_agrees (k : Machine) (s p : UInt64) :
     show Core.Manifest.served k.flags k.address = k.served from rfl]
   simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, ne_eq, decide_eq_true_eq,
     UInt64.lt_iff_toNat_lt, Machine.Enough, Odo.Spec.Board.windowPlace,
+    Odo.Spec.Board.socketPlace, Odo.Spec.Board.socketPoolSize,
     Odo.Spec.Board.entropyPlace, Odo.Spec.Board.terminalPlace, Odo.Spec.Board.poolSize,
     Odo.Spec.Board.networkPoolSize, Odo.Spec.Board.terminalPoolSize,
     Odo.Spec.Board.entropyPoolSize, ‚Üê UInt64.toNat_inj, UInt64.reduceToNat]

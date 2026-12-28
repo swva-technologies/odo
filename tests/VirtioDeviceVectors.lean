@@ -19,7 +19,8 @@ width and the four limits, 1 is what a disk does with a request, 2 what a networ
 chain that its driver sends, given by the header's first 8 bytes and how many bytes there are to read
 and to write, 3 is whether a frame fits in a chain that its driver gave to receive one, 4 a read of
 a network device's configuration, given by the offset, the width, the address and the longest
-packet, and 5 one of a console's, given by the offset, the width, the columns and the rows.
+packet, 5 one of a console's, given by the offset, the width, the columns and the rows, and 6 one of a
+socket device's, given by the offset, the width and the number of its guest.
 -/
 
 open Odo.Spec.VirtioDevice WordVectors
@@ -92,3 +93,9 @@ def main : IO Unit := do
         let offset := n * width.bytes
         line 5 ([offset, width.bytes, columns, rows].map UInt64.ofNat)
           (some (readConfiguration space offset width))
+  for guest in [3, 34, 0x0807060504030201] do
+    for width in [Width.byte, .half, .word, .double] do
+      for n in List.range 24 do
+        let offset := n * width.bytes
+        line 6 ([offset, width.bytes, guest].map UInt64.ofNat)
+          (some (readConfiguration (socketConfiguration guest) offset width))

@@ -51,6 +51,8 @@ pub(crate) struct Described {
     pub(crate) parts: Extents<PARTS>,
     /// Its place on the switch, if it has a network device.
     pub(crate) port: Option<Port>,
+    /// The guests that its sockets reach, a bit for each.
+    pub(crate) peers: u64,
 }
 
 /// The guests of a run, which run at the same time.
@@ -142,8 +144,9 @@ fn run(manifest: &Manifest<'_>) -> Run {
 
 /// One of them.
 fn guest(manifest: &Manifest<'_>, machine: u64) -> Described {
-    let described = manifest.plan(machine);
-    let Some((plan, board)) = described.and_then(|plan| Some((plan, Board::of(&plan).ok()?)))
+    let described = manifest.plan(machine).zip(u32::try_from(machine).ok());
+    let Some((plan, board)) =
+        described.and_then(|(plan, number)| Some((plan, Board::of(number, &plan).ok()?)))
     else {
         stop(format_args!("bench: no plan for guest {machine}"));
     };
@@ -158,6 +161,7 @@ fn guest(manifest: &Manifest<'_>, machine: u64) -> Described {
             address: LinkAddress::new(first_bytes(plan.address)),
             flows: manifest.flows(machine),
         }),
+        peers: manifest.peers(machine),
     }
 }
 

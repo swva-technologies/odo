@@ -258,6 +258,16 @@ theorem space_consoleWords (columns rows : UInt16) :
   simp only [List.append_assoc]
   rfl
 
+/-- The words that hold a socket device's configuration: the number of its guest. -/
+noncomputable def socketWords (guest : UInt64) : List UInt64 := [guest, 0]
+
+/-- Those words are the configuration that the specification gives. -/
+theorem space_socketWords (guest : UInt64) :
+    space (socketWords guest) = socketConfiguration guest.toNat ++ encode 8 0 := by
+  simp only [space, socketWords, socketConfiguration, List.flatMap_cons, List.flatMap_nil,
+    List.append_nil]
+  rfl
+
 /-! ## Block requests -/
 
 /-- Reads the word the core answers a request with. -/

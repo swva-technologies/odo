@@ -224,21 +224,22 @@ def main : IO Unit := do
           for (x, y) in [(a, b), (b, a)] do
             line 21 [x.machine, x.disk, x.first, x.count, y.machine, y.disk, y.first, y.count]
               (answer (separate 0 (x, y)))
-  for flags in [0, 15, 16, 17, 239, 255] do
+  for flags in [0, 15, 16, 17, 239, 495, 511] do
     for count in [0, 1, 2, 128] do
       let m := { sized 0 0 with extents := .replicate count ⟨0, 0, 0, 0⟩ }
       line 22 [flags, .ofNat count] (answer (m.stored 0 (⟨0, 0, 0, 0, flags, 0⟩, 0)))
   -- A machine with each set of devices, and the beginnings and ends of their pools.
-  for flags in [0, 47, 16, 48, 64, 96, 128, 160, 208, 255] do
+  for flags in [0, 47, 16, 48, 64, 96, 128, 160, 208, 256, 288, 464, 511] do
     for address in [0, 2] do
       for pictures in [0, 0x400000] do
         let k : Machine := ⟨0, 0, 0, 0, flags, address⟩
-        for size in [0, 1, 0x1000, 0xe00000, 0xe00001, 0x10000000] do
+        for size in [0, 1, 0x1000, 0x1000000, 0x1000001, 0x10000000] do
           line 18 [.ofNat size, flags, address, pictures]
             (answer (need (k.Enough pictures size) .ramSize (.ok 0)))
         for use in [0, 1] do
           for offset in [0, 0x1000, 0x7ff000, 0x800000, 0x801000, 0x9ff000, 0xa00000, 0xa01000,
-              0xbff000, 0xc00000, 0xc01000, 0xdff000, 0xe00000, 0xe01000, 0x7fbffff000] do
+              0xbff000, 0xc00000, 0xc01000, 0xdff000, 0xe00000, 0xe01000, 0xfff000,
+              0x1000000, 0x1001000, 0x7fbffff000] do
             for length in [0x1000, 0x200000, 0x201000, 0x400000, 0x800000, 0x801000, 0xa00000,
                 0xc00000, 0xe00000, 0xe01000, 0x40000000, 0x40200000, 0x7fbf200000,
                 0x7fc0000000, 0x7fc0001000] do

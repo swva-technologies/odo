@@ -26,6 +26,7 @@ fn trees_are_written() {
             network: true,
             terminal: true,
             entropy: true,
+            socket: true,
             window: 0x100_0000,
             hears: true,
             common: 0,
@@ -42,7 +43,7 @@ fn trees_are_written() {
     let most = Guest {
         processors: 8,
         ram_size: 0x7f_c000_0000,
-        initramfs: Ipa::new(0x80e0_0000)..Ipa::new(0x80_0000_0000),
+        initramfs: Ipa::new(0x8100_0000)..Ipa::new(0x80_0000_0000),
         command_line: longest.as_bytes(),
         devices: Devices {
             window: 0x4000_0000,
@@ -90,6 +91,13 @@ fn trees_are_written() {
             "entropy",
             &with(Devices {
                 entropy: true,
+                ..none
+            }),
+        ),
+        (
+            "socket",
+            &with(Devices {
+                socket: true,
                 ..none
             }),
         ),

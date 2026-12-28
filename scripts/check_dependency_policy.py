@@ -70,7 +70,7 @@ GIT_SOURCE = re.compile(r"git\+([^?#]+)\?rev=([0-9a-f]{40})(?:#([0-9a-f]{40}))?"
 OPENERS = {
     "odo-types", "odo-bench", "odo-core-clock", "odo-core-console", "odo-core-decode",
     "odo-core-display", "odo-core-distributor", "odo-core-exception", "odo-core-memory-map", "odo-core-message",
-    "odo-core-power", "odo-core-switch", "odo-core-system-register", "odo-core-timer",
+    "odo-core-power", "odo-core-socket", "odo-core-switch", "odo-core-system-register", "odo-core-timer",
     "odo-core-virtio-device", "odo-core-virtio-input", "odo-core-virtio-transport", "odo-core-virtqueue", "odo-pool",
 }
 

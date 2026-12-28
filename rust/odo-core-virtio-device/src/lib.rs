@@ -80,6 +80,13 @@ impl Configuration<2> {
             words: [u64::from(columns) | u64::from(rows) << 16 | 1 << 32, 0],
         }
     }
+
+    /// The configuration of a socket device of the guest with this number
+    /// (`Odo.Refinement.VirtioDevice.space_socketWords`).
+    #[must_use]
+    pub const fn socket(guest: u64) -> Self {
+        Self { words: [guest, 0] }
+    }
 }
 
 impl<const N: usize> Configuration<N> {

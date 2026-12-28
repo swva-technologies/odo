@@ -39,8 +39,8 @@ BOARD = re.compile(r": /: failed to match any schema with compatible: \['odo,vir
 POOL = re.compile(r": virtio_mmio@a00(0000 \(virtio,mmio\): memory-region: \[\[2|"
                   r"[123]000 \(virtio,mmio\): memory-region: \[\[3|"
                   r"4000 \(virtio,mmio\): memory-region: \[\[4|5000 \(virtio,mmio\): memory-region: \[\[7|"
-                  r"6000 \(virtio,mmio\): memory-region: \[\[8)\]\] is not of type 'object'$|"
-                  r": virtio_mmio@a00[0456]000 \(virtio,mmio\): (interconnects: \[\[6\]\]|"
+                  r"6000 \(virtio,mmio\): memory-region: \[\[8|7000 \(virtio,mmio\): memory-region: \[\[9)\]\] is not of type 'object'$|"
+                  r": virtio_mmio@a00[04567]000 \(virtio,mmio\): (interconnects: \[\[6\]\]|"
                   r"interconnect-names: \['dma-mem'\]) is not of type 'object'$")
 # A value no binding allows, of the same length as the one it replaces, and what
 # the validator then says.

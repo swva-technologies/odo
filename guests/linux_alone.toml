@@ -56,7 +56,7 @@ owner = "monitor"
 pictures = "linux"
 
 # The disk's pool, 2 MiB of its own because it has no network device, the pools of its console and
-# its random numbers, the window's, which has room for four pictures that fill the screen, and the
+# its random numbers, 2 MiB of its own because it has no sockets, the window's, which has room for four pictures that fill the screen, and the
 # rest.
 [[regions]]
 base = 0x5000_0000
@@ -84,12 +84,18 @@ owner = "linux"
 
 [[regions]]
 base = 0x50e0_0000
+length = 0x20_0000
+use = "memory"
+owner = "linux"
+
+[[regions]]
+base = 0x5100_0000
 length = 0x100_0000
 use = "shareable"
 owner = "linux"
 
 [[regions]]
-base = 0x51e0_0000
-length = 0xe20_0000
+base = 0x5200_0000
+length = 0xe00_0000
 use = "memory"
 owner = "linux"

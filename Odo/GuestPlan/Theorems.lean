@@ -90,14 +90,14 @@ theorem windowPool_fits {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine
       · rfl
       · obtain ⟨_, _, _, _, _, h, _⟩ := w.common_there hk hc
         exact absurd h h0
-    obtain ⟨b, r, t, e, h1, h2, h3⟩ := w.pool_there hk hc (.inr (.inr (.inr (.inr ⟨rfl, h0⟩))))
+    obtain ⟨b, r, t, e, h1, h2, h3⟩ := w.pool_there hk hc (.inr (.inr (.inr (.inr (.inr ⟨rfl, h0⟩)))))
     have pos : ∀ x ∈ b, 0 < x.length.toNat := fun x hx =>
       (w.regions x (mem_ramOf (e ▸ List.mem_append_left _ hx))).2.2.2.2.1
     have size : lengthOf (m.ramOf i) = lengthOf b + r.length.toNat + lengthOf t := by
       rw [e]; simp [lengthOf]; omega
     rw [size, e, poolAt_eq 0 (by omega) h2 pos]
     unfold Machine.OwnPool at h3
-    simp only [Board.windowPlace, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
+    simp only [Board.windowPlace, Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
       Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at *
     omega
 
