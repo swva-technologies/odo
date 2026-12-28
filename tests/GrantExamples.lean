@@ -92,6 +92,11 @@ def returned : List (Nat × Request) :=
   [(0, .ask [⟨22, 0, 0⟩]), (0, .commit (.merge ⟨0x40400000, 22⟩))]))[0]?.map
   fun r => (r.splits, r.ids, r.slots, r.pending.length)) = some (0, 4, 13, 1)
 
+-- So a demand for all the ids that are left is admitted, though the tree has room for a split.
+#guard ((after returned)[0]?.map fun r => (r.tree.config.maxNodes, r.tree.nodes)) = some (3, 2)
+#guard answer returned 0 (.ask [⟨22, 2, 11⟩]) = .done
+#guard answer returned 0 (.ask [⟨22, 3, 11⟩]) = .refused .noIds
+
 -- While that demand waits there is nothing to tidy.  Dropped, it leaves its two halves to
 -- join, and once they and those above them are joined domain 0 has its first reserve again.
 #guard answer returned 0 .tidy = .step (.merge ⟨0x40400000, 22⟩)

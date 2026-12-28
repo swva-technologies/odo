@@ -165,8 +165,8 @@ theorem planned_step {tree : Cada.BlockTree.State} (h : tree.Invariant) {d : Dem
   obtain ⟨f, hfuel⟩ : ∃ f, tree.config.stepBound d.order = f + 1 := ⟨_, rfl⟩
   simp only [hfuel, driveBy, hp, hcom, acceptsOne] at hfits henough
   rcases hkind with ⟨rfl, -, -⟩ | ⟨hstep, hlive, hless, -⟩
-  · simp only [Drive.made,
-      reduceCtorEq, false_and, exists_false, or_false, Except.ok.injEq] at hfits henough
+  · simp only [Drive.made, reduceCtorEq, false_and, exists_false, or_false,
+      Except.ok.injEq] at hfits henough
     obtain ⟨-, _, -, -, -, h4⟩ := hfits
     refine ⟨ho, h4, ?_⟩
     obtain ⟨-, m, h1, h2⟩ := henough

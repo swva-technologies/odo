@@ -74,7 +74,7 @@ MACHINE = "rust/odo-monitor/src/machine.rs"
 OFFERS = "rust/odo-monitor/src/interrupts.rs"
 BOARD = "rust/odo-monitor/src/board.rs"
 LOAD = "rust/odo-kernel-loader/src/lib.rs"
-CADA_HEAP = ".lake/packages/Cada/lean/Cada/Refinement/Heap.lean"
+CADA_HEAP = ".lake/packages/Cada/lean/Cada/Heap/Refinement.lean"
 LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Theorems/RoundTrip.lean"
 
 
