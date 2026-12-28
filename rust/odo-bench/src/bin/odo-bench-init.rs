@@ -1046,8 +1046,15 @@ mod init {
         if !set(SET_MODE, mode.as_ptr().cast()) {
             return false;
         }
+        // Linux gives the console its size a moment after it is opened.
         let mut size = [0_u16; 4];
-        if !set(SIZE, size.as_mut_ptr().cast()) || size != [24, 80, 0, 0] {
+        let begin = now();
+        while size == [0; 4] && now() - begin < 1000 * MILLISECOND {
+            if !set(SIZE, size.as_mut_ptr().cast()) {
+                return false;
+            }
+        }
+        if size != [24, 80, 0, 0] {
             return false;
         }
         let byte = |n: usize| {
