@@ -20,6 +20,16 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 - The memory plan uses the additions: a block's number names its capability's slot (MM3.3, MM6.1), and a manager that restarts
   gives Cada all its untypeds, divided ones too (`from_all_blocks`, §4.8), so the loss of a divided block's capability is seen.
 
+## v0.3.4 — odo-drive has a driver for NVMe disks (WS-VM, X20, documents only)
+
+- Need X20 is met at odo-drive `399f4cd` (its v0.1.17), for the SD card, Ethernet, USB and NVMe disks, on emulated machines and
+  not on a real board.  Odo still adds the dependency with VM16.5.
+- Decision D32: the first release serves an NVMe disk on the external connector, and waits for a test on a real board that the connector's
+  bridge confines it.  The new row VM17.12 builds it, VM4.9 has the test, and F5 says why only a real board can tell.
+- VM16.5 names two more of the caller's duties, the chip's true kind (C13) and a pause for the SD card's registers (C14).
+- The threat model has a hostile disk.  Encrypting and authenticating a disk's data belongs in the guest, and does not find an old copy
+  that the disk gives back as new.  VM21.5 puts this in the user guide.
+
 ## v0.3.3 — Debian 13 and Fedora 45 boot from their own disk images on the test bench (WS-VM, VM15.4 and VM16.15 ahead of the kernel)
 
 - The two distributions whose kernels know no restricted pools start unmodified under Odo's monitor, through lean-boot, up to their login
