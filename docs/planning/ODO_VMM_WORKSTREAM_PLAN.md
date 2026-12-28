@@ -15,12 +15,12 @@
 > consumes only lower-numbered rows. A row that makes a transition live either
 > carries the proofs that cover it or names the lower row that does. Rows run
 > in sequence unless §6 names them as parallel.
-> **Decisions**: D1–D30 (§4), **all decided by the owner**: D1–D17 on
+> **Decisions**: D1–D32 (§4), **all decided by the owner**: D1–D17 on
 > 2026-11-30, D18–D20 (memory) on 2026-12-23, D21 (one isolation theorem) and
 > D22 (guest debug exceptions) on 2026-12-24, D23 (Lean-gz) on 2026-12-25, D24 (lean-boot),
 > D25 (a manager's restart), D26 (the MIT license), D27 (a window for devices), D28 (a
-> desktop), D29 (native USB and Ethernet drivers on a desktop machine) and D30 (the drivers'
-> own repository) on 2026-12-26.
+> desktop), D29 (native USB and Ethernet drivers on a desktop machine) D30 (the drivers'
+> own repository) and D31 (a test bench) on 2026-12-26, and D32 (NVMe disks) on 2026-12-28.
 > D3 and D11 were decided against the plan's first default, and the rows were
 > reworked to match.
 > **Axioms and `sorry`**: none, in either repository. Hardware behaviour the
@@ -89,6 +89,7 @@ Items marked *(stretch)* are planned rows but do not gate the first release.
 | Time | Virtual timer run directly; physical timer emulated; per-VM counter offset; stolen-time reporting *(stretch)* | VM8, VM13 |
 | Devices | virtio-mmio (modern): console, block, network, entropy, socket (`vsock`) | VM15, VM16 |
 | Devices | Real-time clock and watchdog | VM16 |
+| Devices | Two kinds of disk behind the block service: an SD card and an NVMe disk on the external connector, the latter confined by its bridge (D32) | VM16, VM17 |
 | Desktop | One screen shared by several VMs, each in windows whose frame Odo draws; keyboard and mouse input that reaches only the VM in focus; stock Linux drivers (`virtio-gpu` without 3D, `virtio-input`) in the guest (D28) | VM16, VM17 |
 | Devices | Passthrough of a platform device (its registers and interrupts) to one guest, with DMA confined (D12) | VM17 |
 | Lifecycle | Create, start, pause, resume, reset, shut down, destroy with revocation and scrubbing; restart policy on a crash | VM18 |
@@ -444,6 +445,10 @@ Reopening one changes the rows that cite it.
   and that Linux loads the distribution's own drivers of a screen, a keyboard and a pointer. Two of them run side by side, each in a window, with a network between them.
   It boots Ubuntu 24.04, Debian 13 and Fedora 45 from the distributions' own disk images too, through lean-boot (D24).
   *Alternatives:* the device cores first; small fixes only. *Changes:* `CLAUDE.md`, the unsafe census, VM12.
+- **D32. NVMe disks.** *Decided by the owner (2026-12-28):* the first release serves an NVMe disk on the external connector
+  as well as the SD card, and waits for a test on a real board that the connector's bridge confines the disk (VM4.9). A disk is a
+  bus master of its own, so Odo connects none without the bridge's windows. If the board does not honour them, the question goes back
+  to the owner. *Alternatives:* a stretch row that does not gate the release; SD cards only. *Changes:* VM4.9, VM17.12, VM21.1, X20.
 
 ## 5. Architecture
 
@@ -976,7 +981,7 @@ a gate with Linux as the guest.
 | VM17.9 | USB: hubs, and keyboards and mice in the fixed report format of the USB standard's boot protocol, read by a core | VM17.8 | parsing is total; a report gives at most a fixed number of events | M |
 | VM17.10 | Gate: VM16.25's two VMs with a USB keyboard and mouse, and a hostile USB device from an in-tree generator | VM16.25, VM17.9 | **MD** | M |
 | VM17.11 | Other USB devices and the 40-pin header through D12's branch *(stretch)* | VM17.10 | registered as debt if deferred | L |
-| VM17.12 | Block: an NVMe disk on the external connector *(stretch)*. One component alone holds the registers of the connector's bridge and of the disk, and serves VM16.6 as the SD card's does. By odo-drive's duties C15 and C16 it shuts the bridge's windows before the link comes up, opens them for exactly the driver's memory, and shuts them before that memory is used for anything else. The disk interrupts by its pin, because a message would need one more window. If VM4.9 finds that the windows do not hold, only a disk that is trusted with all memory may be used | VM4.9, VM16.6, VM17.4, X18, X20 | `transferAddresses_in_driverRegion` for what the driver asks for and `plan_keeps` for what a hostile disk can reach; on the emulated board, a disk that is sent outside of its windows changes nothing; registered as debt if deferred | L |
+| VM17.12 | Block: an NVMe disk on the external connector (D32). One component alone holds the registers of the connector's bridge and of the disk, and serves VM16.6 as the SD card's does. By odo-drive's duties C15 and C16 it shuts the bridge's windows before the link comes up, opens them for exactly the driver's memory, and shuts them before that memory is used for anything else. The disk interrupts by its pin, because a message would need one more window. If VM4.9 finds that the windows do not hold, the row goes back to the owner, because only a disk that is trusted with all memory could then be used | VM4.9, VM16.6, VM17.4, X18, X20 | `transferAddresses_in_driverRegion` for what the driver asks for and `plan_keeps` for what a hostile disk can reach; on the emulated board, a disk that is sent outside of its windows changes nothing, as VM4.9 saw on the board; a guest reads and writes the disk through VM16.6 | L |
 
 ### VM18 — Lifecycle (`Odo`)
 
@@ -1028,7 +1033,7 @@ the measurement that justifies it.
 
 | Row | Work | Needs | Done when | Size |
 |-----|------|-------|-----------|------|
-| VM21.1 | Bring-up on a Raspberry Pi 5 (*track H*): the kernel at EL2, then one guest on the debug UART, then the screen, the keyboard and the mouse, then cache maintenance, which no emulator models: the loader's cleaning (VM12.8) and lean-boot's own, with a small disk | VM20 | a guest boots on the board; lean-boot starts from cold and after a restart | M |
+| VM21.1 | Bring-up on a Raspberry Pi 5 (*track H*): the kernel at EL2, then one guest on the debug UART, then the screen, the keyboard and the mouse, then an NVMe disk behind its bridge's windows, then cache maintenance, which no emulator models: the loader's cleaning (VM12.8) and lean-boot's own, with a small disk | VM20 | a guest boots on the board; lean-boot starts from cold and after a restart | M |
 | VM21.2 | The board test procedure, scripted, in the manner of seLe4n's hardware testing guide | VM21.1 | one command runs the gate set over the serial console | M |
 | VM21.3 | The full gate set on the board; both silicon revisions where available | VM21.2 | **M6**; differences from emulation are fixed or recorded in rpi5_machine | L |
 | VM21.4 | Board performance, with the processor's own counters, against VM19's budgets | VM21.3 | the numbers are recorded; a miss reopens the VM19 row that owns the budget | M |
@@ -1044,6 +1049,7 @@ the measurement that justifies it.
 | Moving the kernel to EL2 disturbs its proofs more than expected | VM5 grows | the host extensions keep the register names and the one-stage model; VM5 changes no behaviour on an EL1 entry, so every existing gate is its regression test |
 | A guest step is hard to state in a model of deterministic transitions | T2 slips | VM8.7 states it as an adapter step under a named contract, the form seLe4n already uses for the platform boundary |
 | No SMMU (F5) | passthrough of mastering devices is unsafe or impossible | decided early by VM4.9; both branches of D12 are planned; nothing before VM17 depends on the answer |
+| The external connector's bridge does not honour its windows, or no board is at hand to show it (D32) | the first release waits | VM4.9 needs no kernel, so it can run now with odo-drive's board test; a bad result goes to the owner before VM17.12 starts |
 | The emulator differs from the board | gates pass and the board fails | VM4 tests the emulator against the architecture first; VM21 runs every gate on the board |
 | Composing T6 over shared backends proves harder than its parts | **M5** slips | T5 and T6's native form are closed early (VM11), backends are specified from VM15, and VM20.1 collects the assumptions before the composition starts |
 | The desktop makes the first release later | everything that waits for the release waits longer | the rows from VM16.17 are a group beside the others, and **M4** and **M5**'s earlier rows do not need it; the cores of VM16.17 to VM16.21 need no kernel and may be written early (§6) |

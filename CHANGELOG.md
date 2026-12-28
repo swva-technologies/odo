@@ -7,8 +7,8 @@ Newest first.  Every PR after v0.1.0 bumps the patch version
 
 - Need X20 is met at odo-drive `399f4cd` (its v0.1.17), for the SD card, Ethernet, USB and NVMe disks, on emulated machines and
   not on a real board.  Odo still adds the dependency with VM16.5.
-- New row VM17.12, a stretch row: an NVMe disk on the external connector, confined by the windows of its bridge.  F5 and VM4.9 say
-  that only a real board can confirm that the windows hold.
+- Decision D32: the first release serves an NVMe disk on the external connector, and waits for a test on a real board that the connector's
+  bridge confines it.  The new row VM17.12 builds it, VM4.9 has the test, and F5 says why only a real board can tell.
 - VM16.5 names two more of the caller's duties, the chip's true kind (C13) and a pause for the SD card's registers (C14).
 - The threat model has a hostile disk.  Encrypting and authenticating a disk's data belongs in the guest, and does not find an old copy
   that the disk gives back as new.  VM21.5 puts this in the user guide.
