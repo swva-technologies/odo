@@ -8,10 +8,10 @@
 
 use core::ffi::CStr;
 
-use odo_core_device_tree::{POOL_SIZE, RAM_BASE};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_disk::{Failed, Store, NAME, SECTOR};
 use odo_monitor::{Machine, Queue, Virtio, QUEUE};
+use odo_types::Ipa;
 
 use crate::hardware::{number, stop, File, Window};
 use crate::queue::{Areas, Pool, SharedRings};
@@ -23,6 +23,8 @@ const AT_ONCE: usize = 8;
 pub(crate) struct Disk {
     sectors: Sectors,
     pool: Window,
+    /// Where the guest has it.
+    base: Ipa,
     map: MemoryMap<1>,
     serving: Option<(odo_disk::Disk<QUEUE, { QUEUE.div_ceil(64) }>, Areas)>,
     /// Whether there may be requests.
@@ -30,15 +32,16 @@ pub(crate) struct Disk {
 }
 
 impl Disk {
-    /// A disk with these sectors, for the guest that has this pool.
-    pub(crate) fn new(sectors: Sectors, pool: Window) -> Self {
+    /// A disk with these sectors, for the guest that has this pool at `base`.
+    pub(crate) fn new(sectors: Sectors, base: Ipa, pool: Window) -> Self {
         let mut map = MemoryMap::new();
-        if map.add(Use::Ram, RAM_BASE, POOL_SIZE).is_err() {
+        if map.add(Use::Ram, base, pool.size()).is_err() {
             stop(format_args!("bench: no pool"));
         }
         Self {
             sectors,
             pool,
+            base,
             map,
             serving: None,
             waiting: false,
@@ -90,7 +93,7 @@ impl Disk {
     /// The guest's driver starts it.
     pub(crate) fn start(&mut self, features: u64, queue: &Queue) {
         let disk = odo_disk::Disk::start(queue.size, features);
-        self.serving = disk.map(|disk| (disk, Areas::new(queue, RAM_BASE)));
+        self.serving = disk.map(|disk| (disk, Areas::new(queue, self.base)));
         self.waiting = true;
     }
 

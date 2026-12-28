@@ -227,7 +227,7 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   have h5 := pass_ordered (step := m.machine)
     (P := fun k => k.monitor.toNat < m.programs.length ∧
       (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
-        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 32 ∧
+        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 64 ∧
       k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0)
     (first := fun k => k.monitor.toNat) (last := fun k => k.monitor.toNat + 1)
     (by intro c x n; simp only [Manifest.machine, need_eq_ok, Except.ok.injEq]; grind)
@@ -522,34 +522,70 @@ theorem ram_covered (regions : List Region) {x : Nat} (hx : x < lengthOf regions
       exact ⟨a :: b, r, t, rfl, by rw [sum]; omega, by rw [sum]; omega⟩
 
 /-- **Only pools may be shared**: a byte of a machine's RAM that is in a region marked
-shareable is in the pool of a device that the machine has. -/
+shareable is in a pool that the machine is to have. -/
 theorem Manifest.WellFormed.shared_is_pool {m : Manifest} (w : m.WellFormed) {i : Nat}
     {k : Machine} (hk : m.machines[i]? = some k) {before after : List Region} {r : Region}
     (h : m.ramOf i = before ++ r :: after) (hr : r.use = 1) :
     k.Pool (m.picturesOf i) (lengthOf before) r.length.toNat :=
   ((w.ram i k hk).2.2 before r after h).1 hr
 
-/-- **Every device has its pool**: where the pool of a device that a machine has is to begin,
-a region begins that may be shared and is that pool. -/
+/-- A region of a machine's RAM is one of the two kinds of memory. -/
+private theorem ram_use {m : Manifest} {i : Nat} {r : Region} (h : r ∈ m.ramOf i) :
+    r.use = 0 ∨ r.use = 1 := by
+  have own : r.IsRamOf i := by simpa [Manifest.ramOf] using (List.mem_filter.mp h).2
+  have := own.2.2
+  rw [← UInt64.toNat_inj, ← UInt64.toNat_inj]
+  show _ = 0 ∨ _ = 1; omega
+
+/-- **A common pool is the start of RAM**: the first region of a machine whose devices have one,
+and no other region of its RAM may be shared.  Such a machine has no window. -/
+theorem Manifest.WellFormed.common_there {m : Manifest} (w : m.WellFormed) {i : Nat}
+    {k : Machine} (hk : m.machines[i]? = some k) (hc : k.common = true) :
+    ∃ r after, m.ramOf i = r :: after ∧ r.use = 1 ∧ (k.disk = true ∨ k.network = true) ∧
+      m.picturesOf i = 0 ∧ r.length.toNat ≤ Board.mostCommon ∧ ∀ x ∈ after, x.use = 0 := by
+  obtain ⟨_, ⟨h1, _⟩, h3⟩ := w.ram i k hk
+  cases e : m.ramOf i with
+  | nil => rw [e] at h1; exact absurd h1 (by decide)
+  | cons r after =>
+    have pos : 0 < r.length.toNat :=
+      (w.regions r (List.mem_filter.mp (e ▸ List.mem_cons_self : r ∈ m.ramOf i)).1).2.2.2.2.1
+    obtain ⟨h6, h7⟩ := h3 [] r after e
+    have hu : r.use = 1 := by
+      refine (ram_use (e ▸ List.mem_cons_self : r ∈ m.ramOf i)).resolve_left fun hu => ?_
+      have := h7 hu
+      unfold Machine.Private at this
+      rw [ite_eq_left hc] at this
+      exact absurd this (by decide)
+    have hp := h6 hu
+    unfold Machine.Pool at hp
+    rw [ite_eq_left hc] at hp
+    refine ⟨r, after, rfl, hu, hp.2.1, hp.2.2.1, hp.2.2.2, fun x hx => ?_⟩
+    obtain ⟨b, t, rfl⟩ := List.append_of_mem hx
+    refine (ram_use (e ▸ List.mem_cons_of_mem _ hx : x ∈ m.ramOf i)).resolve_right fun hu => ?_
+    have := (h3 (r :: b) x t (by rw [e]; rfl)).1 hu
+    unfold Machine.Pool at this
+    rw [ite_eq_left hc] at this
+    have := this.1
+    simp only [lengthOf, List.map_cons, List.sum_cons] at this
+    omega
+
+/-- **Every device has its pool**, if they have none in common: where the pool of a device that a
+machine has is to begin, a region begins that may be shared and is that pool. -/
 theorem Manifest.WellFormed.pool_there {m : Manifest} (w : m.WellFormed) {i : Nat}
-    {k : Machine} (hk : m.machines[i]? = some k) {x : Nat}
+    {k : Machine} (hk : m.machines[i]? = some k) (hc : k.common = false) {x : Nat}
     (hx : (x = 0 ∧ k.disk = true) ∨ (x = Board.poolSize ∧ k.network = true) ∨
       (x = Board.poolSize + Board.networkPoolSize ∧ m.picturesOf i ≠ 0)) :
     ∃ before r after, m.ramOf i = before ++ r :: after ∧ lengthOf before = x ∧ r.use = 1 ∧
-      k.Pool (m.picturesOf i) x r.length.toNat := by
+      k.OwnPool (m.picturesOf i) x r.length.toNat := by
   obtain ⟨_, ⟨_, h2⟩, h3⟩ := w.ram i k hk
-  have big := h2 (by grind)
+  have big := h2 hc (by grind)
   obtain ⟨b, r, t, e, h4, h5⟩ := ram_covered (m.ramOf i) (x := x) (by
     unfold Board.poolSize Board.networkPoolSize at *; omega)
-  have own : r.IsRamOf i := by
-    have : r ∈ m.ramOf i := e ▸ List.mem_append_right _ (.head _)
-    simpa [Manifest.ramOf] using (List.mem_filter.mp this).2
   obtain ⟨h6, h7⟩ := h3 b r t e
-  have hu : r.use = 0 ∨ r.use = 1 := by
-    have := own.2.2
-    rw [← UInt64.toNat_inj, ← UInt64.toNat_inj]
-    show _ = 0 ∨ _ = 1; omega
-  rcases hu with hu | hu
+  unfold Machine.Pool at h6
+  unfold Machine.Private at h7
+  rw [ite_eq_right (by rw [hc]; decide)] at h6 h7
+  rcases ram_use (e ▸ List.mem_append_right _ (.head _) : r ∈ m.ramOf i) with hu | hu
   · obtain ⟨g1, g2, g3⟩ := h7 hu
     exfalso
     rcases hx with ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩
@@ -558,7 +594,7 @@ theorem Manifest.WellFormed.pool_there {m : Manifest} (w : m.WellFormed) {i : Na
     · have := g3 hd; omega
   · have hp := h6 hu
     have : lengthOf b = x := by
-      unfold Machine.Pool Board.poolSize Board.networkPoolSize at hp
+      unfold Machine.OwnPool Board.poolSize Board.networkPoolSize at hp
       unfold Board.poolSize Board.networkPoolSize at hx
       omega
     exact ⟨b, r, t, e, this, hu, this ▸ hp⟩

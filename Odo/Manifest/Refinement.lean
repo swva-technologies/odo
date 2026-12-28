@@ -560,16 +560,24 @@ theorem piece_agrees (k : Machine) (c i p : UInt64) (r : Region) (hc : c.toNat �
       have sum : (c + r.length).toNat = c.toNat + r.length.toNat := by
         rw [UInt64.toNat_add]; omega
       refine need_agrees ?_ rfl fun _ => need_agrees ?_ rfl fun _ => ⟨sum, by omega⟩
-      · simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, ne_eq, block_iff]
-        simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, Machine.Pool, Machine.disk,
-          Machine.network, Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize, ← UInt64.toNat_inj,
-          UInt64.reduceToNat]
-        grind
-      · simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, ne_eq,
-          decide_eq_true_eq, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, sum,
-          Machine.Private, Machine.disk, Machine.network,
-          Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize, ← UInt64.toNat_inj, UInt64.reduceToNat]
-        grind
+      · unfold Machine.Pool
+        rw [show Core.Manifest.common k.flags = k.common from rfl]
+        cases k.common <;>
+          simp only [Bool.false_eq_true, ite_true, ite_false, Bool.or_eq_true, Bool.and_eq_true,
+            bne_iff_ne, beq_iff_eq, ne_eq, block_iff] <;>
+          simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, Machine.OwnPool,
+            Machine.CommonPool, Machine.disk, Machine.network, Odo.Spec.Board.poolSize,
+            Odo.Spec.Board.networkPoolSize, Odo.Spec.Board.mostCommon, bne_iff_ne, ne_eq,
+            beq_iff_eq, ← UInt64.toNat_inj, UInt64.reduceToNat] <;>
+          grind
+      · unfold Machine.Private
+        rw [show Core.Manifest.common k.flags = k.common from rfl]
+        cases k.common <;>
+          simp only [Bool.false_eq_true, ite_true, ite_false, Bool.or_eq_true, Bool.and_eq_true,
+            bne_iff_ne, beq_iff_eq, ne_eq, decide_eq_true_eq, UInt64.le_iff_toNat_le,
+            UInt64.lt_iff_toNat_lt, sum, Machine.disk, Machine.network, Odo.Spec.Board.poolSize,
+            Odo.Spec.Board.networkPoolSize, ← UInt64.toNat_inj, UInt64.reduceToNat] <;>
+          grind
   · rw [ite_eq_right h, ite_eq_right (by
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, UInt64.lt_iff_toNat_lt]
       rintro ⟨⟨h1, h2⟩, h3⟩
@@ -581,6 +589,7 @@ theorem enough_agrees (k : Machine) (s p : UInt64) :
     Agrees (Core.Manifest.enough s k.flags k.address p)
       (need (k.Enough p s.toNat) .ramSize (.ok 0)) := by
   refine need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
+  rw [show Core.Manifest.common k.flags = k.common from rfl]
   simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, ne_eq,
     decide_eq_true_eq, UInt64.lt_iff_toNat_lt, Machine.Enough, Machine.disk, Machine.network,
     Odo.Spec.Board.poolSize, Odo.Spec.Board.networkPoolSize, ← UInt64.toNat_inj, UInt64.reduceToNat]

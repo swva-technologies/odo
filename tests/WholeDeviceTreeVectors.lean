@@ -17,7 +17,7 @@ Prints guests, and the device tree the specification gives each, for
 numbers: how many processors; the RAM's size; the addresses where the initial
 file system begins and ends; 1 if it has a console and 0 if not, and the same for a
 disk and a network device; the size of its window's pool; 1 if it hears the keyboard and 0 if not;
-the length of the command line and its bytes; then 0 if there is no such guest, or 1,
+the size of its common pool; the length of the command line and its bytes; then 0 if there is no such guest, or 1,
 the number of 32-bit words in the tree and those words.
 -/
 
@@ -26,12 +26,12 @@ open Odo.Spec.Board
 /-- Prints a guest and its tree. -/
 def say (g : Guest) : IO Unit :=
   let answer := if g.Valid then
-      let words := Odo.Spec.DeviceTree.write names (tree g)
+      let words := Odo.Spec.DeviceTree.write (reservations g) names (tree g)
       1 :: words.length :: words.map UInt32.toNat
     else [0]
   IO.println (" ".intercalate ((g.processors :: g.ramSize.toNat :: g.initramfsStart.toNat ::
     g.initramfsEnd.toNat :: g.console.toNat :: g.disk.toNat :: g.network.toNat ::
-    g.window.toNat :: g.hears.toNat :: g.commandLine.length ::
+    g.window.toNat :: g.hears.toNat :: g.common.toNat :: g.commandLine.length ::
     g.commandLine.map UInt8.toNat ++ answer).map toString))
 
 /-- A command line of `n` bytes, none of them zero. -/
@@ -40,7 +40,7 @@ def line (n : Nat) : List UInt8 := (List.range n).map fun i => .ofNat (1 + i * 3
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
   let g : Guest := ⟨2, 0x10000000, 0x42000000, 0x42123456, text "console=hvc0 root=/dev/vda",
-    true, true, true, 0x1000000, true⟩
+    true, true, true, 0x1000000, true, 0⟩
   for processors in List.range 10 do
     for n in List.range 10 do
       say { g with
@@ -75,3 +75,14 @@ def main : IO Unit := do
       say { g with
         ramSize := 0x7fc0000000, initramfsStart := 0x90000000,
         initramfsEnd := 0x90000001, window := window, hears := hears }
+  -- A common pool of every kind of size, for every choice of devices, up to the initial file
+  -- system and beyond.
+  for common in [1, 0xfff, 0x1000, 0x1001, 0x2300000, 0x2400000, 0x3fffffff, 0x40000000, 0x40001000,
+      0x100000000, 0x100001000, 0xfffffffffffff000] do
+    for n in List.range 16 do
+      say { g with
+        ramSize := 0x7fc0000000, initramfsStart := 0x80000000, initramfsEnd := 0x80000001,
+        disk := n % 2 = 0, network := n / 2 % 2 = 0, window := if n / 4 % 2 = 0 then 0 else 0x200000,
+        hears := false, console := n < 8, common := common }
+  for common in [0x1fff000, 0x2000000, 0x2001000] do
+    say { g with window := 0, hears := false, common := common }

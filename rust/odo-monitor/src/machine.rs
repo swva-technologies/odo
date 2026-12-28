@@ -140,8 +140,8 @@ impl Machine {
     /// # Errors
     ///
     /// Why there is no such RAM, or [`OdoError::InvalidRange`] unless it has 1 to
-    /// [`MOST_PROCESSORS`] processors, room for the devices' pools, and a window if it hears the
-    /// keyboard.
+    /// [`MOST_PROCESSORS`] processors, room for the devices' pools, a window if it hears the
+    /// keyboard, and none if its devices have a pool in common.
     pub fn new(board: &Board, sectors: u64, start: u64) -> Result<Self, OdoError> {
         let Board {
             ram,
@@ -155,6 +155,7 @@ impl Machine {
         if usize::try_from(processors).is_ok_and(|count| count > MOST_PROCESSORS)
             || devices.pools_end().raw() > room
             || (devices.hears && devices.window == 0)
+            || (devices.common != 0 && devices.window != 0)
         {
             return Err(OdoError::InvalidRange);
         }
