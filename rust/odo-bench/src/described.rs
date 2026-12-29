@@ -8,7 +8,7 @@
 
 use odo_core_bundle::{Bundle, Kind};
 use odo_core_extent::Extents;
-use odo_core_manifest::{Image, Manifest, Plan, Table};
+use odo_core_manifest::{Disk, Image, Manifest, Plan, Table};
 use odo_monitor::start::{File, Images};
 use odo_monitor::Board;
 use odo_switch::Port;
@@ -21,7 +21,7 @@ const RAM: core::ops::Range<u64> = 0x5000_0000..0x7000_0000;
 /// Guests' RAM is mapped in blocks of this size.
 const BLOCK: u64 = 0x20_0000;
 
-/// The most parts of the disk that a guest has.
+/// The most parts of the disk that one of a guest's has.
 pub(crate) const PARTS: usize = 4;
 
 /// The window of a guest.
@@ -49,6 +49,8 @@ pub(crate) struct Described {
     pub(crate) window: Option<Look>,
     /// The parts of the disk that its own is made of.
     pub(crate) parts: Extents<PARTS>,
+    /// And those that the one for its firmware's variables is.
+    pub(crate) variables: Extents<PARTS>,
     /// Its place on the switch, if it has a network device.
     pub(crate) port: Option<Port>,
     /// The guests that its sockets reach, a bit for each.
@@ -156,7 +158,8 @@ fn guest(manifest: &Manifest<'_>, machine: u64) -> Described {
         ram: ram(manifest, machine),
         first: first(manifest, machine),
         window: manifest.window(machine).map(|row| look(manifest, row)),
-        parts: parts(manifest, machine),
+        parts: parts(manifest, machine, Disk::Own),
+        variables: parts(manifest, machine, Disk::Variables),
         port: (plan.address != 0).then(|| Port {
             address: LinkAddress::new(first_bytes(plan.address)),
             flows: manifest.flows(machine),
@@ -165,10 +168,10 @@ fn guest(manifest: &Manifest<'_>, machine: u64) -> Described {
     }
 }
 
-/// The parts of the disk that a guest has.
-fn parts(manifest: &Manifest<'_>, machine: u64) -> Extents<PARTS> {
+/// The parts that one of a guest's disks is made of.
+fn parts(manifest: &Manifest<'_>, machine: u64, disk: Disk) -> Extents<PARTS> {
     let mut parts = Extents::new();
-    for part in manifest.parts(machine) {
+    for part in manifest.parts(machine, disk) {
         if parts.add(part.first, part.count, part.read_only).is_none() {
             stop(format_args!("bench: guest {machine} has too many parts"));
         }

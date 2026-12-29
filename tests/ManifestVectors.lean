@@ -115,7 +115,7 @@ def main : IO Unit := do
       (0x40000000000001, 0x40000000000001), (1, 1), (1, 3), (2, 3), (1, 1001)] do
     line 6 [0, 1, 0, 0, 0, budget, period]
       (answer ((sized 0 1).vcpu 0 ⟨0, ⟨0, 0, budget, period⟩⟩))
-  for w in around [2, 3, 1, 2, 1, 254, 0x20000000002] do
+  for w in around [2, 3, 1, 2, 1, 2047, 0x20000000002] do
     if let [lowest, monitor, image, initramfs, commandLine, flags, address] := w then
       line 5 [lowest, 4, 2, monitor, image, initramfs, commandLine, flags, address]
         (answer ((stocked 0 2 4 0).machine lowest.toNat
@@ -202,50 +202,61 @@ def main : IO Unit := do
     if let [server, sectors] := w then
       line 19 [4, server, sectors] (answer ((sized 4 0).disk 0 ⟨server, sectors⟩))
   -- An extent of a disk of 1000 sectors, whose server has label `b`, for a machine of label `a`.
-  let stored := fun (a b machine disk first count access sectors : UInt64) =>
+  let stored := fun (a b machine disk first count use access sectors : UInt64) =>
     let m := { labelled a b 0 with
       machines := [⟨0, 0, 0, 0, 0, 0⟩]
       disks := .replicate 2 ⟨1, sectors⟩ }
-    line 20 [1, 2, machine, disk, first, count, access, sectors, b, m.labelOf (m.keeper 1 machine)]
-      (answer (m.extent 0 ⟨machine, disk, first, count, access⟩))
+    line 20 [1, 2, machine, disk, first, count, use, access, sectors, b,
+        m.labelOf (m.keeper 1 machine)]
+      (answer (m.extent 0 ⟨machine, disk, first, count, use, access⟩))
   for w in around [0, 1, 900, 100, 1] do
     if let [machine, disk, first, count, access] := w then
-      stored 1 1 machine disk first count access 1000
+      stored 1 1 machine disk first count 0 access 1000
+  for w in around [0, 1, 952, 2048, 1] do
+    if let [machine, disk, first, count, use] := w then
+      stored 1 1 machine disk first count use 0 3000
   for (first, count) in [(0, 0x40000000000000), (1, 0x40000000000000), (0x3fffffffffffff, 1),
       (0xffffffffffffffff, 2), (2, 0xffffffffffffffff)] do
-    stored 2 2 0 0 first count 0 0x40000000000000
+    stored 2 2 0 0 first count 0 0 0x40000000000000
   for a in [0, 1, 2, 3] do
-    for b in [0, 1, 2, 3] do stored a b 0 0 0 1 0 1
-  -- Two extents that touch, in either order, of the same machine and disk or not, and only read or not.
-  for w in around [5, 6, 100, 50] do
-    if let [machine, disk, first, count] := w then
+    for b in [0, 1, 2, 3] do stored a b 0 0 0 1 0 0 1
+  -- Two extents that touch, in either order, of the same machine and disk or not, for the same use or
+  -- not, and only read or not.
+  for w in around [5, 6, 100, 50, 1] do
+    if let [machine, disk, first, count, use] := w then
       if first.toNat + count.toNat < 2 ^ 64 then
         for (first', count') in [(150, 7), (90, 10), (0, 99), (120, 1), (0, 1000)] do
           for (access, access') in [(0, 0), (0, 1), (1, 1), (2, 1)] do
             let (a, b) : Extent × Extent :=
-              (⟨machine, disk, first, count, access⟩, ⟨5, 6, first', count', access'⟩)
+              (⟨machine, disk, first, count, use, access⟩, ⟨5, 6, first', count', 1, access'⟩)
             for (x, y) in [(a, b), (b, a)] do
-              line 21 [x.machine, x.disk, x.first, x.count, x.access,
-                  y.machine, y.disk, y.first, y.count, y.access]
+              line 21 [x.machine, x.disk, x.first, x.count, x.use, x.access,
+                  y.machine, y.disk, y.first, y.count, y.use, y.access]
                 (answer (separate 0 (x, y)))
-  for flags in [0, 15, 16, 17, 239, 495, 511] do
-    for count in [0, 1, 2, 128] do
-      let m := { sized 0 0 with extents := .replicate count ⟨0, 0, 0, 0, 0⟩ }
-      line 22 [flags, .ofNat count] (answer (m.stored 0 (⟨0, 0, 0, 0, flags, 0⟩, 0)))
+  for flags in [0, 15, 16, 17, 239, 495, 511, 1024, 1040, 2031] do
+    for count in [0, 1, 128] do
+      for kept in [0, 1, 128] do
+        let m := { sized 0 0 with
+          extents := List.replicate count (⟨0, 0, 0, 0, 0, 0⟩ : Extent)
+            ++ List.replicate kept (⟨0, 0, 0, 0, 1, 0⟩ : Extent) }
+        line 22 [flags, .ofNat count, .ofNat kept]
+          (answer (m.stored 0 (⟨0, 0, 0, 0, flags, 0⟩, 0)))
   -- A machine with each set of devices, and the beginnings and ends of their pools.
-  for flags in [0, 47, 16, 48, 64, 96, 128, 160, 208, 256, 288, 464, 511] do
+  for flags in [0, 47, 16, 48, 64, 96, 128, 160, 208, 256, 288, 464, 511,
+      1024, 1056, 1040, 1072, 1535] do
     for address in [0, 2] do
       for pictures in [0, 0x400000] do
         let k : Machine := ⟨0, 0, 0, 0, flags, address⟩
-        for size in [0, 1, 0x1000, 0x1000000, 0x1000001, 0x10000000] do
+        for size in [0, 1, 0x1000, 0x200000, 0x200001, 0x1000000, 0x1200000,
+            0x1200001, 0x10000000] do
           line 18 [.ofNat size, flags, address, pictures]
             (answer (need (k.Enough pictures size) .ramSize (.ok 0)))
         for use in [0, 1] do
-          for offset in [0, 0x1000, 0x7ff000, 0x800000, 0x801000, 0x9ff000, 0xa00000, 0xa01000,
+          for offset in [0, 0x1000, 0x200000, 0x201000, 0x7ff000, 0x800000, 0x801000, 0x9ff000, 0xa00000, 0xa01000,
               0xbff000, 0xc00000, 0xc01000, 0xdff000, 0xe00000, 0xe01000, 0xfff000,
-              0x1000000, 0x1001000, 0x7fbffff000] do
+              0x1000000, 0x1001000, 0x11ff000, 0x1200000, 0x1201000, 0x7fbffff000] do
             for length in [0x1000, 0x200000, 0x201000, 0x400000, 0x800000, 0x801000, 0xa00000,
-                0xc00000, 0xe00000, 0xe01000, 0x40000000, 0x40200000, 0x7fbf200000,
+                0xc00000, 0xe00000, 0xe01000, 0x1000000, 0x1200000, 0x1201000, 0x40000000, 0x40200000, 0x7fbf200000,
                 0x7fc0000000, 0x7fc0001000] do
               line 17 [.ofNat offset, 1, flags, address, pictures, length, use, 1, 1]
                 (answer (piece k 1 pictures offset ⟨0, length, use, 1, 1⟩))

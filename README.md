@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.4.4-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.4.5-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
@@ -13,7 +13,7 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.4.4` |
+| Version | `0.4.5` |
 | Kernel | seLe4n, pinned by commit |
 | Memory allocators | [Cada](https://github.com/swva-technologies/cada)'s proved cores, pinned by commit; its slot pool is linked |
 | Gzip decoder | [Lean-gz](https://github.com/swva-technologies/lean-gz)'s proved core, pinned by commit; it unpacks a guest's kernel |
@@ -22,7 +22,7 @@ component, one monitor per guest, and is designed for two things: **security**
 | First hardware target | Raspberry Pi 5 (BCM2712, Cortex-A76, GIC-400); emulated by [rpi5_machine](https://github.com/hatter6822/rpi5_machine) |
 | Toolchains | Lean `4.37.1`, Rust `1.94.1`, target `aarch64-unknown-none-softfloat` |
 | Third-party dependencies | none |
-| Status | The first proved core is linked into Rust and measured, the guest architecture is specified, and the runtime for Odo's own programs is written as far as it can be before seLe4n can start them; a system's description, the manifest, is specified, and its validator and the hash that names each image are proved (WS-VM phase VM11); which program owns which memory is specified and proved over Cada's allocator (WS-MM phase MM2); the monitor's first cores, which read a guest's exit, check its memory accesses, answer its trapped registers and power calls, hand it exceptions, place its kernel in memory, describe its board to it, keep the state of its interrupts, choose which one a processor sees next, keep its physical timer, answer a virtio device's registers, take buffers from its queues, pass on its first messages, judge a disk's requests, find a guest's sectors on a disk that several share, say which guest a frame reaches and where a socket's packet goes, and say what a guest's screen, keyboard and pointer do, are proved; the monitor runs a small guest under QEMU, with its timers and interrupts, and boots Ubuntu's own Linux kernel with four processors, a disk, a screen, a keyboard and a pointer, alone and as two guests side by side, in windows, on one disk and with a network and sockets between them, holds a guest and lets it go on without a tick lost, and starts one again that crashed while the other runs, once its watchdog says so, each as the manifest describes it, and boots Ubuntu 24.04, Debian 13 and Fedora 45 from the distributions' own disk images, where a test logs in over the guest's console and finds the time and random numbers, on a test bench that stands in for the kernel, and nothing runs on seLe4n yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
+| Status | The first proved core is linked into Rust and measured, the guest architecture is specified, and the runtime for Odo's own programs is written as far as it can be before seLe4n can start them; a system's description, the manifest, is specified, and its validator and the hash that names each image are proved (WS-VM phase VM11); which program owns which memory is specified and proved over Cada's allocator (WS-MM phase MM2); the monitor's first cores, which read a guest's exit, check its memory accesses, answer its trapped registers and power calls, hand it exceptions, place its kernel in memory, describe its board to it, keep the state of its interrupts, choose which one a processor sees next, keep its physical timer, answer a virtio device's registers, take buffers from its queues, pass on its first messages, judge a disk's requests, find a guest's sectors on a disk that several share, say which guest a frame reaches and where a socket's packet goes, and say what a guest's screen, keyboard and pointer do, are proved; the monitor runs a small guest under QEMU, with its timers and interrupts, and boots Ubuntu's own Linux kernel with four processors, a disk, a screen, a keyboard and a pointer, alone and as two guests side by side, in windows, on one disk and with a network and sockets between them, holds a guest and lets it go on without a tick lost, and starts one again that crashed while the other runs, once its watchdog says so, each as the manifest describes it, and boots Ubuntu 24.04, Debian 13 and Fedora 45 from the distributions' own disk images, where a test logs in over the guest's console, finds the time and random numbers, and finds a UEFI variable again after a restart, on a test bench that stands in for the kernel, and nothing runs on seLe4n yet; see [`docs/REGISTERED_DEBT.md`](docs/REGISTERED_DEBT.md) |
 
 ## How Odo is built
 

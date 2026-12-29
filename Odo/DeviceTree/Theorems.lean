@@ -342,7 +342,13 @@ private theorem reserved_nameable (g : Guest) : nameable (reserved g) = true := 
   constructor
   · simp only [List.map_cons, List.map_nil, cells]
     decide +kernel
-  · split
+  · rw [List.all_append, Bool.and_eq_true]
+    refine ⟨?_, optional_all ?_⟩
+    rotate_left
+    · rw [List.all_cons, List.all_nil, Bool.and_true]
+      unfold keptPool
+      split <;> exact pool_nameable (by decide +kernel) _ _ _
+    split
     · unfold pools
       simp only [List.all_append, Bool.and_eq_true]
       refine ⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩ <;>
@@ -369,7 +375,7 @@ private theorem tree_nameable (g : Guest) (h : g.processors ≤ 8) :
       intro n hn
       rw [List.all_cons, List.all_nil, Bool.and_true, hn]
     simp only [List.all_append, Bool.and_eq_true]
-    refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+    refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
     · simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
       exact ⟨chosen_nameable g, by unfold memory; names_known, processors_nameable h,
         by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
@@ -389,6 +395,7 @@ private theorem tree_nameable (g : Guest) (h : g.processors ≤ 8) :
     · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
     · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
     · exact optional_all (one (virtio_nameable (by decide +kernel) _ _ _ _))
+    · exact optional_all (one (by decide +kernel))
 
 /-- The format can hold every guest's tree. -/
 theorem tree_valid {g : Guest} (h : g.Valid) : (tree g).Valid (reservations g) names := by
@@ -400,7 +407,8 @@ theorem tree_valid {g : Guest} (h : g.Valid) : (tree g).Valid (reservations g) n
     · intro hm
       have := List.mem_singleton.mp hm
       exact absurd (congrArg Reservation.start this)
-        (show ¬ (0 : UInt64) = .ofNat ramBase by decide)
+        (show ¬ (0 : UInt64) = g.commonStart by
+          unfold Guest.commonStart; cases g.variables <;> decide)
   · intro name hn
     simpa [namable] using all _ hn
   · decide +kernel

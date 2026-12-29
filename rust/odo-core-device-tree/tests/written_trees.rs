@@ -18,7 +18,7 @@ fn trees_are_written() {
     let usual = Guest {
         processors: 4,
         ram_size: 0x1000_0000,
-        initramfs: Ipa::new(0x4200_0000)..Ipa::new(0x4212_3456),
+        initramfs: Ipa::new(0x4220_0000)..Ipa::new(0x4232_3456),
         command_line: b"console=hvc0 root=/dev/vda",
         console: true,
         devices: Devices {
@@ -30,6 +30,7 @@ fn trees_are_written() {
             window: 0x100_0000,
             hears: true,
             common: 0,
+            variables: true,
         },
     };
     let least = Guest {
@@ -43,7 +44,7 @@ fn trees_are_written() {
     let most = Guest {
         processors: 8,
         ram_size: 0x7f_c000_0000,
-        initramfs: Ipa::new(0x8100_0000)..Ipa::new(0x80_0000_0000),
+        initramfs: Ipa::new(0x8120_0000)..Ipa::new(0x80_0000_0000),
         command_line: longest.as_bytes(),
         devices: Devices {
             window: 0x4000_0000,
@@ -51,11 +52,6 @@ fn trees_are_written() {
         },
         ..usual
     };
-    let with = |devices| Guest {
-        devices,
-        ..usual.clone()
-    };
-    let none = Devices::default();
     let common = Guest {
         ram_size: 0x4000_0000,
         initramfs: Ipa::new(0x4300_0000)..Ipa::new(0x4312_3456),
@@ -63,51 +59,39 @@ fn trees_are_written() {
             window: 0,
             hears: false,
             common: 0x240_0000,
+            variables: false,
             ..usual.devices
         },
         ..usual.clone()
     };
+    let beside = Guest {
+        devices: Devices {
+            variables: true,
+            ..common.devices
+        },
+        ..common.clone()
+    };
+    let one = |change: fn(&mut Devices)| {
+        let mut devices = Devices::default();
+        change(&mut devices);
+        Guest {
+            devices,
+            ..usual.clone()
+        }
+    };
     for (name, guest) in [
+        ("beside", &beside),
         ("common", &common),
         ("least", &least),
         ("most", &most),
         ("usual", &usual),
-        ("disk", &with(Devices { disk: true, ..none })),
-        (
-            "network",
-            &with(Devices {
-                network: true,
-                ..none
-            }),
-        ),
-        (
-            "terminal",
-            &with(Devices {
-                terminal: true,
-                ..none
-            }),
-        ),
-        (
-            "entropy",
-            &with(Devices {
-                entropy: true,
-                ..none
-            }),
-        ),
-        (
-            "socket",
-            &with(Devices {
-                socket: true,
-                ..none
-            }),
-        ),
-        (
-            "window",
-            &with(Devices {
-                window: 0x100_0000,
-                ..none
-            }),
-        ),
+        ("disk", &one(|devices| devices.disk = true)),
+        ("network", &one(|devices| devices.network = true)),
+        ("terminal", &one(|devices| devices.terminal = true)),
+        ("entropy", &one(|devices| devices.entropy = true)),
+        ("socket", &one(|devices| devices.socket = true)),
+        ("variables", &one(|devices| devices.variables = true)),
+        ("window", &one(|devices| devices.window = 0x100_0000)),
     ] {
         let mut buffer = [0; LONGEST];
         let tree = write(guest, &mut buffer).unwrap();

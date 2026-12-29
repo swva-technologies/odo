@@ -98,18 +98,20 @@ pub enum Refusal {
     /// A disk's server sees what a machine writes, or the machine what the
     /// server does, where no flow is declared.
     DiskAgainstFlow,
-    /// A machine has extents of two disks.
+    /// One disk of a machine has extents of two.
     TwoDisks,
     /// A sector is in two extents, and one of them can be written.
     SectorsShared,
     /// A machine that has a disk has no extent, or one that has none has an
     /// extent.
     DiskMissing,
+    /// An extent of a disk for variables has less than 1 MiB.
+    VariablesSize,
 }
 
 impl Refusal {
     /// Every refusal, in the order of their codes.
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 47] = [
         Self::Layout,
         Self::Label,
         Self::ForbiddenFlow,
@@ -156,6 +158,7 @@ impl Refusal {
         Self::TwoDisks,
         Self::SectorsShared,
         Self::DiskMissing,
+        Self::VariablesSize,
     ];
 
     /// The number the specification gives it.

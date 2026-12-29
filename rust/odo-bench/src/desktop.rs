@@ -169,7 +169,8 @@ impl Desktop {
             | Virtio::Network
             | Virtio::Terminal
             | Virtio::Entropy
-            | Virtio::Socket => None,
+            | Virtio::Socket
+            | Virtio::Variables => None,
             Virtio::Keyboard => Some(keyboard),
             Virtio::Pointer => Some(pointer),
         }

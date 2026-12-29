@@ -147,6 +147,7 @@ const FUNCTIONS: [(&str, &[&str]); 25] = [
             "disk",
             "first",
             "count",
+            "usage",
             "access",
             "sectors",
             "server_label",
@@ -160,15 +161,17 @@ const FUNCTIONS: [(&str, &[&str]); 25] = [
             "disk",
             "first",
             "count",
+            "usage",
             "access",
             "other_machine",
             "other_disk",
             "other_first",
             "other_count",
+            "other_usage",
             "other_access",
         ],
     ),
-    ("odo_core_manifest_stored", &["flags", "extents"]),
+    ("odo_core_manifest_stored", &["flags", "extents", "kept"]),
 ];
 
 fn main() {

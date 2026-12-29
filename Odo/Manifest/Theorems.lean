@@ -227,7 +227,7 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   have h5 := pass_ordered (step := m.machine)
     (P := fun k => k.monitor.toNat < m.programs.length ∧
       (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
-        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 1024 ∧
+        k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 2048 ∧
       k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0)
     (first := fun k => k.monitor.toNat) (last := fun k => k.monitor.toNat + 1)
     (by intro c x n; simp only [Manifest.machine, need_eq_ok, Except.ok.injEq]; grind)
@@ -310,7 +310,7 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
       d.sectors.toNat ≤ mostSectors)
     (by intro c x n; simp only [Manifest.disk, need_eq_ok, Except.ok.injEq]; grind) m.disks 0
   have h18 := pass_each (step := m.extent)
-    (P := fun e => e.machine.toNat < m.machines.length ∧
+    (P := fun e => e.machine.toNat < m.machines.length ∧ e.use.toNat < 2 ∧ e.Roomy ∧
       ∃ d, m.disks[e.disk.toNat]? = some d ∧ e.Within d.sectors.toNat ∧
         e.access.toNat ≤ 1 ∧
         Served (m.labelOf (m.keeper 1 e.machine)) (m.labelOf d.server.toNat))
@@ -323,12 +323,13 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
           exists_eq_left']
         grind) m.extents 0
   have h19 := pass_each (step := separate)
-    (P := fun x => (x.1.machine = x.2.machine → x.1.disk = x.2.disk) ∧ x.1.Apart x.2)
+    (P := fun x => (x.1.machine = x.2.machine → x.1.use = x.2.use → x.1.disk = x.2.disk) ∧ x.1.Apart x.2)
     (by intro c x n; simp only [separate, need_eq_ok, Except.ok.injEq]; grind)
     (laterPairs m.extents) 0
   rw [forall_laterPairs, List.pairwise_and_iff] at h19
   have h20 := pass_each (step := m.stored)
-    (P := fun x => x.1.disk = true ↔ 0 < (m.extentsOf x.2).length)
+    (P := fun x => (x.1.disk = true ↔ 0 < (m.extentsOf x.2 0).length) ∧
+      (x.1.variables = true ↔ 0 < (m.extentsOf x.2 1).length))
     (by intro c x n; simp only [Manifest.stored, need_eq_ok, Except.ok.injEq]; grind)
     m.machines.zipIdx 0
   simp only [Prod.forall, List.mem_zipIdx_iff_getElem?] at h20
@@ -569,36 +570,115 @@ private theorem ram_use {m : Manifest} {i : Nat} {r : Region} (h : r ∈ m.ramOf
   rw [← UInt64.toNat_inj, ← UInt64.toNat_inj]
   show _ = 0 ∨ _ = 1; omega
 
-/-- **A common pool is the start of RAM**: the first region of a machine whose devices have one,
-and no other region of its RAM may be shared.  Such a machine has no window. -/
+/-- What the RAM of a machine asks of the region that a place of it is in. -/
+private theorem region_at {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine}
+    (hk : m.machines[i]? = some k) {x : Nat} (hx : x < lengthOf (m.ramOf i)) :
+    ∃ b r t, m.ramOf i = b ++ r :: t ∧ lengthOf b ≤ x ∧ x < lengthOf b + r.length.toNat ∧
+      ((r.use = 1 ∧ k.Pool (m.picturesOf i) (lengthOf b) r.length.toNat) ∨
+        (r.use = 0 ∧ k.Private (m.picturesOf i) (lengthOf b) r.length.toNat)) := by
+  obtain ⟨b, r, t, e, h4, h5⟩ := ram_covered (m.ramOf i) hx
+  obtain ⟨h6, h7⟩ := (w.ram i k hk).2.2 b r t e
+  refine ⟨b, r, t, e, h4, h5, ?_⟩
+  rcases ram_use (e ▸ List.mem_append_right _ (.head _) : r ∈ m.ramOf i) with hu | hu
+  · exact .inr ⟨hu, h7 hu⟩
+  · exact .inl ⟨hu, h6 hu⟩
+
+/-- **The variables have a pool of their own**: where it is to begin, a region begins that may be
+shared and is as large as it. -/
+theorem Manifest.WellFormed.variables_there {m : Manifest} (w : m.WellFormed) {i : Nat}
+    {k : Machine} (hk : m.machines[i]? = some k) (hv : k.variables = true) :
+    ∃ before r after, m.ramOf i = before ++ r :: after ∧
+      lengthOf before = (if k.common then 0 else Board.variablesPlace) ∧ r.use = 1 ∧
+      r.length.toNat = Board.variablesPoolSize := by
+  obtain ⟨_, ⟨h1, h2, h3⟩, _⟩ := w.ram i k hk
+  have there : (if k.common then 0 else Board.variablesPlace) < lengthOf (m.ramOf i) := by
+    split
+    · exact h1
+    · have := h3 (by simp_all) (.inr (.inr hv))
+      unfold Board.windowPlace at this; omega
+  obtain ⟨b, r, t, e, h4, h5, ⟨hu, hp⟩ | ⟨hu, hp⟩⟩ := region_at w hk there
+  · refine ⟨b, r, t, e, ?_⟩
+    unfold Machine.Pool Machine.VariablesPool at hp
+    rcases hp with ⟨g1, _, g2⟩ | hp
+    · exact ⟨g1, hu, g2⟩
+    · exfalso
+      cases hc : k.common <;> rw [hc] at hp h4 h5
+      · simp only [Bool.false_eq_true, ite_false, Machine.OwnPool, Board.variablesPlace,
+          Board.windowPlace, Board.variablesPoolSize, Board.socketPlace, Board.socketPoolSize,
+          Board.entropyPlace, Board.terminalPlace, Board.poolSize, Board.networkPoolSize,
+          Board.terminalPoolSize, Board.entropyPoolSize] at hp h4 h5
+        omega
+      · simp only [ite_true, Machine.CommonPool, Machine.commonPlace, hv,
+          Board.variablesPoolSize] at hp h4
+        omega
+  · exfalso
+    unfold Machine.Private at hp
+    cases hc : k.common <;> rw [hc] at hp h4 h5
+    · simp only [Bool.false_eq_true, ite_false] at hp h4 h5
+      have := hp.2.2.2.2.2.1 hv
+      unfold Without at this; omega
+    · simp only [ite_true] at hp h4
+      omega
+
+/-- **A common pool is the start of RAM**, but for the pool of the firmware's variables: a region
+begins where it is to be, what is before that is the variables' pool, and no region after it may be
+shared.  Such a machine has no window. -/
 theorem Manifest.WellFormed.common_there {m : Manifest} (w : m.WellFormed) {i : Nat}
     {k : Machine} (hk : m.machines[i]? = some k) (hc : k.common = true) :
-    ∃ r after, m.ramOf i = r :: after ∧ r.use = 1 ∧ k.served = true ∧
-      m.picturesOf i = 0 ∧ r.length.toNat ≤ Board.mostCommon ∧ ∀ x ∈ after, x.use = 0 := by
-  obtain ⟨_, ⟨h1, _⟩, h3⟩ := w.ram i k hk
-  cases e : m.ramOf i with
-  | nil => rw [e] at h1; exact absurd h1 (by decide)
-  | cons r after =>
-    have pos : 0 < r.length.toNat :=
-      (w.regions r (List.mem_filter.mp (e ▸ List.mem_cons_self : r ∈ m.ramOf i)).1).2.2.2.2.1
-    obtain ⟨h6, h7⟩ := h3 [] r after e
-    have hu : r.use = 1 := by
-      refine (ram_use (e ▸ List.mem_cons_self : r ∈ m.ramOf i)).resolve_left fun hu => ?_
-      have := h7 hu
-      unfold Machine.Private at this
-      rw [ite_eq_left hc] at this
-      exact absurd this (by decide)
-    have hp := h6 hu
-    unfold Machine.Pool at hp
+    ∃ before r after, m.ramOf i = before ++ r :: after ∧ lengthOf before = k.commonPlace ∧
+      r.use = 1 ∧ k.served = true ∧ m.picturesOf i = 0 ∧ r.length.toNat ≤ Board.mostCommon ∧
+      (∀ x ∈ before, k.VariablesPool 0 x.length.toNat) ∧ ∀ x ∈ after, x.use = 0 := by
+  obtain ⟨_, ⟨_, h2, _⟩, h3⟩ := w.ram i k hk
+  have pos : ∀ r ∈ m.ramOf i, 0 < r.length.toNat := fun r hr =>
+    (w.regions r (List.mem_filter.mp hr).1).2.2.2.2.1
+  obtain ⟨b, r, t, e, h4, h5, ⟨hu, hp⟩ | ⟨hu, hp⟩⟩ := region_at w hk (h2 hc)
+  · unfold Machine.Pool at hp
     rw [ite_eq_left hc] at hp
-    refine ⟨r, after, rfl, hu, hp.2.1, hp.2.2.1, hp.2.2.2, fun x hx => ?_⟩
-    obtain ⟨b, t, rfl⟩ := List.append_of_mem hx
-    refine (ram_use (e ▸ List.mem_cons_of_mem _ hx : x ∈ m.ramOf i)).resolve_right fun hu => ?_
-    have := (h3 (r :: b) x t (by rw [e]; rfl)).1 hu
-    unfold Machine.Pool at this
-    rw [ite_eq_left hc] at this
-    have := this.1
-    simp only [lengthOf, List.map_cons, List.sum_cons] at this
+    have hp : k.CommonPool (m.picturesOf i) (lengthOf b) r.length.toNat := by
+      refine hp.resolve_left fun hp => ?_
+      unfold Machine.VariablesPool at hp
+      unfold Machine.commonPlace at h5
+      rw [hp.2.1, ite_eq_left rfl] at h5
+      rw [hc, ite_eq_left rfl] at hp
+      omega
+    refine ⟨b, r, t, e, hp.1, hu, hp.2.1, hp.2.2.1, hp.2.2.2, fun x hx => ?_, fun x hx => ?_⟩
+    · obtain ⟨b1, b2, rfl⟩ := List.append_of_mem hx
+      have mem : x ∈ m.ramOf i := e ▸ List.mem_append_left _ hx
+      have hx0 := pos x mem
+      have small : lengthOf b1 < k.commonPlace := by
+        rw [← hp.1]; simp only [lengthOf, List.map_append, List.map_cons, List.sum_append,
+          List.sum_cons]; omega
+      obtain ⟨g1, g2⟩ := h3 b1 x (b2 ++ r :: t) (by rw [e]; simp)
+      rcases ram_use mem with hu | hu
+      · have := g2 hu
+        unfold Machine.Private at this
+        rw [ite_eq_left hc] at this
+        omega
+      · have := g1 hu
+        unfold Machine.Pool at this
+        rw [ite_eq_left hc] at this
+        rcases this with this | this
+        · have h0 := this.1
+          rw [hc, ite_eq_left rfl] at h0
+          rwa [h0] at this
+        · have := this.1; omega
+    · obtain ⟨b1, b2, rfl⟩ := List.append_of_mem hx
+      have mem : x ∈ m.ramOf i := e ▸ List.mem_append_right _ (.tail _ hx)
+      refine (ram_use mem).resolve_right fun hu => ?_
+      have hr := pos r (e ▸ List.mem_append_right _ (.head _))
+      have big : k.commonPlace < lengthOf (b ++ r :: b1) := by
+        rw [← hp.1]; simp only [lengthOf, List.map_append, List.map_cons, List.sum_append,
+          List.sum_cons]; omega
+      have := (h3 (b ++ r :: b1) x b2 (by rw [e]; simp)).1 hu
+      unfold Machine.Pool at this
+      rw [ite_eq_left hc] at this
+      rcases this with this | this
+      · have := this.1
+        rw [hc, ite_eq_left rfl] at this
+        omega
+      · have := this.1; omega
+  · unfold Machine.Private at hp
+    rw [ite_eq_left hc] at hp
     omega
 
 /-- **Every device has its pool**, if they have none in common: where the pool of a device that a
@@ -611,18 +691,30 @@ theorem Manifest.WellFormed.pool_there {m : Manifest} (w : m.WellFormed) {i : Na
       (x = Board.windowPlace ∧ m.picturesOf i ≠ 0)) :
     ∃ before r after, m.ramOf i = before ++ r :: after ∧ lengthOf before = x ∧ r.use = 1 ∧
       k.OwnPool (m.picturesOf i) x r.length.toNat := by
-  obtain ⟨_, ⟨_, h2⟩, h3⟩ := w.ram i k hk
-  have big := h2 hc (by unfold Machine.served; grind)
-  obtain ⟨b, r, t, e, h4, h5⟩ := ram_covered (m.ramOf i) (x := x) (by
-    simp only [Board.windowPlace, Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
-      Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at *
-    omega)
-  obtain ⟨h6, h7⟩ := h3 b r t e
-  unfold Machine.Pool at h6
-  unfold Machine.Private at h7
-  rw [ite_eq_right (by rw [hc]; decide)] at h6 h7
-  rcases ram_use (e ▸ List.mem_append_right _ (.head _) : r ∈ m.ramOf i) with hu | hu
-  · obtain ⟨g1, g2, g3, g4, g5, g6⟩ := h7 hu
+  have big := (w.ram i k hk).2.1.2.2 hc (by unfold Machine.served; grind)
+  have places : x = 0 ∨ x = 0x800000 ∨ x = 0xa00000 ∨ x = 0xc00000 ∨ x = 0xe00000 ∨
+      x = 0x1200000 := by
+    simp only [Board.windowPlace, Board.variablesPlace, Board.variablesPoolSize,
+      Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace,
+      Board.poolSize, Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at hx
+    omega
+  have window : Board.windowPlace = 0x1200000 := rfl
+  have kept : Board.variablesPlace = 0x1000000 ∧ Board.variablesPoolSize = 0x200000 := ⟨rfl, rfl⟩
+  obtain ⟨b, r, t, e, h4, h5, ⟨hu, hp⟩ | ⟨hu, hp⟩⟩ := region_at w hk (x := x) (by omega)
+  · unfold Machine.Pool Machine.VariablesPool at hp
+    rw [hc, ite_eq_right (by decide), ite_eq_right (by decide)] at hp
+    have hp := hp.resolve_left (by omega)
+    have : lengthOf b = x := by
+      unfold Machine.OwnPool at hp
+      simp only [Board.windowPlace, Board.variablesPlace, Board.variablesPoolSize,
+        Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace,
+        Board.poolSize, Board.networkPoolSize, Board.terminalPoolSize,
+        Board.entropyPoolSize] at hp
+      omega
+    exact ⟨b, r, t, e, this, hu, this ▸ hp⟩
+  · unfold Machine.Private at hp
+    rw [hc, ite_eq_right (by decide)] at hp
+    obtain ⟨g1, g2, g3, g4, g5, _, g6⟩ := hp
     exfalso
     have not : ¬ Without x (lengthOf b) r.length.toNat := by unfold Without; omega
     rcases hx with ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩ | ⟨rfl, hd⟩
@@ -632,13 +724,6 @@ theorem Manifest.WellFormed.pool_there {m : Manifest} (w : m.WellFormed) {i : Na
     · exact not (g4 hd)
     · exact not (g5 hd)
     · exact not (g6 hd)
-  · have hp := h6 hu
-    have : lengthOf b = x := by
-      unfold Machine.OwnPool at hp
-      simp only [Board.windowPlace, Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
-        Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at hp hx
-      omega
-    exact ⟨b, r, t, e, this, hu, this ▸ hp⟩
 
 /-- How a program comes to hold a region: it keeps it, or it has a share. -/
 theorem region_mem_policyOf {m : Manifest} {p i : Nat} {write : Bool}

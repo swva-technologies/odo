@@ -71,9 +71,9 @@ pub(crate) struct Core {
 /// The most instructions a call may cost.  This catches a core compiled badly.
 const BUDGET: u64 = 64;
 
-/// The same for a word of a guest's device tree, which has at most 1589 of them and is written
+/// The same for a word of a guest's device tree, which has at most 1659 of them and is written
 /// once, before the guest starts.
-const TREE_BUDGET: u64 = 256;
+const TREE_BUDGET: u64 = 288;
 
 /// The width of `2 ^ size` bytes.
 fn width(size: u64) -> Width {
@@ -192,8 +192,8 @@ pub(crate) const CORES: [Core; 28] = [
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 202_187,
-        call: |function, [a, b, c, d, e, f, g, h, i, j, k, ..]| match function {
+        fewest: 286_057,
+        call: |function, [a, b, c, d, e, f, g, h, i, j, k, l]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(
                 a, b, c, d, e, f, g, h, i, j, k,
@@ -221,12 +221,12 @@ pub(crate) const CORES: [Core; 28] = [
             18 => Some(linked::odo_core_manifest_enough(a, b, c, d)),
             19 => Some(linked::odo_core_manifest_disk(a, b, c)),
             20 => Some(linked::odo_core_manifest_extent(
-                a, b, c, d, e, f, g, h, i, j,
+                a, b, c, d, e, f, g, h, i, j, k,
             )),
             21 => Some(linked::odo_core_manifest_separate(
-                a, b, c, d, e, f, g, h, i, j,
+                a, b, c, d, e, f, g, h, i, j, k, l,
             )),
-            22 => Some(linked::odo_core_manifest_stored(a, b)),
+            22 => Some(linked::odo_core_manifest_stored(a, b, c)),
             _ => None,
         },
         accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1, 0],
@@ -316,7 +316,7 @@ pub(crate) const CORES: [Core; 28] = [
     Core {
         name: "device tree",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/devicetree.vectors")),
-        fewest: 115_657,
+        fewest: 162_762,
         call: |function, [a, b, c, d, e, f, g, h, i, ..]| match function {
             0 => Some(linked::odo_core_device_tree_length(a, b, c, d, e)),
             1 => Some(linked::odo_core_device_tree_word(a, b, c, d, e, f, g, h, i)),

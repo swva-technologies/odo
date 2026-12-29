@@ -166,12 +166,14 @@ theorem Extent.Apart.symm {a b : Extent} (h : a.Apart b) : b.Apart a := by
 
 open Odo.Spec.Manifest (Manifest)
 
-/-- An extent of a machine is a row that names it. -/
-theorem mem_ofManifest {m : Manifest} {i : Nat} {e : Extent} (h : e ∈ ofManifest m i) :
-    ∃ row ∈ m.extents, row.machine.toNat = i ∧ ofRow row = e := by
+/-- An extent of a machine's disk is a row that names the two. -/
+theorem mem_ofManifest {m : Manifest} {i : Nat} {use : UInt64} {e : Extent}
+    (h : e ∈ ofManifest m i use) :
+    ∃ row ∈ m.extents, row.machine.toNat = i ∧ row.use = use ∧ ofRow row = e := by
   obtain ⟨row, hr, rfl⟩ := List.mem_map.mp h
   obtain ⟨h1, h2⟩ := List.mem_filter.mp hr
-  exact ⟨row, h1, by simpa using h2, rfl⟩
+  simp only [Bool.and_eq_true, beq_iff_eq] at h2
+  exact ⟨row, h1, h2.1, h2.2, rfl⟩
 
 /-- Two rows of one disk are apart, unless they are the same. -/
 theorem rows_apart {m : Manifest} (w : m.WellFormed) {a b : Manifest.Extent}
@@ -179,99 +181,104 @@ theorem rows_apart {m : Manifest} (w : m.WellFormed) {a b : Manifest.Extent}
     (ofRow a).Apart (ofRow b) := by
   obtain ⟨i, hi⟩ := List.getElem?_of_mem ha
   obtain ⟨j, hj⟩ := List.getElem?_of_mem hb
-  have hne : i ≠ j := by rintro rfl; rw [hi] at hj; cases hj; exact hm rfl
+  have hne : i ≠ j := by rintro rfl; rw [hi] at hj; cases hj; simp at hm
   rcases Manifest.pairwise_ne w.extentsApart hi hj hne with h | h
   · exact h hd
   · exact Extent.Apart.symm (h hd.symm)
 
-/-- **A machine's extents are apart**, so its disk is one (`fetch_store`). -/
-theorem own_apart {m : Manifest} (w : m.WellFormed) (i : Nat) :
-    (ofManifest m i).Pairwise Extent.Apart := by
+/-- **The extents of a machine's disk are apart**, so it is one (`fetch_store`). -/
+theorem own_apart {m : Manifest} (w : m.WellFormed) (i : Nat) (use : UInt64) :
+    (ofManifest m i use).Pairwise Extent.Apart := by
   unfold ofManifest Manifest.Manifest.extentsOf
   rw [List.pairwise_map]
   have both := (List.pairwise_and_iff.mpr ⟨w.oneDisk, w.extentsApart⟩).filter
-    (fun e : Manifest.Extent => e.machine.toNat == i)
-  refine both.imp_of_mem fun {a b} ha hb h => h.2 (h.1 ?_)
-  have h1 : a.machine.toNat = i := by simpa using (List.mem_filter.mp ha).2
-  have h2 : b.machine.toNat = i := by simpa using (List.mem_filter.mp hb).2
-  exact UInt64.toNat_inj.mp (h1.trans h2.symm)
+    (fun e : Manifest.Extent => e.machine.toNat == i && e.use == use)
+  refine both.imp_of_mem fun {a b} ha hb h => h.2 ?_
+  have h1 := (List.mem_filter.mp ha).2
+  have h2 := (List.mem_filter.mp hb).2
+  simp only [Bool.and_eq_true, beq_iff_eq] at h1 h2
+  exact h.1 (UInt64.toNat_inj.mp (h1.1.trans h2.1.symm)) (h1.2.trans h2.2.symm)
 
 /-- **No request leaves its machine's extents.**  Whatever a guest puts in a request, each sector of
-the real disk that is read or written for it is in an extent that the manifest gives that machine,
-and is one that the real disk has.  None is written that is only read. -/
-theorem clientSector_in_extent {m : Manifest} (w : m.WellFormed) (i : Nat) {bytes : List UInt8}
-    {readable writable first length : Nat}
-    (h : VirtioDevice.blockAction (capacity (ofManifest m i)) bytes readable writable =
+the real disk that is read or written for it is in an extent that the manifest gives that machine
+for that disk, and is one that the real disk has.  None is written that is only read. -/
+theorem clientSector_in_extent {m : Manifest} (w : m.WellFormed) (i : Nat) (use : UInt64)
+    {bytes : List UInt8} {readable writable first length : Nat}
+    (h : VirtioDevice.blockAction (capacity (ofManifest m i use)) bytes readable writable =
         .read first length ∨
-      VirtioDevice.blockAction (capacity (ofManifest m i)) bytes readable writable =
+      VirtioDevice.blockAction (capacity (ofManifest m i use)) bytes readable writable =
         .write first length) {n : Nat} (hn : n < length / 512) :
-    ∃ place, locate false (ofManifest m i) (first + n) = some place ∧
-      ∃ row ∈ m.extents, row.machine.toNat = i ∧ (ofRow row).Has place ∧
-        locate true (ofManifest m i) (first + n) =
+    ∃ place, locate false (ofManifest m i use) (first + n) = some place ∧
+      ∃ row ∈ m.extents, row.machine.toNat = i ∧ row.use = use ∧ (ofRow row).Has place ∧
+        locate true (ofManifest m i use) (first + n) =
           (if row.readOnly then none else some place) ∧
         ∃ d, m.disks[row.disk.toNat]? = some d ∧ place < d.sectors.toNat := by
   have hc := VirtioDevice.action_in_capacity h
-  have := (locate_isSome (ofManifest m i) (first + n)).mpr (by omega)
+  have := (locate_isSome (ofManifest m i use) (first + n)).mpr (by omega)
   obtain ⟨place, hp⟩ := Option.isSome_iff_exists.mp this
   obtain ⟨e, he, has, hs⟩ := locate_in hp
-  obtain ⟨row, hr, hi, rfl⟩ := mem_ofManifest he
-  obtain ⟨_, d, hd, hw, _⟩ := w.extents row hr
-  exact ⟨place, hp, row, hr, hi, has, hs, d, hd, Nat.lt_of_lt_of_le has.2 hw.2⟩
+  obtain ⟨row, hr, hi, hu, rfl⟩ := mem_ofManifest he
+  obtain ⟨_, _, _, d, hd, hw, _⟩ := w.extents row hr
+  exact ⟨place, hp, row, hr, hi, hu, has, hs, d, hd, Nat.lt_of_lt_of_le has.2 hw.2⟩
 
-/-- The disk that machine `i` has extents of. -/
-noncomputable def diskOf (m : Manifest) (i : Nat) : Option UInt64 := (m.extentsOf i).head?.map (·.disk)
+/-- The real disk that a disk of machine `i` has extents of. -/
+noncomputable def diskOf (m : Manifest) (i : Nat) (use : UInt64) : Option UInt64 :=
+  (m.extentsOf i use).head?.map (·.disk)
 
-/-- Every extent of a machine is of its one disk. -/
+/-- Every extent of a machine's disk is of its one real disk. -/
 theorem disk_eq {m : Manifest} (w : m.WellFormed) {row : Manifest.Extent}
-    (h : row ∈ m.extents) : diskOf m row.machine.toNat = some row.disk := by
-  have hr : row ∈ m.extentsOf row.machine.toNat := List.mem_filter.mpr ⟨h, by simp⟩
+    (h : row ∈ m.extents) : diskOf m row.machine.toNat row.use = some row.disk := by
+  have hr : row ∈ m.extentsOf row.machine.toNat row.use := List.mem_filter.mpr ⟨h, by simp⟩
   unfold diskOf
-  cases e : m.extentsOf row.machine.toNat with
+  cases e : m.extentsOf row.machine.toNat row.use with
   | nil => rw [e] at hr; cases hr
   | cons a rest =>
-    have ha : a ∈ m.extentsOf row.machine.toNat := e ▸ List.mem_cons_self
+    have ha : a ∈ m.extentsOf row.machine.toNat row.use := e ▸ List.mem_cons_self
     obtain ⟨ha, hm⟩ := List.mem_filter.mp ha
-    have hm : a.machine = row.machine := UInt64.toNat_inj.mp (by simpa using hm)
+    simp only [Bool.and_eq_true, beq_iff_eq] at hm
+    have hs := hm.2
+    have hm : a.machine = row.machine := UInt64.toNat_inj.mp hm.1
     obtain ⟨i, hi⟩ := List.getElem?_of_mem ha
     obtain ⟨j, hj⟩ := List.getElem?_of_mem h
     simp only [List.head?_cons, Option.map_some, Option.some.injEq]
     by_cases hne : i = j
     · subst hne; rw [hi] at hj; cases hj; rfl
     · rcases Manifest.pairwise_ne w.oneDisk hi hj hne with h | h
-      · exact h hm
-      · exact (h hm.symm).symm
+      · exact h hm hs
+      · exact (h hm.symm hs.symm).symm
 
-/-- **Nobody's disk is changed by another**: whatever machine `i` writes, and however often, every
-other machine that has a part of the same disk reads what it did before. -/
-theorem others_keep {α : Type} {m : Manifest} (w : m.WellFormed) {i j : Nat} (hij : i ≠ j)
-    (hd : diskOf m i = diskOf m j) (content : Content α) (writes : List (Nat × α))
-    (sector : Nat) :
-    fetch (ofManifest m j) (storeAll (ofManifest m i) content writes) sector =
-      fetch (ofManifest m j) content sector := by
+/-- **No disk is changed by another**: whatever machine `i` writes to a disk of its own, and however
+often, every other disk that has a part of the same real one reads as it did before, whether it is
+another machine's or the same one's. -/
+theorem others_keep {α : Type} {m : Manifest} (w : m.WellFormed) {i j : Nat} {use other : UInt64}
+    (hij : i ≠ j ∨ use ≠ other) (hd : diskOf m i use = diskOf m j other) (content : Content α)
+    (writes : List (Nat × α)) (sector : Nat) :
+    fetch (ofManifest m j other) (storeAll (ofManifest m i use) content writes) sector =
+      fetch (ofManifest m j other) content sector := by
   refine fetch_storeAll_other (fun a ha b hb => ?_) content writes sector
-  obtain ⟨x, hx, rfl, rfl⟩ := mem_ofManifest ha
-  obtain ⟨y, hy, rfl, rfl⟩ := mem_ofManifest hb
+  obtain ⟨x, hx, rfl, rfl, rfl⟩ := mem_ofManifest ha
+  obtain ⟨y, hy, rfl, rfl, rfl⟩ := mem_ofManifest hb
   rw [disk_eq w hx, disk_eq w hy] at hd
-  exact rows_apart w hx hy (fun h => hij (congrArg (·.machine.toNat) h)) (Option.some.inj hd)
+  exact rows_apart w hx hy (fun e => hij.elim (· (congrArg (·.machine.toNat) e)) (· (congrArg (·.use) e))) (Option.some.inj hd)
 
 /-- **What is only read stays what it is**: whatever the machines of a disk write, in any order and
 however often, each sector that is in an extent that is only read holds what it held before. -/
 theorem readOnly_keeps {α : Type} {m : Manifest} (w : m.WellFormed) {row : Manifest.Extent}
     (hr : row ∈ m.extents) (ho : row.readOnly = true) {place : Nat} (hp : (ofRow row).Has place)
-    (content : Content α) (writes : List (Nat × Nat × α))
-    (hd : ∀ x ∈ writes, diskOf m x.1 = some row.disk) :
+    (content : Content α) (writes : List (Nat × UInt64 × Nat × α))
+    (hd : ∀ x ∈ writes, diskOf m x.1 x.2.1 = some row.disk) :
     storeEach m content writes place = content place := by
   induction writes generalizing content with
   | nil => rfl
   | cons x writes ih =>
-    show storeEach m (store (ofManifest m x.1) content x.2.1 x.2.2) writes place = _
+    show storeEach m (store (ofManifest m x.1 x.2.1) content x.2.2.1 x.2.2.2) writes place = _
     rw [ih _ fun y hy => hd y (.tail _ hy)]
-    refine store_elsewhere (b := ofRow row) (fun a ha => ?_) hp content x.2.1 x.2.2
-    obtain ⟨y, hy, hi, rfl⟩ := mem_ofManifest ha
+    refine store_elsewhere (b := ofRow row) (fun a ha => ?_) hp content x.2.2.1 x.2.2.2
+    obtain ⟨y, hy, hi, hu, rfl⟩ := mem_ofManifest ha
     by_cases e : y = row
     · subst e; exact .inl ⟨ho, ho⟩
     · have := hd x (.head _)
-      rw [← hi, disk_eq w hy] at this
+      rw [← hi, ← hu, disk_eq w hy] at this
       exact rows_apart w hy hr e (Option.some.inj this)
 
 end Odo.Spec.Extent

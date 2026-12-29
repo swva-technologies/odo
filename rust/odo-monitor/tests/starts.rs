@@ -10,7 +10,8 @@
 use lean_sha256::digest;
 use odo_core_device_tree::{
     ENTROPY_POOL, ENTROPY_POOL_SIZE, NETWORK_POOL, NETWORK_POOL_SIZE, SOCKET_POOL,
-    SOCKET_POOL_SIZE, TERMINAL_POOL, TERMINAL_POOL_SIZE, WINDOW_POOL,
+    SOCKET_POOL_SIZE, TERMINAL_POOL, TERMINAL_POOL_SIZE, VARIABLES_POOL, VARIABLES_POOL_SIZE,
+    WINDOW_POOL,
 };
 use odo_kernel_loader::Work;
 use odo_monitor::start::{prepare, Begin, File, Images, Refusal};
@@ -24,7 +25,7 @@ const RAM_BASE: u64 = 0x4000_0000;
 const POOL: u64 = 0x80_0000;
 /// The size of the pool of a window.
 const WINDOW: u64 = 0x20_0000;
-const RAM_SIZE: usize = 0x140_0000;
+const RAM_SIZE: usize = 0x160_0000;
 
 /// A kernel whose header asks for the start of a block of 2 MiB and for 1 MiB of memory.
 fn kernel() -> Vec<u8> {
@@ -115,8 +116,9 @@ fn the_tree_names_the_devices_that_the_machine_has() {
     let terminal_pool = [TERMINAL_POOL.raw(), TERMINAL_POOL_SIZE];
     let entropy_pool = [ENTROPY_POOL.raw(), ENTROPY_POOL_SIZE];
     let socket_pool = [SOCKET_POOL.raw(), SOCKET_POOL_SIZE];
+    let variables_pool = [VARIABLES_POOL.raw(), VARIABLES_POOL_SIZE];
     let window_pool = [WINDOW_POOL.raw(), WINDOW];
-    for shape in 0..192 {
+    for shape in 0..384 {
         let has_console = shape & 1 != 0;
         let devices = Devices {
             disk: shape & 2 != 0,
@@ -124,9 +126,10 @@ fn the_tree_names_the_devices_that_the_machine_has() {
             terminal: shape & 8 != 0,
             entropy: shape & 16 != 0,
             socket: shape & 32 != 0,
-            window: if shape < 64 { 0 } else { WINDOW },
-            hears: shape >= 128,
+            window: if shape % 192 < 64 { 0 } else { WINDOW },
+            hears: shape % 192 >= 128,
             common: 0,
+            variables: shape >= 192,
         };
         let (begin, ram) = start(|_, board| {
             board.console = has_console;
@@ -151,6 +154,12 @@ fn the_tree_names_the_devices_that_the_machine_has() {
         assert_eq!(says(&terminal_pool), devices.terminal);
         assert_eq!(says(&entropy_pool), devices.entropy);
         assert_eq!(says(&socket_pool), devices.socket);
+        assert_eq!(says(&variables_pool), devices.variables);
+        // The operating system is to leave that disk to its firmware.
+        assert_eq!(
+            tree.windows(9).any(|w| w == b"reserved\0"),
+            devices.variables
+        );
         assert_eq!(says(&window_pool), devices.window != 0);
         let shown = devices.window != 0;
         let has = [
@@ -162,6 +171,7 @@ fn the_tree_names_the_devices_that_the_machine_has() {
             devices.terminal,
             devices.entropy,
             devices.socket,
+            devices.variables,
         ];
         for ((registers, interrupt), has) in registers.iter().zip(interrupts).zip(has) {
             assert_eq!(says(registers), has);
@@ -206,6 +216,13 @@ fn nothing_the_guest_starts_from_is_in_a_pool() {
         (
             Devices {
                 socket: true,
+                ..one
+            },
+            others,
+        ),
+        (
+            Devices {
+                variables: true,
                 ..one
             },
             others,

@@ -75,6 +75,9 @@ disk = [
   { of = "card", first = 2048, count = 8388608 },
   { of = "card", first = 41943040, count = 4194304 },
 ]
+# And so is the one that its firmware keeps variables on, of 1 MiB at least.  An operating system
+# leaves it alone.
+variables = [{ of = "card", first = 46137344, count = 2048 }]
 terminal = true
 entropy = true
 sockets = true
@@ -109,7 +112,7 @@ window = { name = "blue", color = 0x2040cc, width = 1280, height = 720, slots = 
 # A machine's RAM is the memory it owns, in the order of the addresses.  What of it may be
 # shared is its devices' pools, and each has its place: the disk's is the first 8 MiB, the
 # network device's the 2 MiB after those, then come 2 MiB each for the terminal, random
-# numbers and sockets, and the window's is next, in blocks of 2 MiB and at least as large as the region for the
+# numbers, sockets and the disk for variables, and the window's is next, in blocks of 2 MiB and at least as large as the region for the
 # pictures.
 [[regions]]
 base = 0x1000_0000
@@ -151,32 +154,38 @@ owner = "red"
 
 [[regions]]
 base = 0x2100_0000
+length = 0x20_0000
+use = "shareable"
+owner = "red"
+
+[[regions]]
+base = 0x2120_0000
 length = 0x100_0000
 use = "shareable"
 owner = "red"
 
 [[regions]]
-base = 0x2200_0000
-length = 0x200_0000
+base = 0x2220_0000
+length = 0x1e0_0000
 use = "memory"
 owner = "red"
 
-# Blue has none of these five devices, so what is before its window's pool is its own.
+# Blue has none of these six devices, so what is before its window's pool is its own.
 [[regions]]
 base = 0x3000_0000
-length = 0x100_0000
+length = 0x120_0000
 use = "memory"
 owner = "blue"
 
 [[regions]]
-base = 0x3100_0000
+base = 0x3120_0000
 length = 0x100_0000
 use = "shareable"
 owner = "blue"
 
 [[regions]]
-base = 0x3200_0000
-length = 0x200_0000
+base = 0x3220_0000
+length = 0x1e0_0000
 use = "memory"
 owner = "blue"
 
