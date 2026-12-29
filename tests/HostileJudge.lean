@@ -325,7 +325,10 @@ def judgeDisk (device : Nat) (chain : Virtqueue.Chain) (done : Done) (back : Opt
   let mut status := VirtioDevice.BlockStatus.done
   let asked := max (lengthOf readable - 16) (lengthOf writable - 1)
   if asked = VirtioDevice.longestTransfer then seen s!"disks: the longest request"
-  if asked > VirtioDevice.longestTransfer then seen s!"disks: a longer request"
+  if asked > VirtioDevice.longestTransfer then
+    seen s!"disks: a longer request"
+    check (done.fetched.isEmpty && done.stored.isEmpty)
+      fun _ => s!"disks: moved sectors for a longer request than any may be"
   match action with
   | .refuse =>
     seen s!"{name}: request refused"

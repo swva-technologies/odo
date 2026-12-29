@@ -1001,7 +1001,7 @@ CASES = [
      "2| watcher: FAILED: word 0 of sector"),
     ("emulator", "a disk that does a request of any length", HOSTILE,
      edit("Odo/VirtioDevice/Impl.lean", "length ≤ 4063232 && ", ""),
-     "disk: says 4063745 bytes and wrote 0 of 4063744"),
+     "disks: moved sectors for a longer request than any may be"),
     ("emulator", "a device that uses memory after its reset", HOSTILE,
      edit("rust/odo-monitor/src/virtio.rs", "                backends.release(device);\n                self.transport.released();",
           "                self.transport.released();"),
