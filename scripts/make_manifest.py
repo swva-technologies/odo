@@ -140,9 +140,10 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
         for use, own in enumerate(parts.values()):
             for part in own:
                 # It is written, only read, or its changes are kept elsewhere until the next start.
-                if part.entry.get("read_only") and "changes" in part.entry:
+                read_only, fresh = part.take("read_only", bool, False), "changes" in part.entry
+                if read_only and fresh:
                     raise Mistake(f"{part.where}: what is only read has no changes")
-                access = 2 if "changes" in part.entry else int(part.take("read_only", bool, False))
+                access = 2 if fresh else int(read_only)
                 tables[12].append((i, part.find("of", disks), part.take("first", int),
                                    part.take("count", int), use, access,
                                    part.take("changes", int, 0)))
