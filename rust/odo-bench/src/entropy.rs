@@ -12,7 +12,7 @@ use odo_types::Ipa;
 
 use crate::hardware::{count, stop, ticks_per_second, File, Window};
 use crate::queue::{Areas, Pool, SharedRings};
-use crate::trace::Of;
+use crate::trace::{Kind, Of};
 
 /// The most buffers filled at once.
 const AT_ONCE: usize = 8;
@@ -29,6 +29,7 @@ const FETCHED: usize = 256;
 
 /// Bytes that the host made.
 struct Fetched {
+    of: Of,
     file: File,
     bytes: [u8; FETCHED],
     /// How many were given to the guest.
@@ -42,6 +43,7 @@ impl Fetched {
             stop(format_args!("bench: no random numbers"));
         }
         self.given = 0;
+        self.of.bytes(Kind::TOLD, &[], &self.bytes);
     }
 }
 
@@ -89,6 +91,7 @@ impl Entropy {
             stop(format_args!("bench: the host has no random numbers"));
         };
         let mut fetched = Fetched {
+            of: Of::device(guest, Virtio::Entropy),
             file,
             bytes: [0; FETCHED],
             given: 0,
@@ -145,6 +148,11 @@ impl Entropy {
         // Some bytes at once then, and not a turn for each.
         let wait = wait.map(|ticks| ticks.max(ticks_per_second() / LOOKS));
         (served.more, wait)
+    }
+
+    /// Writes down which numbers the guest is to have first.
+    pub(crate) fn note(&self) {
+        self.of.bytes(Kind::TOLD, &[], self.fetched.waiting());
     }
 
     /// The guest's driver starts it.

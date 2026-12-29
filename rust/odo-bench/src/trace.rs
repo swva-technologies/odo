@@ -24,7 +24,7 @@ use crate::hardware::{number, stop, File, Lock};
 pub(crate) struct Kind(u8);
 
 impl Kind {
-    /// The guest begins.
+    /// The guest begins, and counts from this count of the system, which has so many ticks a second.
     pub(crate) const BEGUN: Self = Self(1);
     /// An exit: the processor, the syndrome, the address, the operand, the first four registers, the
     /// program counter, the status, the other address, and two registers of its kernel's.
@@ -35,6 +35,15 @@ impl Kind {
     pub(crate) const PRINTED: Self = Self(4);
     /// A processor begins.
     pub(crate) const ARRIVED: Self = Self(5);
+    /// The guest goes on after it was held, and counts from here now.
+    pub(crate) const RESUMED: Self = Self(6);
+    /// A processor has its turn: which, the system's count, and whether its virtual timer's line is up.
+    pub(crate) const SETTLE: Self = Self(7);
+    /// What the monitor says after that: whether the guest ends, or whether the turn is to end by itself,
+    /// and in how many ticks.
+    pub(crate) const TURN: Self = Self(8);
+    /// Whether another processor is to have its turn: which, and what the monitor says.
+    pub(crate) const DUE: Self = Self(9);
     /// The driver started the device: the features, and for each queue its size and areas.
     pub(crate) const START: Self = Self(10);
     pub(crate) const NOTIFY: Self = Self(11);
@@ -43,6 +52,16 @@ impl Kind {
     pub(crate) const ANSWERED: Self = Self(13);
     /// The device says that its driver broke a rule.
     pub(crate) const BROKEN: Self = Self(14);
+    /// What the monitor was told when it asked for the system's count, or for the time.
+    pub(crate) const COUNT: Self = Self(15);
+    pub(crate) const TIME: Self = Self(16);
+    /// The same for an identification register: its `CRm`, its `op2` and what the hardware has there.
+    pub(crate) const IDENTIFICATION: Self = Self(17);
+    /// How far the guest is with an interrupt that it was offered: 0 if it did not acknowledge it, 1 if it
+    /// did, 2 if it is done with it.
+    pub(crate) const PROGRESS: Self = Self(18);
+    /// The monitor offers an interrupt: its number, who sent it, and its priority.
+    pub(crate) const OFFER: Self = Self(19);
     /// The index that the driver published was read.
     pub(crate) const PUBLISHED: Self = Self(20);
     /// A place of the available ring was read.
@@ -57,6 +76,12 @@ impl Kind {
     pub(crate) const WISH: Self = Self(25);
     /// The device wrote which index it waits for.
     pub(crate) const LISTEN: Self = Self(26);
+    /// The monitor takes back an interrupt that it offered.
+    pub(crate) const TAKE_BACK: Self = Self(27);
+    /// The keyboard or the pointer looks for something to tell.
+    pub(crate) const LOOKS: Self = Self(28);
+    /// Bytes of a picture were copied: to which slot, from where in the pool, to where, and how many.
+    pub(crate) const COPY: Self = Self(29);
     /// Bytes of the pool were read from an offset, or written there.
     pub(crate) const READ: Self = Self(30);
     pub(crate) const WRITE: Self = Self(31);
@@ -65,10 +90,21 @@ impl Kind {
     pub(crate) const SECTOR_WRITE: Self = Self(33);
     /// A frame left the device.
     pub(crate) const FRAME: Self = Self(34);
+    /// Bytes that the guest wrote left the device.
+    pub(crate) const SAID: Self = Self(35);
+    /// Bytes came that the guest is to have.
+    pub(crate) const TOLD: Self = Self(36);
+    /// What is on the guest's screen: nothing, or the slot, the pixels of a line, and the part.
+    pub(crate) const SHOWN: Self = Self(37);
 }
 
 /// The guest whose doings are written down.
 const TRACED: usize = 0;
+
+/// The guest beside it.  Of that one only its sockets are written down, since they are the other end of the
+/// first one's, and as those of a device that the first does not have.
+const BESIDE: usize = 1;
+const SOCKETS_BESIDE: u8 = 9;
 
 /// Whether there is a record now, so that nobody else pays for it.
 static ON: AtomicBool = AtomicBool::new(false);
@@ -129,6 +165,11 @@ pub(crate) fn end() {
     }
 }
 
+/// Whether there is a record of this guest.
+pub(crate) fn is_of(guest: usize) -> bool {
+    guest == TRACED && ON.load(Relaxed)
+}
+
 /// Whose device and which queue a record is about.
 #[derive(Clone, Copy)]
 pub(crate) struct Of {
@@ -162,6 +203,17 @@ impl Of {
         }
     }
 
+    /// Who that is in the record, if it is there at all.
+    fn named(self, kind: Kind) -> Option<u8> {
+        let sockets = usize::from(self.device) == Virtio::Socket.place();
+        let moves = [Kind::READ, Kind::WRITE, Kind::PUT, Kind::RELEASE].map(|kind| kind.0);
+        match self.guest {
+            TRACED => Some(self.device),
+            BESIDE if sockets && moves.contains(&kind.0) => Some(SOCKETS_BESIDE),
+            _ => None,
+        }
+    }
+
     /// Writes a record.
     pub(crate) fn note(self, kind: Kind, words: &[u64]) {
         self.write(kind, words, None);
@@ -173,16 +225,19 @@ impl Of {
     }
 
     fn write(self, kind: Kind, words: &[u64], bytes: Option<&[u8]>) {
-        if self.guest != TRACED || !ON.load(Relaxed) {
+        if !ON.load(Relaxed) {
             return;
         }
+        let Some(device) = self.named(kind) else {
+            return;
+        };
         let mut taken = LOG.take();
         let Some(log) = taken.as_mut() else {
             return;
         };
         let more = bytes.map_or(0, |bytes| 1 + bytes.len().div_ceil(8));
         let first = u64::from(kind.0)
-            | u64::from(self.device) << 8
+            | u64::from(device) << 8
             | u64::from(self.queue) << 16
             | number(words.len() + more) << 32;
         log.add(&first.to_le_bytes());

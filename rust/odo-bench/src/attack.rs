@@ -5,8 +5,8 @@
 //! device is started and asked as a driver would, and then something about that is wrong, or changes while
 //! the device looks.  The second processor writes into the queues and the buffers all the time.
 //!
-//! It does not switch itself off, wait for an interrupt or start its watchdog, which would only end the
-//! attack.
+//! It does not switch itself off, wait for an interrupt or let its watchdog run out, which would only end
+//! the attack.
 
 #![allow(unsafe_code)]
 
@@ -18,7 +18,9 @@ use crate::driver::{
     DEVICES, DISK, NETWORK, NOTIFY, OFFERED, OFFERED_HALF, PENDING, POOL, QUEUE, READY, SCREEN,
     SIZE, SOCKET, STATUS, TAKEN, TAKEN_HALF, TERMINAL, VARIABLES,
 };
-use crate::kernel::{call, load, store, Out, CLOCK, CONSOLE, DISTRIBUTOR, WATCHDOG};
+use crate::kernel::{
+    call, load, store, Out, CLOCK, CONSOLE, DISTRIBUTOR, INTERFACE, PET, WATCHDOG, WATCHDOG_TIME,
+};
 
 // Where the second processor begins, with a stack of its own.
 global_asm!(
@@ -77,6 +79,9 @@ const LAST: [u64; 6] = [
     0x8400_0009,
     0xc400_0012,
 ];
+
+/// The watchdog's interrupt.
+const WARNING: u64 = 41;
 
 /// Every register of a device.
 const REGISTERS: [u64; 24] = [
@@ -173,6 +178,11 @@ impl Random {
     }
 }
 
+/// Two numbers of 32 bits in one word.
+const fn pair(low: u64, high: u64) -> u64 {
+    low & 0xffff_ffff | high << 32
+}
+
 /// The low half of a number.
 fn low(value: u64) -> u32 {
     u32::try_from(value & 0xffff_ffff).unwrap_or(0)
@@ -201,6 +211,13 @@ struct Pieces {
 }
 
 impl Pieces {
+    fn new() -> Self {
+        Self {
+            list: [Piece::default(); PIECES],
+            count: 0,
+        }
+    }
+
     fn add(&mut self, at: u64, length: u64, writable: bool) {
         if let Some(place) = self.list.get_mut(self.count) {
             *place = Piece {
@@ -229,6 +246,8 @@ struct Started {
 struct Attack {
     random: Random,
     started: [Started; DEVICES.len()],
+    /// An interrupt that it has taken and is not done with.
+    kept: Option<u32>,
 }
 
 /// Attacks, in so many steps.
@@ -237,6 +256,7 @@ pub(crate) fn run(seed: u64, steps: u64) {
     let mut attack = Attack {
         random: Random(seed),
         started: [Started::default(); DEVICES.len()],
+        kept: None,
     };
     for _ in 0..steps {
         attack.step();
@@ -247,9 +267,13 @@ pub(crate) fn run(seed: u64, steps: u64) {
 impl Attack {
     fn step(&mut self) {
         match self.random.below(100) {
-            0..60 => self.ask(),
+            0..48 => self.ask(),
+            48..54 => self.draw(),
+            54..58 => self.interrupt(),
+            58..60 => self.watch(),
             60..64 => self.start_device(),
-            64..78 => self.touch_registers(),
+            64..75 => self.touch_registers(),
+            75..78 => self.be_answered(),
             78..82 => self.touch_other_devices(),
             82..86 => self.reach_nowhere(),
             86..90 => self.call(),
@@ -324,7 +348,79 @@ impl Attack {
         if load(device.registers + STATUS) != 15 {
             self.start(number);
         }
-        let queue = self.random.below(device.queues.into());
+        // More of those that depend on much to be of use.
+        let more = [DISK, VARIABLES, NETWORK, SOCKET].contains(&number);
+        for _ in 0..if more { 4 } else { 1 } {
+            let queue = self.random.below(device.queues.into());
+            let pieces = self.request(number, device, queue);
+            self.submit(number, device, queue, &pieces);
+        }
+    }
+
+    /// Makes a picture, gives it memory, and draws and shows parts of it, or nearly so.
+    fn draw(&mut self) {
+        let device = &DEVICES[SCREEN];
+        if load(device.registers + STATUS) != 15 {
+            self.start(SCREEN);
+        }
+        let picture = 1 + self.random.below(5);
+        let pixels = device.pool + 0x2_0000;
+        for (n, kind) in [0x100, 0x101, 0x106, 0x105, 0x103, 0x105, 0x104, 0x102]
+            .into_iter()
+            .enumerate()
+        {
+            let random = &mut self.random;
+            // It keeps some of them for later.
+            if kind == 0x102 && !random.once_in(3) {
+                break;
+            }
+            let head = 0x1_0000 + 0x1000 * u64::try_from(n).unwrap_or(0);
+            let [x, y, width, height] = [(); 4].map(|()| 1 + random.below(32));
+            let part = [pair(x, y), pair(width, height)];
+            let words = match kind {
+                0x101 => [pair(picture, 2), pair(64, 64), 0, 0, 0],
+                0x106 => [pair(picture, 2), pixels, 0x2000, pixels + 0x2000, 0x2000],
+                0x105 => [part[0], part[1], 4 * (64 * y + x), picture, 0],
+                0x103 => [part[0], part[1], pair(0, picture), 0, 0],
+                0x104 => [part[0], part[1], picture, 0, 0],
+                _ => [picture, 0, 0, 0, 0],
+            };
+            let header = [kind, 0, 0];
+            for (n, word) in (0..).zip(header.into_iter().chain(words)) {
+                poke(device.pool + head + 8 * n, word);
+            }
+            let mut pieces = Pieces::new();
+            pieces.add(head, 0x40, false);
+            pieces.add(head + 0x800, 408, true);
+            self.submit(SCREEN, device, 0, &pieces);
+        }
+    }
+
+    /// Sends packets that nobody takes, and gives no more room than their answers need.
+    fn be_answered(&mut self) {
+        let device = &DEVICES[SOCKET];
+        // Nothing waits in its queues then.
+        self.start(SOCKET);
+        for n in 0..4 {
+            // From this guest to one that is not there: the start of a connection.
+            let head = 0x1_0000 + 0x1000 * n;
+            let at = device.pool + head;
+            for (word, value) in
+                (0..).zip([3, 5, 1 | 1 << 32, 1 << 32 | 1 << 48, 0x1_0000 << 32, 0])
+            {
+                poke(at + 8 * word, value);
+            }
+            let mut packet = Pieces::new();
+            packet.add(head, 44, false);
+            self.submit(SOCKET, device, 1, &packet);
+            let mut room = Pieces::new();
+            room.add(head + 0x800, 44, true);
+            self.submit(SOCKET, device, 0, &room);
+        }
+    }
+
+    /// Puts these buffers in a queue, with something wrong about them now and then.
+    fn submit(&mut self, number: usize, device: &Device, queue: u64, pieces: &Pieces) {
         let Some(&Started { size, published }) = self.started.get(number) else {
             return;
         };
@@ -335,7 +431,6 @@ impl Attack {
         if !(1..=256).contains(&size) {
             return;
         }
-        let pieces = self.request(number, device, queue);
         let random = &mut self.random;
         let [descriptors, available, _] = areas(device.pool, queue);
         let first = random.below(size);
@@ -406,10 +501,7 @@ impl Attack {
     fn request(&mut self, number: usize, device: &Device, queue: u64) -> Pieces {
         let size = self.started.get(number).map_or(0, |started| started.size);
         let random = &mut self.random;
-        let mut pieces = Pieces {
-            list: [Piece::default(); PIECES],
-            count: 0,
-        };
+        let mut pieces = Pieces::new();
         // A page for what a request begins with, and then more for its data.
         let head = 0x1_0000 + 0x1000 * random.below(16);
         let data = 0x2_0000 + 0x200 * random.below(0x600);
@@ -459,6 +551,8 @@ impl Attack {
                 pieces.add(head, 12, false);
                 pieces.add(head + 12, 14 + random.below(1510), false);
             }
+            // Room for an answer, and for no data.
+            SOCKET if queue == 0 && random.once_in(12) => pieces.add(data, 44, true),
             SOCKET if queue == 1 => {
                 let length = random.pick(&[0, 1, 100, 5000]);
                 // From this guest or not, to itself, the one beside it, the host or nobody.
@@ -522,7 +616,7 @@ impl Attack {
         let random = &mut self.random;
         let base = random.pick(&[DISTRIBUTOR, CONSOLE, CLOCK, WATCHDOG, WATCHDOG + 0x1000]);
         for _ in 0..random.below(8) {
-            let most = random.pick(&[0x100, 0x100, 0x100, 0x1000]);
+            let most = random.pick(&[0x10, 0x100, 0x100, 0x1000]);
             let offset = random.below(most);
             let write = random.once_in(2);
             // The first register of the watchdog starts it, and the console prints what it is given.
@@ -530,6 +624,81 @@ impl Attack {
                 continue;
             }
             access(base + offset, random.edge(), random.next(), write);
+        }
+    }
+
+    /// Asks for interrupts in ways that make sense, and takes some of them.
+    fn interrupt(&mut self) {
+        let random = &mut self.random;
+        // Most of them on, with a few priorities, for one of the processors or both.
+        store(DISTRIBUTOR, u32::from(!random.once_in(12)));
+        for (offset, last) in [
+            (0x100, 0x104),
+            (0x180, 0x184),
+            (0x200, 0x204),
+            (0x280, 0x284),
+        ] {
+            if random.once_in(3) {
+                let some = random.next() & random.next();
+                store(DISTRIBUTOR + random.pick(&[offset, last]), low(some));
+            }
+        }
+        for _ in 0..random.below(6) {
+            let interrupt = random.below(64);
+            let priority = random.pick(&[0, 8, 0x40, 0x80, 0xa0, 0xf8, 0xff]);
+            access(DISTRIBUTOR + 0x400 + interrupt, priority, 0, true);
+            let targets = random.pick(&[1, 1, 2, 3, 0, 0xff]);
+            access(DISTRIBUTOR + 0x800 + interrupt, targets, 0, true);
+        }
+        if random.once_in(4) {
+            store(DISTRIBUTOR + 0xc08, low(random.next()));
+        }
+        // To one of them, to the other, or to itself.
+        for _ in 0..random.below(4) {
+            let to = random.pick(&[1 << 16, 2 << 16, 3 << 16, 1 << 24, 2 << 24]);
+            store(DISTRIBUTOR + 0xf00, low(to | random.below(16)));
+        }
+        // Its physical timer, soon.
+        if random.once_in(3) {
+            run!("msr cntp_tval_el0, {}", in(reg) random.below(0x2_0000));
+            run!("msr cntp_ctl_el0, {}", in(reg) 1_u64);
+        }
+        take_interrupts(random, &mut self.kept);
+    }
+
+    /// Switches the watchdog on, lets it warn now and then, and switches it off.  Sets the clock too.
+    fn watch(&mut self) {
+        let random = &mut self.random;
+        // So long that it does not run out.
+        let long = 0x7000_0000 | random.next();
+        store(WATCHDOG_TIME, low(long));
+        // So that its interrupt goes to this processor, and nothing is more urgent.
+        if random.once_in(2) {
+            access(DISTRIBUTOR + 0x400 + WARNING, 0, 0, true);
+            access(DISTRIBUTOR + 0x800 + WARNING, 1, 0, true);
+            store(DISTRIBUTOR + 0x104, 1 << (WARNING - 32));
+            store(DISTRIBUTOR, 1);
+        }
+        store(WATCHDOG, 1);
+        for _ in 0..random.below(4) {
+            match random.below(5) {
+                0 => store(PET, low(random.next())),
+                1 => {
+                    // Its time is over now, for the first time.
+                    store(PET, 0);
+                    let now = low(read!("cntvct_el0"));
+                    if now > 0x1000 {
+                        store(WATCHDOG + 0x10, now - 0x1000);
+                    }
+                }
+                _ => drop(load(
+                    WATCHDOG + random.pick(&[0, 8, 0x10, 0x14, 0xfcc, 0x1000, 0x1fcc]),
+                )),
+            }
+        }
+        store(WATCHDOG, 0);
+        if random.once_in(2) {
+            store(CLOCK + 8, low(random.next()));
         }
     }
 
@@ -587,7 +756,6 @@ fn drawing(random: &mut Random, pixels: u64) -> [u64; 8] {
     let picture = random.below(5);
     let [width, height] = [(); 2].map(|()| 1 + random.below(64));
     let [x, y] = [(); 2].map(|()| random.pick(&[0, 0, 0, 1, 63, 0xffff_ffff]));
-    let pair = |low: u64, high: u64| low & 0xffff_ffff | high << 32;
     let part = [pair(x, y), pair(width, height)];
     let kind = random.pick(&[
         0x100, 0x101, 0x101, 0x102, 0x103, 0x104, 0x105, 0x105, 0x106, 0x106, 0x107, 0x300, 0x301,
@@ -656,6 +824,29 @@ fn access(address: u64, value: u64, how: u64, write: bool) {
     }
 }
 
+/// Takes interrupts of those that wait, without being interrupted, and does not always say that it is
+/// done with one: one is `kept` for later.
+fn take_interrupts(random: &mut Random, kept: &mut Option<u32>) {
+    store(INTERFACE + 4, 0xff);
+    store(INTERFACE, 1);
+    for _ in 0..random.below(6) {
+        if random.once_in(3) {
+            if let Some(taken) = kept.take() {
+                store(INTERFACE + 0x10, taken);
+            }
+        }
+        let taken = load(INTERFACE + 0xc);
+        if taken & 0x3ff >= 1020 {
+            break;
+        }
+        if kept.is_none() && random.once_in(4) {
+            *kept = Some(taken);
+        } else {
+            store(INTERFACE + 0x10, taken);
+        }
+    }
+}
+
 /// Uses a system register or an instruction that is not the guest's own to use.
 fn trapped(random: &mut Random) {
     let value = random.edge();
@@ -685,6 +876,7 @@ fn trapped(random: &mut Random) {
 /// stops.
 extern "C" fn second(seed: u64) -> ! {
     let mut random = Random(seed);
+    let mut kept = None;
     for _ in 0..200 + random.below(2000) {
         let number = usize::try_from(random.below(9)).unwrap_or(0);
         let device = DEVICES.get(number).unwrap_or(&DEVICES[SCREEN]);
@@ -692,10 +884,11 @@ extern "C" fn second(seed: u64) -> ! {
         match random.below(16) {
             // One bit of a descriptor, of the first few places of a ring, or of what a request
             // begins with.
-            0..5 => flip(&mut random, descriptors, 0x100),
+            0..3 => flip(&mut random, descriptors, 0x100),
+            3 => flip(&mut random, device.pool + 0x2_0000, 0x4000),
             5 => flip(&mut random, available, 0x10),
             6 => flip(&mut random, used, 0x20),
-            7..12 => {
+            4 | 7..12 => {
                 let page = device.pool + 0x1_0000 + 0x1000 * random.below(16);
                 flip(&mut random, page, 0x40);
             }
@@ -706,11 +899,22 @@ extern "C" fn second(seed: u64) -> ! {
             13 => store(device.registers + NOTIFY, low(random.below(3))),
             14 => drop(load(device.registers + random.pick(&REGISTERS))),
             _ if random.once_in(20) => store(device.registers + STATUS, 0),
-            _ => {}
+            _ => {
+                take_interrupts(&mut random, &mut kept);
+                // Some of the shared ones go to the other processor from now on, or come to this one.
+                for _ in 0..random.below(4) {
+                    let interrupt = 32 + random.below(11);
+                    let targets = random.pick(&[1, 2, 2]);
+                    access(DISTRIBUTOR + 0x800 + interrupt, targets, 0, true);
+                }
+            }
         }
         for _ in 0..random.below(20_000) {
             core::hint::spin_loop();
         }
+    }
+    if let Some(taken) = kept {
+        store(INTERFACE + 0x10, taken);
     }
     loop {
         call(STOP_PROCESSOR, 0, 0, 0);

@@ -13,7 +13,7 @@ use odo_types::Ipa;
 
 use crate::hardware::{stop, Serial, Window};
 use crate::queue::{Areas, Pool, SharedRings};
-use crate::trace::Of;
+use crate::trace::{Kind, Of};
 
 /// The most pieces of text moved one way at once.
 const AT_ONCE: usize = 8;
@@ -137,12 +137,20 @@ impl Terminal {
         });
         let [mut taken, mut given] = [1, 0].map(|queue| Pool(*pool, of.queue(queue)));
         let sent = outgoing.filter(|_| *sends).map(|mut rings| {
-            let out = |text: &[u8]| match person {
-                Person::Host(serial) => text.iter().copied().for_each(|byte| serial.put(byte)),
-                // What there is no room for is lost, and a guest that looks for it sees that.
-                Person::Mirror => text.iter().for_each(|byte| {
-                    typed.add(!byte);
-                }),
+            let out = |text: &[u8]| {
+                of.bytes(Kind::SAID, &[], text);
+                match person {
+                    Person::Host(serial) => text.iter().copied().for_each(|byte| serial.put(byte)),
+                    // What there is no room for is lost, and a guest that looks for it sees that.
+                    Person::Mirror => {
+                        let before = typed.end;
+                        for byte in text {
+                            typed.add(!byte);
+                        }
+                        let new = typed.bytes.get(before..typed.end);
+                        of.bytes(Kind::TOLD, &[], new.unwrap_or_default());
+                    }
+                }
             };
             queues.send(map, &mut rings, &mut taken, out, AT_ONCE)
         });
