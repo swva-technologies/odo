@@ -3,6 +3,18 @@
 Newest first.  Every PR after v0.1.0 bumps the patch version
 (`scripts/version_sync.py bump <x.y.z>`) and adds an entry.
 
+## v0.4.2 — A guest that hangs is started again, and holds up nobody for long (WS-VM, VM16.12 ahead of the kernel)
+
+- Every guest has a watchdog, off until the guest switches it on: Arm's generic one, which stock kernels know as `arm,sbsa-gwdt`, at `0x09020000` with INTID 41.
+  `Odo.Spec.Watchdog` specifies it and the proved core `odo-core-watchdog` decides it.  A guest that does not pet it in time is warned, and after as much time again it is taken for hung
+  (`unpetted`), which ends it.  With `restart = true` it is started again.  A guest that is held does not hang, since the watchdog counts what the guest counts.
+- `odo-socket` waits for a guest that takes nothing only for a time that it is given, and once: then whoever sends to that guest is told at once that the connection is gone, until it takes something.
+  This closes the debt row on it.
+- On the test bench Linux loads its own driver for the watchdog, pets it and crashes, and is started again.  Meanwhile the Linux beside it is told that its stream is gone.  That driver comes from a third pinned
+  package of Ubuntu's, `linux-modules-extra` (123 MB, fetched once).
+- The device tree has the watchdog, and at most 6356 bytes.
+- Eight new planted faults.
+
 ## v0.4.1 — A guest is held, goes on and is started again (WS-VM, VM18.2, VM18.5 and VM18.7 ahead of the kernel)
 
 - `Odo.Spec.Lifecycle` says what happens to a guest as a whole, and the proved core `odo-core-lifecycle` decides it, in 19 instructions.  A guest that is held counts

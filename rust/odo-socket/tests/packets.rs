@@ -14,12 +14,15 @@ use std::rc::Rc;
 use odo_buffers::Memory;
 use odo_core_memory_map::{Buffer, MemoryMap, Use};
 use odo_core_virtqueue::Rings;
-use odo_socket::{address, Driver, Relay, Told};
+use odo_socket::{address, Driver, Relay, Served, Told};
 use odo_types::{Ipa, Untrusted};
 
 const POOL: u64 = 0x40e0_0000;
 const SIZE: usize = 0x4_0000;
 const FEATURES: u64 = 1 << 29;
+
+/// For how long a packet waits.
+const PATIENCE: u64 = 100;
 
 /// Operations.
 const REQUEST: u16 = 1;
@@ -246,7 +249,7 @@ impl Guest {
 /// Three guests: the first and the second reach each other, and the third reaches nobody.
 fn started() -> (Relay<3, 64, 1, Ring, Shared>, [Guest; 3]) {
     let guests = [Guest::new(), Guest::new(), Guest::new()];
-    let mut relay = Relay::new([2, 1, 0]);
+    let mut relay = Relay::new([2, 1, 0], PATIENCE);
     for (n, guest) in guests.iter().enumerate() {
         assert!(relay.start(n, guest.driver()));
     }
@@ -266,6 +269,15 @@ const NOTHING: Told = Told {
     broken: false,
 };
 
+/// Nothing is left to do.
+const fn all_told(told: [Told; 3]) -> Served<3> {
+    Served {
+        told,
+        more: false,
+        until: None,
+    }
+}
+
 #[test]
 fn a_stream_goes_both_ways_whole_and_in_order() {
     let (mut relay, [mut a, mut b, _]) = started();
@@ -277,8 +289,7 @@ fn a_stream_goes_both_ways_whole_and_in_order() {
     let first = a.send(Packet::new(0, 1, DATA, 2500), &[44]);
     let second = a.send(Packet::new(0, 1, DATA, 10), &[7, 44, 45]);
     b.send(Packet::new(1, 0, RESPONSE, 0), &[]);
-    let (told, more) = relay.serve(16);
-    assert_eq!((told, more), ([SIGNAL, SIGNAL, NOTHING], false));
+    assert_eq!(relay.serve(16, 0), all_told([SIGNAL, SIGNAL, NOTHING]));
     let got = b.got();
     let lengths: Vec<_> = got.iter().map(|(packet, _)| packet.length).collect();
     assert_eq!(lengths, [0, 956, 956, 588, 10]);
@@ -316,7 +327,7 @@ fn a_connection_that_may_not_be_is_refused_and_nobody_else_hears_of_it() {
     expected.push((host.refused(), vec![]));
     // No reset is answered.
     third.send(Packet::new(2, 0, RESET, 0), &[]);
-    assert_eq!(relay.serve(16), ([NOTHING, NOTHING, SIGNAL], false));
+    assert_eq!(relay.serve(16, 0), all_told([NOTHING, NOTHING, SIGNAL]));
     assert_eq!(guests[2].got(), expected);
     assert_eq!(guests[2].outgoing.used().len(), 6);
     assert!(guests[0].got().is_empty() && guests[1].got().is_empty());
@@ -330,7 +341,7 @@ fn nobody_speaks_as_another() {
     }
     c.send(Packet::new(0, 1, REQUEST, 0), &[]);
     a.send(Packet::new(1, 1, REQUEST, 0), &[]);
-    assert_eq!(relay.serve(16), ([SIGNAL, NOTHING, SIGNAL], false));
+    assert_eq!(relay.serve(16, 0), all_told([SIGNAL, NOTHING, SIGNAL]));
     assert!([a, b, c].iter().all(|guest| guest.got().is_empty()));
 }
 
@@ -341,16 +352,60 @@ fn a_packet_waits_for_room_and_holds_up_only_its_sender() {
     b.room(144);
     let data = a.send(Packet::new(0, 1, DATA, 150), &[]);
     b.send(Packet::new(1, 0, DATA, 5), &[]);
-    let (_, more) = relay.serve(16);
+    let Served { more, .. } = relay.serve(16, 0);
     assert!(!more);
     // Half of it is there, and the sender's buffers are not back.
     assert_eq!(b.got().len(), 1);
     assert_eq!(a.got().len(), 1);
     assert!(a.outgoing.used().is_empty());
     b.room(144);
-    assert_eq!(relay.serve(16).0[0], SIGNAL);
+    assert_eq!(relay.serve(16, 0).told[0], SIGNAL);
     let got: Vec<u8> = b.got().into_iter().flat_map(|(_, data)| data).collect();
     assert_eq!(got, data);
+}
+
+#[test]
+fn a_guest_that_takes_nothing_is_waited_for_once() {
+    // The first reaches both others, and each of them the first.
+    let guests = [Guest::new(), Guest::new(), Guest::new()];
+    let mut relay = Relay::<3, 64, 1, Ring, Shared>::new([6, 1, 1], PATIENCE);
+    for (n, guest) in guests.iter().enumerate() {
+        assert!(relay.start(n, guest.driver()));
+    }
+    let [mut a, mut b, mut c] = guests;
+    (0..8).for_each(|_| a.room(4096));
+    c.room(4096);
+    b.room(144);
+    let [long, short] = [150, 5].map(|length| Packet::new(0, 1, DATA, length));
+    a.send(long, &[]);
+    a.send(Packet::new(0, 2, REQUEST, 0), &[]);
+    // It waits, though time has passed before, and what is for another waits behind it.
+    let waits = Served {
+        until: Some(1000 + PATIENCE),
+        ..all_told([NOTHING; 3])
+    };
+    let first = relay.serve(16, 1000);
+    assert_eq!((first.more, first.until), (waits.more, waits.until));
+    assert_eq!(relay.serve(16, 1000 + PATIENCE - 1), waits);
+    assert!(a.got().is_empty() && c.got().is_empty());
+    // Then its connection is gone, and the other gets what is for it.
+    let served = relay.serve(16, 1000 + PATIENCE);
+    assert_eq!(served, all_told([SIGNAL, NOTHING, SIGNAL]));
+    assert_eq!(a.got(), [(long.refused(), vec![])]);
+    assert_eq!(c.got().len(), 1);
+    // The next does not wait, and no reset is answered.
+    a.send(short, &[]);
+    a.send(Packet::new(0, 1, RESET, 0), &[]);
+    let served = relay.serve(16, 1001 + PATIENCE);
+    assert_eq!((served.more, served.until), (false, None));
+    assert_eq!((a.got().len(), a.outgoing.used().len()), (2, 4));
+    // Once it takes one it is there again, and is waited for as at first.
+    b.room(144);
+    a.send(short, &[]);
+    a.send(short, &[]);
+    let served = relay.serve(16, 5000);
+    assert_eq!(served.until, Some(5000 + PATIENCE));
+    assert_eq!((a.got().len(), b.got().len()), (2, 2));
 }
 
 #[test]
@@ -361,13 +416,13 @@ fn a_guest_that_goes_away_resets_what_was_for_it() {
     b.room(144);
     let packet = Packet::new(0, 1, DATA, 150);
     a.send(packet, &[]);
-    let _ = relay.serve(16);
+    let _ = relay.serve(16, 0);
     relay.release(1);
-    let _ = relay.serve(16);
+    let _ = relay.serve(16, 0);
     assert_eq!(a.got(), [(packet.refused(), vec![])]);
     // One that has not started yet is not there either.
     a.send(Packet::new(0, 1, REQUEST, 0), &[]);
-    let _ = relay.serve(16);
+    let _ = relay.serve(16, 0);
     assert_eq!(a.got().len(), 2);
 }
 
@@ -380,7 +435,7 @@ fn whoever_breaks_a_rule_is_let_go_alone() {
     a.send(packet, &[]);
     packet.length = 11;
     a.pool.0.borrow_mut().bytes[..44].copy_from_slice(&packet.bytes());
-    assert_eq!(relay.serve(16).0, [BROKEN, NOTHING, NOTHING]);
+    assert_eq!(relay.serve(16, 0).told, [BROKEN, NOTHING, NOTHING]);
     assert!(b.got().is_empty());
 
     // A header that is too short, and buffers to write in a packet that is sent.
@@ -390,7 +445,7 @@ fn whoever_breaks_a_rule_is_let_go_alone() {
         a.outgoing = Ring::default();
         a.outgoing.add(buffers);
         assert!(relay.start(0, a.driver()));
-        assert_eq!(relay.serve(16).0, [BROKEN, NOTHING, NOTHING]);
+        assert_eq!(relay.serve(16, 0).told, [BROKEN, NOTHING, NOTHING]);
     }
 
     // A receiver that gives no room for a header, or for any data.  Its sender is told that the
@@ -401,7 +456,7 @@ fn whoever_breaks_a_rule_is_let_go_alone() {
         b.room(room);
         let packet = Packet::new(0, 1, DATA, 10);
         a.send(packet, &[]);
-        assert_eq!(relay.serve(16).0, [SIGNAL, BROKEN, NOTHING]);
+        assert_eq!(relay.serve(16, 0).told, [SIGNAL, BROKEN, NOTHING]);
         assert_eq!(a.got(), [(packet.refused(), vec![])]);
     }
 }
@@ -415,7 +470,7 @@ fn one_that_sends_without_end_leaves_the_others_their_turn() {
         a.send(Packet::new(0, 1, DATA, 1), &[]);
     });
     b.send(Packet::new(1, 0, DATA, 1), &[]);
-    let (_, more) = relay.serve(2);
+    let Served { more, .. } = relay.serve(2, 0);
     assert!(more);
     assert_eq!((a.got().len(), b.got().len()), (1, 2));
 }

@@ -18,5 +18,12 @@
       "./lib/modules/6.8.0-151-generic/kernel/net/vmw_vsock/vmw_vsock_virtio_transport_common.ko.zst",
       "./lib/modules/6.8.0-151-generic/kernel/net/vmw_vsock/vmw_vsock_virtio_transport.ko.zst"
     ]
+  },
+  "modules-extra": {
+    "package": "https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/l/linux/linux-modules-extra-6.8.0-151-generic_6.8.0-151.151_arm64.deb",
+    "sha256": "4abe76cb05a8c2ce72bb732bc4368c8fb0b9c734003072d14e470c6ecc2638ba",
+    "files": [
+      "./lib/modules/6.8.0-151-generic/kernel/drivers/watchdog/sbsa_gwdt.ko.zst"
+    ]
   }
 }

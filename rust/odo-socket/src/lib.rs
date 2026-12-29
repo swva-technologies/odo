@@ -8,8 +8,12 @@
 //!
 //! **It keeps no data.**  A packet goes from the sender's buffers to the receiver's, and the sender gets its
 //! buffers back once all of it is there.  So nothing is lost, and a sender whose receiver has no
-//! buffers waits, as the standard lets a device do.  A guest that gives none holds up
-//! those that send to it, which are guests that may tell it anything, and nobody else.
+//! buffers waits, as the standard lets a device do.
+//!
+//! **It waits for nobody without end.**  A guest that has given no buffer for a certain time, while a packet
+//! waited for one, is as one that is not there until it gives one: whoever sends to it is answered with a
+//! reset, at once.  So a guest that is held, or hangs, or wants to, holds up what others send for that
+//! time, once.
 //!
 //! **The memory is hostile.**  A header is copied once, before anyone looks at it.  Each byte of data is read
 //! once.
@@ -99,6 +103,8 @@ struct Guest<const N: usize, const W: usize, R, M> {
     incoming: Option<Queue<N, W, R>>,
     outgoing: Option<Queue<N, W, R>>,
     sending: Option<Sending>,
+    /// Since when a packet waits for a buffer of this guest's.
+    awaited: Option<u64>,
 }
 
 /// What a guest is to be told.
@@ -111,12 +117,26 @@ pub struct Told {
     pub broken: bool,
 }
 
+/// What came of [`Relay::serve`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct Served<const G: usize> {
+    /// What each guest is to be told.
+    pub told: [Told; G],
+    /// Whether there may be more to do that nobody will tell of.
+    pub more: bool,
+    /// When to call again though nobody tells of anything: a packet has waited for long enough then.
+    pub until: Option<u64>,
+}
+
 /// The socket devices of `G` guests, whose queues have at most `N` entries, for which a walk needs `W`
 /// words.
 #[derive(Debug)]
 pub struct Relay<const G: usize, const N: usize, const W: usize, R, M> {
     /// Bit `j` says that the guest reaches guest `j`.
     reach: [u64; G],
+    /// For how long a packet waits for a guest that takes none.
+    patience: u64,
     guests: [Option<Guest<N, W, R, M>>; G],
 }
 
@@ -127,17 +147,22 @@ enum Step {
     Done,
     /// There is nothing to do, or no room for it, and a driver tells when there is.
     Waits,
+    /// There is no room for it, and there need not be any from this time on.
+    WaitsUntil(u64),
     /// This guest's driver broke a rule.
     Broken(usize),
 }
 
 impl<const G: usize, const N: usize, const W: usize, R: Rings, M: Memory> Relay<G, N, W, R, M> {
     /// The devices of guests of which each reaches those that a word of its own says: bit `j` is for guest `j`.
+    /// A packet waits for `patience` for a guest that takes none, in the unit of the times that
+    /// [`Relay::serve`] gets.
     #[must_use]
-    pub const fn new(reach: [u64; G]) -> Self {
+    pub const fn new(reach: [u64; G], patience: u64) -> Self {
         const { assert!(G <= MOST_MACHINES) }
         Self {
             reach,
+            patience,
             guests: [const { None }; G],
         }
     }
@@ -168,6 +193,7 @@ impl<const G: usize, const N: usize, const W: usize, R: Rings, M: Memory> Relay<
             incoming,
             outgoing,
             sending: None,
+            awaited: None,
         });
         true
     }
@@ -179,17 +205,19 @@ impl<const G: usize, const N: usize, const W: usize, R: Rings, M: Memory> Relay<
         }
     }
 
-    /// Moves packets, at most `most` pieces of each guest's, and says what each is to be told, and whether
-    /// there may be more to do that nobody will tell of.
-    pub fn serve(&mut self, most: usize) -> ([Told; G], bool) {
+    /// Moves packets, at most `most` pieces of each guest's, when the time is `now`.
+    pub fn serve(&mut self, most: usize, now: u64) -> Served<G> {
         let mut told = [Told::default(); G];
         let mut more = true;
+        let mut until = None;
         for _ in 0..most {
             more = false;
+            until = None;
             for guest in 0..G {
-                match self.step(guest) {
+                match self.step(guest, now) {
                     Step::Done => more = true,
                     Step::Waits => {}
+                    Step::WaitsUntil(end) => until = until.into_iter().chain([end]).min(),
                     Step::Broken(guest) => {
                         more = true;
                         self.release(guest);
@@ -214,11 +242,11 @@ impl<const G: usize, const N: usize, const W: usize, R: Rings, M: Memory> Relay<
                 told.signal |= queue.entries.signal(&mut queue.rings);
             }
         }
-        (told, more)
+        Served { told, more, until }
     }
 
     /// Moves a piece of a guest's next packet.
-    fn step(&mut self, from: usize) -> Step {
+    fn step(&mut self, from: usize, now: u64) -> Step {
         // Whoever has no buffers for packets is not there.
         let there = (0_u32..)
             .zip(&self.guests)
@@ -234,18 +262,38 @@ impl<const G: usize, const N: usize, const W: usize, R: Rings, M: Memory> Relay<
             Err(Broken) => return Step::Broken(from),
         };
         let [readable, writable] = sending.room;
-        match sending.header.judge(reach, readable, writable) {
-            Verdict::Refuse => Step::Broken(from),
-            Verdict::Drop => sender.finish(),
-            Verdict::Reset => sender.reset(&sending.header).unwrap_or(Step::Broken(from)),
-            Verdict::Pass(to) => {
-                let Ok([Some(sender), Some(receiver)]) = self.guests.get_disjoint_mut([from, to])
-                else {
-                    return Step::Broken(from);
-                };
-                pass(sender, receiver, sending).unwrap_or(Step::Broken(to))
+        let mut verdict = sending.header.judge(reach, readable, writable);
+        if let Verdict::Pass(to) = verdict {
+            match self.pass(from, to, sending, now) {
+                Some(step) => return step,
+                // It is as if it were not there.
+                None => verdict = sending.header.judge(0, readable, writable),
             }
         }
+        let Some(sender) = self.guests.get_mut(from).and_then(Option::as_mut) else {
+            return Step::Waits;
+        };
+        match verdict {
+            Verdict::Drop => sender.finish(),
+            Verdict::Reset => sender.reset(&sending.header).unwrap_or(Step::Broken(from)),
+            // Nobody is reached, so there is nobody to pass it to.
+            Verdict::Refuse | Verdict::Pass(_) => Step::Broken(from),
+        }
+    }
+
+    /// Moves a piece of a packet to another guest, or gives `None` if that has taken nothing for too long.
+    fn pass(&mut self, from: usize, to: usize, sending: Sending, now: u64) -> Option<Step> {
+        let Ok([Some(sender), Some(receiver)]) = self.guests.get_disjoint_mut([from, to]) else {
+            return Some(Step::Broken(from));
+        };
+        let step = pass(sender, receiver, sending).unwrap_or(Step::Broken(to));
+        if step != Step::Waits {
+            receiver.awaited = None;
+            return Some(step);
+        }
+        let since = *receiver.awaited.get_or_insert(now);
+        let end = since.saturating_add(self.patience);
+        (now < end).then_some(Step::WaitsUntil(end))
     }
 }
 

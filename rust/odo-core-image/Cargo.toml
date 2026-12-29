@@ -36,6 +36,7 @@ odo-core-virtio-device = { workspace = true }
 odo-core-virtio-input = { workspace = true }
 odo-core-virtio-transport = { workspace = true }
 odo-core-virtqueue = { workspace = true }
+odo-core-watchdog = { workspace = true }
 odo-core-windows = { workspace = true }
 odo-kernel-loader = { workspace = true }
 odo-types = { workspace = true }

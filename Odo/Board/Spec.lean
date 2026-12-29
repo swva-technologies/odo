@@ -25,6 +25,7 @@ a guest with so many processors and so much RAM:
 | `interrupt-controller@8000000` | a `GICv2`: the distributor, and the processor's own half |
 | `timer` | the interrupts of the generic timer |
 | `apb-clock`, `rtc@9010000` | the clock that tells what time it is, and the one that it runs on |
+| `watchdog@9020000` | what the guest has to pet once it asked for that |
 | `serial@9000000` | the development console, if the guest has one |
 | `reserved-memory` | the pools of the devices and the window, if the guest has them |
 | `dma-bus` | what the devices reach, if the guest has a common pool |
@@ -282,6 +283,14 @@ def rtc : Node :=
     cells "clocks" [clockHandle],
     texts "clock-names" ["apb_pclk"]] []
 
+/-- The watchdog: its registers to set it, those to pet it, and its interrupt, which is
+level-sensitive and active high.  It says nothing until the guest switches it on. -/
+def watchdog : Node :=
+  .mk (text "watchdog@9020000") [
+    texts "compatible" ["arm,sbsa-gwdt"],
+    cells "reg" (halves 0x09020000 ++ halves 0x1000 ++ halves 0x09021000 ++ halves 0x1000),
+    cells "interrupts" [0, 9, 4]] []
+
 /-- The development console.  The binding wants an interrupt.  The console only
 transmits, so it never raises it. -/
 def console : Node :=
@@ -420,7 +429,7 @@ def tree (g : Guest) : Node :=
     texts "model" ["Odo virtual board"],
     cells "interrupt-parent" [controllerHandle]]
     ([chosen g, memory g, processors g.processors, psci, controller, timer, clock,
-        rtc] ++
+        rtc, watchdog] ++
       (if g.console then [console] else []) ++ (if g.pooled then [reserved g] else []) ++
       (if g.common = 0 then [] else [bus g]) ++
       (if g.disk then [disk g] else []) ++ (if g.shown then [screen g] else []) ++

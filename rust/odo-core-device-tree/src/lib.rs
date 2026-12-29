@@ -22,7 +22,7 @@ mod linked {
 }
 
 /// No tree is longer than this, in bytes (`length_eq`).
-pub const LONGEST: usize = 6232;
+pub const LONGEST: usize = 6356;
 
 /// Where a guest's RAM begins.
 pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);

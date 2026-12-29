@@ -372,7 +372,7 @@ example {g : Spec.Board.Guest} (h : g.Valid) :
     (Refinement.DeviceTree.lengthOf g).toNat =
       4 * (Spec.DeviceTree.write (Spec.Board.reservations g) Spec.Board.names
         (Spec.Board.tree g)).length ∧
-      (Refinement.DeviceTree.lengthOf g).toNat ≤ 6232 := Refinement.DeviceTree.length_eq h
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 6356 := Refinement.DeviceTree.length_eq h
 example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
     (hc : g.commandLine.length < 2 ^ 64) :
     g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧
@@ -692,6 +692,47 @@ example {restarted : Bool} {cost burst now : UInt64} {w : Refinement.Lifecycle.W
 example {restarted : Bool} {r : Spec.Allowance.Rate} {s : Spec.Lifecycle.State} {now : Nat}
     (h : s.Fits r now) (e : Spec.Lifecycle.Event) :
     (Spec.Lifecycle.step restarted r s now e).1.Fits r now := Spec.Lifecycle.fits_step h e
+
+-- It does not matter how often somebody looks at a watchdog, and it says for how long nobody need.
+example {now later : Nat} (s : Spec.Watchdog.State) (h : now ≤ later) :
+    Spec.Watchdog.pass (Spec.Watchdog.pass s now) later = Spec.Watchdog.pass s later :=
+  Spec.Watchdog.pass_pass s h
+example {s : Spec.Watchdog.State} {now rest : Nat} (h : Spec.Watchdog.quiet s now = some rest)
+    (ticks : Nat) :
+    Spec.Watchdog.pass s (now + ticks) = Spec.Watchdog.pass s now ↔ ticks ≤ rest :=
+  Spec.Watchdog.quiet_correct h ticks
+-- A guest that pets its watchdog in time hears nothing of it.  One that does not is warned as soon
+-- as its time is over, and hangs after as much time again.
+example {s : Spec.Watchdog.State} {now later : Nat} (hl : later ≤ now + s.ticks)
+    (hon : s.on = true) : Spec.Watchdog.pass (s.petted now) later = s.petted now :=
+  Spec.Watchdog.petted_quiet hl hon
+example {s : Spec.Watchdog.State} (now later : Nat) (hon : s.on = true) :
+    (Spec.Watchdog.pass (s.petted now) later).warns = decide (now + s.ticks < later) ∧
+      (Spec.Watchdog.pass (s.petted now) later).hung =
+        decide (now + s.ticks + 1 + s.ticks < later) := Spec.Watchdog.unpetted now later hon
+-- One that is off never says anything.
+example {s : Spec.Watchdog.State} {now : Nat} (h : s.on = false) : Spec.Watchdog.pass s now = s :=
+  Spec.Watchdog.off_pass h
+-- The linked code does what the specification says.
+example {w : Refinement.Watchdog.Words} {s : Spec.Watchdog.State} {now : UInt64} (hw : w.Hold s)
+    (hn : now.toNat < 2 ^ 63) :
+    (Refinement.Watchdog.passed w now).Hold (Spec.Watchdog.pass s now.toNat) :=
+  Refinement.Watchdog.pass_eq_spec hw hn
+example {w : Refinement.Watchdog.Words} {s : Spec.Watchdog.State} {register value now : UInt64}
+    (hw : w.Hold s) (hn : now.toNat < 2 ^ 63) :
+    (Refinement.Watchdog.written w register value now).Hold
+      (Spec.Watchdog.write s register.toNat value.toNat now.toNat) :=
+  Refinement.Watchdog.write_eq_spec hw hn
+example {w : Refinement.Watchdog.Words} {s : Spec.Watchdog.State} {register now : UInt64}
+    (hw : w.Hold s) (hn : now.toNat < 2 ^ 63) :
+    (let w := Refinement.Watchdog.passed w now
+     Core.Watchdog.read register w.status w.ticks w.last).toNat =
+      Spec.Watchdog.read s register.toNat now.toNat := Refinement.Watchdog.read_eq_spec hw hn
+example {w : Refinement.Watchdog.Words} {s : Spec.Watchdog.State} {now : UInt64} (hw : w.Hold s)
+    (hn : now.toNat < 2 ^ 63) :
+    (let w := Refinement.Watchdog.passed w now
+     Core.Watchdog.quiet w.status w.last now).toNat =
+      (Spec.Watchdog.quiet s now.toNat).getD (2 ^ 64 - 1) := Refinement.Watchdog.quiet_eq_spec hw hn
 
 -- A socket packet carries the address of the guest that sent it.
 example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}

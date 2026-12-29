@@ -41,6 +41,7 @@ mod linked {
     include!(env!("ODO_CORE_VIRTIO_INPUT_EXTERN"));
     include!(env!("ODO_CORE_VIRTIO_TRANSPORT_EXTERN"));
     include!(env!("ODO_CORE_VIRTQUEUE_EXTERN"));
+    include!(env!("ODO_CORE_WATCHDOG_EXTERN"));
     include!(env!("ODO_CORE_WINDOWS_EXTERN"));
 }
 
@@ -70,7 +71,7 @@ pub(crate) struct Core {
 /// The most instructions a call may cost.  This catches a core compiled badly.
 const BUDGET: u64 = 64;
 
-/// The same for a word of a guest's device tree, which has at most 1558 of them and is written
+/// The same for a word of a guest's device tree, which has at most 1589 of them and is written
 /// once, before the guest starts.
 const TREE_BUDGET: u64 = 256;
 
@@ -96,7 +97,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 27] = [
+pub(crate) const CORES: [Core; 28] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -624,6 +625,24 @@ pub(crate) const CORES: [Core; 27] = [
         },
         // Gives some of what is wanted.
         accepted: [5000, 5100, 64, 100, 1000, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
+    },
+    Core {
+        name: "watchdog",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/watchdog.vectors")),
+        fewest: 86784,
+        call: |function, [a, b, c, d, e, f, ..]| match function {
+            0 => Some(linked::odo_core_watchdog_pass_last(a, b, c, d)),
+            1 => Some(linked::odo_core_watchdog_pass_status(a, b, c, d)),
+            2 => Some(linked::odo_core_watchdog_write_status(a, b, c)),
+            3 => Some(linked::odo_core_watchdog_write_ticks(a, b, c)),
+            4 => Some(linked::odo_core_watchdog_write_last(a, b, c, d, e, f)),
+            5 => Some(linked::odo_core_watchdog_read(a, b, c, d)),
+            6 => Some(linked::odo_core_watchdog_quiet(a, b, c)),
+            _ => None,
+        },
+        // One whose time is over twice.
+        accepted: [1, 100, 1000, 1102, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {

@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.4.1`
+**Version:** `0.4.2`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -58,6 +58,7 @@ subvert its own monitor into misusing the authority it holds.
 | Where a guest's sectors are on a disk that several share | `odo-core-extent` | `Odo.Spec.Extent`, `Odo.Core.Extent`, `Odo.Refinement.Extent` | proved, linked and measured |
 | The switch between guests | `odo-core-switch` | `Odo.Spec.Switch`, `Odo.Core.Switch`, `Odo.Refinement.Switch` | proved, linked and measured |
 | A guest's life: held, let go on, started again, stopped | `odo-core-lifecycle` | `Odo.Spec.Lifecycle`, `Odo.Core.Lifecycle`, `Odo.Refinement.Lifecycle` | proved, linked and measured |
+| A guest's watchdog | `odo-core-watchdog` | `Odo.Spec.Watchdog`, `Odo.Core.Watchdog`, `Odo.Refinement.Watchdog` | proved, linked and measured |
 | Sockets between guests | `odo-core-socket` | `Odo.Spec.Socket`, `Odo.Core.Socket`, `Odo.Refinement.Socket` | proved, linked and measured |
 | Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | proved, linked and measured |
 | A guest's screen device | `odo-core-display` | `Odo.Spec.Display`, `Odo.Core.Display`, `Odo.Refinement.Display` | proved, linked and measured |
@@ -223,6 +224,16 @@ own starts between two moments cost at most the ticks between them and one burst
 once there is a unit (`due_starts`).  What its manager starts takes none.  Each start has a number that none before had (`starts_run`).
 `step_eq_spec` states that the core does what `step` does while the system's count is below 2^63.  An answer takes 19 instructions.
 
+**A guest's watchdog.**  A guest that hangs cannot say so.  Every guest has a watchdog that is off until the guest switches it on; then it
+has to pet it every so often.  It is Arm's generic watchdog, `arm,sbsa-gwdt`, which stock kernels know, with its interrupt at INTID 41.
+`Odo.Spec.Watchdog` says that one that is petted in time says nothing (`petted_quiet`), and that one that is not warns
+the guest with its interrupt as soon as the time is over, and has the guest taken for hung after as much time again (`unpetted`).  That is an end like
+any other, so the manifest says whether the guest is started again.  A guest that hung cannot save itself any more.
+
+It counts what the guest counts, so holding a guest does not make it hang.  It does not matter how often the monitor looks
+(`pass_pass`), and the core says when it has to (`quiet_correct`), so a watchdog costs no turn of its own until its time is over.  The refinement theorems hold while the guest counts
+less than 2^63.  Two of the core's functions together, the time that passes, take 20 instructions.
+
 On the test bench a restart stops the guest's processors, has its devices let go of its memory, clears and loads that anew from the bundle, and makes the
 monitor's state for it from nothing.  A small guest finds there that nothing it wrote before is left, in memory, in
 its timer or in its interrupt controller, and a Linux guest is started again while the one beside it runs on.  There is no manager yet:
@@ -264,13 +275,13 @@ Fedora 45, each from the distribution's own disk image, and a test logs in to th
 
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors, power calls, a GICv2 at `0x08000000` with
-the processor's own half at `0x08010000`, the generic timer, a real-time clock at `0x09010000` and, if the guest is to have them, the development console, a disk, a network device, a screen, a keyboard and a pointer, a
+the processor's own half at `0x08010000`, the generic timer, a real-time clock at `0x09010000`, a watchdog at `0x09020000` and, if the guest is to have them, the development console, a disk, a network device, a screen, a keyboard and a pointer, a
 console that it is typed to at, a source of random numbers, and sockets to other guests.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written, and the memory that it reserves.  The core gives the tree one word at a time and keeps nothing between
-two, at 237 instructions for a word of the strings; `words_eq` proves the words to
-be the specification's for every guest.  A tree has at most 6232 bytes.  The names of all properties that any guest's tree
+two, at 239 instructions for a word of the strings; `words_eq` proves the words to
+be the specification's for every guest.  A tree has at most 6356 bytes.  The names of all properties that any guest's tree
 has are in every tree, so each is at one place whichever devices the guest has.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
 ten trees in Tier 3.  They do not know that a virtio device can name a pool or the bus that it reaches memory by, though Linux reads both on any
@@ -418,8 +429,11 @@ another (`reset_unanswered`).  There is nothing at number 2, which stands for th
 
 `odo-socket` keeps no data.  It moves a packet from the sender's buffers to the receiver's in as many pieces as those need, and the
 receiver gets all of it in order (`carry_whole`).  So nothing is lost, and Odo needs no memory for what is under way.  The price is that a
-sender waits for a receiver that gives no buffers, with everything that it sends to others.  Only machines that may
-tell each other anything can do that to one another.
+sender waits for a receiver that gives no buffers, with everything that it sends to others.  It does not wait without end: a receiver
+that has given none for a certain time, while a packet waited, is taken for one that is not there until it gives one.  What is
+sent to it meanwhile is answered with a reset, at once.  So a guest that is held, or hangs, costs those that send to it their connections
+to it, and that time once.  It is not told: its own end of a connection stays open until it sends something, which its peer answers with a
+reset.  How long the time is, is for whoever starts the relay to say; the test bench gives 5 seconds.
 
 **A console, a clock and random numbers** are served on the test bench only.  Every guest has the clock.  The manifest says which guests have
 a console that they are typed to at (`terminal = true`) and which get random numbers (`entropy = true`).

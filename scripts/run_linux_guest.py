@@ -49,7 +49,7 @@ SHAPES = {
     "sha256": "[0-9a-f]{64}",
     "files": r"\./(boot/vmlinuz-[a-z0-9.-]+|lib/modules/[A-Za-z0-9/._-]+\.ko\.zst)",
 }
-PACKAGES = {"kernel", "modules"}
+PACKAGES = {"kernel", "modules", "modules-extra"}
 # What the bench can do, and the number that it knows it by.
 RUNS = {"alone": 1, "beside": 2}
 # How often Linux is to pass its checks in each, and the size of the screen.
@@ -136,7 +136,7 @@ def main() -> None:
         sys.exit(__doc__)
     pin = pinned()
     [linux] = contents("kernel", pin["kernel"]).values()
-    drivers = contents("modules", pin["modules"])
+    drivers = contents("modules", pin["modules"]) | contents("modules-extra", pin["modules-extra"])
     initramfs = initial_file_system((BUILT / "odo-bench-init").read_bytes(), drivers)
     for name in wanted:
         boot(name, {"kernel": linux, "initramfs": initramfs})
@@ -161,6 +161,9 @@ def boot(name: str, files: dict[str, bytes]) -> None:
     text = log.read_text(errors="replace")
     # A panic restarts the machine too, so how a run ended does not say enough.
     passed = text.count("init: every check passed")
+    # Nor does Linux know what came first.
+    if name == "beside" and text.find("a stream to a guest that hangs ends") > text.find("bench: Hung"):
+        sys.exit("linux guest, beside: a stream to a guest that hangs ends only when that is started again")
     if ended != 0 or passed != PASSES[name]:
         print("\n".join(text.splitlines()[-60:]))
         how = f"took over {SECONDS} seconds" if ended is None else f"ended with {ended}"

@@ -51,6 +51,7 @@ members = [
     "odo-core-virtio-input",
     "odo-core-virtio-transport",
     "odo-core-virtqueue",
+    "odo-core-watchdog",
     "odo-core-windows",
     "odo-disk",
     "odo-entropy",
@@ -72,7 +73,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/swva-technologies/odo"
@@ -109,6 +110,7 @@ odo-core-virtio-device = { path = "odo-core-virtio-device" }
 odo-core-virtio-input = { path = "odo-core-virtio-input" }
 odo-core-virtio-transport = { path = "odo-core-virtio-transport" }
 odo-core-virtqueue = { path = "odo-core-virtqueue" }
+odo-core-watchdog = { path = "odo-core-watchdog" }
 odo-core-windows = { path = "odo-core-windows" }
 odo-disk = { path = "odo-disk" }
 odo-entropy = { path = "odo-entropy" }

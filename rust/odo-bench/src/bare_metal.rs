@@ -41,7 +41,7 @@ use odo_disk::Store;
 use odo_kernel_loader::Work as Room;
 use odo_monitor::start::prepare;
 use odo_monitor::{
-    Backends, Board, Console, End, Exited, Interface, Machine, Offer, Progress, Queue, Reply,
+    Backends, Board, Console, End, Exited, Interface, Machine, Offer, Progress, Queue, Reply, Turn,
     Virtio, INTERFACE_BASE, MOST_PROCESSORS, QUEUES,
 };
 use odo_types::{Ipa, Untrusted, VcpuId};
@@ -84,9 +84,10 @@ const WORKS: [Work; 4] = [
         &[&[End::Shutdown]],
         &[&[End::Unclaimed]],
         &[&[End::Reset; 4]],
+        &[&[End::Hung; 2]],
     ]),
     Work::in_memory(&[&[&[End::Reset]], &[&[End::Shutdown]]]),
-    Work::in_memory(&[&[&[End::Shutdown], &[End::Reset, End::Shutdown]]]),
+    Work::in_memory(&[&[&[End::Shutdown], &[End::Hung, End::Shutdown]]]),
     Work {
         ends: &[&[&[End::Shutdown]]],
         disk: Some(c"disk"),
@@ -193,15 +194,16 @@ impl Served {
             .as_mut()
             .is_some_and(|desktop| desktop.serve(machine));
         let (filled, wait) = self.entropy.serve(machine);
+        let (moved, patience) = self.sockets.serve(machine);
         let more = self.disk.serve(machine)
             | self.network.serve(machine)
             | self.terminal.serve(machine)
-            | self.sockets.serve(machine)
+            | moved
             | filled
             | shown;
         // Nothing interrupts the bench when somebody types on the host.
         let look = self.terminal.is_open().then(|| ticks_per_second() / 200);
-        (more, wait.into_iter().chain(look).min())
+        (more, wait.into_iter().chain(patience).chain(look).min())
     }
 }
 
@@ -376,6 +378,7 @@ fn follow(number: usize, described: &Described) {
         End::Shutdown => lifecycle::End::Shutdown,
         End::Reset => lifecycle::End::Reset,
         End::Unclaimed | End::Unexpected => lifecycle::End::Broken,
+        End::Hung => lifecycle::End::Hung,
     };
     let mut action = ended.life.happens(count(), Event::Ended(why));
     while let Some(ticks) = ended.life.delay(count()) {
@@ -748,10 +751,15 @@ impl Processor {
         // Read once: were it read again for the end of the turn, a timer that fires in
         // between would be neither offered to the guest nor able to end its turn.
         self.timer = interrupts::virtual_timer();
-        let delay = guest
-            .machine
-            .settle(id, now, self)
-            .unwrap_or_else(|why| stop(format_args!("bench: not settled: {why:?}")));
+        let delay = match guest.machine.settle(id, now, self) {
+            Ok(Turn::Goes(delay)) => delay,
+            Ok(Turn::Ends(end)) => {
+                guest.ended = Some(end);
+                self.call_others(guest, |_, _| true);
+                return false;
+            }
+            Err(why) => stop(format_args!("bench: not settled: {why:?}")),
+        };
         self.call_others(guest, |guest, other| {
             guest.starts.get(index(other)).is_some_and(Option::is_some)
                 || guest.machine.is_due(other)

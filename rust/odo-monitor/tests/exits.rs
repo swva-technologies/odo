@@ -131,6 +131,7 @@ fn reply(console: bool, unclaimed: Unclaimed, syndrome: u64, accessed: u64, oper
             Reply::End(End::Reset) => ("reset", None, 0),
             Reply::End(End::Unclaimed) => ("unclaimed", None, 0),
             Reply::End(End::Unexpected) => ("unexpected", None, 0),
+            Reply::End(End::Hung) => ("hung", None, 0),
         };
     (what, value, advance, printed.0)
 }

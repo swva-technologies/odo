@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# The guest `odo-bench-guest` on the test bench, for `scripts/bench_bundle.py`: four runs of one
+# The guest `odo-bench-guest` on the test bench, for `scripts/bench_bundle.py`: five runs of one
 # machine with one processor and no devices.  In the last it asks to be started again each time.  Addresses are those of QEMU's `virt` machine.
 
 [[runs]]
@@ -13,6 +13,9 @@ guest = { line = "run=stopped", unclaimed = "end" }
 
 [[runs]]
 guest = { line = "run=again", restart = true }
+
+[[runs]]
+guest = { line = "run=hangs", restart = true }
 
 [domains.bench]
 
