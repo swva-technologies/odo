@@ -1060,12 +1060,14 @@ def Machine.count (m : Machine) (system : Nat) : Nat := system - m.start
 /-- What a processor holds. -/
 def Machine.holds (m : Machine) (processor : Nat) : List Delivery.Held := m.held.getD processor []
 
+/-- The shared interrupts that the other processors hold. -/
+def Machine.others (m : Machine) (processor : Nat) : List Delivery.Held :=
+  (((List.range m.held.size).filter (· != processor)).flatMap m.holds).filter (32 ≤ ·.number)
+
 /-- What a processor is to be offered next, if it holds what it does.  A shared interrupt that another one holds
 is not. -/
 def Machine.next (m : Machine) (processor : Nat) : Option Nat :=
-  let others := (List.range m.held.size).filter (· != processor)
-  Delivery.select m.distributor processor
-    (m.holds processor ++ (others.flatMap m.holds).filter (32 ≤ ·.number))
+  Delivery.select m.distributor processor (m.holds processor ++ m.others processor)
 
 /-- How many interrupts a processor can hold. -/
 def most : Nat := 4
@@ -1148,6 +1150,8 @@ def judgeOffer (processor : Nat) (note : Note) : Judging Unit := do
     check (right.map (fun h => [h.number, h.source, h.priority]) == some got)
       fun _ => s!"offers {got}, and not {reprStr right}"
     seen "interrupts: offered"
+    if number = 30 then seen "interrupts: offered, the physical timer's"
+    if number = 41 then seen "interrupts: offered, the watchdog's"
     let some offer := right | return
     change fun m => { m with held := m.held.set! processor (offer :: held) }
   else
@@ -1169,6 +1173,8 @@ def judgeEnd (processor : Nat) (said : List Nat) : Judging Unit := do
   if m.watchdog.hung then check (said == [1, 0, 0]) fun _ => "a guest that hangs goes on"
   else
     if let some why := m.amiss processor then wrong s!"processor {processor}: {why}"
+    if (m.others processor).any (Delivery.eligible m.distributor processor (m.holds processor) ·.number) then
+      seen "interrupts: waits until another processor lets go"
     let count := m.count turn.count
     let timer := m.timers.getD processor .reset
     let physical := if timer.line (.ofNat count) then none else timer.delay (.ofNat count)
@@ -1257,6 +1263,7 @@ def judgeOther (which offset processor : Nat) (width : Width) (write : Bool) (op
     return gives (some (m.distributor.read processor offset width))
   | 2, some (16, [now]) =>
     if write then
+      if offset = Clock.load then seen "clock: set"
       change fun m => { m with ahead := Clock.write offset operand now m.ahead }
       return gives none
     return gives (some (Clock.read offset now m.ahead))
@@ -1484,8 +1491,10 @@ def needed : List String :=
     "exit: access to nothing", "exit: fetch from nothing", "exit: clock", "exit: watchdog",
     "exit: interrupt controller", "system register: identification", "system register: zero",
     "system register: timer", "system register: undefined", "interrupts: offered",
+    "interrupts: offered, the physical timer's", "interrupts: offered, the watchdog's", "clock: set",
     "interrupts: acknowledged", "interrupts: done", "interrupts: taken back",
-    "interrupts: made way for another", "interrupts: another processor is due"]
+    "interrupts: made way for another", "interrupts: waits until another processor lets go",
+    "interrupts: another processor is due"]
 
 /-- Reads a manifest and a record, and says what was wrong. -/
 def main (arguments : List String) : IO UInt32 := do

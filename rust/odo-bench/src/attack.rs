@@ -80,6 +80,9 @@ const LAST: [u64; 6] = [
     0xc400_0012,
 ];
 
+/// The watchdog's interrupt.
+const WARNING: u64 = 41;
+
 /// Every register of a device.
 const REGISTERS: [u64; 24] = [
     0,
@@ -583,7 +586,7 @@ impl Attack {
         let random = &mut self.random;
         let base = random.pick(&[DISTRIBUTOR, CONSOLE, CLOCK, WATCHDOG, WATCHDOG + 0x1000]);
         for _ in 0..random.below(8) {
-            let most = random.pick(&[0x100, 0x100, 0x100, 0x1000]);
+            let most = random.pick(&[0x10, 0x100, 0x100, 0x1000]);
             let offset = random.below(most);
             let write = random.once_in(2);
             // The first register of the watchdog starts it, and the console prints what it is given.
@@ -639,6 +642,13 @@ impl Attack {
         // So long that it does not run out.
         let long = 0x7000_0000 | random.next();
         store(WATCHDOG_TIME, low(long));
+        // So that its interrupt goes to this processor, and nothing is more urgent.
+        if random.once_in(2) {
+            access(DISTRIBUTOR + 0x400 + WARNING, 0, 0, true);
+            access(DISTRIBUTOR + 0x800 + WARNING, 1, 0, true);
+            store(DISTRIBUTOR + 0x104, 1 << (WARNING - 32));
+            store(DISTRIBUTOR, 1);
+        }
         store(WATCHDOG, 1);
         for _ in 0..random.below(4) {
             match random.below(5) {
@@ -856,8 +866,15 @@ extern "C" fn second(seed: u64) -> ! {
             13 => store(device.registers + NOTIFY, low(random.below(3))),
             14 => drop(load(device.registers + random.pick(&REGISTERS))),
             _ if random.once_in(20) => store(device.registers + STATUS, 0),
-            _ if random.once_in(2) => take_interrupts(&mut random, &mut kept),
-            _ => {}
+            _ => {
+                take_interrupts(&mut random, &mut kept);
+                // Some of the shared ones go to the other processor from now on, or come to this one.
+                for _ in 0..random.below(4) {
+                    let interrupt = 32 + random.below(11);
+                    let targets = random.pick(&[1, 2, 2]);
+                    access(DISTRIBUTOR + 0x800 + interrupt, targets, 0, true);
+                }
+            }
         }
         for _ in 0..random.below(20_000) {
             core::hint::spin_loop();
