@@ -35,15 +35,16 @@ RUNS = 5
 SECONDS = 1200
 
 
-def image(program: str) -> bytes:
-    """The bytes of a program that are to be in memory: the linker writes an ELF file."""
+def image(program: str, kept: pathlib.Path) -> bytes:
+    """The bytes of a program that are to be in memory, which it leaves in this directory: the linker
+    writes an ELF file."""
     rust = ROOT / "rust"
     version = subprocess.run(["rustc", "-vV"], cwd=rust, stdout=subprocess.PIPE, text=True, check=True).stdout
     host = re.search(r"^host: (\S+)$", version, re.MULTILINE)
     root = subprocess.run(["rustc", "--print", "sysroot"], cwd=rust, stdout=subprocess.PIPE, text=True,
                           check=True).stdout.strip()
     copy = pathlib.Path(root, "lib/rustlib", host[1], "bin/llvm-objcopy")
-    made = KEPT / program
+    made = kept / program
     subprocess.run([copy, "--output-target=binary", BUILT / program, made], check=True)
     return made.read_bytes()
 
@@ -56,7 +57,7 @@ def main() -> None:
         except ValueError:
             sys.exit(__doc__)
     KEPT.mkdir(parents=True, exist_ok=True)
-    files = {"odo-bench": (BUILT / "odo-bench").read_bytes(), "odo-bench-hostile": image("odo-bench-hostile")}
+    files = {"odo-bench": (BUILT / "odo-bench").read_bytes(), "odo-bench-hostile": image("odo-bench-hostile", KEPT)}
     bundle = KEPT / "bundle"
     lines = {"attacker": f"run=attack seed={seed} steps={steps} ", "watcher": "run=watch"}
     items = bench_bundle.items(ROOT / "guests/hostile.toml", files, lines)

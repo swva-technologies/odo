@@ -48,7 +48,7 @@ impl Console {
     pub fn write(&mut self, from: VmId, text: &[u8], mut send: impl FnMut(&[u8])) {
         let chosen = self.screen.focus();
         if chosen.is_some_and(|chosen| chosen != from) {
-            let ended = text.iter().filter(|&&byte| byte == b'\n').count();
+            let ended = text.split(|&byte| byte == b'\n').count().saturating_sub(1);
             if let Some(missed) = missed(&mut self.missed, from) {
                 *missed = missed.saturating_add(u32::try_from(ended).unwrap_or(u32::MAX));
             }

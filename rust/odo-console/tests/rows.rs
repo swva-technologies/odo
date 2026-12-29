@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! What a person sees who shares a terminal between machines.
 
+#![allow(clippy::unwrap_used)]
+
 use odo_console::Console;
 use odo_types::VmId;
 
@@ -12,7 +14,7 @@ struct Terminal {
 
 impl Terminal {
     fn new(machines: usize) -> Self {
-        let console = Console::new(machines).expect("there is a digit for each");
+        let console = Console::new(machines).unwrap();
         Self {
             console,
             sent: Vec::new(),
@@ -36,7 +38,7 @@ impl Terminal {
 
     /// What it was sent since the last time.
     fn seen(&mut self) -> String {
-        String::from_utf8(core::mem::take(&mut self.sent)).expect("ASCII")
+        String::from_utf8_lossy(&core::mem::take(&mut self.sent)).into_owned()
     }
 }
 

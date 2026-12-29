@@ -150,7 +150,7 @@ def person(terminal: Terminal) -> None:
 
 def main() -> None:
     KEPT.mkdir(parents=True, exist_ok=True)
-    files = {"odo-bench": (BUILT / "odo-bench").read_bytes(), "odo-bench-hostile": image("odo-bench-hostile")}
+    files = {"odo-bench": (BUILT / "odo-bench").read_bytes(), "odo-bench-hostile": image("odo-bench-hostile", KEPT)}
     bundle, log = KEPT / "bundle", KEPT / "log"
     bundle.write_bytes(bench_bundle.bundle(ROOT / "guests/talking.toml", files))
     with log.open("wb") as printed:

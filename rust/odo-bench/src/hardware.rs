@@ -430,7 +430,9 @@ impl Serial {
 
     /// Sends some.
     pub(crate) fn write(&mut self, text: &[u8]) {
-        text.iter().for_each(|&byte| self.put(byte));
+        for &byte in text {
+            self.put(byte);
+        }
     }
 }
 
