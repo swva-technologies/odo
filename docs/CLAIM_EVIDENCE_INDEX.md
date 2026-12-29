@@ -10,6 +10,7 @@ fails if one is renamed, removed or weakened.
 | No Lean proof uses `sorry`, a declared axiom or `native_decide` | `tests/AxiomAudit.lean` (Lean `collectAxioms`; runs in Tier 1); `warningAsError` in `lakefile.toml` |
 | Specifications and their proofs do not depend on the kernel; only `Odo.System` does | `tests/ModuleAudit.lean`, over the import graph in the compiled modules (Tier 1, pre-commit) |
 | What Odo links of its Lean is only what stands in a file for cores: no exported function reaches a compiled definition of a specification or a proof | `tests/CompiledCode.lean`, over the form Lean's compiler turns into C (Tier 1); four planted faults |
+| The Lean code that Odo links is the code its theorems speak of: no definition of Odo, Cada, Lean-gz or Lean-sha256 has other code run in its place, but for the C with which Cada and Lean-gz load and store memory and Cada makes a guess | `tests/CompiledCode.lean`, over Lean's own record of `implemented_by` and `extern` (Tier 1); two planted faults |
 | A specification imports only specifications, and nothing but a theorem file imports a theorem file | `tests/ModuleAudit.lean`, over the layout of `tests/Layout.lean` (Tier 1, pre-commit); planted faults |
 | No `Odo` module escapes the audits | same audit: every file under `Odo/` must be one it loaded |
 | Each gate fails when what it checks is broken | `scripts/test_gates.py` (Tier 2): one or more planted violations per gate, each with its expected diagnostic |

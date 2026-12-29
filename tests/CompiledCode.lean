@@ -8,6 +8,9 @@
 -/
 
 import Lean
+import Cada
+import LeanGz
+import LeanSha256
 import Odo
 import Odo.System
 import tests.Layout
@@ -28,6 +31,12 @@ specification; the second rule keeps them out of what is linked.  What Lean gene
 for a type or for a `match`, and what a `deriving` clause or a `macro` makes, is not
 counted by the third rule: Lean compiles most of it whatever the source says.  Nothing
 that ships can reach it, by the second.
+
+It also fails if other code runs in the place of a definition that proofs are about.
+`implemented_by` has Lean compile a second function there, and `extern` a symbol or a text
+of C, and Lean asks for no proof that they agree.  Odo has neither.  In the three libraries
+whose cores Odo links, no definition has the first, and only the modules that load and
+store memory, and the one for Cada's `guess`, have the second.
 -/
 
 open Lean Elab Command IR Layout
@@ -110,3 +119,53 @@ run_cmd do
     throwError m!"compiled-code audit failed:\n{"\n".intercalate violations.toList}"
   logInfo m!"compiled-code audit: {exported.size} exported functions reach {reached.size}, \
     all in Impl files; {proofFiles} proof files compile nothing"
+
+/-- The libraries whose compiled code Odo links. -/
+def linkedLibraries : List Name := [`Odo, `Cada, `LeanGz, `LeanSha256]
+
+/-- The modules that may give a definition a text of C: those that load and store memory,
+and the one for Cada's `guess`.  None is Odo's. -/
+def modulesWithC : List Name := [`Cada.Word.Impl, `Cada.Memory.Impl, `LeanGz.Core.Memory]
+
+/-- Whether this is the faster form that Lean itself gives to the function that says which
+constructor a value has. -/
+def isConstructorIndex (env : Environment) (f other : Name) : Bool :=
+  match f with
+  | .str type "ctorIdx" => (env.find? type).any (·.isInductive) && other == f ++ `_impl
+  | _ => false
+
+/-- Why other code runs in the place of a definition, if it does. -/
+def replaced? (env : Environment) (module f : Name) : Option String :=
+  match Compiler.getImplementedBy? env f with
+  | some other =>
+    if isConstructorIndex env f other then none
+    else some s!"{f}: {other} runs in its place (`implemented_by`)"
+  | none =>
+    if (getExternAttrData? env f).isSome && !modulesWithC.contains module then
+      some s!"{f}: C runs in its place (`extern`)"
+    else none
+
+run_cmd do
+  let env ← getEnv
+  let mut violations : Array String := #[]
+  let mut read : NameMap Nat := {}
+  let mut withC : NameSet := {}
+  for h : i in [0:env.header.moduleNames.size] do
+    let module := env.header.moduleNames[i]
+    let library := module.getRoot
+    unless linkedLibraries.contains library do continue
+    for f in env.header.moduleData[i]!.constNames do
+      read := read.insert library (read.getD library 0 + 1)
+      if (getExternAttrData? env f).isSome then withC := withC.insert module
+      if let some reason := replaced? env module f then violations := violations.push reason
+  for library in linkedLibraries do
+    unless read.contains library do
+      violations := violations.push s!"no {library} declaration found: the audit read nothing"
+  for module in modulesWithC do
+    unless withC.contains module do
+      violations := violations.push s!"{module} is listed, and has no C"
+  unless violations.isEmpty do
+    throwError m!"compiled-code audit failed:\n{"\n".intercalate violations.toList}"
+  let count := linkedLibraries.foldl (fun n library => n + read.getD library 0) 0
+  logInfo m!"compiled-code audit: nothing runs in the place of {count} declarations, but C in \
+    {modulesWithC.length} modules of the libraries"
