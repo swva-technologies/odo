@@ -11,7 +11,7 @@ D1 to D17 were decided by the owner on 2026-11-30, before this repository was
 started afresh; the restart changed none of them.  D18 to D20 were decided on
 2026-12-23, on the recommendation the
 [memory plan](planning/ODO_MEMORY_PLAN.md) sets out, and D21 and D22 on 2026-12-24.
-D23 was decided on 2026-12-25, D24 to D31 on 2026-12-26 and D32 on 2026-12-28.
+D23 was decided on 2026-12-25, D24 to D31 on 2026-12-26, D32 on 2026-12-28, and D34 and D35 on 2026-12-29.
 "Held by" names a gate or theorem that exists, or the phase that will add one.
 
 | ID | Question | Decided | Plan's default? | Held by |
@@ -49,3 +49,5 @@ D23 was decided on 2026-12-25, D24 to D31 on 2026-12-26 and D32 on 2026-12-28.
 | D31 | Running guests before seLe4n can | The monitor is built against a small test-only stand-in for the kernel at EL2, `odo-bench`, under QEMU.  `unsafe` may live in that crate too.  It is in no release, and no claim about isolation rests on it.  It also boots a distribution's own Linux kernel, a file pinned by its hash of which nothing is linked | yes | `scripts/run_test_bench.sh`; `scripts/run_linux_guest.py`; `scripts/check_unsafe_census.py` |
 | D32 | NVMe disks | In the first release, on the external connector, beside the SD card.  The release waits for a test on a real board that the connector's bridge confines the disk; if it does not, the question comes back to the owner.  On a board that has an SMMU, that may confine the disk instead | no | VM4.9, VM17.12, VM17.14, VM21.1; X20 |
 | D33 | Where SHA-256 lives | In a repository of its own, Lean-sha256, which lean-boot uses too.  It is a first-party dependency pinned to one commit, as Lean-gz is (D23); of its crates Odo may use `lean-sha256` alone | added by the owner | `scripts/check_dependency_policy.py` names the crate, the library and the commit; `tests/ModuleAudit.lean` keeps a specification to what Lean-sha256 specifies; `tests/TheoremSurface.lean` restates its theorems |
+| D34 | USB disks | In the first release, beside the SD card and NVMe disks; the release waits for them and their test on a real board.  A USB disk reaches no memory by itself, so it is the one for a disk that nobody has to trust | no | VM17.13, VM21.1; X20 |
+| D35 | Who has the Raspberry Pi 5's debug port | Odo's console, for good, in a release build: seLe4n may print there while it boots and stops for good before the port is given to Odo, so later kernel errors are not shown there.  In a debug build, an option, seLe4n keeps the port and Odo's console uses another PL011 | added by the owner | VM10.9, VM16.1; X21 |
