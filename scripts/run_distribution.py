@@ -52,7 +52,8 @@ TWICE, ONCE = 3, 4
 # What the firmware and the kernel must print, in this order.
 STAGES = {
     "the firmware starts": rb"^lean-boot \d",
-    "it starts the disk's boot loader": rb"\\EFI\\BOOT\\BOOTAA64\.EFI starts",
+    # The one that any disk may have, or once the distribution made itself a boot option, its own.
+    "it starts the disk's boot loader": rb"\\EFI\\\S+\.(EFI|efi) starts",
     "the kernel finds the firmware": rb"efi: EFI v[\d.]+ by lean-boot",
     "the kernel has both processors": rb"smp: Brought up 1 node, 2 CPUs",
     "the kernel mounts the disk": rb"\(vda\d+\): mounted filesystem|"
