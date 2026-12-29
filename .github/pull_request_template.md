@@ -10,4 +10,4 @@
 - [ ] No third-party dependency added
 - [ ] `./scripts/test_smoke.sh` passes; `./scripts/test_full.sh` if `rust/` or a proof changed
 - [ ] Docs synchronized (README, spec, claims, threat model, debt register)
-- [ ] Patch version bumped (`scripts/version_sync.py bump`) and CHANGELOG entry added
+- [ ] Patch version bumped (`scripts/version_sync.py bump`) and its changelog entry file written (at most ten lines)
