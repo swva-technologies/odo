@@ -14,7 +14,7 @@ use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
 
 use crate::board::{Board, Unclaimed};
 use crate::interrupts::{place, Interface, Interrupts};
-use crate::virtio::{self, Backends, Virtio};
+use crate::virtio::{self, Backends, Capacity, Virtio};
 
 /// Where the distributor of the guest's interrupt controller is.
 pub const DISTRIBUTOR_BASE: Ipa = Ipa::new(0x0800_0000);
@@ -45,7 +45,7 @@ const VIRTIO: u32 = 4;
 
 /// The regions a guest's address space can have: its RAM, the first four devices and those
 /// of virtio.
-const REGIONS: usize = 13;
+const REGIONS: usize = 14;
 
 /// The interrupts of the virtual and the physical timer, which belong to the processor.
 const VIRTUAL_TIMER: u32 = 27;
@@ -165,15 +165,15 @@ pub struct Machine {
 
 impl Machine {
     /// A machine with this board, before its first instruction.  The first of its processors is
-    /// on.  Its disk has so many sectors of 512 bytes, if it has one.  `start` is the system's
-    /// count, from which the guest counts.
+    /// on.  `capacity` is of the disks that it has.  `start` is the system's count, from which the
+    /// guest counts.
     ///
     /// # Errors
     ///
     /// Why there is no such RAM, or [`OdoError::InvalidRange`] unless it has 1 to
     /// [`MOST_PROCESSORS`] processors, room for the devices' pools, a window if it hears the
     /// keyboard, and none if its devices have a pool in common.
-    pub fn new(board: &Board, sectors: u64, start: u64) -> Result<Self, OdoError> {
+    pub fn new(board: &Board, capacity: Capacity, start: u64) -> Result<Self, OdoError> {
         let Board {
             ram,
             processors,
@@ -205,7 +205,7 @@ impl Machine {
         for ((slot, device), registers) in (VIRTIO..).zip(Virtio::ALL).zip(&mut virtio) {
             if device.is_in(devices) {
                 map.add(Use::Device(slot), device.registers(), virtio::SIZE)?;
-                *registers = Some(virtio::Registers::new(device, board, sectors)?);
+                *registers = Some(virtio::Registers::new(device, board, capacity)?);
             }
         }
         map.add(Use::Ram, RAM_BASE, ram)?;

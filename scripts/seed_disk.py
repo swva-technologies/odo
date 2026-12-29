@@ -68,6 +68,14 @@ def file_system(label: str, files: dict[str, bytes]) -> bytes:
     return whole.ljust(SECTORS * SECTOR, b"\0")
 
 
+def lengthen(disk: pathlib.Path, sectors: int) -> None:
+    """Puts zeros after a disk, up to this many sectors."""
+    if disk.stat().st_size > sectors * SECTOR:
+        raise ValueError(f"{disk}: has more than {sectors} sectors")
+    with disk.open("r+b") as image:
+        image.truncate(sectors * SECTOR)
+
+
 def add(disk: pathlib.Path, label: str, files: dict[str, bytes]) -> None:
     """Adds the partition to a disk that has a GUID partition table with a place for it."""
     with disk.open("r+b") as image:

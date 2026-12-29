@@ -88,7 +88,7 @@ theorem windowPool_fits {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine
     have hc : k.common = false := by
       cases hc : k.common
       · rfl
-      · obtain ⟨_, _, _, _, _, h, _⟩ := w.common_there hk hc
+      · obtain ⟨_, _, _, _, _, _, _, h, _⟩ := w.common_there hk hc
         exact absurd h h0
     obtain ⟨b, r, t, e, h1, h2, h3⟩ := w.pool_there hk hc (.inr (.inr (.inr (.inr (.inr ⟨rfl, h0⟩)))))
     have pos : ∀ x ∈ b, 0 < x.length.toNat := fun x hx =>
@@ -97,7 +97,7 @@ theorem windowPool_fits {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine
       rw [e]; simp [lengthOf]; omega
     rw [size, e, poolAt_eq 0 (by omega) h2 pos]
     unfold Machine.OwnPool at h3
-    simp only [Board.windowPlace, Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
+    simp only [Board.windowPlace, Board.variablesPlace, Board.variablesPoolSize, Board.socketPlace, Board.socketPoolSize, Board.entropyPlace, Board.terminalPlace, Board.poolSize,
       Board.networkPoolSize, Board.terminalPoolSize, Board.entropyPoolSize] at *
     omega
 
@@ -110,11 +110,12 @@ theorem commonPool_fits {m : Manifest} (w : m.WellFormed) {i : Nat} {k : Machine
   unfold commonPool
   cases hc : k.common
   · exact ⟨rfl, Nat.zero_le _, fun h => absurd rfl h⟩
-  · obtain ⟨r, t, e, hu, hd, hp, hl, _⟩ := w.common_there hk hc
+  · obtain ⟨b, r, t, e, ho, hu, hd, hp, hl, _⟩ := w.common_there hk hc
     have pages : r.length.toNat % 4096 = 0 :=
-      (w.regions r (mem_ramOf (e ▸ List.mem_cons_self))).2.2.2.1
-    rw [ite_eq_left rfl, e, ← List.nil_append (r :: t),
-      poolAt_eq (place := 0) (before := []) 0 rfl hu (fun x hx => by cases hx)]
+      (w.regions r (mem_ramOf (e ▸ List.mem_append_right _ (.head _)))).2.2.2.1
+    have pos : ∀ x ∈ b, 0 < x.length.toNat := fun x hx =>
+      (w.regions x (mem_ramOf (e ▸ List.mem_append_left _ hx))).2.2.2.2.1
+    rw [ite_eq_left rfl, e, poolAt_eq 0 (by omega) hu pos]
     exact ⟨pages, hl, fun _ => ⟨hd, by unfold windowPool; rw [ite_eq_left hp]⟩⟩
 
 /-- **A plan's board is one that a guest can have**, if the initial file system is put in RAM
@@ -147,7 +148,10 @@ theorem board_valid {m : Manifest} (w : m.WellFormed) {i : Nat} {p : Plan}
     unfold mostProcessors at q2
     have base : Board.ramBase ≤ start.toNat := by
       refine Nat.le_trans ?_ h1
+      have first : ∀ g : Board.Guest, Board.ramBase ≤ g.commonStart.toNat := fun g => by
+        unfold Board.Guest.commonStart; split <;> decide
       unfold Board.Guest.poolsEnd; split <;> try split
+      · exact Nat.le_trans (first _) (Nat.le_add_right _ _)
       all_goals omega
     refine ⟨⟨q1, by show m.processorsOf i ≤ 8; omega⟩, ?_, ⟨base, h2, ?_⟩, h1, ?_, ?_, ?_, ?_, h4,
       h5⟩

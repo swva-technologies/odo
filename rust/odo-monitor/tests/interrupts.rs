@@ -13,8 +13,8 @@ use odo_core_exception::Interrupted;
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
-    Board, Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Progress, Reply,
-    Turn, Unclaimed, DISTRIBUTOR_BASE, WATCHDOG_BASE,
+    Board, Capacity, Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer,
+    Progress, Reply, Turn, Unclaimed, DISTRIBUTOR_BASE, WATCHDOG_BASE,
 };
 use odo_types::{Ipa, LinkAddress, Untrusted, VcpuId};
 
@@ -117,6 +117,7 @@ const BOARD: Board = Board {
         window: 0,
         hears: false,
         common: 0,
+        variables: false,
     },
     address: LinkAddress::new([0; 6]),
     number: 0,
@@ -139,7 +140,7 @@ impl Guest {
             processors,
             ..BOARD
         };
-        let machine = Machine::new(&board, 0, 0).unwrap();
+        let machine = Machine::new(&board, Capacity::default(), 0).unwrap();
         let mut guest = Self {
             machine,
             processors: (0..processors).map(|_| Processor::default()).collect(),

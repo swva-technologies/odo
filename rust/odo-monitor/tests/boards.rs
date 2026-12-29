@@ -27,6 +27,7 @@ fn a_board_has_what_the_plan_says_and_no_more() {
         window: 0,
         hears: false,
         common: 0,
+        variables: false,
     };
     let mut board = Board {
         ram: 0x1000_0000,
@@ -73,9 +74,13 @@ fn a_board_has_what_the_plan_says_and_no_more() {
         window: 0x40_0000,
         hears: true,
         common: 0,
+        variables: false,
     };
     assert_eq!(Board::of(5, &plan), Ok(board));
     plan.common = 0x230_0000;
     board.devices.common = 0x230_0000;
+    assert_eq!(Board::of(5, &plan), Ok(board));
+    plan.variables = true;
+    board.devices.variables = true;
     assert_eq!(Board::of(5, &plan), Ok(board));
 }

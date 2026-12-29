@@ -21,7 +21,7 @@ initialiser reads it from the boot bundle and hands out exactly the authority it
 describes.
 
 It is a sequence of 64-bit little-endian words.  Fourteen words start it: the magic
-number `ODOMNFT4` and the number of rows in each table.  The tables follow in
+number `ODOMNFT5` and the number of rows in each table.  The tables follow in
 the same order, with nothing between them or after them.
 
 | Table | Words of a row |
@@ -38,7 +38,7 @@ the same order, with nothing between them or after them.
 | desktops | screen, input |
 | windows | machine, pictures, two words of name, color, width, height, slots, hears |
 | disks | server, sectors |
-| extents | machine, disk, first, count |
+| extents | machine, disk, first, count, use |
 
 A row names another by its position in that row's table.  `guest` is 1 if the
 owner is a machine and 0 if it is a program.  A machine's initial file system and its
@@ -90,6 +90,9 @@ Choices:
   So a disk that has grown full can be made longer, wherever there is room.  No sector is in
   two extents, and `Odo.Spec.Extent` proves what follows: no machine reads or changes what is
   another's.
+* **A machine's firmware may have a disk of its own**, for the variables of UEFI, which it is to
+  find again after a restart.  It is made of extents like the other, and `use` says which of the
+  two an extent is of.  Each of its extents has at least 1 MiB, which is all that the firmware uses.
 * **What serves a disk sees all that is on it**, so information may flow both ways between it and
   each machine that has a part.  With the kernel's labels those machines and the server then
   have one label; machines that must be apart need a disk, and a server, each.
@@ -193,12 +196,14 @@ inductive Refusal where
   /-- A disk's server sees what a machine writes, or the machine what the server does, where
   no flow is declared. -/
   | diskAgainstFlow
-  /-- A machine has extents of two disks. -/
+  /-- One disk of a machine has extents of two. -/
   | twoDisks
   /-- A sector is in two extents. -/
   | sectorsShared
   /-- A machine that has a disk has no extent, or one that has none has an extent. -/
   | diskMissing
+  /-- An extent of a disk for variables has less than 1 MiB. -/
+  | variablesSize
   deriving DecidableEq, Repr
 
 /-- The number that stands for a refusal, never 0. -/
@@ -270,7 +275,7 @@ structure Machine where
   abort.  Bit 4: it has a disk.  Bit 5: its devices have one pool in common.  Bit 6: it
   has a console that it is typed to at.  Bit 7: it has a source of random numbers.  Bit 8:
   it has sockets to other machines.  Bit 9: it is started again when it ends by itself, unless
-  it switched itself off. -/
+  it switched itself off.  Bit 10: it has a disk for its firmware's variables. -/
   flags : UInt64
   /-- The address of its network device, the first byte on the wire lowest, or 0 if it
   has none. -/
@@ -307,10 +312,13 @@ def Machine.sockets (k : Machine) : Bool := k.flags &&& 256 == 256
 /-- Whether the machine is started again when it asks for that, hangs or breaks. -/
 def Machine.restarts (k : Machine) : Bool := k.flags &&& 512 == 512
 
+/-- Whether the machine has a disk for its firmware's variables. -/
+def Machine.variables (k : Machine) : Bool := k.flags &&& 1024 == 1024
+
 /-- Whether the machine has a network device. -/
 def Machine.network (k : Machine) : Bool := k.address != 0
 
-/-- Whether the machine has a virtio device beside those of its window. -/
+/-- Whether the machine's kernel has a virtio device beside those of its window. -/
 def Machine.served (k : Machine) : Bool :=
   k.disk || k.network || k.terminal || k.entropy || k.sockets
 
@@ -418,6 +426,8 @@ structure Extent where
   first : UInt64
   /-- How many there are. -/
   count : UInt64
+  /-- 0: they are of the machine's disk.  1: of the one for its firmware's variables. -/
+  use : UInt64
   deriving DecidableEq, Repr
 
 /-- One past the extent's last sector. -/
@@ -455,11 +465,11 @@ structure Manifest where
 
 /-! ## Layout -/
 
-/-- The number that starts a manifest: `ODOMNFT4`. -/
-def magic : UInt64 := 0x3454464e4d4f444f
+/-- The number that starts a manifest: `ODOMNFT5`. -/
+def magic : UInt64 := 0x3554464e4d4f444f
 
 /-- The words in a row of each table. -/
-def widths : List Nat := [2, 5, 6, 6, 5, 5, 3, 3, 3, 2, 9, 2, 4]
+def widths : List Nat := [2, 5, 6, 6, 5, 5, 3, 3, 3, 2, 9, 2, 5]
 
 /-- The most rows each table may have. -/
 def limits : List Nat := [32, 64, 64, 32, 128, 256, 256, 256, 256, 1, 32, 8, 128]
@@ -505,7 +515,7 @@ def tables (words : List UInt64) : Manifest where
   desktops := table words 9 fun w => ⟨w 0, w 1⟩
   windows := table words 10 fun w => ⟨w 0, w 1, w 2, w 3, w 4, w 5, w 6, w 7, w 8⟩
   disks := table words 11 fun w => ⟨w 0, w 1⟩
-  extents := table words 12 fun w => ⟨w 0, w 1, w 2, w 3⟩
+  extents := table words 12 fun w => ⟨w 0, w 1, w 2, w 3, w 4⟩
 
 /-! ## Rows
 
@@ -694,7 +704,7 @@ def Manifest.machine (m : Manifest) (lowest : Nat) (k : Machine) : Except Refusa
   need (lowest ≤ k.monitor.toNat) .monitorShared <|
   need (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
     k.commandLine.toNat ≤ m.images.length) .noSuchImage <|
-  need (k.flags.toNat < 1024) .field <|
+  need (k.flags.toNat < 2048) .field <|
   need (k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0) .address <|
   .ok (k.monitor.toNat + 1)
 
@@ -803,17 +813,27 @@ def Manifest.disk (m : Manifest) (_ : Nat) (d : Disk) : Except Refusal Nat :=
 def Extent.Within (e : Extent) (sectors : Nat) : Prop :=
   0 < e.count.toNat ∧ e.endSector ≤ sectors
 
+/-- The fewest sectors of an extent for variables: 1 MiB. -/
+def variablesSectors : Nat := 2048
+
+/-- The extent says which disk of its machine it is of, and has room for variables if it is of
+theirs. -/
+def Extent.Roomy (e : Extent) : Prop := e.use = 1 → variablesSectors ≤ e.count.toNat
+
 /-- Information may flow both ways between a machine and what serves its disk. -/
 def Served (machine server : UInt64) : Prop :=
   flowsTo machine server = true ∧ flowsTo server machine = true
 
 instance (e : Extent) (n : Nat) : Decidable (e.Within n) := inferInstanceAs (Decidable (_ ∧ _))
 
+instance (e : Extent) : Decidable e.Roomy := inferInstanceAs (Decidable (_ → _))
+
 instance (a b : UInt64) : Decidable (Served a b) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- One extent. -/
 def Manifest.extent (m : Manifest) (_ : Nat) (e : Extent) : Except Refusal Nat :=
   need (e.machine.toNat < m.machines.length) .noSuchMachine <|
+  need (e.use.toNat < 2) .field <| need e.Roomy .variablesSize <|
   match m.disks[e.disk.toNat]? with
   | none => .error .noSuchDisk
   | some d =>
@@ -829,16 +849,19 @@ instance (a b : Extent) : Decidable (a.Apart b) := inferInstanceAs (Decidable (_
 
 /-- One extent against a later one. -/
 def separate (_ : Nat) (x : Extent × Extent) : Except Refusal Nat :=
-  need (x.1.machine = x.2.machine → x.1.disk = x.2.disk) .twoDisks <|
+  need (x.1.machine = x.2.machine → x.1.use = x.2.use → x.1.disk = x.2.disk) .twoDisks <|
   need (x.1.Apart x.2) .sectorsShared <| .ok 0
 
-/-- The extents of machine `i`, in their order. -/
-def Manifest.extentsOf (m : Manifest) (i : Nat) : List Extent :=
-  m.extents.filter (·.machine.toNat == i)
+/-- The extents of machine `i` for its disk if `use` is 0, and for its firmware's variables if it is
+1, in their order. -/
+def Manifest.extentsOf (m : Manifest) (i : Nat) (use : UInt64) : List Extent :=
+  m.extents.filter fun e => e.machine.toNat == i && e.use == use
 
-/-- One machine has a disk if and only if it has an extent. -/
+/-- One machine has a disk if and only if it has an extent for it, and so with the disk for
+variables. -/
 def Manifest.stored (m : Manifest) (_ : Nat) (x : Machine × Nat) : Except Refusal Nat :=
-  need (x.1.disk = true ↔ 0 < (m.extentsOf x.2).length) .diskMissing <| .ok 0
+  need (x.1.disk = true ↔ 0 < (m.extentsOf x.2 0).length) .diskMissing <|
+  need (x.1.variables = true ↔ 0 < (m.extentsOf x.2 1).length) .diskMissing <| .ok 0
 
 /-- The most virtual CPUs of a machine. -/
 def mostProcessors : Nat := 4
@@ -864,10 +887,14 @@ def mostRam : Nat := 2 ^ 39 - Board.ramBase
 def Region.IsRamOf (r : Region) (i : Nat) : Prop :=
   r.guest = 1 ∧ r.owner.toNat = i ∧ r.use.toNat < 2
 
+/-- How far a common pool is from where RAM begins: it is after the pool for variables, if the
+machine has one. -/
+def Machine.commonPlace (k : Machine) : Nat := if k.variables then Board.variablesPoolSize else 0
+
 /-- So many bytes, `offset` bytes from where RAM begins, are the pool that the devices of a
 machine have in common.  It has some, and no window. -/
 def Machine.CommonPool (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
-  offset = 0 ∧ k.served = true ∧ pictures = 0 ∧ length ≤ Board.mostCommon
+  offset = k.commonPlace ∧ k.served = true ∧ pictures = 0 ∧ length ≤ Board.mostCommon
 
 /-- They are the pool of one device that the machine has.  That of its window has room for every
 picture that is kept of it. -/
@@ -880,8 +907,14 @@ def Machine.OwnPool (k : Machine) (pictures : UInt64) (offset length : Nat) : Pr
   (offset = Board.windowPlace ∧ pictures ≠ 0 ∧
     pictures.toNat ≤ length ∧ length % 0x200000 = 0 ∧ length ≤ 0x40000000)
 
+/-- They are the pool of the disk for the firmware's variables, which no other device ever shares. -/
+def Machine.VariablesPool (k : Machine) (offset length : Nat) : Prop :=
+  offset = (if k.common then 0 else Board.variablesPlace) ∧ k.variables = true ∧
+    length = Board.variablesPoolSize
+
 /-- They are a pool that the machine is to have. -/
 def Machine.Pool (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
+  k.VariablesPool offset length ∨
   if k.common then k.CommonPool pictures offset length else k.OwnPool pictures offset length
 
 /-- Nothing begins at `place` in the `length` bytes from `offset` on. -/
@@ -889,24 +922,29 @@ def Without (place offset length : Nat) : Prop := place < offset ∨ offset + le
 
 /-- No pool that the machine is to have begins in these bytes. -/
 def Machine.Private (k : Machine) (pictures : UInt64) (offset length : Nat) : Prop :=
-  if k.common then 0 < offset
+  if k.common then k.commonPlace < offset
   else (k.disk = true → 0 < offset) ∧
     (k.network = true → Without Board.poolSize offset length) ∧
     (k.terminal = true → Without Board.terminalPlace offset length) ∧
     (k.entropy = true → Without Board.entropyPlace offset length) ∧
     (k.sockets = true → Without Board.socketPlace offset length) ∧
+    (k.variables = true → Without Board.variablesPlace offset length) ∧
     (pictures ≠ 0 → Without Board.windowPlace offset length)
 
-/-- So many bytes are enough RAM: some, and more than what comes before the last pool if
-the machine's devices have pools of their own. -/
+/-- So many bytes are enough RAM: some, and more than what comes before the last pool. -/
 def Machine.Enough (k : Machine) (pictures : UInt64) (size : Nat) : Prop :=
-  0 < size ∧ (k.common = false → k.served = true ∨ pictures ≠ 0 → Board.windowPlace < size)
+  0 < size ∧ (k.common = true → k.commonPlace < size) ∧
+    (k.common = false → k.served = true ∨ pictures ≠ 0 ∨ k.variables = true →
+      Board.windowPlace < size)
 
 instance (r : Region) (i : Nat) : Decidable (r.IsRamOf i) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
 instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.CommonPool p o l) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _ ∧ _))
+
+instance (k : Machine) (o l : Nat) : Decidable (k.VariablesPool o l) :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
 instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.OwnPool p o l) :=
   inferInstanceAs (Decidable ((_ ∧ _ ∧ _) ∨ (_ ∧ _ ∧ _) ∨ (_ ∧ _ ∧ _) ∨ (_ ∧ _ ∧ _) ∨
@@ -922,7 +960,7 @@ instance (k : Machine) (p : UInt64) (o l : Nat) : Decidable (k.Private p o l) :=
   unfold Machine.Private; infer_instance
 
 instance (k : Machine) (p : UInt64) (s : Nat) : Decidable (k.Enough p s) :=
-  inferInstanceAs (Decidable (_ ∧ (_ → _ → _)))
+  inferInstanceAs (Decidable (_ ∧ (_ → _) ∧ (_ → _ → _)))
 
 /-- One region, when the RAM of machine `i` is put together.  `offset` is what there is of
 it already. -/
@@ -1010,7 +1048,7 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
   /-- Every machine has a monitor and images, and a network address that is no group's. -/
   machines : ∀ k ∈ m.machines, k.monitor.toNat < m.programs.length ∧
     (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
-      k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 1024 ∧
+      k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 2048 ∧
     k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0
   /-- No program monitors two machines. -/
   monitorsOnce : m.machines.Pairwise fun a b => a.monitor.toNat < b.monitor.toNat
@@ -1071,18 +1109,20 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
   /-- Every disk has a server and sectors. -/
   disks : ∀ d ∈ m.disks, d.server.toNat < m.programs.length ∧
     0 < d.sectors.toNat ∧ d.sectors.toNat ≤ mostSectors
-  /-- Every extent is a machine's and some sectors of a disk, and information may flow both ways
+  /-- Every extent is a machine's and some sectors of a disk, those for variables are enough, and information may flow both ways
   between the machine and the disk's server. -/
-  extents : ∀ e ∈ m.extents, e.machine.toNat < m.machines.length ∧
+  extents : ∀ e ∈ m.extents, e.machine.toNat < m.machines.length ∧ e.use.toNat < 2 ∧ e.Roomy ∧
     ∃ d, m.disks[e.disk.toNat]? = some d ∧ e.Within d.sectors.toNat ∧
       Served (m.labelOf (m.keeper 1 e.machine)) (m.labelOf d.server.toNat)
-  /-- No machine has extents of two disks. -/
-  oneDisk : m.extents.Pairwise fun a b => a.machine = b.machine → a.disk = b.disk
+  /-- No disk of a machine has extents of two. -/
+  oneDisk : m.extents.Pairwise fun a b => a.machine = b.machine → a.use = b.use → a.disk = b.disk
   /-- No sector is in two extents. -/
   extentsApart : m.extents.Pairwise Extent.Apart
-  /-- The machines that have a disk are those that have an extent. -/
+  /-- The machines that have a disk are those that have an extent for it, and so with the disk for
+  variables. -/
   stored : ∀ (i : Nat) (k : Machine), m.machines[i]? = some k →
-    (k.disk = true ↔ 0 < (m.extentsOf i).length)
+    (k.disk = true ↔ 0 < (m.extentsOf i 0).length) ∧
+      (k.variables = true ↔ 0 < (m.extentsOf i 1).length)
 
 /-! ## The checks accept exactly the well-formed manifests -/
 

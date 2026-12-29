@@ -223,22 +223,31 @@ private noncomputable def socketPoolNode : List UInt32 :=
 
 /-- The window's pool. -/
 private noncomputable def windowPoolNode (window : UInt64) : List UInt32 :=
-    [1, 0x72657374, 0x72696374, 0x65642d64, 0x6d612d70, 0x6f6f6c40, 0x34313030, 0x30303030, 0, 3,
+    [1, 0x72657374, 0x72696374, 0x65642d64, 0x6d612d70, 0x6f6f6c40, 0x34313230, 0x30303030, 0, 3,
      20, 28, 0x72657374, 0x72696374, 0x65642d64, 0x6d612d70, 0x6f6f6c00, 3, 16, 132, 0,
-     0x41000000, 0, (window % 0x100000000).toUInt32, 3, 4, 204, 3, 2]
+     0x41200000, 0, (window % 0x100000000).toUInt32, 3, 4, 204, 3, 2]
 
 /-- The RAM that is kept for large buffers. -/
-private noncomputable def contiguousNode (ram common : UInt64) : List UInt32 :=
+private noncomputable def contiguousNode (ram first common : UInt64) : List UInt32 :=
     [1, 0x6c696e75, 0x782c636d, 0x61000000, 3, 16, 28, 0x73686172, 0x65642d64, 0x6d612d70,
      0x6f6f6c00, 3, 0, 408, 3, 0, 420, 3, 8, 440, 0, 0x2000000, 3, 8, 448, 0, 0x400000, 3, 16, 460,
-     0, ((0x40000000 + common) % 0x100000000).toUInt32, ((ram - common) >>> 32).toUInt32,
-     ((ram - common) % 0x100000000).toUInt32, 2]
+     0, ((first + common) % 0x100000000).toUInt32,
+     ((0x40000000 + ram - (first + common)) >>> 32).toUInt32,
+     ((0x40000000 + ram - (first + common)) % 0x100000000).toUInt32, 2]
+
+/-- The pool for variables. -/
+private noncomputable def variablesPoolNode (common : UInt64) : List UInt32 :=
+    [1, 0x72657374, 0x72696374, 0x65642d64, 0x6d612d70, 0x6f6f6c40,
+     (if common == 0 then 0x34313030 else 0x34303030 : UInt64).toUInt32, 0x30303030, 0, 3,
+     20, 28, 0x72657374, 0x72696374, 0x65642d64, 0x6d612d70, 0x6f6f6c00, 3, 16, 132, 0,
+     (if common == 0 then 0x41000000 else 0x40000000 : UInt64).toUInt32, 0, 0x200000, 3, 4, 204, 10,
+     2]
 
 /-- The devices' way to a common pool. -/
-private noncomputable def busNode (common : UInt64) : List UInt32 :=
+private noncomputable def busNode (first common : UInt64) : List UInt32 :=
     [1, 0x646d612d, 0x62757300, 3, 11, 28, 0x73696d70, 0x6c652d62, 0x75730000, 3, 4, 0, 2, 3, 4, 16,
-     2, 3, 0, 236, 3, 24, 340, 0, 0x40000000, 0, 0x40000000, 0, (common % 0x100000000).toUInt32, 3,
-     4, 352, 0, 3, 4, 204, 6, 2]
+     2, 3, 0, 236, 3, 24, 340, 0, (first % 0x100000000).toUInt32, 0,
+     (first % 0x100000000).toUInt32, 0, (common % 0x100000000).toUInt32, 3, 4, 352, 0, 3, 4, 204, 6, 2]
 
 /-- The end of a node, after what names the devices' way to a common pool if there is one. -/
 private noncomputable def nodeEnd (w : Bool) : List UInt32 :=
@@ -293,26 +302,34 @@ private noncomputable def socketNode (common : UInt64) : List UInt32 :=
      3, 4, (if common == 0 then 260 else 372 : UInt64).toUInt32,
      (if common == 0 then 9 else 6 : UInt64).toUInt32]
 
+/-- The disk for variables. -/
+private noncomputable def variablesNode : List UInt32 :=
+    [1, 0x76697274, 0x696f5f6d, 0x6d696f40, 0x61303130, 0x30303000, 3, 12, 28, 0x76697274,
+     0x696f2c6d, 0x6d696f00, 3, 16, 132, 0, 0xa010000, 0, 0x1000, 3, 12, 212, 0, 10, 4, 3, 0, 244,
+     3, 4, 260, 10, 3, 9, 476, 0x72657365, 0x72766564, 0, 2]
+
 /-- The node around the pools, and what is in it. -/
-private noncomputable def poolNodes (d l v e o s w : Bool) (ram window common : UInt64) :
+private noncomputable def poolNodes (d l v e o s u w : Bool) (ram first window common : UInt64) :
     List UInt32 :=
-  (if d || l || v || e || o || s then reservedOpen else []) ++ ((if d && !w then diskPoolNode else
+  (if d || l || v || e || o || s || u then reservedOpen else []) ++ ((if d && !w then diskPoolNode else
     []) ++
     ((if l && !w then networkPoolNode else []) ++ ((if v && !w then terminalPoolNode else []) ++
     ((if e && !w then entropyPoolNode else []) ++ ((if o && !w then socketPoolNode else []) ++
     ((if s then windowPoolNode window else []) ++
-    ((if w then contiguousNode ram common else []) ++
-    if d || l || v || e || o || s then [2] else [])))))))
+    ((if w then contiguousNode ram first common else []) ++
+    ((if u then variablesPoolNode common else []) ++
+    if d || l || v || e || o || s || u then [2] else []))))))))
 
 /-- The nodes that only some guests have, but for the console. -/
-private noncomputable def deviceNodes (d l v e o s i w : Bool) (ram window common : UInt64) :
+private noncomputable def deviceNodes (d l v e o s i u w : Bool) (ram first window common : UInt64) :
     List UInt32 :=
-  poolNodes d l v e o s w ram window common ++ ((if w then busNode common else []) ++
+  poolNodes d l v e o s u w ram first window common ++ ((if w then busNode first common else []) ++
     ((if d then diskNode common ++ nodeEnd w else []) ++ ((if s then screenNode else []) ++
     ((if i then inputNodes else []) ++ ((if l then networkNode common ++ nodeEnd w else []) ++
     ((if v then terminalNode common ++ nodeEnd w else []) ++
     ((if e then entropyNode common ++ nodeEnd w else []) ++
-    if o then socketNode common ++ nodeEnd w else [])))))))
+    ((if o then socketNode common ++ nodeEnd w else []) ++
+    if u then variablesNode else []))))))))
 
 private theorem tokensOf_processors (n : Nat) :
     ((tokensOf ((List.range n).map processor)).flatMap (Token.words names)) =
@@ -381,37 +398,54 @@ private theorem tokensOf_pools {g : Guest} (h : g.Valid) :
     tokens_if (ws := socketPoolNode) _ fun _ => by node_words [pool],
     tokens_if (ws := windowPoolNode g.window) _ fun _ => by node_words [pool, halves_low hw]]
 
+private theorem commonStart_low (g : Guest) : g.commonStart.toNat ≤ 0x40200000 := by
+  unfold Guest.commonStart; cases g.variables <;> decide
+
 private theorem common_low {g : Guest} (h : g.Valid) :
-    g.common.toNat < 2 ^ 32 ∧ (UInt64.ofNat ramBase + g.common).toNat < 2 ^ 32 := by
+    g.common.toNat < 2 ^ 32 ∧ (g.commonStart + g.common).toNat < 2 ^ 32 := by
   have := h.common.2
-  unfold mostCommon at this
-  unfold ramBase
+  have := commonStart_low g
+  unfold mostCommon at *
   rw [UInt64.toNat_add]
-  simp only [UInt64.toNat_ofNat', Nat.reducePow, Nat.reduceMod]
   omega
+
+private theorem tokensOf_kept (g : Guest) :
+    (tokensOf (if g.variables then [keptPool g] else [])).flatMap (Token.words names) =
+      if g.variables then variablesPoolNode g.common else [] := by
+  refine tokens_if _ fun _ => ?_
+  unfold keptPool variablesPoolNode
+  by_cases hz : g.common = 0
+  · rw [ite_eq_left hz, hz]
+    node_words [pool]
+  · rw [ite_eq_right hz, beq_eq_false_iff_ne.mpr hz]
+    node_words [pool]
 
 private theorem tokensOf_reserved {g : Guest} (h : g.Valid) :
     (tokensOf (if g.pooled then [reserved g] else [])).flatMap (Token.words names) =
-      poolNodes g.disk g.network g.terminal g.entropy g.socket g.shown (shares g) g.ramSize g.window
+      poolNodes g.disk g.network g.terminal g.entropy g.socket g.shown g.variables
+        (shares g) g.ramSize g.commonStart g.window
         g.common := by
-  have hp : g.pooled = (g.disk || g.network || g.terminal || g.entropy || g.socket || g.shown) :=
-      rfl
+  have hp : g.pooled = (g.disk || g.network || g.terminal || g.entropy || g.socket || g.shown ||
+    g.variables) := rfl
   unfold poolNodes
   rw [← hp]
   by_cases hz : g.common = 0
   · have hs : shares g = false := by unfold shares; rw [hz]; rfl
     have hi := tokensOf_pools h
+    have hk := tokensOf_kept g
+    rw [hz] at hk
     rw [hs]
     simp only [Bool.not_false, Bool.and_true, Bool.false_eq_true, ite_false, List.nil_append]
     cases hq : g.pooled
     · rw [hp] at hq
       simp only [Bool.or_eq_false_iff] at hq
-      obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hq
-      rw [h1, h2, h3, h4, h5, h6]
+      obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := hq
+      rw [h1, h2, h3, h4, h5, h6, h7]
       rfl
-    · simp only [ite_true, tokensOf, reserved, Node.tokens, hz, List.map_cons, List.map_nil,
-        List.cons_append, List.nil_append, List.append_nil, List.flatMap_cons, List.flatMap_append,
-        List.flatMap_nil, hi, cells_words, List.append_assoc]
+    · simp only [ite_true, tokensOf, tokensOf_append, reserved, Node.tokens, hz, List.map_cons,
+        List.map_nil, List.cons_append, List.nil_append, List.append_nil, List.flatMap_cons,
+        List.flatMap_append, List.flatMap_nil, hi, hk, cells_words,
+        List.append_assoc]
       rfl
   · have hs : shares g = true := by unfold shares; exact bne_iff_ne.mpr hz
     have hv : g.shown = false := by unfold Guest.shown; rw [(h.sharers hz).2]; rfl
@@ -420,14 +454,15 @@ private theorem tokensOf_reserved {g : Guest} (h : g.Valid) :
     rw [hs, hv, hq]
     unfold contiguousNode
     simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, ite_true, ite_false, hz,
-      reserved, contiguous, Node.tokens, tokensOf, List.map_cons, List.map_nil, List.cons_append,
-      List.nil_append, List.append_nil, List.flatMap_cons, List.flatMap_nil, cells_words,
-      halves_low hr, halves_eq (g.ramSize - g.common)]
+      reserved, contiguous, Node.tokens, tokensOf, List.map_cons, List.map_nil,
+      List.cons_append, List.nil_append, List.append_nil, List.flatMap_cons, List.flatMap_nil,
+      List.flatMap_append, tokensOf_kept, cells_words, halves_low hr,
+      halves_eq (.ofNat ramBase + g.ramSize - (g.commonStart + g.common))]
     rfl
 
 private theorem tokensOf_bus {g : Guest} (h : g.Valid) :
     (tokensOf (if g.common = 0 then [] else [bus g])).flatMap (Token.words names) =
-      if shares g then busNode g.common else [] := by
+      if shares g then busNode g.commonStart g.common else [] := by
   by_cases hz : g.common = 0
   · have hs : shares g = false := by unfold shares; rw [hz]; rfl
     rw [hs, ite_eq_left hz]
@@ -435,7 +470,8 @@ private theorem tokensOf_bus {g : Guest} (h : g.Valid) :
   · have hs : shares g = true := by unfold shares; exact bne_iff_ne.mpr hz
     rw [hs, ite_eq_right hz]
     unfold busNode
-    node_words [bus, halves_low (common_low h).1, ite_true]
+    node_words [bus, halves_low (common_low h).1,
+      halves_low (x := g.commonStart) (by have := commonStart_low g; omega), ite_true]
 
 private theorem virtio_words (g : Guest) :
     (disk g).tokens.flatMap (Token.words names) = diskNode g.common ++ nodeEnd (shares g) ∧
@@ -497,15 +533,18 @@ private theorem tokensOf_devices {g : Guest} (h : g.Valid) :
         (Token.words names) ++
       ((tokensOf (if g.entropy then [entropy g] else [])).flatMap
         (Token.words names) ++
-      (tokensOf (if g.socket then [socket g] else [])).flatMap
-        (Token.words names))))))))) =
-      deviceNodes g.disk g.network g.terminal g.entropy g.socket g.shown g.hears (shares g)
-        g.ramSize
+      ((tokensOf (if g.socket then [socket g] else [])).flatMap
+        (Token.words names) ++
+      (tokensOf (if g.variables then [variables] else [])).flatMap
+        (Token.words names)))))))))) =
+      deviceNodes g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables (shares g)
+        g.ramSize g.commonStart
         g.window g.common := by
   obtain ⟨v1, v2, v3, v4, v5⟩ := virtio_words g
   rw [tokensOf_reserved h, tokensOf_bus h, tokens_if _ fun _ => v1, (tokensOf_window h).1,
     (tokensOf_window h).2, tokens_if _ fun _ => v2, tokens_if _ fun _ => v3,
-    tokens_if _ fun _ => v4, tokens_if _ fun _ => v5]
+    tokens_if _ fun _ => v4, tokens_if _ fun _ => v5,
+    tokens_if (ws := variablesNode) _ fun _ => by node_words [variables]]
   rfl
 
 private theorem tokensOf_console (c : Bool) :
@@ -526,8 +565,8 @@ set_option maxRecDepth 2000 in
 theorem structureBlock_eq {g : Guest} (h : g.Valid) :
     (tree g).structureBlock names = front g ++ pad (g.commandLine ++ [0]) ++ writeTo g.console ++
       middle g ++ (List.range g.processors).flatMap node ++ back ++ consoleNodes g.console ++
-        deviceNodes g.disk g.network g.terminal g.entropy g.socket g.shown g.hears (shares g)
-          g.ramSize
+        deviceNodes g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables (shares g)
+          g.ramSize g.commonStart
           g.window g.common ++
           [2, 9] := by
   unfold Node.structureBlock
@@ -559,7 +598,8 @@ private theorem strings_eq : strings names =
      0x6572636f, 0x6e6e6563, 0x742d6365, 0x6c6c7300, 0x696e7465, 0x72636f6e, 0x6e656374, 0x73000000,
      0x696e7465, 0x72636f6e, 0x6e656374, 0x2d6e616d, 0x65730000, 0x72657573, 0x61626c65, 0,
      0x6c696e75, 0x782c636d, 0x612d6465, 0x6661756c, 0x74000000, 0x73697a65, 0, 0x616c6967,
-     0x6e6d656e, 0x74000000, 0x616c6c6f, 0x632d7261, 0x6e676573, 0] := by
+     0x6e6d656e, 0x74000000, 0x616c6c6f, 0x632d7261, 0x6e676573, 0, 0x73746174,
+     0x75730000] := by
   decide +kernel
 
 /-! ## The core's words -/
@@ -579,12 +619,12 @@ private noncomputable def told (c : Bool) : Nat := if c then 7 else 0
 private noncomputable def kept (w : Bool) : Nat := if w then 4 else 0
 
 /-- How many words the nodes that only some guests have take. -/
-private noncomputable def extra (c d l v e o s i w : Bool) : Nat :=
+private noncomputable def extra (c d l v e o s i u w : Bool) : Nat :=
   let device := fun b : Bool => (if b then 33 else 0) + (if b && !w then 29 else 0) +
     if b && w then 5 else 0
-  (if c then 41 else 0) + (if d || l || v || e || o || s then 17 else 0) + device d + device l +
-    device v + device e + device o + (if s then 62 else 0) + (if i then 66 else 0) + if w then 73
-      else 0
+  (if c then 41 else 0) + (if d || l || v || e || o || s || u then 17 else 0) + device d + device l +
+    device v + device e + device o + (if s then 62 else 0) + (if i then 66 else 0) +
+    (if u then 68 else 0) + if w then 73 else 0
 
 private theorem writeTo_told (c : Bool) : (writeTo c).length = told c := by cases c <;> rfl
 
@@ -595,15 +635,15 @@ private theorem kept_cases (w : Bool) : w = true ∧ kept w = 4 ∨ w = false �
   cases w <;> decide
 
 /-- A guest with a common pool has no window, so no tree has the nodes of both. -/
-private theorem extra_le (c d l v e o s i w : Bool) :
-    extra c d l v e o s i w ≤ 527 ∧ ((w = true → s = false ∧ i = false) →
-      extra c d l v e o s i w + kept w ≤ 496) := by
-  revert c d l v e o s i w
+private theorem extra_le (c d l v e o s i u w : Bool) :
+    extra c d l v e o s i u w ≤ 595 ∧ ((w = true → s = false ∧ i = false) →
+      extra c d l v e o s i u w + kept w ≤ 564) := by
+  revert c d l v e o s i u w
   decide +kernel
 
-private theorem deviceNodes_length (c d l v e o s i w : Bool) (ram window common : UInt64) :
-    (consoleNodes c).length + (deviceNodes d l v e o s i w ram window common).length =
-      extra c d l v e o s i w := by
+private theorem deviceNodes_length (c d l v e o s i u w : Bool) (ram first window common : UInt64) :
+    (consoleNodes c).length + (deviceNodes d l v e o s i u w ram first window common).length =
+      extra c d l v e o s i u w := by
   have hc : (consoleNodes c).length = if c then 41 else 0 := by cases c <;> rfl
   have he : (nodeEnd w).length = if w then 6 else 1 := by cases w <;> rfl
   unfold deviceNodes poolNodes
@@ -612,12 +652,13 @@ private theorem deviceNodes_length (c d l v e o s i w : Bool) (ram window common
     show networkPoolNode.length = 29 from rfl, show terminalPoolNode.length = 29 from rfl,
     show entropyPoolNode.length = 29 from rfl, show socketPoolNode.length = 29 from rfl,
     show (windowPoolNode window).length = 29 from rfl,
-    show (contiguousNode ram common).length = 35 from rfl, show [(2 : UInt32)].length = 1 from rfl,
-    show (busNode common).length = 38 from rfl, show (diskNode common).length = 32 from rfl,
+    show (contiguousNode ram first common).length = 35 from rfl,
+    show (variablesPoolNode common).length = 29 from rfl, show variablesNode.length = 39 from rfl, show [(2 : UInt32)].length = 1 from rfl,
+    show (busNode first common).length = 38 from rfl, show (diskNode common).length = 32 from rfl,
     show screenNode.length = 33 from rfl, show inputNodes.length = 66 from rfl,
     show (networkNode common).length = 32 from rfl, show (terminalNode common).length = 32 from rfl,
     show (entropyNode common).length = 32 from rfl, show (socketNode common).length = 32 from rfl]
-  revert c d l v e o s i w
+  revert c d l v e o s i u w
   decide +kernel
 
 /-- `Core.DeviceTree.skip`, on numbers. -/
@@ -625,13 +666,32 @@ private noncomputable def skip (has : Bool) (start words k : Nat) : Nat :=
   if has = false ∧ start ≤ k then k + words else k
 
 /-- `Core.DeviceTree.spot`, on numbers. -/
-private noncomputable def spot (c d l v e o s i w : Bool) (k : Nat) : Nat :=
-  skip (o && w) 885 5 (skip o 853 33 (skip (e && w) 847 5 (skip e 815 33 (skip (v && w) 809 5
-  (skip v 777 33 (skip (l && w) 771 5 (skip l 739 33 (skip i 673 66 (skip s 640 33 (skip (d && w)
-  634 5 (skip d 602 33 (skip w 564 38 (skip (d || l || v || e || o || s) 563 1 (skip w 528 35
-  (skip s 499 29 (skip (o && !w) 470 29 (skip (e && !w) 441 29 (skip (v && !w) 412 29 (skip (l &&
-  !w) 383 29 (skip (d && !w) 354 29 (skip (d || l || v || e || o || s) 338 16 (skip c 297 41
-  k))))))))))))))))))))))
+private noncomputable def spot (c d l v e o s i u w : Bool) (k : Nat) : Nat :=
+  let k := skip c 297 41 k
+  let k := skip (d || l || v || e || o || s || u) 338 16 k
+  let k := skip (d && !w) 354 29 k
+  let k := skip (l && !w) 383 29 k
+  let k := skip (v && !w) 412 29 k
+  let k := skip (e && !w) 441 29 k
+  let k := skip (o && !w) 470 29 k
+  let k := skip s 499 29 k
+  let k := skip w 528 35 k
+  let k := skip u 563 29 k
+  let k := skip (d || l || v || e || o || s || u) 592 1 k
+  let k := skip w 593 38 k
+  let k := skip d 631 33 k
+  let k := skip (d && w) 663 5 k
+  let k := skip s 669 33 k
+  let k := skip i 702 66 k
+  let k := skip l 768 33 k
+  let k := skip (l && w) 800 5 k
+  let k := skip v 806 33 k
+  let k := skip (v && w) 838 5 k
+  let k := skip e 844 33 k
+  let k := skip (e && w) 876 5 k
+  let k := skip o 882 33 k
+  let k := skip (o && w) 914 5 k
+  skip u 920 39 k
 
 private theorem skip_le (b : Bool) (start words k : Nat) : skip b start words k ≤ k + words := by
   unfold skip; split <;> omega
@@ -652,60 +712,80 @@ private theorem skip_eq {has : UInt64} {b : Bool} (h : (has == 0) = !b) {start w
   · rw [ite_eq_right h, ite_eq_right (mt hcut.mp h)]
 
 /-- What the Rust face says that a guest has. -/
-noncomputable def hasOf (c d l v e o i : Bool) : UInt64 :=
+noncomputable def hasOf (c d l v e o i u : Bool) : UInt64 :=
   c.toUInt64 ||| d.toUInt64 <<< 1 ||| l.toUInt64 <<< 2 ||| i.toUInt64 <<< 3 |||
-    v.toUInt64 <<< 4 ||| e.toUInt64 <<< 5 ||| o.toUInt64 <<< 6
+    v.toUInt64 <<< 4 ||| e.toUInt64 <<< 5 ||| o.toUInt64 <<< 6 ||| u.toUInt64 <<< 7
 
 /-- The same, for a guest. -/
 noncomputable def has (g : Guest) : UInt64 :=
-  hasOf g.console g.disk g.network g.terminal g.entropy g.socket g.hears
+  hasOf g.console g.disk g.network g.terminal g.entropy g.socket g.hears g.variables
 
-private theorem hasOf_zero : ∀ c d l v e o i : Bool,
-    (Core.DeviceTree.console (hasOf c d l v e o i) == 0) = !c ∧
-    (Core.DeviceTree.disk (hasOf c d l v e o i) == 0) = !d ∧
-    (Core.DeviceTree.network (hasOf c d l v e o i) == 0) = !l ∧
-    (Core.DeviceTree.terminal (hasOf c d l v e o i) == 0) = !v ∧
-    (Core.DeviceTree.entropy (hasOf c d l v e o i) == 0) = !e ∧
-    (Core.DeviceTree.socket (hasOf c d l v e o i) == 0) = !o ∧
-    (Core.DeviceTree.hears (hasOf c d l v e o i) == 0) = !i ∧
-    (Core.DeviceTree.served (hasOf c d l v e o i) == 0) = !(d || l || v || e || o) := by
+private theorem hasOf_zero : ∀ c d l v e o i u : Bool,
+    (Core.DeviceTree.console (hasOf c d l v e o i u) == 0) = !c ∧
+    (Core.DeviceTree.disk (hasOf c d l v e o i u) == 0) = !d ∧
+    (Core.DeviceTree.network (hasOf c d l v e o i u) == 0) = !l ∧
+    (Core.DeviceTree.terminal (hasOf c d l v e o i u) == 0) = !v ∧
+    (Core.DeviceTree.entropy (hasOf c d l v e o i u) == 0) = !e ∧
+    (Core.DeviceTree.socket (hasOf c d l v e o i u) == 0) = !o ∧
+    (Core.DeviceTree.hears (hasOf c d l v e o i u) == 0) = !i ∧
+    (Core.DeviceTree.variables (hasOf c d l v e o i u) == 0) = !u ∧
+    (Core.DeviceTree.served (hasOf c d l v e o i u) == 0) = !(d || l || v || e || o) ∧
+    (hasOf c d l v e o i u &&& 246 == 0) = !(d || l || v || e || o || u) := by
   decide +kernel
 
-private theorem console_zero (g : Guest) : (Core.DeviceTree.console (has g) == 0) = !g.console :=
-  (hasOf_zero _ _ _ _ _ _ _).1
+private theorem console_zero (g : Guest) :
+    (Core.DeviceTree.console (has g) == 0) = !g.console :=
+  (hasOf_zero _ _ _ _ _ _ _ _).1
 
-private theorem disk_zero (g : Guest) : (Core.DeviceTree.disk (has g) == 0) = !g.disk :=
-  (hasOf_zero _ _ _ _ _ _ _).2.1
+private theorem disk_zero (g : Guest) :
+    (Core.DeviceTree.disk (has g) == 0) = !g.disk :=
+  (hasOf_zero _ _ _ _ _ _ _ _).2.1
 
-private theorem network_zero (g : Guest) : (Core.DeviceTree.network (has g) == 0) = !g.network :=
-  (hasOf_zero _ _ _ _ _ _ _).2.2.1
+private theorem network_zero (g : Guest) :
+    (Core.DeviceTree.network (has g) == 0) = !g.network :=
+  (hasOf_zero _ _ _ _ _ _ _ _).2.2.1
 
 private theorem terminal_zero (g : Guest) :
     (Core.DeviceTree.terminal (has g) == 0) = !g.terminal :=
-  (hasOf_zero _ _ _ _ _ _ _).2.2.2.1
+  (hasOf_zero _ _ _ _ _ _ _ _).2.2.2.1
 
-private theorem entropy_zero (g : Guest) : (Core.DeviceTree.entropy (has g) == 0) = !g.entropy :=
-  (hasOf_zero _ _ _ _ _ _ _).2.2.2.2.1
+private theorem entropy_zero (g : Guest) :
+    (Core.DeviceTree.entropy (has g) == 0) = !g.entropy :=
+  (hasOf_zero _ _ _ _ _ _ _ _).2.2.2.2.1
 
-private theorem socket_zero (g : Guest) : (Core.DeviceTree.socket (has g) == 0) = !g.socket :=
-  (hasOf_zero _ _ _ _ _ _ _).2.2.2.2.2.1
+private theorem socket_zero (g : Guest) :
+    (Core.DeviceTree.socket (has g) == 0) = !g.socket :=
+  (hasOf_zero _ _ _ _ _ _ _ _).2.2.2.2.2.1
 
-private theorem hears_zero (g : Guest) : (Core.DeviceTree.hears (has g) == 0) = !g.hears :=
-  (hasOf_zero _ _ _ _ _ _ _).2.2.2.2.2.2.1
+private theorem hears_zero (g : Guest) :
+    (Core.DeviceTree.hears (has g) == 0) = !g.hears :=
+  (hasOf_zero _ _ _ _ _ _ _ _).2.2.2.2.2.2.1
+
+private theorem variables_zero (g : Guest) :
+    (Core.DeviceTree.variables (has g) == 0) = !g.variables :=
+  (hasOf_zero _ _ _ _ _ _ _ _).2.2.2.2.2.2.2.1
 
 private theorem served_zero (g : Guest) : (Core.DeviceTree.served (has g) == 0) = !g.served :=
-  (hasOf_zero _ _ _ _ _ _ _).2.2.2.2.2.2.2
+  (hasOf_zero _ _ _ _ _ _ _ _).2.2.2.2.2.2.2.2.1
+
+/-- Where the core lets a common pool begin. -/
+private theorem first_eq (g : Guest) : Core.DeviceTree.first (has g) = g.commonStart := by
+  unfold Core.DeviceTree.first Guest.commonStart
+  rw [variables_zero]
+  cases g.variables <;> rfl
 
 private theorem shown_zero (g : Guest) : (g.window == 0) = !g.shown := by
   unfold Guest.shown bne; rw [Bool.not_not]
 
 private theorem pools_zero (g : Guest) :
     (Core.DeviceTree.pools (has g) g.window == 0) = !g.pooled := by
+  have hz : (has g &&& 246 == 0) = !(g.served || g.variables) :=
+    (hasOf_zero _ _ _ _ _ _ _ _).2.2.2.2.2.2.2.2.2
   unfold Core.DeviceTree.pools Guest.pooled
-  rw [served_zero]
-  cases g.served
-  · exact shown_zero g
-  · rfl
+  rw [hz]
+  cases g.served <;> cases g.variables
+  · rw [Bool.or_false, Bool.false_or, Bool.or_false]; exact shown_zero g
+  all_goals cases g.shown <;> rfl
 
 private theorem own_zero {g : Guest} {x : UInt64} {b : Bool} (h : (x == 0) = !b) :
     (Core.DeviceTree.own x g.common == 0) = !(b && !shares g) := by
@@ -723,14 +803,14 @@ private theorem both_zero {g : Guest} {x : UInt64} {b : Bool} (h : (x == 0) = !b
   · rfl
   · exact shares_zero g
 
-private theorem spot_eq (g : Guest) {k : Nat} (h : k < 1000) :
+private theorem spot_eq (g : Guest) {k : Nat} (h : k < 1100) :
     Core.DeviceTree.spot (has g) g.window g.common (.ofNat k) =
-      .ofNat (spot g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears
+      .ofNat (spot g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables
         (shares g) k) := by
   unfold Core.DeviceTree.spot spot
   dsimp only
-  rw [show (g.disk || g.network || g.terminal || g.entropy || g.socket || g.shown) = g.pooled from
-      rfl]
+  rw [show (g.disk || g.network || g.terminal || g.entropy || g.socket || g.shown ||
+    g.variables) = g.pooled from rfl]
   have a1 := skip_le g.console 297 41 k
   generalize e1 : skip g.console 297 41 k = k1 at *
   have a2 := skip_le g.pooled 338 16 k1
@@ -749,32 +829,36 @@ private theorem spot_eq (g : Guest) {k : Nat} (h : k < 1000) :
   generalize e8 : skip g.shown 499 29 k7 = k8 at *
   have a9 := skip_le (shares g) 528 35 k8
   generalize e9 : skip (shares g) 528 35 k8 = k9 at *
-  have a10 := skip_le g.pooled 563 1 k9
-  generalize e10 : skip g.pooled 563 1 k9 = k10 at *
-  have a11 := skip_le (shares g) 564 38 k10
-  generalize e11 : skip (shares g) 564 38 k10 = k11 at *
-  have a12 := skip_le g.disk 602 33 k11
-  generalize e12 : skip g.disk 602 33 k11 = k12 at *
-  have a13 := skip_le (g.disk && shares g) 634 5 k12
-  generalize e13 : skip (g.disk && shares g) 634 5 k12 = k13 at *
-  have a14 := skip_le g.shown 640 33 k13
-  generalize e14 : skip g.shown 640 33 k13 = k14 at *
-  have a15 := skip_le g.hears 673 66 k14
-  generalize e15 : skip g.hears 673 66 k14 = k15 at *
-  have a16 := skip_le g.network 739 33 k15
-  generalize e16 : skip g.network 739 33 k15 = k16 at *
-  have a17 := skip_le (g.network && shares g) 771 5 k16
-  generalize e17 : skip (g.network && shares g) 771 5 k16 = k17 at *
-  have a18 := skip_le g.terminal 777 33 k17
-  generalize e18 : skip g.terminal 777 33 k17 = k18 at *
-  have a19 := skip_le (g.terminal && shares g) 809 5 k18
-  generalize e19 : skip (g.terminal && shares g) 809 5 k18 = k19 at *
-  have a20 := skip_le g.entropy 815 33 k19
-  generalize e20 : skip g.entropy 815 33 k19 = k20 at *
-  have a21 := skip_le (g.entropy && shares g) 847 5 k20
-  generalize e21 : skip (g.entropy && shares g) 847 5 k20 = k21 at *
-  have a22 := skip_le g.socket 853 33 k21
-  generalize e22 : skip g.socket 853 33 k21 = k22 at *
+  have a10 := skip_le g.variables 563 29 k9
+  generalize e10 : skip g.variables 563 29 k9 = k10 at *
+  have a11 := skip_le g.pooled 592 1 k10
+  generalize e11 : skip g.pooled 592 1 k10 = k11 at *
+  have a12 := skip_le (shares g) 593 38 k11
+  generalize e12 : skip (shares g) 593 38 k11 = k12 at *
+  have a13 := skip_le g.disk 631 33 k12
+  generalize e13 : skip g.disk 631 33 k12 = k13 at *
+  have a14 := skip_le (g.disk && shares g) 663 5 k13
+  generalize e14 : skip (g.disk && shares g) 663 5 k13 = k14 at *
+  have a15 := skip_le g.shown 669 33 k14
+  generalize e15 : skip g.shown 669 33 k14 = k15 at *
+  have a16 := skip_le g.hears 702 66 k15
+  generalize e16 : skip g.hears 702 66 k15 = k16 at *
+  have a17 := skip_le g.network 768 33 k16
+  generalize e17 : skip g.network 768 33 k16 = k17 at *
+  have a18 := skip_le (g.network && shares g) 800 5 k17
+  generalize e18 : skip (g.network && shares g) 800 5 k17 = k18 at *
+  have a19 := skip_le g.terminal 806 33 k18
+  generalize e19 : skip g.terminal 806 33 k18 = k19 at *
+  have a20 := skip_le (g.terminal && shares g) 838 5 k19
+  generalize e20 : skip (g.terminal && shares g) 838 5 k19 = k20 at *
+  have a21 := skip_le g.entropy 844 33 k20
+  generalize e21 : skip g.entropy 844 33 k20 = k21 at *
+  have a22 := skip_le (g.entropy && shares g) 876 5 k21
+  generalize e22 : skip (g.entropy && shares g) 876 5 k21 = k22 at *
+  have a23 := skip_le g.socket 882 33 k22
+  generalize e23 : skip g.socket 882 33 k22 = k23 at *
+  have a24 := skip_le (g.socket && shares g) 914 5 k23
+  generalize e24 : skip (g.socket && shares g) 914 5 k23 = k24 at *
   rw [show Core.DeviceTree.skip _ 297 41 _ = _ from skip_eq (start := 297) (words := 41)
       (console_zero g) (by omega) (by omega), e1,
     show Core.DeviceTree.skip _ 338 16 _ = _ from skip_eq (start := 338) (words := 16)
@@ -793,33 +877,37 @@ private theorem spot_eq (g : Guest) {k : Nat} (h : k < 1000) :
       (shown_zero g) (by omega) (by omega), e8,
     show Core.DeviceTree.skip _ 528 35 _ = _ from skip_eq (start := 528) (words := 35)
       (shares_zero g) (by omega) (by omega), e9,
-    show Core.DeviceTree.skip _ 563 1 _ = _ from skip_eq (start := 563) (words := 1)
-      (pools_zero g) (by omega) (by omega), e10,
-    show Core.DeviceTree.skip _ 564 38 _ = _ from skip_eq (start := 564) (words := 38)
-      (shares_zero g) (by omega) (by omega), e11,
-    show Core.DeviceTree.skip _ 602 33 _ = _ from skip_eq (start := 602) (words := 33)
-      (disk_zero g) (by omega) (by omega), e12,
-    show Core.DeviceTree.skip _ 634 5 _ = _ from skip_eq (start := 634) (words := 5)
-      (both_zero (disk_zero g)) (by omega) (by omega), e13,
-    show Core.DeviceTree.skip _ 640 33 _ = _ from skip_eq (start := 640) (words := 33)
-      (shown_zero g) (by omega) (by omega), e14,
-    show Core.DeviceTree.skip _ 673 66 _ = _ from skip_eq (start := 673) (words := 66)
-      (hears_zero g) (by omega) (by omega), e15,
-    show Core.DeviceTree.skip _ 739 33 _ = _ from skip_eq (start := 739) (words := 33)
-      (network_zero g) (by omega) (by omega), e16,
-    show Core.DeviceTree.skip _ 771 5 _ = _ from skip_eq (start := 771) (words := 5)
-      (both_zero (network_zero g)) (by omega) (by omega), e17,
-    show Core.DeviceTree.skip _ 777 33 _ = _ from skip_eq (start := 777) (words := 33)
-      (terminal_zero g) (by omega) (by omega), e18,
-    show Core.DeviceTree.skip _ 809 5 _ = _ from skip_eq (start := 809) (words := 5)
-      (both_zero (terminal_zero g)) (by omega) (by omega), e19,
-    show Core.DeviceTree.skip _ 815 33 _ = _ from skip_eq (start := 815) (words := 33)
-      (entropy_zero g) (by omega) (by omega), e20,
-    show Core.DeviceTree.skip _ 847 5 _ = _ from skip_eq (start := 847) (words := 5)
-      (both_zero (entropy_zero g)) (by omega) (by omega), e21,
-    show Core.DeviceTree.skip _ 853 33 _ = _ from skip_eq (start := 853) (words := 33)
-      (socket_zero g) (by omega) (by omega), e22]
-  exact skip_eq (start := 885) (words := 5) (both_zero (socket_zero g)) (by omega) (by omega)
+    show Core.DeviceTree.skip _ 563 29 _ = _ from skip_eq (start := 563) (words := 29)
+      (variables_zero g) (by omega) (by omega), e10,
+    show Core.DeviceTree.skip _ 592 1 _ = _ from skip_eq (start := 592) (words := 1)
+      (pools_zero g) (by omega) (by omega), e11,
+    show Core.DeviceTree.skip _ 593 38 _ = _ from skip_eq (start := 593) (words := 38)
+      (shares_zero g) (by omega) (by omega), e12,
+    show Core.DeviceTree.skip _ 631 33 _ = _ from skip_eq (start := 631) (words := 33)
+      (disk_zero g) (by omega) (by omega), e13,
+    show Core.DeviceTree.skip _ 663 5 _ = _ from skip_eq (start := 663) (words := 5)
+      (both_zero (disk_zero g)) (by omega) (by omega), e14,
+    show Core.DeviceTree.skip _ 669 33 _ = _ from skip_eq (start := 669) (words := 33)
+      (shown_zero g) (by omega) (by omega), e15,
+    show Core.DeviceTree.skip _ 702 66 _ = _ from skip_eq (start := 702) (words := 66)
+      (hears_zero g) (by omega) (by omega), e16,
+    show Core.DeviceTree.skip _ 768 33 _ = _ from skip_eq (start := 768) (words := 33)
+      (network_zero g) (by omega) (by omega), e17,
+    show Core.DeviceTree.skip _ 800 5 _ = _ from skip_eq (start := 800) (words := 5)
+      (both_zero (network_zero g)) (by omega) (by omega), e18,
+    show Core.DeviceTree.skip _ 806 33 _ = _ from skip_eq (start := 806) (words := 33)
+      (terminal_zero g) (by omega) (by omega), e19,
+    show Core.DeviceTree.skip _ 838 5 _ = _ from skip_eq (start := 838) (words := 5)
+      (both_zero (terminal_zero g)) (by omega) (by omega), e20,
+    show Core.DeviceTree.skip _ 844 33 _ = _ from skip_eq (start := 844) (words := 33)
+      (entropy_zero g) (by omega) (by omega), e21,
+    show Core.DeviceTree.skip _ 876 5 _ = _ from skip_eq (start := 876) (words := 5)
+      (both_zero (entropy_zero g)) (by omega) (by omega), e22,
+    show Core.DeviceTree.skip _ 882 33 _ = _ from skip_eq (start := 882) (words := 33)
+      (socket_zero g) (by omega) (by omega), e23,
+    show Core.DeviceTree.skip _ 914 5 _ = _ from skip_eq (start := 914) (words := 5)
+      (both_zero (socket_zero g)) (by omega) (by omega), e24]
+  exact skip_eq (start := 920) (words := 39) (variables_zero g) (by omega) (by omega)
 
 /-- Words of the template, from one on. -/
 private noncomputable def places (start words : Nat) : List Nat :=
@@ -831,18 +919,20 @@ private noncomputable def deviceAt (b w : Bool) (start : Nat) : List Nat :=
     places (start + 37) 1) else []
 
 /-- The words of the template that a tree has after its processors. -/
-private noncomputable def tail (c d l v e o s i w : Bool) : List Nat :=
+private noncomputable def tail (c d l v e o s i u w : Bool) : List Nat :=
   places 126 171 ++ (if c then places 297 41 else []) ++
-    (((if d || l || v || e || o || s then places 338 16 else []) ++
+    (((if d || l || v || e || o || s || u then places 338 16 else []) ++
     ((if d && !w then places 354 29 else []) ++
     ((if l && !w then places 383 29 else []) ++ ((if v && !w then places 412 29 else []) ++
     ((if e && !w then places 441 29 else []) ++ ((if o && !w then places 470 29 else []) ++
     ((if s then places 499 29 else []) ++ ((if w then places 528 35 else []) ++
-    if d || l || v || e || o || s then places 563 1 else [])))))))) ++
-    ((if w then places 564 38 else []) ++ (deviceAt d w 602 ++
-    ((if s then places 640 33 else []) ++ ((if i then places 673 66 else []) ++
-    (deviceAt l w 739 ++ (deviceAt v w 777 ++ (deviceAt e w 815 ++ deviceAt o w 853)))))))) ++
-  places 891 121
+    ((if u then places 563 29 else []) ++
+    if d || l || v || e || o || s || u then places 592 1 else []))))))))) ++
+    ((if w then places 593 38 else []) ++ (deviceAt d w 631 ++
+    ((if s then places 669 33 else []) ++ ((if i then places 702 66 else []) ++
+    (deviceAt l w 768 ++ (deviceAt v w 806 ++ (deviceAt e w 844 ++ (deviceAt o w 882 ++
+    if u then places 920 39 else []))))))))) ++
+  places 959 123
 
 /-- Pieces of the template one after another from word `a` on: whether a guest has each, and how
 many words it is.  This leaves out those that the guest does not have. -/
@@ -933,14 +1023,14 @@ private theorem had_bounds (pieces : List (Bool × Nat)) {a k : Nat} (h : k ∈ 
     · have := ih h; omega
 
 /-- The pieces of the template after the processors, but for its end. -/
-private noncomputable def pieces (c d l v e o s i w : Bool) : List (Bool × Nat) :=
-  let p := d || l || v || e || o || s
+private noncomputable def pieces (c d l v e o s i u w : Bool) : List (Bool × Nat) :=
+  let p := d || l || v || e || o || s || u
   [(true, 171), (c, 41), (p, 16), (d && !w, 29), (l && !w, 29), (v && !w, 29), (e && !w, 29),
-    (o && !w, 29), (s, 29), (w, 35), (p, 1), (w, 38), (d, 32), (d && w, 5), (d, 1), (s, 33), (i,
+    (o && !w, 29), (s, 29), (w, 35), (u, 29), (p, 1), (w, 38), (d, 32), (d && w, 5), (d, 1), (s, 33), (i,
       66), (l, 32),
     (l && w, 5),
     (l, 1), (v, 32), (v && w, 5), (v, 1), (e, 32), (e && w, 5), (e, 1),
-    (o, 32), (o && w, 5), (o, 1)]
+    (o, 32), (o && w, 5), (o, 1), (u, 39)]
 
 /-- The core leaves out a device's node but for five words, and then those if the guest does
 not have them.  That is to leave out three pieces. -/
@@ -953,16 +1043,17 @@ private theorem skip_device (b w : Bool) (a k : Nat) :
       Bool.true_eq_false] <;>
     (repeat' split) <;> omega
 
-private theorem spot_pieces (c d l v e o s i w : Bool) (k : Nat) :
-    spot c d l v e o s i w k = spots (pieces c d l v e o s i w) 126 k := by
+private theorem spot_pieces (c d l v e o s i u w : Bool) (k : Nat) :
+    spot c d l v e o s i u w k = spots (pieces c d l v e o s i u w) 126 k := by
   unfold spot
-  rw [skip_device o w 853, skip_device e w 815, skip_device v w 777, skip_device l w 739,
-    skip_device d w 602]
+  dsimp only
+  rw [skip_device o w 882, skip_device e w 844, skip_device v w 806, skip_device l w 768,
+    skip_device d w 631]
   simp only [pieces, spots]
   rw [show skip true 126 171 k = k from ite_eq_right (by simp)]
 
-private theorem tail_had (c d l v e o s i w : Bool) :
-    tail c d l v e o s i w = had (pieces c d l v e o s i w) 126 ++ places 891 121 := by
+private theorem tail_had (c d l v e o s i u w : Bool) :
+    tail c d l v e o s i u w = had (pieces c d l v e o s i u w) 126 ++ places 959 123 := by
   have device : ∀ (b : Bool) (a : Nat), deviceAt b w a = (if b then places a 32 else []) ++
       ((if b && w then places (a + 32) 5 else []) ++ if b then places (a + 37) 1 else []) := by
     intro b a
@@ -971,26 +1062,26 @@ private theorem tail_had (c d l v e o s i w : Bool) :
   unfold tail
   simp only [pieces, had, device, List.append_assoc, List.append_nil, ite_true]
 
-private theorem pieces_whole (c d l v e o s i w : Bool) :
-    whole (pieces c d l v e o s i w) = 765 := by
+private theorem pieces_whole (c d l v e o s i u w : Bool) :
+    whole (pieces c d l v e o s i u w) = 833 := by
   simp only [pieces, whole]
 
-private theorem pieces_count : ∀ c d l v e o s i w : Bool,
-    count (pieces c d l v e o s i w) = 171 + extra c d l v e o s i w := by
+private theorem pieces_count : ∀ c d l v e o s i u w : Bool,
+    count (pieces c d l v e o s i u w) = 171 + extra c d l v e o s i u w := by
   decide +kernel
 
-private theorem tail_eq (c d l v e o s i w : Bool) :
-    (List.range (292 + extra c d l v e o s i w)).map
-      (fun k => spot c d l v e o s i w (126 + k)) = tail c d l v e o s i w := by
-  have h := spots_eq (pieces c d l v e o s i w) 126 121
+private theorem tail_eq (c d l v e o s i u w : Bool) :
+    (List.range (294 + extra c d l v e o s i u w)).map
+      (fun k => spot c d l v e o s i u w (126 + k)) = tail c d l v e o s i u w := by
+  have h := spots_eq (pieces c d l v e o s i u w) 126 123
   rw [pieces_count, pieces_whole, ← tail_had] at h
   rw [← h, Nat.add_right_comm 171]
   unfold places
   rw [List.map_map]
-  exact List.map_congr_left fun k _ => spot_pieces _ _ _ _ _ _ _ _ _ _
+  exact List.map_congr_left fun k _ => spot_pieces _ _ _ _ _ _ _ _ _ _ _
 
-private theorem tail_mem (c d l v e o s i w : Bool) :
-    ∀ k ∈ tail c d l v e o s i w, 126 ≤ k ∧ k < 1012 := by
+private theorem tail_mem (c d l v e o s i u w : Bool) :
+    ∀ k ∈ tail c d l v e o s i u w, 126 ≤ k ∧ k < 1082 := by
   intro k hk
   rw [tail_had, List.mem_append] at hk
   rcases hk with hk | hk
@@ -1019,7 +1110,7 @@ private theorem device_eq {g : Guest} {x : UInt64} {b : Bool} (h : (x == 0) = !b
 private theorem someWords_eq (g : Guest) :
     Core.DeviceTree.someWords (has g) g.window g.common =
       .ofNat (kept (shares g) + told g.console +
-        extra g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears (shares g))
+        extra g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables (shares g))
           := by
   unfold Core.DeviceTree.someWords
   rw [show Core.DeviceTree.part _ 48 = _ from part_eq (console_zero g) 48,
@@ -1028,7 +1119,8 @@ private theorem someWords_eq (g : Guest) :
     device_eq (entropy_zero g), device_eq (socket_zero g),
     show Core.DeviceTree.part g.window 62 = _ from part_eq (shown_zero g) 62,
     show Core.DeviceTree.part _ 66 = _ from part_eq (hears_zero g) 66,
-    show Core.DeviceTree.part g.common 77 = _ from part_eq (shares_zero g) 77]
+    show Core.DeviceTree.part g.common 77 = _ from part_eq (shares_zero g) 77,
+    show Core.DeviceTree.part _ 68 = _ from part_eq (variables_zero g) 68]
   simp only [← UInt64.ofNat_add]
   congr 1
   have h1 : (if g.console then 48 else 0) = told g.console + if g.console then 41 else 0 := by
@@ -1037,8 +1129,8 @@ private theorem someWords_eq (g : Guest) :
     cases shares g <;> rfl
   rw [h1, h2]
   dsimp only [extra]
-  rw [show (g.disk || g.network || g.terminal || g.entropy || g.socket || g.shown) = g.pooled from
-      rfl]
+  rw [show (g.disk || g.network || g.terminal || g.entropy || g.socket || g.shown ||
+    g.variables) = g.pooled from rfl]
   omega
 
 /-- Word `n` as the face writes it. -/
@@ -1069,12 +1161,12 @@ noncomputable def words (g : Guest) : List UInt32 :=
   (List.range ((lengthOf g).toNat / 4)).map (wordAt g)
 
 private theorem word_cases (g : Guest) {p t : Nat} (hp : 1 ≤ p ∧ p ≤ 8) (ht : t < 2048) :
-    let size := 382 + ((UInt64.ofNat t) / 4 + 1) + 24 * UInt64.ofNat p +
+    let size := 384 + ((UInt64.ofNat t) / 4 + 1) + 24 * UInt64.ofNat p +
       .ofNat (kept (shares g) + told g.console + extra g.console g.disk g.network g.terminal
-        g.entropy g.socket g.shown g.hears (shares g))
+        g.entropy g.socket g.shown g.hears g.variables (shares g))
     let word := fun n => Core.DeviceTree.counted (.ofNat n) (.ofNat p) (.ofNat t) g.ramSize
       g.initramfsStart g.initramfsEnd (has g) g.window g.common
-    let fill := fun k i => fill k size i (.ofNat t) g.ramSize
+    let fill := fun k i => fill k size i (.ofNat t) (Core.DeviceTree.first (has g)) g.ramSize
       g.initramfsStart g.initramfsEnd g.window g.common
     (∀ n < 64, ∃ i, word n = fill (.ofNat n) i) ∧
     (∀ k < t / 4 + 1, word (64 + k) = .ofNat (2 ^ 32 + k)) ∧
@@ -1083,8 +1175,8 @@ private theorem word_cases (g : Guest) {p t : Nat} (hp : 1 ≤ p ∧ p ≤ 8) (h
       word (64 + (t / 4 + 1 + (told g.console + k))) = fill (.ofNat (72 + k)) i) ∧
     (∀ c < p, ∀ k < 24, word (64 + (t / 4 + 1 + (told g.console + (30 + (24 * c + k))))) =
       fill (.ofNat (102 + k)) (.ofNat c)) ∧
-    (∀ k < 850, ∃ i, word (64 + (t / 4 + 1 + (told g.console + (30 + (24 * p + k))))) =
-      fill (.ofNat (spot g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears
+    (∀ k < 920, ∃ i, word (64 + (t / 4 + 1 + (told g.console + (30 + (24 * p + k))))) =
+      fill (.ofNat (spot g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables
         (shares g) (126 + k))) i) := by
   have hN : ∀ n, n < 2 ^ 64 → (UInt64.ofNat n).toNat = n := fun n h => UInt64.toNat_ofNat_of_lt' h
   have e1 : (UInt64.ofNat t) / 4 + 1 = .ofNat (t / 4 + 1) := by
@@ -1117,17 +1209,18 @@ private theorem word_cases (g : Guest) {p t : Nat} (hp : 1 ≤ p ∧ p ≤ 8) (h
       hN _ (by omega)]
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
   -- Past the command line, with the place the word would have if that had one.
-  have past : ∀ m : Nat, m < 1100 → ∀ j, skip g.console 65 7 (65 + m) = j →
+  have past : ∀ m : Nat, m < 1200 → ∀ j, skip g.console 65 7 (65 + m) = j →
       Core.DeviceTree.counted (.ofNat (64 + (t / 4 + 1 + m))) (.ofNat p) (.ofNat t) g.ramSize
           g.initramfsStart g.initramfsEnd (has g) g.window g.common =
         let i := (UInt64.ofNat j - 102) / 24
         Odo.Core.DeviceTree.fill (if i < .ofNat p then 102 + (.ofNat j - 102) % 24
           else if UInt64.ofNat j < 102 then .ofNat j
           else Core.DeviceTree.spot (has g) g.window g.common (.ofNat j - 24 * (.ofNat p - 1)))
-          (382 + ((UInt64.ofNat t) / 4 + 1) + 24 * UInt64.ofNat p +
+          (384 + ((UInt64.ofNat t) / 4 + 1) + 24 * UInt64.ofNat p +
             .ofNat (kept (shares g) + told g.console + extra g.console g.disk g.network g.terminal
-              g.entropy g.socket g.shown g.hears (shares g)))
-          i (.ofNat t) g.ramSize g.initramfsStart g.initramfsEnd g.window g.common := by
+              g.entropy g.socket g.shown g.hears g.variables (shares g)))
+          i (.ofNat t) (Core.DeviceTree.first (has g)) g.ramSize g.initramfsStart g.initramfsEnd
+            g.window g.common := by
     intro m hm j hj
     have h3 : ¬ UInt64.ofNat (64 + (t / 4 + 1 + m)) - 64 < .ofNat (t / 4 + 1) := by
       rw [show (64 : UInt64) = .ofNat 64 from rfl, sub _ _ (by omega) (by omega),
@@ -1221,9 +1314,9 @@ private theorem word_cases (g : Guest) {p t : Nat} (hp : 1 ≤ p ∧ p ≤ 8) (h
 
 /-- Only the words of a processor's node depend on its number. -/
 private theorem fill_processor {k : Nat} (hk : k < 2 ^ 32) (h1 : k ≠ 104) (h2 : k ≠ 119)
-    (size i text ram start stop window common : UInt64) :
-    fill (.ofNat k) size i text ram start stop window common =
-      fill (.ofNat k) size 0 text ram start stop window common := by
+    (size i text first ram start stop window common : UInt64) :
+    fill (.ofNat k) size i text first ram start stop window common =
+      fill (.ofNat k) size 0 text first ram start stop window common := by
   have ne : ∀ m : Nat, m < 2 ^ 32 → k ≠ m → (UInt64.ofNat k == .ofNat m) = false := by
     intro m hm h
     rw [beq_eq_false_iff_ne]
@@ -1241,9 +1334,9 @@ private theorem ite_lt {c : Prop} [Decidable c] {a b m : UInt64} (ha : a < m) (h
 
 /-- Every word of the filled template is a 32-bit one. -/
 private theorem fill_lt {size i text : UInt64} (hs : size.toNat < 2 ^ 16)
-    (low : 137 ≤ size.toNat) (hi : i.toNat < 8) (ht : text.toNat < 2048)
-    (k ram start stop window common : UInt64) :
-    fill k size i text ram start stop window common < 0x100000000 := by
+    (low : 139 ≤ size.toNat) (hi : i.toNat < 8) (ht : text.toNat < 2048)
+    (k first ram start stop window common : UInt64) :
+    fill k size i text first ram start stop window common < 0x100000000 := by
   have high : ∀ x : UInt64, x >>> 32 < 0x100000000 := by
     intro x
     rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_shiftRight, Nat.shiftRight_eq_div_pow]
@@ -1254,7 +1347,7 @@ private theorem fill_lt {size i text : UInt64} (hs : size.toNat < 2 ^ 16)
     rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_mod]
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
   unfold fill
-  iterate 30 refine ite_lt ?_ ?_; rotate_left
+  iterate 35 refine ite_lt ?_ ?_; rotate_left
   all_goals first
     | with_reducible exact high _
     | with_reducible exact low _
@@ -1283,14 +1376,14 @@ private theorem written_of_lt {w : UInt64} (h : w < 0x100000000) (c : List UInt8
 
 /-- The length the core gives. -/
 private theorem lengthOf_eq {g : Guest} (h : g.Valid) :
-    (lengthOf g).toNat = 4 * (383 + g.commandLine.length / 4 + 24 * g.processors +
+    (lengthOf g).toNat = 4 * (385 + g.commandLine.length / 4 + 24 * g.processors +
       (kept (shares g) + told g.console +
-        extra g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears (shares g)))
+        extra g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables (shares g)))
           := by
   obtain ⟨p1, p8⟩ := h.processors
   have ht := h.commandLine
   have hN : ∀ n, n < 2 ^ 64 → (UInt64.ofNat n).toNat = n := fun n h => UInt64.toNat_ofNat_of_lt' h
-  have he := (extra_le g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears
+  have he := (extra_le g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables
       (shares g)).1
   have hl := told_cases g.console
   have hq := kept_cases (shares g)
@@ -1305,7 +1398,7 @@ private theorem lengthOf_eq {g : Guest} (h : g.Valid) :
     omega
 
 /-- The words up to some number, with those of the reservation counted in every tree. -/
-private theorem range_wordAt (g : Guest) {n : Nat} (h : n < 1900) :
+private theorem range_wordAt (g : Guest) {n : Nat} (h : n < 1950) :
     (List.range (10 + (kept (shares g) + n))).map (wordAt g) =
       (List.range 10).map (countedAt g) ++
         ((List.range (kept (shares g))).map (fun k => countedAt g (10 + k)) ++
@@ -1349,54 +1442,54 @@ theorem words_eq {g : Guest} (h : g.Valid) : words g = write (reservations g) na
   have hu := told_cases g.console
   have hq := kept_cases (shares g)
   have hz := shares_zero g
-  have he := (extra_le g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears
+  have he := (extra_le g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables
       (shares g)).1
-  have htail := tail_eq g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears
+  have htail := tail_eq g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables
       (shares g)
-  generalize hE : extra g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears
+  generalize hE : extra g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables
     (shares g) = e at *
   have hm : told g.console = 0 ∨ told g.console = 7 := by omega
   have hq' : kept (shares g) = 0 ∨ kept (shares g) = 4 := by omega
   have hrange := range_wordAt g
-    (n := 50 + (t / 4 + 1 + (told g.console + (30 + (24 * p + (292 + e)))))) (by omega)
+    (n := 50 + (t / 4 + 1 + (told g.console + (30 + (24 * p + (294 + e)))))) (by omega)
   have hlen : (lengthOf g).toNat / 4 = 10 + (kept (shares g) +
-      (50 + (t / 4 + 1 + (told g.console + (30 + (24 * p + (292 + e))))))) := by
+      (50 + (t / 4 + 1 + (told g.console + (30 + (24 * p + (294 + e))))))) := by
     rw [hl, hT, hP]; omega
   obtain ⟨c1, c2, c0, c3, c4, c5⟩ := word_cases g ⟨p1, p8⟩ ht
   rw [hE] at c0 c1 c3 c4 c5
   generalize hM : told g.console = m at *
   generalize hQ : kept (shares g) = q at *
-  have hsize : 382 + ((UInt64.ofNat t) / 4 + 1) + 24 * UInt64.ofNat p + .ofNat (q + m + e) =
-      .ofNat (383 + t / 4 + 24 * p + q + m + e) := by
+  have hsize : 384 + ((UInt64.ofNat t) / 4 + 1) + 24 * UInt64.ofNat p + .ofNat (q + m + e) =
+      .ofNat (385 + t / 4 + 24 * p + q + m + e) := by
     apply UInt64.toNat_inj.mp
     rw [hN _ (by omega)]
     simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_div, UInt64.toNat_ofNat',
       UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
     omega
   dsimp only at c0 c1 c2 c3 c4 c5
-  rw [hsize] at c0 c1 c3 c4 c5
-  have hs := hN (383 + t / 4 + 24 * p + q + m + e) (by omega)
+  rw [hsize, first_eq] at c0 c1 c3 c4 c5
+  have hs := hN (385 + t / 4 + 24 * p + q + m + e) (by omega)
   have lt := fun i hi =>
-    @fill_lt (.ofNat (383 + t / 4 + 24 * p + q + m + e)) i (.ofNat t)
+    @fill_lt (.ofNat (385 + t / 4 + 24 * p + q + m + e)) i (.ofNat t)
     (by omega) (by omega) hi
     (by rw [hN _ (by omega)]; exact ht)
-  have at_ : ∀ n k, k < 1012 → k ≠ 104 → k ≠ 119 → (∃ i, Core.DeviceTree.counted (.ofNat n)
+  have at_ : ∀ n k, k < 1082 → k ≠ 104 → k ≠ 119 → (∃ i, Core.DeviceTree.counted (.ofNat n)
       (.ofNat p) (.ofNat t) g.ramSize g.initramfsStart g.initramfsEnd (has g) g.window g.common =
-        fill (.ofNat k) (.ofNat (383 + t / 4 + 24 * p + q + m + e)) i (.ofNat t)
-          g.ramSize g.initramfsStart g.initramfsEnd g.window g.common) →
-      countedAt g n = (fill (.ofNat k) (.ofNat (383 + t / 4 + 24 * p + q + m + e)) 0
-        (.ofNat t) g.ramSize g.initramfsStart g.initramfsEnd g.window g.common).toUInt32 := by
+        fill (.ofNat k) (.ofNat (385 + t / 4 + 24 * p + q + m + e)) i (.ofNat t)
+          g.commonStart g.ramSize g.initramfsStart g.initramfsEnd g.window g.common) →
+      countedAt g n = (fill (.ofNat k) (.ofNat (385 + t / 4 + 24 * p + q + m + e)) 0
+        (.ofNat t) g.commonStart g.ramSize g.initramfsStart g.initramfsEnd g.window g.common).toUInt32 := by
     intro n k hk h1 h2 ⟨i, hi⟩
     unfold countedAt
-    rw [hT, hP, hi, fill_processor (by omega) h1 h2, written_of_lt (lt 0 (by decide) _ _ _ _ _ _)]
+    rw [hT, hP, hi, fill_processor (by omega) h1 h2, written_of_lt (lt 0 (by decide) _ _ _ _ _ _ _)]
   have pieceHeader : (List.range 10).map (countedAt g) =
-      header (4 + q) (250 + t / 4 + 24 * p + m + e) 119 := by
+      header (4 + q) (250 + t / 4 + 24 * p + m + e) 121 := by
     rw [List.map_congr_left fun n hn => at_ n n (by have := List.mem_range.mp hn; omega)
       (by have := List.mem_range.mp hn; omega) (by have := List.mem_range.mp hn; omega)
       (c1 n (by have := List.mem_range.mp hn; omega))]
-    have scaled : ∀ x, x ≤ 137 →
-        (4 * (UInt64.ofNat (383 + t / 4 + 24 * p + q + m + e) - .ofNat x)).toUInt32 =
-        .ofNat (4 * (383 + t / 4 + 24 * p + q + m + e - x)) := by
+    have scaled : ∀ x, x ≤ 139 →
+        (4 * (UInt64.ofNat (385 + t / 4 + 24 * p + q + m + e) - .ofNat x)).toUInt32 =
+        .ofNat (4 * (385 + t / 4 + 24 * p + q + m + e - x)) := by
       intro x hx
       apply UInt32.toNat_inj.mp
       rw [UInt64.toNat_toUInt32, UInt64.toNat_mul, UInt64.toNat_sub, hN _ (by omega),
@@ -1408,18 +1501,18 @@ theorem words_eq {g : Guest} (h : g.Valid) : words g = write (reservations g) na
         (if g.common == 0 then 56 else 72 : UInt64).toUInt32 := by
       rcases hq with ⟨hw, rfl⟩ | ⟨hw, rfl⟩ <;> rw [hz, hw] <;> rfl
     have size : UInt32.ofNat (4 * (250 + t / 4 + 24 * p + m + e)) =
-        (4 * (UInt64.ofNat (383 + t / 4 + 24 * p + q + m + e) -
-          if g.common == 0 then 133 else 137)).toUInt32 := by
+        (4 * (UInt64.ofNat (385 + t / 4 + 24 * p + q + m + e) -
+          if g.common == 0 then 135 else 139)).toUInt32 := by
       rcases hq with ⟨hw, hq⟩ | ⟨hw, hq⟩ <;> rw [hz, hw]
-      · exact (congrArg UInt32.ofNat (by omega)).trans (scaled 137 (by omega)).symm
-      · exact (congrArg UInt32.ofNat (by omega)).trans (scaled 133 (by omega)).symm
+      · exact (congrArg UInt32.ofNat (by omega)).trans (scaled 139 (by omega)).symm
+      · exact (congrArg UInt32.ofNat (by omega)).trans (scaled 135 (by omega)).symm
     unfold header
     rw [first, size,
-      show 4 * (10 + (4 + q) + (250 + t / 4 + 24 * p + m + e) + 119) =
-        4 * (383 + t / 4 + 24 * p + q + m + e - 0) by omega,
+      show 4 * (10 + (4 + q) + (250 + t / 4 + 24 * p + m + e) + 121) =
+        4 * (385 + t / 4 + 24 * p + q + m + e - 0) by omega,
       show 4 * (10 + (4 + q) + (250 + t / 4 + 24 * p + m + e)) =
-        4 * (383 + t / 4 + 24 * p + q + m + e - 119) by omega,
-      ← scaled 119 (by omega), ← h0]
+        4 * (385 + t / 4 + 24 * p + q + m + e - 121) by omega,
+      ← scaled 121 (by omega), ← h0]
     rfl
   have pieceReserved : (List.range q).map (fun k => countedAt g (10 + k)) ++ [0, 0, 0, 0] =
       reservationBlock (reservations g) := by
@@ -1431,7 +1524,8 @@ theorem words_eq {g : Guest} (h : g.Valid) : words g = write (reservations g) na
         (by have := List.mem_range.mp hk; omega)
         (c1 (10 + k) (by have := List.mem_range.mp hk; omega))]
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
-      rw [halves_low (x := g.common) (by
+      rw [halves_low (x := g.commonStart) (by have := commonStart_low g; omega),
+        halves_low (x := g.common) (by
         have := h.common.2; unfold mostCommon at this; omega)]
       rfl
     · have heq : g.common = 0 := beq_iff_eq.mp (by rw [hz, hw]; rfl)
@@ -1482,12 +1576,12 @@ theorem words_eq {g : Guest} (h : g.Valid) : words g = write (reservations g) na
       countedAt g (64 + (t / 4 + 1 + (m + (30 + (24 * c + k)))))) = node c := by
     intro c hc
     have : ∀ k ∈ List.range 24, countedAt g (64 + (t / 4 + 1 + (m + (30 + (24 * c + k))))) =
-        (fill (.ofNat (102 + k)) (.ofNat (383 + t / 4 + 24 * p + q + m + e)) (.ofNat c)
-          (.ofNat t) g.ramSize g.initramfsStart g.initramfsEnd g.window g.common).toUInt32 := by
+        (fill (.ofNat (102 + k)) (.ofNat (385 + t / 4 + 24 * p + q + m + e)) (.ofNat c)
+          (.ofNat t) g.commonStart g.ramSize g.initramfsStart g.initramfsEnd g.window g.common).toUInt32 := by
       intro k hk
       unfold countedAt
       rw [hT, hP, c4 c hc k (List.mem_range.mp hk),
-        written_of_lt (lt _ (by rw [hN _ (by omega)]; omega) _ _ _ _ _ _)]
+        written_of_lt (lt _ (by rw [hN _ (by omega)]; omega) _ _ _ _ _ _ _)]
     rw [List.map_congr_left this]
     have digit : ∀ c : Fin 8, word (.ofNat (48 + c)) 0 0 0 =
         ((48 + UInt64.ofNat c) <<< 24).toUInt32 ∧ UInt32.ofNat c = (UInt64.ofNat c).toUInt32 := by
@@ -1495,25 +1589,25 @@ theorem words_eq {g : Guest} (h : g.Valid) : words g = write (reservations g) na
     unfold node
     rw [(digit ⟨c, by omega⟩).1, (digit ⟨c, by omega⟩).2]
     rfl
-  have piece5 : ((List.range (292 + e)).map fun k =>
+  have piece5 : ((List.range (294 + e)).map fun k =>
       countedAt g (64 + (t / 4 + 1 + (m + (30 + (24 * p + k)))))) =
       back ++ consoleNodes g.console ++ deviceNodes g.disk g.network g.terminal g.entropy g.socket
         g.shown
-        g.hears (shares g) g.ramSize g.window g.common ++
+        g.hears g.variables (shares g) g.ramSize g.commonStart g.window g.common ++
         ([2, 9] ++ strings names) := by
-    have hmem := tail_mem g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears
+    have hmem := tail_mem g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables
         (shares g)
     rw [List.map_congr_left fun k hk => at_ _
-      (spot g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears (shares g)
+      (spot g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables (shares g)
         (126 + k))
       (hmem _ (htail ▸ List.mem_map_of_mem hk)).2
       (by have := (hmem _ (htail ▸ List.mem_map_of_mem hk)).1; omega)
       (by have := (hmem _ (htail ▸ List.mem_map_of_mem hk)).1; omega)
       (c5 k (by have := List.mem_range.mp hk; omega))]
     refine Eq.trans (List.map_map
-      (g := fun k => (fill (.ofNat k) (.ofNat (383 + t / 4 + 24 * p + q + m + e)) 0 (.ofNat t)
-        g.ramSize g.initramfsStart g.initramfsEnd g.window g.common).toUInt32)
-      (f := fun k => spot g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears
+      (g := fun k => (fill (.ofNat k) (.ofNat (385 + t / 4 + 24 * p + q + m + e)) 0 (.ofNat t)
+        g.commonStart g.ramSize g.initramfsStart g.initramfsEnd g.window g.common).toUInt32)
+      (f := fun k => spot g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables
         (shares g) (126 + k))).symm ?_
     rw [htail, strings_eq]
     unfold tail deviceAt deviceNodes poolNodes consoleNodes
@@ -1530,8 +1624,8 @@ theorem words_eq {g : Guest} (h : g.Valid) : words g = write (reservations g) na
       middle, back, halves, List.length_cons, List.length_nil]
     have hw := writeTo_told g.console
     have := deviceNodes_length g.console g.disk g.network g.terminal g.entropy g.socket g.shown
-        g.hears
-      (shares g) g.ramSize g.window g.common
+        g.hears g.variables
+      (shares g) g.ramSize g.commonStart g.window g.common
     omega
   have hreserved : (reservationBlock (reservations g)).length = 4 + q := by
     rw [← pieceReserved, List.length_append, List.length_map, List.length_range,
@@ -1540,7 +1634,7 @@ theorem words_eq {g : Guest} (h : g.Valid) : words g = write (reservations g) na
   have after : ∀ k, countedAt g (14 + (50 + k)) = countedAt g (64 + k) := by
     intro k; congr 1; omega
   unfold words write
-  rw [hlen, hrange, hblock, hreserved, show (strings names).length = 119 by rw [strings_eq]; rfl,
+  rw [hlen, hrange, hblock, hreserved, show (strings names).length = 121 by rw [strings_eq]; rfl,
     map_range_add (fun k => countedAt g (14 + k)), ← pieceReserved]
   simp only [after]
   rw [map_range_add (fun k => countedAt g (64 + k)),
@@ -1557,14 +1651,14 @@ theorem words_eq {g : Guest} (h : g.Valid) : words g = write (reservations g) na
   rw [hmid]
   simp only [List.append_assoc]
 
-/-- The core gives the tree's length in bytes, which is never more than 6356. -/
+/-- The core gives the tree's length in bytes, which is never more than 6636. -/
 theorem length_eq {g : Guest} (h : g.Valid) :
     (lengthOf g).toNat = 4 * (write (reservations g) names (tree g)).length ∧
-      (lengthOf g).toNat ≤ 6356 := by
+      (lengthOf g).toNat ≤ 6636 := by
   have hl := lengthOf_eq h
   have := h.processors
   have := h.commandLine
-  have he := (extra_le g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears
+  have he := (extra_le g.console g.disk g.network g.terminal g.entropy g.socket g.shown g.hears g.variables
       (shares g)).2 fun hw => by
     have hs : g.shown = false := by
       unfold Guest.shown
@@ -1603,17 +1697,19 @@ theorem valid_iff {g : Guest} (hp : g.processors < 2 ^ 64) (hc : g.commandLine.l
       (g.common.toNat % 4096 = 0 ∧ g.common.toNat ≤ mostCommon) ∧
       (g.common ≠ 0 → g.served ∧ g.window = 0) := by
     have pooled : (Core.DeviceTree.pools (has g) g.window == 0) =
-        !(g.served || g.window != 0) := pools_zero g
+        !(g.served || g.window != 0 || g.variables) := pools_zero g
     unfold Core.DeviceTree.fits Guest.poolsEnd Guest.pooled Guest.shown
+    rw [first_eq]
+    unfold Guest.commonStart
     simp only [pooled, served_zero, hears_zero, bne]
-    unfold ramBase windowPlace socketPlace entropyPlace terminalPlace poolSize networkPoolSize
+    unfold ramBase windowPlace variablesPlace variablesPoolSize socketPlace entropyPlace terminalPlace poolSize networkPoolSize
       terminalPoolSize entropyPoolSize socketPoolSize mostCommon
     generalize g.ramSize = ram
     generalize g.initramfsStart = start
     generalize g.initramfsEnd = stop
     generalize g.window = window
     generalize g.common = common
-    cases g.served <;> cases g.hears <;>
+    cases g.served <;> cases g.hears <;> cases g.variables <;>
       rcases eq_or_beq window with ⟨hw, hw'⟩ | ⟨hw, hw'⟩ <;>
       rcases eq_or_beq common with ⟨hc, hc'⟩ | ⟨hc, hc'⟩ <;>
       simp only [hw, hc, hw', hc', show ((0 : UInt64) == 0) = true from rfl,
@@ -1624,7 +1720,8 @@ theorem valid_iff {g : Guest} (hp : g.processors < 2 ^ 64) (hc : g.commandLine.l
       split <;> rename_i hc <;>
       simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq,
         beq_iff_eq, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj, UInt64.toNat_mod, UInt64.toNat_add,
-        UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, true_and, and_true] at hc ⊢ <;>
+        UInt64.toNat_ofNat, UInt64.toNat_ofNat', Nat.reduceAdd, Nat.reducePow, Nat.reduceMod,
+        true_and, and_true] at hc ⊢ <;>
       first
         | exact ⟨fun _ => by omega, fun _ => trivial⟩
         | exact ⟨fun h => absurd h (by decide), fun h => absurd (by omega) hc⟩

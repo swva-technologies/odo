@@ -6,7 +6,7 @@
 > **Decisions**: D24, and D27 for §4.
 > **Pin**: `firmware/lean-boot.json`, held by `scripts/check_guest_firmware.py`.
 > **Read at**: lean-boot `7222794` (0.10.0), Odo `1566c50` (0.1.39), seLe4n `7658450`, and Linux
-> 6.12.117 as Debian packages it.
+> 6.12.117 as Debian packages it; §3.7 at lean-boot `c6bfc33` (0.15.1).
 
 [lean-boot](https://github.com/swva-technologies/lean-boot) is UEFI firmware for a guest.  It
 lets an unmodified disk image of a distribution boot: the firmware finds the boot loader on the
@@ -49,7 +49,7 @@ machine it needs; G1 to G11 below are the numbers of that document's section 9.
 | G6. The clock's type | Closed on the test bench (v0.3.8) | A PL031: lean-boot drives it, and Debian, Ubuntu and Fedora all build its Linux driver | VM16.11 |
 | G7. Block and console features, queue limits, empty slots | Open.  `Odo.Spec.VirtioDevice` has the fields, and nothing says which bits are offered | Block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; every queue takes at least 64 entries; an empty slot has no node | VM16.3, VM16.7 |
 | G8. The pool's size | Open: the manifest names the pool's region (v0.3.1), and the validator takes 8 MiB only.  Closed for the window of §4.1, whose size is its region's (v0.3.3) | The size of that region, 64 MiB unless it says otherwise; that is the size lean-boot tried with all three distributions.  The firmware alone needs 276 KiB with one disk | VM15.4 |
-| G9. A restart loses UEFI variables | Holds by design (VM18.5) | Accepted until lean-boot can keep them: each boot takes the disk's fallback path.  Then a disk of their own, §3.7 | VM16.16 |
+| G9. A restart loses UEFI variables | Closed on the test bench (v0.4.4), for a guest whose manifest asks for it; without it each boot takes the disk's fallback path | A disk of their own, §3.7 | VM16.16 |
 | G10. The state at entry | The placement is specified; the registers are not | §3.5 | VM12.8, VM18.3 |
 | G11. An access to an unclaimed address | Manifest policy (VM12.4) | None: the firmware makes no such access | none |
 
@@ -200,18 +200,24 @@ the board's limit is now 2^39, in `Guest.Valid` and in the core's check.  Nothin
 
 ### 3.7 A disk for the firmware's variables (G9)
 
-`BootOrder`, `BootNext` and the like are lost at a restart, because VM18.5 clears the guest's memory.  lean-boot plans to keep
-them on a small disk that only it uses (its step 11, not started).  Odo then provides, for a guest whose manifest asks for it:
+`BootOrder`, `BootNext` and the like would be lost at a restart, because VM18.5 clears the guest's memory.  lean-boot keeps
+them on a small disk that only it uses; section 11 of its contract says what it needs.  Built in v0.4.4, on the test bench:
 
-* a virtio block device of at least 1 MiB that offers `FLUSH`, whose node has `status = "reserved"`, so that the
-  operating system leaves it alone;
-* a restricted pool for it that no other device names.  A guest whose other devices have a window needs the pool too: the firmware's
-  runtime part drives this disk while the operating system runs, and by then the window is the operating system's;
-* the disk's registers and its pool each in 64 KiB frames that nothing else shares.
+* **The manifest** gives a machine the disk with `variables = [...]`, extents of a real disk as its own disk has them, of at least
+  1 MiB each (`VariablesSize`).  An extent has a word that says which of the two disks it is part of.  The two may lie on different real disks.
+* **The device tree** has one more virtio node, the last, at `0x0a010000` with interrupt 42, whose `status` is `reserved`, so that an
+  operating system leaves it alone.  lean-boot waits for no interrupt; the binding wants one, and the monitor has it.
+* **Its pool** is 2 MiB at `0x41000000`, and the window's pool moved up by as much.  A guest whose other devices have a common pool has it too: the firmware's
+  runtime part drives this disk while the operating system runs, and by then the common pool is the operating system's.  There it is the first 2 MiB
+  of RAM, and the common pool comes after it.  `variables_there` and `common_there` say that no other device shares it.
+* **To the monitor** it is a second disk, with the transport and the core of the first (`Virtio::Variables`), and to what serves it one more
+  `odo_disk::Disk` with extents of its own.
 
-It is an ordinary virtio disk to the monitor, with an extent of its own (VM16.6) and a second region for its backend.  Nothing in Odo reads
-what is on it.  It changes what a guest boots next, so a guest can change its own next boot with it, as it can through its own disk; T8 measures neither.
-lean-boot sends the final contract after its row 11.1 and before it builds row 11.3, and VM16.16 waits for it.
+The registers and the pool are each in 64 KiB frames that nothing else shares, as lean-boot asks, for a kernel with pages of that size.
+Nothing in Odo reads what is on the disk.  It changes what a guest boots next, so a guest can change its own next boot with it, as it can through its own disk; T8 measures neither.
+
+`scripts/run_distribution.py` has Ubuntu, Debian and Fedora set a variable, and finds it after a `SYSTEM_RESET` and after a new start of the bench.
+What a real disk's program owes such a disk is a row in [`REGISTERED_DEBT.md`](../REGISTERED_DEBT.md).
 
 ## 4. Two distributions cannot use the pool
 
