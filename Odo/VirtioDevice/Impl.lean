@@ -28,9 +28,10 @@ def configuration (offset size word : UInt64) : UInt64 :=
   else if size == 4 then field &&& 0xffffffff
   else field
 
-/-- Whether whole sectors, `length` bytes from `sector`, are all below `capacity`. -/
+/-- Whether whole sectors, `length` bytes from `sector`, are no more than one request moves, which is 62
+buffers of 64 KiB, and all below `capacity`. -/
 @[inline] def fits (capacity sector length : UInt64) : Bool :=
-  length &&& 511 == 0 && length >>> 9 ≤ capacity && sector ≤ capacity - (length >>> 9)
+  length &&& 511 == 0 && length ≤ 4063232 && length >>> 9 ≤ capacity && sector ≤ capacity - (length >>> 9)
 
 /-- What a block device does with a request.  `kind` and `sector` are the header's two words,
 which mean nothing if `readable` is less than 16.

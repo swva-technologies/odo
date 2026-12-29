@@ -22,7 +22,7 @@ const RAM: core::ops::Range<u64> = 0x5000_0000..0x7000_0000;
 const BLOCK: u64 = 0x20_0000;
 
 /// The most parts of the disk that one of a guest's has.
-pub(crate) const PARTS: usize = 4;
+pub(crate) const PARTS: usize = 8;
 
 /// The window of a guest.
 #[derive(Clone, Copy)]

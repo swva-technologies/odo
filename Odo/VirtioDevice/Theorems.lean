@@ -76,6 +76,22 @@ theorem action_in_capacity {capacity readable writable : Nat} {bytes : List UInt
     | (rcases h with h | h <;> cases h; done)
     | (rename_i ht; rcases h with h | h <;> cases h <;> exact transfer_in_capacity ht)
 
+/-- No request moves more than the device told its driver, however often it names the same memory. -/
+theorem action_limited {capacity readable writable : Nat} {bytes : List UInt8}
+    {sector length : Nat}
+    (h : blockAction capacity bytes readable writable = .read sector length ∨
+      blockAction capacity bytes readable writable = .write sector length) :
+    length ≤ longestTransfer := by
+  have limited {sector length : Nat} (ht : transferOk capacity sector length = true) :
+      length ≤ longestTransfer := by
+    simp only [transferOk, Bool.and_eq_true, decide_eq_true_eq] at ht
+    exact ht.1.2
+  unfold blockAction at h
+  repeat' split at h
+  all_goals first
+    | (rcases h with h | h <;> cases h; done)
+    | (rename_i ht; rcases h with h | h <;> cases h <;> exact limited ht)
+
 /-- A frame that a device takes is all in the buffers that its driver gave, after the header, and
 has a length that a frame can have. -/
 theorem sent_in_buffers {bytes : List UInt8} {readable writable length : Nat}

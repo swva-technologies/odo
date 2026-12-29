@@ -18,6 +18,9 @@ pub const QUEUE: usize = 64;
 /// The same, as a register says it.
 const QUEUE_LIMIT: u32 = 64;
 
+/// A disk's request has a header and a status beside its data.
+const _: () = assert!(fixed::MOST_BUFFERS + 2 == QUEUE_LIMIT);
+
 /// The most queues that a device has.
 pub const QUEUES: usize = 3;
 
@@ -251,9 +254,8 @@ impl Registers {
         let blocks = |capacity| {
             Configuration::Fixed(fixed::Configuration::block(BlockLimits {
                 capacity,
-                buffer_limit: 0x1_0000,
-                // A request has a header and a status beside its data.
-                buffer_count: QUEUE_LIMIT - 2,
+                buffer_limit: fixed::LONGEST_BUFFER,
+                buffer_count: fixed::MOST_BUFFERS,
                 block_size: 512,
             }))
         };

@@ -192,10 +192,9 @@ struct Piece {
 }
 
 /// The most buffers of a request.
-const PIECES: usize = 6;
+const PIECES: usize = 64;
 
 /// A request that is being made.
-#[derive(Default)]
 struct Pieces {
     list: [Piece; PIECES],
     count: usize,
@@ -281,7 +280,7 @@ impl Attack {
         let size = if random.once_in(12) {
             low(random.edge())
         } else {
-            1 << random.below(7)
+            random.pick(&[1, 2, 4, 8, 16, 32, 64, 64, 64])
         };
         // Every feature that it offers, or all but a few.
         let mut features = offered(device);
@@ -341,6 +340,8 @@ impl Attack {
         let [descriptors, available, _] = areas(device.pool, queue);
         let first = random.below(size);
         let last = pieces.all().len().saturating_sub(1);
+        // About as often for a long request as for a short one.
+        let odds = 24.max(4 * u64::try_from(last).unwrap_or(0));
         for (n, piece) in (0..).zip(pieces.all()) {
             let entry = descriptors + 16 * ((first + n) % size);
             let mut address = device.pool + piece.at;
@@ -348,7 +349,7 @@ impl Attack {
             let goes_on = usize::try_from(n).is_ok_and(|n| n < last);
             let mut flags = u64::from(goes_on) | u64::from(piece.writable) << 1;
             let mut next = (first + n + 1) % size;
-            if random.once_in(24) {
+            if random.once_in(odds) {
                 match random.below(6) {
                     0 => address = random.edge(),
                     // The first and the last bytes of the pool, and those beside it.
@@ -403,8 +404,12 @@ impl Attack {
 
     /// The buffers of a request to a device, with something in them that it knows.
     fn request(&mut self, number: usize, device: &Device, queue: u64) -> Pieces {
+        let size = self.started.get(number).map_or(0, |started| started.size);
         let random = &mut self.random;
-        let mut pieces = Pieces::default();
+        let mut pieces = Pieces {
+            list: [Piece::default(); PIECES],
+            count: 0,
+        };
         // A page for what a request begins with, and then more for its data.
         let head = 0x1_0000 + 0x1000 * random.below(16);
         let data = 0x2_0000 + 0x200 * random.below(0x600);
@@ -415,6 +420,9 @@ impl Attack {
                 let sectors = u64::from(load(device.registers + 0x100));
                 let sector = if random.once_in(16) {
                     random.edge()
+                } else if random.once_in(2) {
+                    // A few that it comes back to: its own, and those that go elsewhere when it writes them.
+                    random.pick(&[0, 3072]) + random.below(8)
                 } else {
                     random.below(sectors + 2)
                 };
@@ -423,6 +431,14 @@ impl Attack {
                 pieces.add(head, 16, false);
                 if kind == 8 {
                     pieces.add(data, 20, true);
+                } else if kind != 4 && size == 64 && random.once_in(3) {
+                    // As much as a request may ask for, or a sector more, in the same memory each time.
+                    let more = random.below(2);
+                    poke(at + 8, random.below(8));
+                    for n in 0..62 {
+                        let length = 0x1_0000 + if n == 0 { 512 * more } else { 0 };
+                        pieces.add(0x4_0000, length, kind != 1);
+                    }
                 } else if kind != 4 {
                     for n in 0..random.below(4) {
                         let at = data + 0x2000 * n;

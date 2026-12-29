@@ -323,6 +323,9 @@ def judgeDisk (device : Nat) (chain : Virtqueue.Chain) (done : Done) (back : Opt
   let mut stored : Array Nat := #[]
   let mut data := ByteArray.empty
   let mut status := VirtioDevice.BlockStatus.done
+  let asked := max (lengthOf readable - 16) (lengthOf writable - 1)
+  if asked = VirtioDevice.longestTransfer then seen s!"disks: the longest request"
+  if asked > VirtioDevice.longestTransfer then seen s!"disks: a longer request"
   match action with
   | .refuse =>
     seen s!"{name}: request refused"
@@ -359,15 +362,17 @@ def judgeDisk (device : Nat) (chain : Virtqueue.Chain) (done : Done) (back : Opt
     }, {match status with | .done => "done" | .failed => "failed" | .unsupported => "unsupported"}"
   let room := lengthOf writable - 1
   check (readFrom == merged (pieces readable 0 taken))
-    fun _ => s!"{name}: read {readFrom} of {readable}, and not {taken} bytes"
+    fun _ => s!"{name}: read {readFrom.take 4} of {readable.take 4}, and not {taken} bytes"
   check (done.fetched.map (·.1) == fetched && done.stored.map (·.1) == stored)
-    fun _ => s!"{name}: sectors {done.fetched.map (·.1)} and {done.stored.map (·.1)}, and not {fetched} and {stored}"
+    fun _ => s!"{name}: other sectors than its own: {done.fetched.size} read from {done.fetched[0]?.map (·.1)}, {
+      done.stored.size} written from {done.stored[0]?.map (·.1)}, and not {fetched.size} from {fetched[0]?}, {
+      stored.size} from {stored[0]?}"
   check (writtenTo == merged (pieces writable 0 data.size ++ pieces writable room 1))
-    fun _ => s!"{name}: wrote {writtenTo} of {writable}, and not {data.size} bytes and a status"
+    fun _ => s!"{name}: wrote {writtenTo.take 4} of {writable.take 4}, and not {data.size} bytes and a status"
   check (written == data.push status.code)
-    fun _ => s!"{name}: wrote something else than it is to, or status {written.toList.getLast?}"
+    fun _ => s!"{name}: wrote something else than it is to, or status {written.toList.getLast?.getD 0}"
   check (back == some (if data.size = room then room + 1 else 0))
-    fun _ => s!"{name}: says {back} bytes and wrote {data.size} of {room}"
+    fun _ => s!"{name}: says {back.getD 0} bytes and wrote {data.size} of {room}"
 
 /-! ## The network -/
 
@@ -592,7 +597,8 @@ def judgeTurn : Judging Unit := do
 /-- What a device's configuration holds. -/
 def configuration (j : Judge) (device : Nat) : List UInt8 :=
   let disk (use : UInt64) := VirtioDevice.blockConfiguration
-    ⟨Extent.capacity (Extent.ofManifest j.manifest 0 use), 0x10000, 62, 512⟩
+    ⟨Extent.capacity (Extent.ofManifest j.manifest 0 use), VirtioDevice.longestBuffer,
+      VirtioDevice.mostBuffers, 512⟩
   let question := (j.devices.getD device default).question
   match device with
   | 0 => disk 0
@@ -741,7 +747,8 @@ def next (bytes : ByteArray) (start : Nat) : Note × Nat :=
 
 /-- What a record of an attack must have, or it attacked nothing. -/
 def needed : List String :=
-  ["disk: read, done", "disk: write, done", "disk: write, failed", "variables: read, done",
+  ["disk: read, done", "disk: write, done", "disk: write, failed", "disks: the longest request",
+    "disks: a longer request", "variables: read, done",
     "variables: write, done", "network: frame sent", "network: frame received", "network: packet refused",
     "screen: chain done in queue 0", "keyboard: chain done in queue 1", "pointer: chain done in queue 1",
     "terminal: chain done in queue 0", "terminal: chain done in queue 1", "entropy: chain done in queue 0",

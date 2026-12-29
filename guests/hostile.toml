@@ -34,6 +34,9 @@ disk = [
   { of = "store", first = 0, count = 2048 },
   { of = "store", first = 16384, count = 1024, read_only = true },
   { of = "store", first = 17408, count = 1024, changes = 18432 },
+  { of = "store", first = 16384, count = 2048, read_only = true },
+  { of = "store", first = 16384, count = 2048, read_only = true },
+  { of = "store", first = 16384, count = 2048, read_only = true },
 ]
 variables = [{ of = "store", first = 2048, count = 2048 }]
 entropy = true

@@ -15,8 +15,9 @@
 //! reads and wants to write: such a write fails.  What it writes to a system that others start from
 //! too goes to sectors of its own, and it finds the system as it was when it starts again.
 //!
-//! It allocates nothing, and one call does a limited number of requests, so a guest that asks
-//! without end does not keep the disk from its other guests.
+//! It allocates nothing.  A request may name the same memory many times, so what it moves is limited, and
+//! one call does a limited number of requests and stops once it moved as much as the longest one.  So a guest
+//! that asks without end does not keep the disk from its other guests.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -24,7 +25,7 @@
 use odo_buffers::{Bytes, Memory, Served};
 use odo_core_extent::{Changes, Extents};
 use odo_core_memory_map::MemoryMap;
-use odo_core_virtio_device::{block, Block, BLOCK_HEADER};
+use odo_core_virtio_device::{block, Block, BLOCK_HEADER, LONGEST_TRANSFER};
 use odo_core_virtqueue::{Chain, Refusal, Rings, Virtqueue};
 use odo_types::Untrusted;
 
@@ -138,7 +139,8 @@ impl<const N: usize, const W: usize> Disk<N, W> {
         })
     }
 
-    /// Does the requests that wait, up to `most` of them.
+    /// Does the requests that wait, up to `most` of them, and none after it moved as many bytes as the
+    /// longest request does.
     ///
     /// # Errors
     ///
@@ -153,10 +155,15 @@ impl<const N: usize, const W: usize> Disk<N, W> {
         most: usize,
     ) -> Result<Served, Option<Refusal>> {
         let mut more = true;
+        let mut moved: u64 = 0;
         for _ in 0..most {
             if self.queue.take(map, rings, &mut self.chain)? {
-                let written = answer(&self.chain, memory, store).ok_or(None)?;
+                let Answer { written, sectors } = answer(&self.chain, memory, store).ok_or(None)?;
                 self.queue.give(rings, &mut self.chain, written);
+                moved = moved.saturating_add(sectors.saturating_mul(512));
+                if moved >= LONGEST_TRANSFER {
+                    break;
+                }
             } else {
                 more = self.queue.listen(rings)?;
                 if !more {
@@ -171,13 +178,20 @@ impl<const N: usize, const W: usize> Disk<N, W> {
     }
 }
 
-/// Does one request, and gives how many bytes at the start of the buffers it writes were
-/// written, or `None` if the driver is broken.
+/// What came of a request.
+struct Answer {
+    /// How many bytes at the start of the buffers it writes were written.
+    written: u32,
+    /// How many sectors it asked to move, if it was one that the disk does.
+    sectors: u64,
+}
+
+/// Does one request.  `None` if the driver is broken.
 fn answer<const N: usize>(
     chain: &Chain<N>,
     memory: &mut impl Memory,
     store: &mut impl Store,
-) -> Option<u32> {
+) -> Option<Answer> {
     const DONE: u8 = 0;
     const FAILED: u8 = 1;
     const UNSUPPORTED: u8 = 2;
@@ -194,16 +208,20 @@ fn answer<const N: usize>(
     let room = writable.checked_sub(1)?;
     let mut to = Bytes::new(chain, true);
     let mut data = [0; SECTOR];
-    let sectors = |bytes: u64| 0..bytes / 512;
     let asked = block(store.capacity(), header, readable, writable);
+    let sectors = match asked {
+        Block::Read(_) => room / 512,
+        Block::Write(_) => readable.saturating_sub(BLOCK_HEADER) / 512,
+        _ => 0,
+    };
     let done = match asked {
         Block::Refuse => return None,
-        Block::Read(first) => sectors(room).try_for_each(|n| {
+        Block::Read(first) => (0..sectors).try_for_each(|n| {
             store.read(first.saturating_add(n), &mut data)?;
             to.write(memory, &data);
             Ok(())
         }),
-        Block::Write(first) => sectors(readable.saturating_sub(BLOCK_HEADER)).try_for_each(|n| {
+        Block::Write(first) => (0..sectors).try_for_each(|n| {
             from.read(memory, &mut data);
             store.write(first.saturating_add(n), &data)
         }),
@@ -223,9 +241,10 @@ fn answer<const N: usize>(
     let whole = to.passed() == room;
     to.skip(room.saturating_sub(to.passed()));
     to.write(memory, &[status]);
-    Some(if whole {
+    let written = if whole {
         u32::try_from(writable).unwrap_or(u32::MAX)
     } else {
         0
-    })
+    };
+    Some(Answer { written, sectors })
 }

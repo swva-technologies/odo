@@ -130,10 +130,23 @@ def BlockStatus.code : BlockStatus → UInt8
   | .failed => 1
   | .unsupported => 2
 
+/-- The longest buffer that a device tells its driver to put in a request. -/
+def longestBuffer : Nat := 65536
+
+/-- The most buffers of data that it tells it to put in one: a queue of 64 entries has room for them,
+the header and the status. -/
+def mostBuffers : Nat := 62
+
+/-- The most bytes that one request moves.  A driver that keeps to what the device told it never asks for
+more.  The buffers of a chain may all be the same memory, so nothing else limits what a small guest asks
+for at once. -/
+def longestTransfer : Nat := mostBuffers * longestBuffer
+
 /-- Whether a transfer of `length` bytes from `sector` is one the device can
-make: whole sectors, all of them within its capacity. -/
+make: whole sectors, no more than one request moves, and all of them within its capacity. -/
 def transferOk (capacity sector length : Nat) : Bool :=
-  length % 512 == 0 && decide (sector + length / 512 ≤ capacity)
+  length % 512 == 0 && decide (length ≤ longestTransfer) &&
+    decide (sector + length / 512 ≤ capacity)
 
 /-- What a block device does with one request. -/
 inductive BlockAction where
