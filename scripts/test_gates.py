@@ -1043,7 +1043,7 @@ CASES = [
      "terminal: gave "),
     ("emulator", "a packet to nobody that is not answered", HOSTILE_SHORT,
      edit(SOCKET_CODE, "sender.reset(&sending.header).unwrap_or(Step::Broken(from))", "sender.finish()"),
-     "sockets: did not answer a packet"),
+     "sockets: lost a packet of the guest beside"),
     ("emulator", "a packet whose data begins again in each piece", HOSTILE_SHORT,
      edit(SOCKET_CODE, "sending.passed.saturating_add(HEADER_LENGTH.into())", "u64::from(HEADER_LENGTH)"),
      "sockets: "),
