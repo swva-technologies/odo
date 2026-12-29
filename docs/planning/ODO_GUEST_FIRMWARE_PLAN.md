@@ -6,7 +6,7 @@
 > **Decisions**: D24, and D27 for §4.
 > **Pin**: `firmware/lean-boot.json`, held by `scripts/check_guest_firmware.py`.
 > **Read at**: lean-boot `7222794` (0.10.0), Odo `1566c50` (0.1.39), seLe4n `7658450`, and Linux
-> 6.12.117 as Debian packages it; §3.7 at lean-boot `c6bfc33` (0.15.1).
+> 6.12.117 as Debian packages it; §3.7 at lean-boot `c6bfc33` (0.15.1), whose contract 0.15.2 leaves as it was.
 
 [lean-boot](https://github.com/swva-technologies/lean-boot) is UEFI firmware for a guest.  It
 lets an unmodified disk image of a distribution boot: the firmware finds the boot loader on the
