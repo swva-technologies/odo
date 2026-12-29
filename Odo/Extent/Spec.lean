@@ -23,6 +23,9 @@ write there too has `changes`: as many sectors of its own, where what it writes 
 is found there until it starts again, and then the disk is the system as it was.  Which sectors it
 wrote is kept in memory alone, so if that is lost the machine starts from the system too.
 
+A machine may have two such disks, its own and one for its firmware's variables, and each row of the
+manifest says which of them it is of.
+
 What serves the disk asks `locate` for each sector of each request, and touches no other.  The
 manifest gives no sector that is written for one machine to another, so
 `Odo.Spec.Extent.others_keep` proves that whatever a machine does, every other machine reads what it
@@ -116,8 +119,10 @@ def ofRow (e : Manifest.Extent) : Extent :=
   ⟨e.first.toNat, e.count.toNat,
     if e.access = 0 then .written else if e.access = 2 then .fresh e.changes.toNat else .readOnly⟩
 
-/-- **The disk of machine `i`**: its extents, in the order of their rows. -/
-def ofManifest (m : Manifest.Manifest) (i : Nat) : List Extent := (m.extentsOf i).map ofRow
+/-- **A disk of machine `i`**: its extents, in the order of their rows.  It is the machine's own if
+`use` is 0, and the one for its firmware's variables if that is 1. -/
+def ofManifest (m : Manifest.Manifest) (i : Nat) (use : UInt64) : List Extent :=
+  (m.extentsOf i use).map ofRow
 
 /-! ## All machines of a disk at work -/
 
@@ -125,34 +130,30 @@ def ofManifest (m : Manifest.Manifest) (i : Nat) : List Extent := (m.extentsOf i
 structure State (α : Type) where
   /-- What the real disk holds. -/
   content : Content α
-  /-- Whether a machine changed a sector of its own. -/
-  changed : Nat → Nat → Bool
+  /-- Whether a machine changed a sector of this disk of its own. -/
+  changed : Nat → UInt64 → Nat → Bool
 
 /-- What happens to a real disk. -/
 inductive Event (α : Type) where
-  /-- A machine writes a sector of its own. -/
-  | write (machine sector : Nat) (value : α)
+  /-- A machine writes a sector of a disk of its own. -/
+  | write (machine : Nat) (use : UInt64) (sector : Nat) (value : α)
   /-- A machine starts, for the first time or again. -/
   | start (machine : Nat)
 
-/-- Whose doing it is. -/
-def Event.machine {α : Type} : Event α → Nat
-  | .write machine _ _ => machine
-  | .start machine => machine
-
 /-- What is so after it happened. -/
 def step {α : Type} (m : Manifest.Manifest) (s : State α) : Event α → State α
-  | .write i sector value =>
-    ⟨store (ofManifest m i) s.content sector value,
-      fun j => if j = i then also (s.changed i) sector else s.changed j⟩
-  | .start i => ⟨s.content, fun j => if j = i then fun _ => false else s.changed j⟩
+  | .write i use sector value =>
+    ⟨store (ofManifest m i use) s.content sector value,
+      fun j other => if j = i ∧ other = use then also (s.changed i use) sector else s.changed j other⟩
+  | .start i => ⟨s.content, fun j other => if j = i then fun _ => false else s.changed j other⟩
 
 /-- What is so after all of these. -/
 def run {α : Type} (m : Manifest.Manifest) (s : State α) (events : List (Event α)) : State α :=
   events.foldl (step m) s
 
-/-- What machine `i` finds in a sector of its disk. -/
-def read {α : Type} (m : Manifest.Manifest) (s : State α) (i sector : Nat) : Option α :=
-  fetch (ofManifest m i) s.content (s.changed i) sector
+/-- What machine `i` finds in a sector of a disk of its own. -/
+def read {α : Type} (m : Manifest.Manifest) (s : State α) (i : Nat) (use : UInt64)
+    (sector : Nat) : Option α :=
+  fetch (ofManifest m i use) s.content (s.changed i use) sector
 
 end Odo.Spec.Extent

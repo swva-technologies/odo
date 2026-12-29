@@ -2,7 +2,7 @@
 //! Replays the specification's whole manifests (`tests/WholeManifestVectors.lean`)
 //! against the validator: the linked core and the loops around it.
 
-use odo_core_manifest::{Image, Manifest, Plan, Refusal};
+use odo_core_manifest::{Disk, Image, Manifest, Plan, Refusal};
 
 use crate::replay::Failure;
 
@@ -10,16 +10,16 @@ use crate::replay::Failure;
 const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholemanifest.vectors"));
 
 /// Fewer manifests than this means the generator lost some.
-pub(crate) const FEWEST: usize = 8656;
+pub(crate) const FEWEST: usize = 9741;
 
 /// And fewer machines' plans.
-const PLANS: usize = 8;
+const PLANS: usize = 10;
 
 /// A manifest's words, as bytes, and how many bytes it has.
 struct Bytes([u8; LONGEST], usize);
 
 /// The longest manifest.
-const LONGEST: usize = 8 * 320;
+const LONGEST: usize = 8 * 344;
 
 impl Bytes {
     fn set(&mut self, i: usize, word: u64) -> Option<()> {
@@ -45,7 +45,7 @@ pub(crate) fn replay(
     named: impl Fn(&str, Option<Refusal>),
 ) -> Result<usize, Failure> {
     let mut count = 0;
-    let mut planned = [const { None }; 4];
+    let mut planned = [const { None }; 5];
     let mut lines = VECTORS.lines();
     let mut check = |code: &str, bytes: &Bytes| {
         let malformed = Failure::Malformed(count);
@@ -89,16 +89,16 @@ pub(crate) fn replay(
     Ok(count)
 }
 
-/// The words that say what a manifest has for a machine: three images, eleven more of its plan,
-/// where its frames may go, and what its disk is made of.
-type Planned = [u64; 43];
+/// The words that say what a manifest has for a machine: three images, fourteen more of its plan,
+/// where its frames may go and whom its sockets reach, and what its two disks are made of.
+type Planned = [u64; 54];
 
 /// Reads a machine's plan: the number of its manifest, its own, and the rest.
 fn plan(line: &str) -> Option<(usize, u64, Planned)> {
     let mut numbers = line.split(' ').map(|word| word.parse::<u64>().ok());
     let number = usize::try_from(numbers.next()??).ok()?;
     let machine = numbers.next()??;
-    let mut words = [0; 43];
+    let mut words = [0; 54];
     for word in &mut words {
         *word = numbers.next()??;
     }
@@ -124,10 +124,11 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         window,
         hears,
         common,
+        variables,
     } = manifest.plan(machine)?;
-    let mut words = [0; 43];
+    let mut words = [0; 54];
     let (images, rest) = words.split_at_mut(18);
-    let (rest, parts) = rest.split_at_mut(15);
+    let (rest, disks) = rest.split_at_mut(16);
     let named = [Some(kernel), initramfs, command_line];
     for (words, image) in images.as_chunks_mut().0.iter_mut().zip(named) {
         if let Some(Image { item, hash }) = image {
@@ -149,19 +150,24 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         window,
         hears.into(),
         common,
+        variables.into(),
         manifest.flows(machine),
         manifest.peers(machine),
     ]);
-    let (about, parts) = parts.split_at_mut(2);
-    let mut disk = 0;
-    let mut count = 0_u64;
-    let mut places = parts.as_chunks_mut().0.iter_mut();
-    for part in manifest.parts(machine) {
-        *places.next()? = [part.first, part.count, part.access, part.changes];
-        disk = part.disk;
-        count = count.checked_add(1)?;
+    for (words, disk) in disks
+        .as_chunks_mut::<10>()
+        .0
+        .iter_mut()
+        .zip([Disk::Own, Disk::Variables])
+    {
+        let ([parts, of], places) = words.split_first_chunk_mut()?;
+        let mut places = places.as_chunks_mut().0.iter_mut();
+        for part in manifest.parts(machine, disk) {
+            *places.next()? = [part.first, part.count, part.access, part.changes];
+            *of = part.disk;
+            *parts = parts.checked_add(1)?;
+        }
     }
-    about.copy_from_slice(&[count, disk]);
     Some(words)
 }
 

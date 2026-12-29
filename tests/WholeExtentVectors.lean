@@ -41,7 +41,7 @@ def places (extents : List Extent) (changed : Nat → Bool) (sectors : List Nat)
 third of them and after it started again. -/
 def disk (rows : List (Nat × Nat × Nat × Nat)) (sectors : List Nat) : IO Unit := do
   let extents := rows.map fun (first, count, access, changes) =>
-    ofRow ⟨0, 0, .ofNat first, .ofNat count, .ofNat access, .ofNat changes⟩
+    ofRow ⟨0, 0, .ofNat first, .ofNat count, 0, .ofNat access, .ofNat changes⟩
   say (0 :: rows.flatMap fun (first, count, access, changes) => [first, count, access, changes])
   say [1, capacity extents]
   places extents (fun _ => false) sectors

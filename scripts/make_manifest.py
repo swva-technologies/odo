@@ -133,23 +133,27 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
         tables[11].append((row.find("server", programs), row.take("sectors", int)))
     windows = {}
     for i, row in enumerate(rows["machines"]):
-        # The parts of real disks that are the machine's, one after another.
-        parts = [Row(f"{row.where}: disk[{j}]", part)
-                 for j, part in enumerate(row.take("disk", list, []))]
-        for part in parts:
-            # It is written, only read, or its changes are kept elsewhere until the next start.
-            if part.entry.get("read_only") and "changes" in part.entry:
-                raise Mistake(f"{part.where}: what is only read has no changes")
-            access = 2 if "changes" in part.entry else int(part.take("read_only", bool, False))
-            tables[12].append((i, part.find("of", disks), part.take("first", int),
-                               part.take("count", int), access, part.take("changes", int, 0)))
-            part.end()
+        # The parts of real disks that each of the machine's two is made of, one after another.
+        parts = {key: [Row(f"{row.where}: {key}[{j}]", part)
+                       for j, part in enumerate(row.take(key, list, []))]
+                 for key in ("disk", "variables")}
+        for use, own in enumerate(parts.values()):
+            for part in own:
+                # It is written, only read, or its changes are kept elsewhere until the next start.
+                if part.entry.get("read_only") and "changes" in part.entry:
+                    raise Mistake(f"{part.where}: what is only read has no changes")
+                access = 2 if "changes" in part.entry else int(part.take("read_only", bool, False))
+                tables[12].append((i, part.find("of", disks), part.take("first", int),
+                                   part.take("count", int), use, access,
+                                   part.take("changes", int, 0)))
+                part.end()
         flags = (row.take("debugged", bool, False), row.take("exposed", bool, False),
                  row.take("console", bool, False),
                  row.find("unclaimed", UNCLAIMED, "abort"),
-                 bool(parts), row.take("common_pool", bool, False),
+                 bool(parts["disk"]), row.take("common_pool", bool, False),
                  row.take("terminal", bool, False), row.take("entropy", bool, False),
-                 row.take("sockets", bool, False), row.take("restart", bool, False))
+                 row.take("sockets", bool, False), row.take("restart", bool, False),
+                 bool(parts["variables"]))
         # These two name an image from 1 on, and 0 is none.
         others = [row.find(key, files) + 1 if key in row.entry else 0
                   for key in ("initramfs", "command_line")]
@@ -190,7 +194,7 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
 
     words = [len(table) for table in tables]
     words += [word for table in tables for row in table for word in row]
-    return b"ODOMNFT6" + struct.pack(f"<{len(words)}Q", *words)
+    return b"ODOMNFT7" + struct.pack(f"<{len(words)}Q", *words)
 
 
 def main() -> int:

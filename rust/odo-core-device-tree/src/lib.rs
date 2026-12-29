@@ -22,7 +22,7 @@ mod linked {
 }
 
 /// No tree is longer than this, in bytes (`length_eq`).
-pub const LONGEST: usize = 6356;
+pub const LONGEST: usize = 6636;
 
 /// Where a guest's RAM begins.
 pub const RAM_BASE: Ipa = Ipa::new(0x4000_0000);
@@ -55,8 +55,15 @@ pub const SOCKET_POOL: Ipa = Ipa::new(0x40e0_0000);
 /// Its size.
 pub const SOCKET_POOL_SIZE: u64 = 0x20_0000;
 
+/// Where the pool for the variables of the guest's firmware begins in a guest without a common
+/// pool.  In one with it, it begins at [`RAM_BASE`].
+pub const VARIABLES_POOL: Ipa = Ipa::new(0x4100_0000);
+
+/// Its size.
+pub const VARIABLES_POOL_SIZE: u64 = 0x20_0000;
+
 /// Where the pool of the guest's window begins, also in a guest without the others.
-pub const WINDOW_POOL: Ipa = Ipa::new(0x4100_0000);
+pub const WINDOW_POOL: Ipa = Ipa::new(0x4120_0000);
 
 /// Why a guest's tree is not written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +117,8 @@ pub struct Devices {
     pub entropy: bool,
     /// Whether it has sockets to other guests.
     pub socket: bool,
+    /// Whether it has a disk for its firmware's variables.
+    pub variables: bool,
     /// The size of its window's pool in bytes, or 0 if it has no window.
     pub window: u64,
     /// Whether it hears the keyboard and the pointer.
@@ -156,12 +165,31 @@ impl Devices {
         self.common_or(WINDOW_POOL, self.window)
     }
 
+    /// The same for the disk of the firmware's variables, which shares its pool with nothing.
+    #[must_use]
+    pub const fn variables_pool(self) -> (Ipa, u64) {
+        if self.common == 0 {
+            (VARIABLES_POOL, VARIABLES_POOL_SIZE)
+        } else {
+            (RAM_BASE, VARIABLES_POOL_SIZE)
+        }
+    }
+
+    /// Where a common pool begins: after the pool for variables, if there is one.
+    const fn common_start(self) -> Ipa {
+        if self.variables {
+            Ipa::new(RAM_BASE.raw().saturating_add(VARIABLES_POOL_SIZE))
+        } else {
+            RAM_BASE
+        }
+    }
+
     /// The common pool if there is one, or else a device's own.
     const fn common_or(self, start: Ipa, size: u64) -> (Ipa, u64) {
         if self.common == 0 {
             (start, size)
         } else {
-            (RAM_BASE, self.common)
+            (self.common_start(), self.common)
         }
     }
 
@@ -170,12 +198,13 @@ impl Devices {
     #[must_use]
     pub const fn pools_end(self) -> Ipa {
         if self.common != 0 {
-            Ipa::new(RAM_BASE.raw().saturating_add(self.common))
+            Ipa::new(self.common_start().raw().saturating_add(self.common))
         } else if self.disk
             || self.network
             || self.terminal
             || self.entropy
             || self.socket
+            || self.variables
             || self.window != 0
         {
             Ipa::new(WINDOW_POOL.raw().saturating_add(self.window))
@@ -194,6 +223,7 @@ impl Devices {
             self.terminal,
             self.entropy,
             self.socket,
+            self.variables,
         ];
         let (bits, _) = devices.iter().fold((0, 1_u64), |(bits, bit), there| {
             (if *there { bits | bit } else { bits }, bit << 1)
@@ -299,7 +329,7 @@ mod tests {
     const GUEST: Guest<'_> = Guest {
         processors: 2,
         ram_size: 0x1000_0000,
-        initramfs: Ipa::new(0x4200_0000)..Ipa::new(0x4212_3456),
+        initramfs: Ipa::new(0x4220_0000)..Ipa::new(0x4232_3456),
         command_line: b"console=hvc0",
         console: true,
         devices: Devices {
@@ -308,6 +338,7 @@ mod tests {
             terminal: true,
             entropy: true,
             socket: true,
+            variables: true,
             window: 0x100_0000,
             hears: true,
             common: 0,
@@ -372,11 +403,11 @@ mod tests {
             }),
             Some(Refusal::ZeroInCommandLine)
         );
-        let ram_size = 0x200_0000;
+        let ram_size = 0x220_0000;
         assert_eq!(refusal(Guest { ram_size, ..GUEST }), Some(Refusal::Memory));
-        // An initial file system in the sockets' pool, which no guest without a
+        // An initial file system in the pool for variables, which no guest without a
         // device has.
-        let initramfs = Ipa::new(0x40ff_ffff)..Ipa::new(0x4100_0000);
+        let initramfs = Ipa::new(0x411f_ffff)..Ipa::new(0x4120_0000);
         let mut guest = Guest { initramfs, ..GUEST };
         assert_eq!(refusal(guest.clone()), Some(Refusal::Memory));
         guest.devices = Devices::default();
@@ -427,6 +458,22 @@ mod tests {
                     ..disk
                 },
                 Some(Refusal::Memory),
+            ),
+            // The pool for variables is before the common one.
+            (
+                Devices {
+                    variables: true,
+                    ..disk
+                },
+                Some(Refusal::Memory),
+            ),
+            (
+                Devices {
+                    variables: true,
+                    common: 0x80_0000,
+                    ..disk
+                },
+                None,
             ),
         ] {
             guest.devices = devices;

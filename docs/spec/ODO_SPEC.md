@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.4.5`
+**Version:** `0.4.6`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -276,15 +276,15 @@ Fedora 45, each from the distribution's own disk image, and a test logs in to th
 **The guest's board.**  `Odo.Spec.Board` is the board every guest runs on (D15):
 RAM from 1 GiB, one to eight processors, power calls, a GICv2 at `0x08000000` with
 the processor's own half at `0x08010000`, the generic timer, a real-time clock at `0x09010000`, a watchdog at `0x09020000` and, if the guest is to have them, the development console, a disk, a network device, a screen, a keyboard and a pointer, a
-console that it is typed to at, a source of random numbers, and sockets to other guests.  The guest learns of it
+console that it is typed to at, a source of random numbers, sockets to other guests, and a disk for its firmware's variables.  The guest learns of it
 from a device tree, and `Odo.Spec.DeviceTree` is that tree's binary format.
 `read_write` states that a reader of the format gets back any tree that was
 written, and the memory that it reserves.  The core gives the tree one word at a time and keeps nothing between
-two, at 239 instructions for a word of the strings; `words_eq` proves the words to
-be the specification's for every guest.  A tree has at most 6356 bytes.  The names of all properties that any guest's tree
+two, at 262 instructions for a word of the strings; `words_eq` proves the words to
+be the specification's for every guest.  A tree has at most 6636 bytes.  The names of all properties that any guest's tree
 has are in every tree, so each is at one place whichever devices the guest has.  Whether
 Linux understands what the tree says is not a theorem: its own bindings check
-ten trees in Tier 3.  They do not know that a virtio device can name a pool or the bus that it reaches memory by, though Linux reads both on any
+twelve trees in Tier 3.  They do not know that a virtio device can name a pool or the bus that it reaches memory by, though Linux reads both on any
 device, and the check allows those messages.  Other virtio devices join the tree with the code that emulates them.
 
 A guest with the development console is told in `chosen` that it is where to write (`stdout-path`), and the console names a clock,
@@ -292,17 +292,25 @@ because Linux does not use a PL011 without one.
 
 A disk's pool is the first 8 MiB of RAM, and the tree has the guest's kernel keep it for the disk's driver.  The 2 MiB from
 `0x40800000` on are the network device's, those from `0x40a00000` on the console's that it is typed to at, and those from
-`0x40c00000` on are for random numbers, and those from `0x40e00000` on for sockets.  A guest with a
-window has a pool from `0x41000000` on, which its screen, its keyboard and its pointer share.  Its size is
+`0x40c00000` on are for random numbers, those from `0x40e00000` on for sockets, and those from `0x41000000` on
+for the firmware's variables.  A guest with a
+window has a pool from `0x41200000` on, which its screen, its keyboard and its pointer share.  Its size is
 the board's to give, a multiple of 2 MiB up to 1 GiB, because it must hold every picture whole.  No
 initial file system lies in a pool (`Guest.Valid`), and the monitor places the kernel and the tree past them too.
 
 The kernels of Debian 13 and Fedora 45 do not know such pools.  A guest of theirs gets one **common pool** instead (D27): the first
-bytes of its RAM, whole pages up to 1 GiB.  The tree then says that the disk, the network device, the console, the source of random numbers and the sockets reach memory by a bus of their own
+bytes of its RAM, or those after the 2 MiB for its firmware's variables, whole pages up to 1 GiB.  The tree then says that the disk, the network device, the console, the source of random numbers and the sockets reach memory by a bus of their own
 whose `dma-ranges` is that pool, so the kernel puts their queues there and copies what lies elsewhere.  It reserves the pool,
 so that lean-boot loads nothing there; Linux started by it drops that reservation.  And it asks Linux to keep its area for
 large buffers beyond it.  The transport confines the devices to the common pool as it does to a pool of their own.
 A common pool is for a guest that starts with firmware, and such a guest has no window.
+
+**A disk for the firmware's variables.**  lean-boot keeps UEFI variables, such as what to boot next, on a virtio disk that only it
+uses.  A machine has one if its manifest gives it sectors for that (`variables = [...]`), at least 1 MiB of them.  Its node comes last and
+says `status = "reserved"`, so an operating system leaves it alone.  Its pool of 2 MiB is its own
+in every guest, also in one with a common pool (`variables_there`, `common_there`), because the firmware uses it while the operating system runs and
+owns all the others.  Its registers, at `0x0a010000`, and its pool lie in 64 KiB frames that nothing else shares.  To the
+monitor and to what serves it, it is a disk like the other.  Nothing in Odo reads what is on it.
 
 **Interrupts.**  `Odo.Spec.Distributor` is the GICv2 distributor's register
 machine.  The code keeps 32 interrupts to a bank of 13 words, because a guest
@@ -391,9 +399,10 @@ and their configurations from the devices' cores.  The trait `odo_monitor::Backe
 are its queues, there are requests, let go.  A write that resets a device returns only when it has let go.  On Odo components will serve the devices.
 
 **A disk that several share.**  A machine's disk is one or more extents of a real disk, one after another (`Odo.Spec.Extent.locate`).
+The disk for its firmware's variables is made of extents too, and an extent says which of the two it belongs to; no sector is in both (`own_apart`).
 What serves the disk asks the core for the place of each sector and touches no other: `odo_disk::Part` is a store of one guest's
 extents alone.  No request of a guest reaches a sector outside its own extents (`clientSector_in_extent`).  Whatever a guest writes, every other
-guest reads what it did before (`others_keep`), and the guest itself reads what it wrote (`read_write`).
+guest, and its own other disk, reads what it did before (`others_keep`), and the guest itself reads what it wrote (`read_write`).
 An extent can be only read.  Several machines may have it, a system that they all start from, and it is stored once.  The core gives
 no place for a write there, so the request fails.
 

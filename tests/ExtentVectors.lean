@@ -25,7 +25,7 @@ def ask (sector first count access changes write marked : UInt64) : IO Unit := d
   if sector.toNat < 2 ^ 63 ∧ first.toNat + count.toNat ≤ 2 ^ 62 ∧
       changes.toNat + count.toNat ≤ 2 ^ 62 then
     let answer := if sector.toNat < count.toNat then
-        (locate (write != 0) (marked != 0) [ofRow ⟨0, 0, first, count, access, changes⟩]
+        (locate (write != 0) (marked != 0) [ofRow ⟨0, 0, first, count, 0, access, changes⟩]
           sector.toNat).getD (2 ^ 62)
       else 2 ^ 63 + (sector.toNat - count.toNat)
     line 1 [sector, first, count, access, changes, write, marked] (some answer)

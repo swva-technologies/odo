@@ -63,6 +63,7 @@ impl Board {
                 window: plan.window,
                 hears: plan.hears,
                 common: plan.common,
+                variables: plan.variables,
             },
             address: LinkAddress::new(*address),
             number,

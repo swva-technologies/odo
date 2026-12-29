@@ -372,7 +372,7 @@ example {g : Spec.Board.Guest} (h : g.Valid) :
     (Refinement.DeviceTree.lengthOf g).toNat =
       4 * (Spec.DeviceTree.write (Spec.Board.reservations g) Spec.Board.names
         (Spec.Board.tree g)).length ∧
-      (Refinement.DeviceTree.lengthOf g).toNat ≤ 6356 := Refinement.DeviceTree.length_eq h
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 6636 := Refinement.DeviceTree.length_eq h
 example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
     (hc : g.commandLine.length < 2 ^ 64) :
     g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧
@@ -928,11 +928,20 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Mani
     ∃ before r after, m.ramOf i = before ++ r :: after ∧
       Spec.Manifest.lengthOf before = x ∧ r.use = 1 ∧
       k.OwnPool (m.picturesOf i) x r.length.toNat := w.pool_there hk hc hx
--- Devices that have one in common find it where RAM begins, and all other RAM is private.
+-- The variables of a machine's firmware have a pool of their own, in every machine that keeps them.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
+    (hk : m.machines[i]? = some k) (hv : k.variables = true) :
+    ∃ before r after, m.ramOf i = before ++ r :: after ∧
+      Spec.Manifest.lengthOf before = (if k.common then 0 else Spec.Board.variablesPlace) ∧
+      r.use = 1 ∧ r.length.toNat = Spec.Board.variablesPoolSize := w.variables_there hk hv
+-- Devices that have one in common find it where RAM begins, or right after the variables' if there
+-- are any, and all other RAM is private.
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
     (hk : m.machines[i]? = some k) (hc : k.common = true) :
-    ∃ r after, m.ramOf i = r :: after ∧ r.use = 1 ∧ k.served = true ∧
-      m.picturesOf i = 0 ∧ r.length.toNat ≤ Spec.Board.mostCommon ∧ ∀ x ∈ after, x.use = 0 :=
+    ∃ before r after, m.ramOf i = before ++ r :: after ∧
+      Spec.Manifest.lengthOf before = k.commonPlace ∧ r.use = 1 ∧ k.served = true ∧
+      m.picturesOf i = 0 ∧ r.length.toNat ≤ Spec.Board.mostCommon ∧
+      (∀ x ∈ before, k.VariablesPool 0 x.length.toNat) ∧ ∀ x ∈ after, x.use = 0 :=
   w.common_there hk hc
 -- Every machine has a plan, whose pools are ones a tree can state and whose board a guest can have.
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
@@ -958,53 +967,58 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {p : Spec.Gues
 
 -- No request of a guest reaches a sector outside its own parts of the disk and its changes, and
 -- none is written that it only reads.
-example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) {bytes : List UInt8}
-    {readable writable first length : Nat}
-    (h : Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i)) bytes
-          readable writable = .read first length ∨
-      Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i)) bytes
-          readable writable = .write first length) {n : Nat} (hn : n < length / 512)
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) (use : UInt64)
+    {bytes : List UInt8} {readable writable first length : Nat}
+    (h : Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i use))
+          bytes readable writable = .read first length ∨
+      Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i use))
+          bytes readable writable = .write first length) {n : Nat} (hn : n < length / 512)
     (changed : Bool) :
-    (Spec.Extent.locate false changed (Spec.Extent.ofManifest m i) (first + n)).isSome ∧
+    (Spec.Extent.locate false changed (Spec.Extent.ofManifest m i use) (first + n)).isSome ∧
       ∀ write place,
-        Spec.Extent.locate write changed (Spec.Extent.ofManifest m i) (first + n) = some place →
-        ∃ row ∈ m.extents, row.machine.toNat = i ∧
+        Spec.Extent.locate write changed (Spec.Extent.ofManifest m i use) (first + n) = some place →
+        ∃ row ∈ m.extents, row.machine.toNat = i ∧ row.use = use ∧
           ((row.written.1 ≤ place ∧ place < row.written.2) ∨
             write = false ∧ row.first.toNat ≤ place ∧ place < row.first.toNat + row.count.toNat) ∧
           ∃ d, m.disks[row.disk.toNat]? = some d ∧ place < d.sectors.toNat := by
-  have := Spec.Extent.clientSector_in_extent w i h hn changed
+  have := Spec.Extent.clientSector_in_extent w i use h hn changed
   simp only [Spec.Extent.writes_iff] at this
   exact this
--- Whatever the others do, and however often they start, a guest's disk holds what it did, ...
-example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {j : Nat}
+-- Whatever is written to other disks, another guest's or its own other one, and however often the others
+-- start, a guest's disk holds what it did, ...
+example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {j : Nat} {other : UInt64}
     (s : Spec.Extent.State α) (events : List (Spec.Extent.Event α))
-    (h : ∀ x ∈ events, x.machine ≠ j ∧
-      Spec.Extent.diskOf m x.machine = Spec.Extent.diskOf m j) (sector : Nat) :
-    Spec.Extent.read m (Spec.Extent.run m s events) j sector = Spec.Extent.read m s j sector :=
-  Spec.Extent.others_keep w s events h sector
+    (hs : ∀ i, .start i ∈ events → i ≠ j)
+    (h : ∀ i use a value, .write i use a value ∈ events → (i ≠ j ∨ use ≠ other) ∧
+      Spec.Extent.diskOf m i use = Spec.Extent.diskOf m j other) (sector : Nat) :
+    Spec.Extent.read m (Spec.Extent.run m s events) j other sector =
+      Spec.Extent.read m s j other sector :=
+  Spec.Extent.others_keep w s events hs h sector
 -- ... and it reads what it wrote.
 example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) (s : Spec.Extent.State α)
-    (i a b : Nat) (value : α) :
-    Spec.Extent.read m (Spec.Extent.step m s (.write i a value)) i b =
-      if a = b ∧ (Spec.Extent.locate true false (Spec.Extent.ofManifest m i) a).isSome then
+    (i : Nat) (use : UInt64) (a b : Nat) (value : α) :
+    Spec.Extent.read m (Spec.Extent.step m s (.write i use a value)) i use b =
+      if a = b ∧ (Spec.Extent.locate true false (Spec.Extent.ofManifest m i use) a).isSome then
         some value
-      else Spec.Extent.read m s i b :=
-  Spec.Extent.read_write w s i a b value
+      else Spec.Extent.read m s i use b :=
+  Spec.Extent.read_write w s i use a b value
 -- Whatever all guests do, a system that they share holds what it did, ...
 example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {row : Spec.Manifest.Extent}
     (hr : row ∈ m.extents) (ho : row.access ≠ 0) {place : Nat}
     (hp : row.first.toNat ≤ place ∧ place < row.first.toNat + row.count.toNat)
     (s : Spec.Extent.State α) (events : List (Spec.Extent.Event α))
-    (hd : ∀ x ∈ events, Spec.Extent.diskOf m x.machine = some row.disk) :
+    (hd : ∀ i use a value, .write i use a value ∈ events →
+      Spec.Extent.diskOf m i use = some row.disk) :
     (Spec.Extent.run m s events).content place = s.content place :=
   Spec.Extent.shared_keeps w hr ho hp s events hd
 -- ... and a guest that starts finds it as it was, whatever it did in its earlier lives.
-example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i sector n : Nat}
+example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i sector n : Nat} {use : UInt64}
     {e : Spec.Extent.Extent}
-    (hf : Spec.Extent.find (Spec.Extent.ofManifest m i) sector = some (e, n))
+    (hf : Spec.Extent.find (Spec.Extent.ofManifest m i use) sector = some (e, n))
     (ho : e.access ≠ .written) (s : Spec.Extent.State α) (events : List (Spec.Extent.Event α))
-    (hd : ∀ x ∈ events, Spec.Extent.diskOf m x.machine = Spec.Extent.diskOf m i) :
-    Spec.Extent.read m (Spec.Extent.step m (Spec.Extent.run m s events) (.start i)) i sector =
+    (hd : ∀ j other a value, .write j other a value ∈ events →
+      Spec.Extent.diskOf m j other = Spec.Extent.diskOf m i use) :
+    Spec.Extent.read m (Spec.Extent.step m (Spec.Extent.run m s events) (.start i)) i use sector =
       some (s.content (e.first + n)) :=
   Spec.Extent.start_fresh w hf ho s events hd
 

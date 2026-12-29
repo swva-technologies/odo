@@ -75,11 +75,13 @@ pub enum Virtio {
     /// Its sockets to other guests, with a queue for packets that it receives, one for those it
     /// sends, and one for events, of which there are none.
     Socket,
+    /// The disk that its firmware keeps variables on, with one queue, for requests.
+    Variables,
 }
 
 impl Virtio {
     /// All of them, in the order of their registers and their interrupts.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Disk,
         Self::Screen,
         Self::Keyboard,
@@ -88,6 +90,7 @@ impl Virtio {
         Self::Terminal,
         Self::Entropy,
         Self::Socket,
+        Self::Variables,
     ];
 
     /// Its place in that order.
@@ -102,10 +105,12 @@ impl Virtio {
             Self::Terminal => 5,
             Self::Entropy => 6,
             Self::Socket => 7,
+            Self::Variables => 8,
         }
     }
 
-    /// Where its registers are, if the guest has it.
+    /// Where its registers are, if the guest has it.  Those of the firmware's disk are in 64 KiB of
+    /// their own, so that a kernel with pages of that size maps nothing else for the firmware.
     #[must_use]
     pub const fn registers(self) -> Ipa {
         match self {
@@ -117,11 +122,12 @@ impl Virtio {
             Self::Terminal => Ipa::new(0x0a00_5000),
             Self::Entropy => Ipa::new(0x0a00_6000),
             Self::Socket => Ipa::new(0x0a00_7000),
+            Self::Variables => Ipa::new(0x0a01_0000),
         }
     }
 
     /// Its interrupt.  The first of those that no processor owns is the
-    /// development console's.
+    /// development console's, and the watchdog's is 41.
     #[must_use]
     pub const fn interrupt(self) -> u32 {
         match self {
@@ -133,6 +139,7 @@ impl Virtio {
             Self::Terminal => 38,
             Self::Entropy => 39,
             Self::Socket => 40,
+            Self::Variables => 42,
         }
     }
 
@@ -146,6 +153,7 @@ impl Virtio {
             Self::Terminal => devices.terminal,
             Self::Entropy => devices.entropy,
             Self::Socket => devices.socket,
+            Self::Variables => devices.variables,
         }
     }
 }
@@ -177,6 +185,15 @@ impl Backends for NoBackends {
     fn release(&mut self, _: Virtio) {}
 }
 
+/// How many sectors of 512 bytes each of a guest's disks has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Capacity {
+    /// Its own.
+    pub disk: u64,
+    /// The one for its firmware's variables.
+    pub variables: u64,
+}
+
 /// What a driver reads above a device's registers.
 #[derive(Clone, Debug)]
 enum Configuration {
@@ -196,8 +213,8 @@ pub(crate) struct Registers {
 }
 
 impl Registers {
-    /// A device of this board, reset.  `sectors` is of its disk.
-    pub(crate) fn new(device: Virtio, board: &Board, sectors: u64) -> Result<Self, OdoError> {
+    /// A device of this board, reset.  `capacity` is of its disks.
+    pub(crate) fn new(device: Virtio, board: &Board, capacity: Capacity) -> Result<Self, OdoError> {
         let &Board {
             devices,
             address,
@@ -207,7 +224,7 @@ impl Registers {
         // A driver finds only as many queues as its device has.
         let two = [QUEUE_LIMIT, QUEUE_LIMIT, 0];
         let (id, offered, limits) = match device {
-            Virtio::Disk => (2, COMMON | OF_DISK, [QUEUE_LIMIT, 0, 0]),
+            Virtio::Disk | Virtio::Variables => (2, COMMON | OF_DISK, [QUEUE_LIMIT, 0, 0]),
             Virtio::Screen => (16, COMMON, two),
             Virtio::Keyboard | Virtio::Pointer => (18, COMMON, two),
             Virtio::Network => (1, COMMON | OF_NETWORK, two),
@@ -228,16 +245,21 @@ impl Registers {
             Virtio::Terminal => devices.terminal_pool(),
             Virtio::Entropy => devices.entropy_pool(),
             Virtio::Socket => devices.socket_pool(),
+            Virtio::Variables => devices.variables_pool(),
             Virtio::Screen | Virtio::Keyboard | Virtio::Pointer => devices.window_pool(),
         };
-        let configuration = match device {
-            Virtio::Disk => Configuration::Fixed(fixed::Configuration::block(BlockLimits {
-                capacity: sectors,
+        let blocks = |capacity| {
+            Configuration::Fixed(fixed::Configuration::block(BlockLimits {
+                capacity,
                 buffer_limit: 0x1_0000,
                 // A request has a header and a status beside its data.
                 buffer_count: QUEUE_LIMIT - 2,
                 block_size: 512,
-            })),
+            }))
+        };
+        let configuration = match device {
+            Virtio::Disk => blocks(capacity.disk),
+            Virtio::Variables => blocks(capacity.variables),
             Virtio::Screen => Configuration::Fixed(fixed::Configuration::screen()),
             Virtio::Keyboard => {
                 Configuration::Input(input::Configuration::new(input::Kind::Keyboard))

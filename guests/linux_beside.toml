@@ -90,8 +90,8 @@ owner = "right-monitor"
 pictures = "right"
 
 # The pools of left's disk and its network device, 2 MiB of its own because it has no
-# console to type at, the pools of its random numbers, its sockets and its window, and the
-# rest of its RAM.
+# console to type at, the pools of its random numbers and its sockets, 2 MiB of its
+# own because its kernel starts without firmware, the window's pool, and the rest of its RAM.
 [[regions]]
 base = 0x5000_0000
 length = 0x80_0000
@@ -124,19 +124,25 @@ owner = "left"
 
 [[regions]]
 base = 0x5100_0000
+length = 0x20_0000
+use = "memory"
+owner = "left"
+
+[[regions]]
+base = 0x5120_0000
 length = 0x100_0000
 use = "shareable"
 owner = "left"
 
 [[regions]]
-base = 0x5200_0000
-length = 0xe00_0000
+base = 0x5220_0000
+length = 0xde0_0000
 use = "memory"
 owner = "left"
 
 # The pools of right's disk and its network device, 2 MiB of its own because it has no
-# console to type at, the pools of its random numbers, its sockets and its window, and the
-# rest of its RAM.
+# console to type at, the pools of its random numbers and its sockets, 2 MiB of its
+# own because its kernel starts without firmware, the window's pool, and the rest of its RAM.
 [[regions]]
 base = 0x6000_0000
 length = 0x80_0000
@@ -169,12 +175,18 @@ owner = "right"
 
 [[regions]]
 base = 0x6100_0000
+length = 0x20_0000
+use = "memory"
+owner = "right"
+
+[[regions]]
+base = 0x6120_0000
 length = 0x100_0000
 use = "shareable"
 owner = "right"
 
 [[regions]]
-base = 0x6200_0000
-length = 0xe00_0000
+base = 0x6220_0000
+length = 0xde0_0000
 use = "memory"
 owner = "right"

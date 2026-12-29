@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! The disk of the bench, of which each guest has parts: `odo-disk` over some of the bench's own RAM,
-//! or over a file on the host.
+//! The disk of the bench, of which each guest has parts, for itself and for its firmware's variables:
+//! `odo-disk` over some of the bench's own RAM, or over a file on the host.
 //!
 //! On Odo a component of its own serves a disk, and the kernel maps it the disk's pool and
 //! nothing else of the guest.  Here the bench does, on whichever processor asked for it,
@@ -24,13 +24,15 @@ const AT_ONCE: usize = 8;
 /// All of the one real disk.
 pub(crate) static STORE: Lock<Option<Sectors>> = Lock::new(None);
 
-/// Which sectors each guest changed since it started, of at most 4 GiB of a system that is not its
-/// own alone.
-static CHANGES: [Lock<[u64; 1 << 17]>; MOST_GUESTS] =
-    [const { Lock::new([0; 1 << 17]) }; MOST_GUESTS];
+/// Which sectors of each of its disks each guest changed since it started, of at most 4 GiB of a
+/// system that is not its own alone.
+static CHANGES: [[Lock<[u64; 1 << 17]>; 2]; MOST_GUESTS] =
+    [const { [const { Lock::new([0; 1 << 17]) }; 2] }; MOST_GUESTS];
 
-/// A guest's disk and its driver's queue.
+/// One of a guest's disks and its driver's queue.
 pub(crate) struct Disk {
+    /// Which.
+    device: Virtio,
     /// Which sectors the guest changed since it started.
     changes: &'static Lock<[u64; 1 << 17]>,
     /// Where its sectors are in the [`STORE`].
@@ -46,15 +48,27 @@ pub(crate) struct Disk {
 
 impl Disk {
     /// A disk of these parts of the [`STORE`], for the guest that has this pool at `base`.
-    pub(crate) fn new(guest: usize, parts: Extents<PARTS>, base: Ipa, pool: Window) -> Self {
+    pub(crate) fn new(
+        guest: usize,
+        device: Virtio,
+        parts: Extents<PARTS>,
+        base: Ipa,
+        pool: Window,
+    ) -> Self {
         let mut map = MemoryMap::new();
         if map.add(Use::Ram, base, pool.size()).is_err() {
             stop(format_args!("bench: no pool"));
         }
-        let Some(changes) = CHANGES.get(guest) else {
+        let Some([own, variables]) = CHANGES.get(guest) else {
             stop(format_args!("bench: no guest {guest}"));
         };
+        let changes = if device == Virtio::Variables {
+            variables
+        } else {
+            own
+        };
         Self {
+            device,
             changes,
             parts,
             pool,
@@ -103,11 +117,11 @@ impl Disk {
         let mut pool = Pool(self.pool);
         let Ok(served) = disk.serve(&self.map, &mut rings, &mut pool, &mut part, AT_ONCE) else {
             self.serving = None;
-            machine.broken(Virtio::Disk);
+            machine.broken(self.device);
             return false;
         };
         if served.signal {
-            machine.answered(Virtio::Disk);
+            machine.answered(self.device);
         }
         served.more
     }
@@ -208,6 +222,8 @@ impl Store for Sectors {
         done.then_some(()).ok_or(Failed)
     }
 
+    /// There is nothing to do.  The host has a write by the time that it is done, and keeps it when
+    /// QEMU ends.  What a failure of the host's own power does is not the bench's to show.
     fn flush(&mut self) -> Result<(), Failed> {
         Ok(())
     }

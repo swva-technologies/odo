@@ -190,8 +190,8 @@ def extra_package(packages):
 CADA = "https://github.com/swva-technologies/cada"
 CADA_COMMIT = "c0c61df79a2d3de85c1f1604c3439961c239885c"
 LEAN_BOOT = "https://github.com/swva-technologies/lean-boot"
-LEAN_BOOT_COMMIT = "7222794c0ebe07feedf3882f55293d73aea39c95"
-LEAN_BOOT_IMAGE = "b16a4dbc367fd31151687e1543094a4f73f9f4dfb82e874fb4f429c45ded2b34"
+LEAN_BOOT_COMMIT = "c6bfc334baa9a635e496b1f3e1b326be37456b34"
+LEAN_BOOT_IMAGE = "c719d3daed9cbc9b7809739b0f5abc83da021c44092d60d8ad07d5e1ad1fda1d"
 # A commit of lean-boot's own before that one, which states another image.
 LEAN_BOOT_EARLIER = "80a3c3a6a6f2ec4dcac49cb22233234836afa508"
 LEAN_GZ = "https://github.com/swva-technologies/lean-gz"
@@ -1021,13 +1021,39 @@ CASES = [
      edit("Odo/DeviceTree/Impl.lean", "else if k == 13 then common %", "else if k == 13 then (common - 4096) %"),
      "device tree: Err(DiffersAt("),
     ("rust", "a disk that names a pool of its own and not the common one", REPLAY,
-     edit("Odo/DeviceTree/Impl.lean", "else if k == 633 then if common == 0 then 2 else 6",
-          "else if k == 633 then 2"),
+     edit("Odo/DeviceTree/Impl.lean", "else if k == 662 then if common == 0 then 2 else 6",
+          "else if k == 662 then 2"),
      "device tree: Err(DiffersAt("),
     ("rust", "devices that reach past their common pool", MONITOR,
-     edit("rust/odo-core-device-tree/src/lib.rs", "            (RAM_BASE, self.common)",
-          "            (RAM_BASE, self.common.saturating_add(4096))"),
+     edit("rust/odo-core-device-tree/src/lib.rs", "            (self.common_start(), self.common)",
+          "            (self.common_start(), self.common.saturating_add(4096))"),
      "devices_with_a_common_pool_reach_all_of_it_and_nothing_else ... FAILED"),
+    ("rust", "a common pool that is where the firmware's variables go", MONITOR,
+     edit("rust/odo-core-device-tree/src/lib.rs", "            (self.common_start(), self.common)",
+          "            (RAM_BASE, self.common)"),
+     "the_disk_for_variables_shares_its_pool_with_no_other_device ... FAILED"),
+    ("rust", "a disk for variables whose queue may be in the disk's pool", MONITOR,
+     edit("rust/odo-monitor/src/virtio.rs", "=> devices.variables_pool(),", "=> devices.disk_pool(),"),
+     "a_small_device_is_confined_to_its_own_pool ... FAILED"),
+    ("rust", "a disk for variables that says how large the other is", MONITOR,
+     edit("rust/odo-monitor/src/virtio.rs", "blocks(capacity.variables)", "blocks(capacity.disk)"),
+     "each_disk_says_its_own_size ... FAILED"),
+    ("rust", "a pool for variables that the device tree puts elsewhere", REPLAY,
+     edit("Odo/DeviceTree/Impl.lean", "else if k == 584 then if common == 0 then 0x41000000",
+          "else if k == 584 then if common == 0 then 0x40000000"),
+     "device tree: Err(DiffersAt("),
+    ("rust", "a disk for variables that the operating system is not told to leave alone", REPLAY,
+     edit("Odo/DeviceTree/Impl.lean", "k == 478 then 0x7276656400000000", "k == 478 then 0x7276656500000000"),
+     "device tree: Err(DiffersAt("),
+    ("rust", "a validator that lets others share where variables go", REPLAY,
+     edit("Odo/Manifest/Impl.lean", "0x1000000) && variables flags &&", "0x1000000) &&"),
+     "manifest: Err(DiffersAt("),
+    ("rust", "a validator that lets a disk for variables be too small", REPLAY,
+     edit("Odo/Manifest/Impl.lean", "decide (2048 ≤ count)", "decide (2047 ≤ count)"),
+     "manifest: Err(DiffersAt("),
+    ("rust", "a disk that is made of the variables' sectors too", REPLAY,
+     edit("rust/odo-core-manifest/src/disk.rs", "*usage == disk.usage()", "*usage >= disk.usage()"),
+     "left: Err(DiffersAt("),
     ("rust", "a frame that goes where none may flow", REPLAY,
      edit("Odo/Switch/Impl.lean", "(flows >>> j) &&& 1 == 1", "(flows >>> j) &&& 1 ≤ 1"),
      "switch: Err(DiffersAt("),
@@ -1151,7 +1177,7 @@ CASES = [
      edit("rust/odo-bench/src/hardware.rs", "const STACK: u64 = 1 << 20;", "const STACK: u64 = 1 << 18;"),
      "bench: the stack of processor 0 is full"),
     ("emulator", "two guests with one disk", LINUX_BESIDE,
-     edit("rust/odo-bench/src/described.rs", "manifest.parts(machine)", "manifest.parts(machine.min(0))"),
+     edit("rust/odo-bench/src/described.rs", "manifest.parts(machine, disk)", "manifest.parts(machine.min(0), disk)"),
      "init: FAILED: the disk holds what"),
     ("emulator", "a part that two guests read and one of them can write", LINUX_BESIDE,
      edit("rust/odo-bench/src/described.rs", "access: part.access,", "access: 0,"),

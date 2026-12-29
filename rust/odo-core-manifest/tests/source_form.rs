@@ -6,7 +6,7 @@ use std::process::Command;
 use std::{fs, io};
 
 use lean_sha256::digest;
-use odo_core_manifest::{Image, Manifest, Part, Plan, Refusal, Table};
+use odo_core_manifest::{Disk, Image, Manifest, Part, Plan, Refusal, Table};
 
 /// Compiles the example with one line replaced, or gives nothing if the tool
 /// refuses it.
@@ -61,15 +61,15 @@ fn the_example_is_accepted_and_says_what_its_source_does() {
     assert_eq!(manifest.row(Table::Domains, 2), Some([1, 0b10100]));
     // The disk's pool is region 1, and the disk service, program 3, may write it.
     assert_eq!(manifest.row(Table::Shares, 2), Some([1, 3, 1]));
-    // Program 5 draws, program 6 hears.  Blue's pictures are in region 12, which the
+    // Program 5 draws, program 6 hears.  Blue's pictures are in region 13, which the
     // screen's program may read.
     assert_eq!(manifest.row(Table::Desktops, 0), Some([5, 6]));
     let name = u64::from_le_bytes(*b"blue\0\0\0\0");
     assert_eq!(
         manifest.row(Table::Windows, 1),
-        Some([1, 12, name, 0, 0x20_40cc, 1280, 720, 2, 1])
+        Some([1, 13, name, 0, 0x20_40cc, 1280, 720, 2, 1])
     );
-    assert_eq!(manifest.row(Table::Shares, 4), Some([12, 5, 0]));
+    assert_eq!(manifest.row(Table::Shares, 4), Some([13, 5, 0]));
     // The hash is the one the core gives the image's bytes.
     let [item, hash @ ..] = manifest.row::<5>(Table::Images, 0).unwrap();
     assert_eq!((item, Some(hash)), (1, digest(b"clock.elf")));
@@ -100,6 +100,7 @@ fn a_machines_plan_is_what_its_source_says() {
         window: 0x100_0000,
         hears: true,
         common: 0,
+        variables: true,
     };
     assert_eq!(manifest.plan(0), Some(red));
     let blue = Plan {
@@ -114,6 +115,7 @@ fn a_machines_plan_is_what_its_source_says() {
         sockets: false,
         restarts: false,
         address: 0,
+        variables: false,
         ..red
     };
     assert_eq!(manifest.plan(1), Some(blue));
@@ -128,8 +130,14 @@ fn a_machines_plan_is_what_its_source_says() {
         changes: 0,
     };
     let red = [part(2048, 8_388_608), part(41_943_040, 4_194_304)];
-    assert!(manifest.parts(0).eq(red));
-    assert_eq!(manifest.parts(1).count(), 0);
+    assert!(manifest.parts(0, Disk::Own).eq(red));
+    // The disk for its firmware's variables is a third.
+    assert!(manifest
+        .parts(0, Disk::Variables)
+        .eq([part(46_137_344, 2048)]));
+    for disk in [Disk::Own, Disk::Variables] {
+        assert_eq!(manifest.parts(1, disk).count(), 0);
+    }
     // Red has sockets, and nobody that they reach.
     assert_eq!([0, 1].map(|machine| manifest.peers(machine)), [0, 0]);
 }
@@ -183,8 +191,18 @@ fn a_system_that_breaks_a_rule_compiles_and_is_refused() {
         ),
         (
             "past the end",
-            ("sectors = 62333952", "sectors = 46137343"),
+            ("sectors = 62333952", "sectors = 46139391"),
             Refusal::ExtentRange,
+        ),
+        (
+            "small",
+            ("count = 2048 }", "count = 2047 }"),
+            Refusal::VariablesSize,
+        ),
+        (
+            "other's",
+            ("first = 46137344", "first = 46137343"),
+            Refusal::SectorsShared,
         ),
         (
             "twice",
