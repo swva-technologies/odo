@@ -46,21 +46,24 @@ impl Console {
 
     /// A machine writes this.
     pub fn write(&mut self, from: VmId, text: &[u8], mut send: impl FnMut(&[u8])) {
-        let chosen = self.screen.focus();
-        if chosen.is_some_and(|chosen| chosen != from) {
-            let ended = text.split(|&byte| byte == b'\n').count().saturating_sub(1);
-            if let Some(missed) = missed(&mut self.missed, from) {
-                *missed = missed.saturating_add(u32::try_from(ended).unwrap_or(u32::MAX));
-            }
-        }
+        let mut unseen = 0;
         for &byte in text {
-            self.screen.write(Some(from), byte, &mut send);
+            unseen += u32::from(self.screen.write(Some(from), byte, &mut send));
         }
+        self.miss(from, unseen);
     }
 
     /// A machine ended, and what it began goes no further.
     pub fn end(&mut self, from: VmId, send: impl FnMut(&[u8])) {
-        self.screen.end(Some(from), send);
+        let unseen = self.screen.end(Some(from), send);
+        self.miss(from, unseen.into());
+    }
+
+    /// Counts rows of a machine that were not shown.
+    fn miss(&mut self, from: VmId, rows: u32) {
+        if let Some(missed) = missed(&mut self.missed, from) {
+            *missed = missed.saturating_add(rows);
+        }
     }
 
     /// Somebody types this byte.  Gives the machine that hears it, if one does.

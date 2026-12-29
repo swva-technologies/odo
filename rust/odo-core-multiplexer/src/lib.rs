@@ -109,37 +109,39 @@ impl Screen {
     }
 
     /// Somebody writes a byte.  `send` gets what the terminal is to be sent.  A machine that there is not writes
-    /// nothing.
-    pub fn write(&mut self, from: Listener, byte: u8, mut send: impl FnMut(&[u8])) {
+    /// nothing.  Whether that ended a row that is not shown.
+    pub fn write(&mut self, from: Listener, byte: u8, mut send: impl FnMut(&[u8])) -> bool {
         let Some(number) = self.stream(from) else {
-            return;
+            return false;
         };
         let Some(stream) = self.streams.get_mut(usize::from(number)) else {
-            return;
+            return false;
         };
         let [escape, shown, character, ..] =
             linked::odo_core_multiplexer_clean(stream.escape, byte.into()).to_le_bytes();
         stream.escape = escape.into();
         match shown {
-            0 => {}
+            0 => false,
             1 => {
-                if !self.add(number, character, &mut send) {
-                    self.finish(number, true, &mut send);
+                let full = !self.add(number, character, &mut send);
+                let unseen = full && self.finish(number, true, &mut send);
+                if full {
                     self.add(number, character, &mut send);
                 }
+                unseen
             }
             _ => self.finish(number, false, &mut send),
         }
     }
 
     /// Somebody writes no more of what they began: their row ends, if there is one, and so does an escape sequence.
-    pub fn end(&mut self, from: Listener, send: impl FnMut(&[u8])) {
+    /// Whether that ended a row that is not shown.
+    pub fn end(&mut self, from: Listener, send: impl FnMut(&[u8])) -> bool {
         let stream = self
             .stream(from)
             .and_then(|number| self.streams.get(usize::from(number)));
-        if stream.is_some_and(|stream| stream.length != 0 || stream.escape != 0) {
-            self.write(from, b'\n', send);
-        }
+        stream.is_some_and(|stream| stream.length != 0 || stream.escape != 0)
+            && self.write(from, b'\n', send)
     }
 
     /// Somebody types a byte.  Gives the machine that hears it, if one does.  `send` gets what the terminal is
@@ -211,11 +213,11 @@ impl Screen {
         true
     }
 
-    /// Ends a stream's row.
-    fn finish(&mut self, number: u8, full: bool, send: &mut impl FnMut(&[u8])) {
+    /// Ends a stream's row.  Whether it is not shown.
+    fn finish(&mut self, number: u8, full: bool, send: &mut impl FnMut(&[u8])) -> bool {
         let place = self.place(number);
         let Some(stream) = self.streams.get(usize::from(number)) else {
-            return;
+            return false;
         };
         if place == 2 {
             self.close(send);
@@ -234,6 +236,7 @@ impl Screen {
             stream.length = 0;
             stream.goes_on = full;
         }
+        place == 3
     }
 }
 

@@ -75,6 +75,25 @@ fn a_person_goes_from_one_machine_to_another() {
 }
 
 #[test]
+fn every_row_that_was_not_shown_is_counted() {
+    let mut terminal = Terminal::new(3);
+    terminal.types("1");
+    // Three full rows and one that goes on, then its end, and one that only its machine's end ends.
+    terminal.write(1, &"x".repeat(3 * 76 + 1));
+    terminal.write(1, "\nlast");
+    let end = |bytes: &[u8]| terminal.sent.extend(bytes);
+    terminal.console.end(VmId::new(1), end);
+    terminal.write(2, "it did not end");
+    terminal.seen();
+    terminal.types("\u{1d}");
+    assert_eq!(
+        terminal.seen(),
+        "0| Machine 2 wrote rows that were not shown: 5.\r\n\
+         0| Press the digit of a machine to type to it, up to 3.\r\n"
+    );
+}
+
+#[test]
 fn a_machine_cannot_give_the_terminal_an_order_or_speak_for_another() {
     let mut terminal = Terminal::new(2);
     terminal.write(0, "\u{1b}[2J\u{1b}]0;title\u{7}a\rb\u{8}\u{9b}1Jc\u{e9}\n");

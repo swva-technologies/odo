@@ -91,6 +91,11 @@ impl Typed {
 
     /// One more byte.  Whether there was room.
     fn add(&mut self, byte: u8) -> bool {
+        if self.end == ROOM && self.first != 0 {
+            // The room of what was taken.
+            self.bytes.copy_within(self.first.., 0);
+            (self.first, self.end) = (0, ROOM - self.first);
+        }
         let place = self.bytes.get_mut(self.end);
         let fits = place.is_some();
         if let Some(place) = place {
@@ -206,11 +211,11 @@ impl Terminal {
                     return console.write(*number, text, |text| serial.write(text));
                 }
                 // What there is no room for is lost, and a guest that looks for it sees that.
-                let before = typed.end;
+                let mut added = 0;
                 for byte in text {
-                    typed.add(!byte);
+                    added += usize::from(typed.add(!byte));
                 }
-                let new = typed.bytes.get(before..typed.end);
+                let new = typed.bytes.get(typed.end - added..typed.end);
                 of.bytes(Kind::TOLD, &[], new.unwrap_or_default());
             };
             queues.send(map, &mut rings, &mut taken, out, AT_ONCE)
