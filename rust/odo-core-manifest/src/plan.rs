@@ -53,6 +53,8 @@ pub struct Plan {
     pub hears: bool,
     /// The size of the pool that its devices have in common in bytes, or 0 if each has its own.
     pub common: u64,
+    /// Whether it has a disk for its firmware's variables.
+    pub variables: bool,
 }
 
 /// A region of a machine's RAM.
@@ -69,7 +71,10 @@ pub struct Memory {
 }
 
 /// Where the pool of a window begins in RAM.
-const WINDOW_POOL: u64 = 0x100_0000;
+const WINDOW_POOL: u64 = 0x120_0000;
+
+/// Where the pool that a machine's devices have in common begins, after one for variables.
+const COMMON_POOL: u64 = 0x20_0000;
 
 /// What the validator asks of a machine beside its RAM.
 struct Shape {
@@ -88,11 +93,13 @@ impl Manifest<'_> {
             self.row(Table::Machines, machine)?;
         let named = |field: u64| self.image(field.checked_sub(1)?);
         let (mut window, mut common) = (0, 0);
+        let variables = flags & 1024 != 0;
+        let common_place = if variables { COMMON_POOL } else { 0 };
         let ram = self.memory(machine, |part| {
             if part.offset == WINDOW_POOL && part.shareable {
                 window = part.length;
             }
-            if part.offset == 0 && flags & 32 != 0 {
+            if part.offset == common_place && flags & 32 != 0 {
                 common = part.length;
             }
         })?;
@@ -113,6 +120,7 @@ impl Manifest<'_> {
             window,
             hears: self.window(machine).is_some_and(|[.., hears]| hears == 1),
             common,
+            variables,
         })
     }
 

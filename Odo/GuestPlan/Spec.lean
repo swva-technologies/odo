@@ -60,6 +60,8 @@ structure Plan where
   hears : Bool
   /-- The size of the pool that its devices have in common in bytes, or 0 if each has its own. -/
   common : Nat
+  /-- Whether it has a disk for its firmware's variables. -/
+  variables : Bool
   deriving DecidableEq, Repr
 
 /-- The image that a machine's field names, from 1 on.  0 names none. -/
@@ -81,7 +83,7 @@ def windowPool (m : Manifest) (i : Nat) : Nat :=
 
 /-- The size of the pool that the devices of `k`, which is machine `i`, have in common. -/
 def commonPool (m : Manifest) (i : Nat) (k : Machine) : Nat :=
-  if k.common then poolAt 0 0 (m.ramOf i) else 0
+  if k.common then poolAt k.commonPlace 0 (m.ramOf i) else 0
 
 /-- The plan of machine `i`. -/
 def plan (m : Manifest) (i : Nat) : Option Plan :=
@@ -103,7 +105,8 @@ def plan (m : Manifest) (i : Nat) : Option Plan :=
       address := k.address
       window := windowPool m i
       hears := m.windows.any fun w => w.machine.toNat == i && w.hears == 1
-      common := commonPool m i k }
+      common := commonPool m i k
+      variables := k.variables }
 
 /-- The board of a guest with this plan, whose initial file system is in RAM from `start` up to
 `stop`, and whose command line is `line`. -/
@@ -122,5 +125,6 @@ def Plan.board (p : Plan) (start stop : UInt64) (line : List UInt8) : Board.Gues
   window := .ofNat p.window
   hears := p.hears
   common := .ofNat p.common
+  variables := p.variables
 
 end Odo.Spec.GuestPlan

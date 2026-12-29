@@ -372,7 +372,7 @@ example {g : Spec.Board.Guest} (h : g.Valid) :
     (Refinement.DeviceTree.lengthOf g).toNat =
       4 * (Spec.DeviceTree.write (Spec.Board.reservations g) Spec.Board.names
         (Spec.Board.tree g)).length ∧
-      (Refinement.DeviceTree.lengthOf g).toNat ≤ 6356 := Refinement.DeviceTree.length_eq h
+      (Refinement.DeviceTree.lengthOf g).toNat ≤ 6636 := Refinement.DeviceTree.length_eq h
 example {g : Spec.Board.Guest} (hp : g.processors < 2 ^ 64)
     (hc : g.commandLine.length < 2 ^ 64) :
     g.Valid ↔ Refinement.DeviceTree.lengthOf g ≠ 0 ∧
@@ -928,11 +928,20 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Mani
     ∃ before r after, m.ramOf i = before ++ r :: after ∧
       Spec.Manifest.lengthOf before = x ∧ r.use = 1 ∧
       k.OwnPool (m.picturesOf i) x r.length.toNat := w.pool_there hk hc hx
--- Devices that have one in common find it where RAM begins, and all other RAM is private.
+-- The variables of a machine's firmware have a pool of their own, in every machine that keeps them.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
+    (hk : m.machines[i]? = some k) (hv : k.variables = true) :
+    ∃ before r after, m.ramOf i = before ++ r :: after ∧
+      Spec.Manifest.lengthOf before = (if k.common then 0 else Spec.Board.variablesPlace) ∧
+      r.use = 1 ∧ r.length.toNat = Spec.Board.variablesPoolSize := w.variables_there hk hv
+-- Devices that have one in common find it where RAM begins, or right after the variables' if there
+-- are any, and all other RAM is private.
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
     (hk : m.machines[i]? = some k) (hc : k.common = true) :
-    ∃ r after, m.ramOf i = r :: after ∧ r.use = 1 ∧ k.served = true ∧
-      m.picturesOf i = 0 ∧ r.length.toNat ≤ Spec.Board.mostCommon ∧ ∀ x ∈ after, x.use = 0 :=
+    ∃ before r after, m.ramOf i = before ++ r :: after ∧
+      Spec.Manifest.lengthOf before = k.commonPlace ∧ r.use = 1 ∧ k.served = true ∧
+      m.picturesOf i = 0 ∧ r.length.toNat ≤ Spec.Board.mostCommon ∧
+      (∀ x ∈ before, k.VariablesPool 0 x.length.toNat) ∧ ∀ x ∈ after, x.use = 0 :=
   w.common_there hk hc
 -- Every machine has a plan, whose pools are ones a tree can state and whose board a guest can have.
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {k : Spec.Manifest.Machine}
@@ -956,34 +965,36 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {p : Spec.Gues
     (h5 : (0 : UInt8) ∉ line) : (p.board start stop line).Valid :=
   Spec.GuestPlan.board_valid w hp h1 h2 h3 h4 h5
 
--- No request of a guest reaches a sector outside its own parts of the disk.
-example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) {bytes : List UInt8}
-    {readable writable first length : Nat}
-    (h : Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i)) bytes
-          readable writable = .read first length ∨
-      Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i)) bytes
-          readable writable = .write first length) {n : Nat} (hn : n < length / 512) :
-    ∃ place, Spec.Extent.locate (Spec.Extent.ofManifest m i) (first + n) = some place ∧
-      ∃ row ∈ m.extents, row.machine.toNat = i ∧
+-- No request of a guest reaches a sector outside the parts of the disk that it was made to.
+example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) (use : UInt64)
+    {bytes : List UInt8} {readable writable first length : Nat}
+    (h : Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i use))
+          bytes readable writable = .read first length ∨
+      Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i use))
+          bytes readable writable = .write first length) {n : Nat} (hn : n < length / 512) :
+    ∃ place, Spec.Extent.locate (Spec.Extent.ofManifest m i use) (first + n) = some place ∧
+      ∃ row ∈ m.extents, row.machine.toNat = i ∧ row.use = use ∧
         (row.first.toNat ≤ place ∧ place < row.first.toNat + row.count.toNat) ∧
         ∃ d, m.disks[row.disk.toNat]? = some d ∧ place < d.sectors.toNat :=
-  Spec.Extent.clientSector_in_extent w i h hn
--- Whatever a guest writes, another guest's disk holds what it did before, ...
-example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} (hij : i ≠ j)
-    (hd : Spec.Extent.diskOf m i = Spec.Extent.diskOf m j) (content : Nat → α)
+  Spec.Extent.clientSector_in_extent w i use h hn
+-- Whatever a guest writes to a disk, every other disk holds what it did before, another guest's
+-- and its own other one, ...
+example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat}
+    {use other : UInt64} (hij : i ≠ j ∨ use ≠ other)
+    (hd : Spec.Extent.diskOf m i use = Spec.Extent.diskOf m j other) (content : Nat → α)
     (writes : List (Nat × α)) (sector : Nat) :
-    Spec.Extent.fetch (Spec.Extent.ofManifest m j)
-        (Spec.Extent.storeAll (Spec.Extent.ofManifest m i) content writes) sector =
-      Spec.Extent.fetch (Spec.Extent.ofManifest m j) content sector :=
+    Spec.Extent.fetch (Spec.Extent.ofManifest m j other)
+        (Spec.Extent.storeAll (Spec.Extent.ofManifest m i use) content writes) sector =
+      Spec.Extent.fetch (Spec.Extent.ofManifest m j other) content sector :=
   Spec.Extent.others_keep w hij hd content writes sector
 -- ... and its own holds what it wrote.
-example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) (content : Nat → α)
-    (a b : Nat) (value : α) :
-    Spec.Extent.fetch (Spec.Extent.ofManifest m i)
-        (Spec.Extent.store (Spec.Extent.ofManifest m i) content a value) b =
-      if a = b ∧ b < Spec.Extent.capacity (Spec.Extent.ofManifest m i) then some value
-      else Spec.Extent.fetch (Spec.Extent.ofManifest m i) content b :=
-  Spec.Extent.fetch_store (Spec.Extent.own_apart w i) content a b value
+example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) (use : UInt64)
+    (content : Nat → α) (a b : Nat) (value : α) :
+    Spec.Extent.fetch (Spec.Extent.ofManifest m i use)
+        (Spec.Extent.store (Spec.Extent.ofManifest m i use) content a value) b =
+      if a = b ∧ b < Spec.Extent.capacity (Spec.Extent.ofManifest m i use) then some value
+      else Spec.Extent.fetch (Spec.Extent.ofManifest m i use) content b :=
+  Spec.Extent.fetch_store (Spec.Extent.own_apart w i use) content a b value
 
 -- What Odo relies on of Lean-sha256 (decision D33): the core's loops compute the hash the
 -- standard defines, its tables included.
