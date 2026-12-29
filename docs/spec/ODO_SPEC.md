@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.4.4`
+**Version:** `0.4.5`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -454,7 +454,8 @@ The clock is a PL031 without an alarm (`Odo.Spec.Clock`).  What it keeps is how 
 sets its clock changes nobody else's, and the clock goes on from what was set (`read_after_set`).  It counts 32 bits of seconds, which
 end in the year 2106.
 
-Random bytes come from hardware that makes them slowly for all guests, so `odo-entropy` gives each guest no more than its allowance
+On the test bench the host makes the random bytes.  On a board no guest will get the hardware's own words, but those of a generator that is
+seeded from more than one source (VM16.4).  What makes them can be slow and serves all guests, so `odo-entropy` gives each guest no more than its allowance
 (`Odo.Spec.Allowance`): one byte every so many ticks, and a limited number at once.  Whatever a guest asks for, and however often it
 starts its device again, what it gets between two moments costs at most the ticks between them and one burst (`run_bounded`).  If all the
 allowances together are no more than the hardware makes, no guest can take another's.  A guest that had its share is served again
