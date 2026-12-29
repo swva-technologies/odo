@@ -53,7 +53,7 @@ impl Disk {
     pub(crate) fn new(
         guest: usize,
         device: Virtio,
-        parts: Extents<PARTS>,
+        parts: &Extents<PARTS>,
         base: Ipa,
         pool: Window,
     ) -> Self {
@@ -73,7 +73,7 @@ impl Disk {
             device,
             of: Of::device(guest, device),
             changes,
-            parts,
+            parts: *parts,
             pool,
             base,
             map,
@@ -164,12 +164,12 @@ impl Store for Noted<'_> {
 
     fn read(&mut self, sector: u64, into: &mut [u8; SECTOR]) -> Result<(), Failed> {
         self.0.read(sector, into)?;
-        self.1.bytes(Kind::SectorRead, &[sector], into);
+        self.1.bytes(Kind::SECTOR_READ, &[sector], into);
         Ok(())
     }
 
     fn write(&mut self, sector: u64, from: &[u8; SECTOR]) -> Result<(), Failed> {
-        self.1.bytes(Kind::SectorWrite, &[sector], from);
+        self.1.bytes(Kind::SECTOR_WRITE, &[sector], from);
         self.0.write(sector, from)
     }
 

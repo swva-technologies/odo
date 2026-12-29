@@ -250,7 +250,7 @@ impl Backends for Served {
                 *areas = [queue.size.into(), descriptors, available, used];
             }
         }
-        Of::device(self.guest, device).note(Kind::Start, &said);
+        Of::device(self.guest, device).note(Kind::START, &said);
         // Only the sockets have a third.
         let [first, second, _] = queues;
         match (device, queues) {
@@ -271,7 +271,7 @@ impl Backends for Served {
 
     fn notify(&mut self, device: Virtio, queue: usize) {
         let of = Of::device(self.guest, device).queue(queue);
-        of.note(Kind::Notify, &[]);
+        of.note(Kind::NOTIFY, &[]);
         match device {
             Virtio::Disk => self.disk.notify(),
             Virtio::Variables => self.variables.notify(),
@@ -303,7 +303,7 @@ impl Backends for Served {
             }
         }
         // Not before: another guest's processor may be moving packets of this one's until then.
-        Of::device(self.guest, device).note(Kind::Release, &[]);
+        Of::device(self.guest, device).note(Kind::RELEASE, &[]);
     }
 }
 
@@ -646,7 +646,7 @@ fn begin(described: &Described, number: usize, mut guest: Guest) -> Guest {
         INTERFACE_BASE.raw(),
         interrupts::VIRTUAL_CPU,
     );
-    Of::guest(number).note(Kind::Begun, &[]);
+    Of::guest(number).note(Kind::BEGUN, &[]);
     if guest.life.happens(count(), Event::Begun) != Action::Go {
         stop(format_args!("bench: guest {number} does not begin"));
     }
@@ -695,9 +695,9 @@ fn served(guest: usize, described: &Described, typing: bool) -> Served {
         Desktop::new(guest, slots, pool(devices.window_pool()).1)
     });
     let (base, disk_pool) = pool(devices.disk_pool());
-    let disk = Disk::new(guest, Virtio::Disk, described.parts, base, disk_pool);
+    let disk = Disk::new(guest, Virtio::Disk, &described.parts, base, disk_pool);
     let (base, variables_pool) = pool(devices.variables_pool());
-    let variables = described.variables;
+    let variables = &described.variables;
     let variables = Disk::new(guest, Virtio::Variables, variables, base, variables_pool);
     let (base, network_pool) = pool(devices.network_pool());
     let network = Network::new(guest, base, network_pool);
@@ -834,7 +834,7 @@ impl Processor {
             write!("elr_el2", entry);
             // EL1 with its own stack pointer, and every interrupt masked.
             write!("spsr_el2", 0x3c5);
-            Of::guest(self.guest).note(Kind::Arrived, &[self.number.into()]);
+            Of::guest(self.guest).note(Kind::ARRIVED, &[self.number.into()]);
             guest.machine.arrived(id);
             self.doing = Doing::Running;
         }
@@ -932,7 +932,7 @@ impl Processor {
         let reply = guest
             .machine
             .answer(id, self, &mut guest.printer, &mut guest.served);
-        let note = |words: &[u64]| Of::guest(self.guest).note(Kind::Reply, words);
+        let note = |words: &[u64]| Of::guest(self.guest).note(Kind::REPLY, words);
         match reply {
             Reply::Resume { value, advance: by } => {
                 note(&[0, value.is_some().into(), value.unwrap_or(0), by.into()]);
@@ -1009,7 +1009,7 @@ impl Processor {
             read!("vbar_el1"),
             read!("sctlr_el1"),
         ];
-        Of::guest(self.guest).note(Kind::Exit, &words);
+        Of::guest(self.guest).note(Kind::EXIT, &words);
     }
 
     /// The number of the general-purpose register that the exit's syndrome names.  31 is the
@@ -1131,7 +1131,7 @@ impl Console for Printer {
         let Some(guest) = self.guest else {
             return put(byte);
         };
-        Of::guest(guest).note(Kind::Printed, &[byte.into()]);
+        Of::guest(guest).note(Kind::PRINTED, &[byte.into()]);
         if let Some(place) = self.line.get_mut(self.length) {
             *place = byte;
             self.length += 1;

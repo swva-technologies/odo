@@ -78,7 +78,7 @@ impl Line {
         if peek_half(ring + 2) == self.seen {
             return None;
         }
-        let element = peek(ring + 8 * u64::from(self.seen % SIZE) + 4 & !7);
+        let element = peek((ring + 8 * u64::from(self.seen % SIZE) + 4) & !7);
         let after = peek(ring + 8 * u64::from(self.seen % SIZE) + 8);
         // An element begins in the middle of a word.
         let element = element >> 32 | after << 32;
@@ -339,7 +339,7 @@ fn work(second: u64) -> Result<(), Harmed> {
                 4,
                 3,
                 1 << 32 | 1,
-                5 << 48 | 1 << 32 | 600,
+                5 << 48 | 1 << 32 | 0x258,
                 0x1_0000 << 32,
                 0,
             ],

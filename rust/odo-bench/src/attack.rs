@@ -48,7 +48,7 @@ struct Stack(#[expect(dead_code, reason = "only its place is used")] [u8; STACK_
 static mut STACK: Stack = Stack([0; STACK_SIZE]);
 
 unsafe extern "C" {
-    safe fn hostile_second();
+    safe static hostile_second: u8;
 }
 
 /// Power functions: the ones that only the attack's own second processor may call are not among them.
@@ -486,7 +486,7 @@ impl Attack {
             }
             TERMINAL => pieces.add(data, random.below(600), queue == 0),
             _ => {
-                for n in 0..1 + random.below(3) {
+                for n in 0..=random.below(3) {
                     let length = 8 + random.below(2000);
                     pieces.add(data + 0x1000 * n, length, queue != 1);
                 }
@@ -526,7 +526,7 @@ impl Attack {
             let offset = random.below(most);
             let write = random.once_in(2);
             // The first register of the watchdog starts it, and the console prints what it is given.
-            if write && (base == WATCHDOG && offset < 8 || base == CONSOLE && offset < 8) {
+            if write && offset < 8 && [WATCHDOG, CONSOLE].contains(&base) {
                 continue;
             }
             access(base + offset, random.edge(), random.next(), write);
@@ -567,9 +567,8 @@ impl Attack {
 }
 
 fn second_entry() -> u64 {
-    let entry: extern "C" fn() = hostile_second;
-    let entry = entry as *const ();
-    u64::try_from(entry.expose_provenance()).unwrap_or(0)
+    let entry = (&raw const hostile_second).expose_provenance();
+    u64::try_from(entry).unwrap_or(0)
 }
 
 /// The first 14 bytes of a frame.

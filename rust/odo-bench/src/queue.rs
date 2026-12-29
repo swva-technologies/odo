@@ -16,11 +16,11 @@ pub(crate) struct Pool(pub(crate) Window, pub(crate) Of);
 impl Memory for Pool {
     fn read(&mut self, buffer: &Buffer, at: u64, into: &mut [u8]) {
         self.0.read(buffer.offset() + at, into);
-        self.1.bytes(Kind::Read, &[buffer.offset() + at], into);
+        self.1.bytes(Kind::READ, &[buffer.offset() + at], into);
     }
 
     fn write(&mut self, buffer: &Buffer, at: u64, from: &[u8]) {
-        self.1.bytes(Kind::Write, &[buffer.offset() + at], from);
+        self.1.bytes(Kind::WRITE, &[buffer.offset() + at], from);
         self.0.write(buffer.offset() + at, from);
     }
 }
@@ -69,14 +69,14 @@ impl SharedRings {
 
 impl Rings for SharedRings {
     fn published(&mut self) -> Untrusted<u16> {
-        let index = self.half(self.areas.available + 2, Kind::Published, []);
+        let index = self.half(self.areas.available + 2, Kind::PUBLISHED, []);
         barrier();
         index
     }
 
     fn head(&mut self, place: usize) -> Untrusted<u16> {
         let place = number(place);
-        self.half(self.areas.available + 4 + 2 * place, Kind::Head, [place])
+        self.half(self.areas.available + 4 + 2 * place, Kind::HEAD, [place])
     }
 
     fn descriptor(&mut self, entry: usize) -> [Untrusted<u64>; 2] {
@@ -87,18 +87,18 @@ impl Rings for SharedRings {
             u64::from_le_bytes(bytes)
         });
         self.of
-            .note(Kind::Descriptor, &[number(entry), words[0], words[1]]);
+            .note(Kind::DESCRIPTOR, &[number(entry), words[0], words[1]]);
         words.map(Untrusted::new)
     }
 
     fn put(&mut self, place: usize, element: u64) {
-        self.of.note(Kind::Put, &[number(place), element]);
+        self.of.note(Kind::PUT, &[number(place), element]);
         let place = self.areas.used + 4 + 8 * number(place);
         self.pool.write(place, &element.to_le_bytes());
     }
 
     fn publish(&mut self, index: u16) {
-        self.of.note(Kind::Publish, &[index.into()]);
+        self.of.note(Kind::PUBLISH, &[index.into()]);
         barrier();
         self.pool.write(self.areas.used + 2, &index.to_le_bytes());
     }
@@ -106,11 +106,11 @@ impl Rings for SharedRings {
     fn wish(&mut self, named: bool) -> Untrusted<u16> {
         let place = if named { 4 + 2 * self.areas.size } else { 0 };
         barrier();
-        self.half(self.areas.available + place, Kind::Wish, [named.into()])
+        self.half(self.areas.available + place, Kind::WISH, [named.into()])
     }
 
     fn listen(&mut self, index: u16) {
-        self.of.note(Kind::Listen, &[index.into()]);
+        self.of.note(Kind::LISTEN, &[index.into()]);
         let place = self.areas.used + 4 + 8 * self.areas.size;
         self.pool.write(place, &index.to_le_bytes());
         barrier();

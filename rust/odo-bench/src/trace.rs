@@ -21,49 +21,50 @@ use crate::hardware::{number, stop, File, Lock};
 
 /// What a record is about.
 #[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum Kind {
+pub(crate) struct Kind(u8);
+
+impl Kind {
     /// The guest begins.
-    Begun = 1,
+    pub(crate) const BEGUN: Self = Self(1);
     /// An exit: the processor, the syndrome, the address, the operand, the first four registers, the
     /// program counter, the status, the other address, and two registers of its kernel's.
-    Exit = 2,
+    pub(crate) const EXIT: Self = Self(2);
     /// The answer to the exit before: which, and its numbers.
-    Reply = 3,
+    pub(crate) const REPLY: Self = Self(3);
     /// The console printed a byte.
-    Printed = 4,
+    pub(crate) const PRINTED: Self = Self(4);
     /// A processor begins.
-    Arrived = 5,
+    pub(crate) const ARRIVED: Self = Self(5);
     /// The driver started the device: the features, and for each queue its size and areas.
-    Start = 10,
-    Notify = 11,
-    Release = 12,
+    pub(crate) const START: Self = Self(10);
+    pub(crate) const NOTIFY: Self = Self(11);
+    pub(crate) const RELEASE: Self = Self(12);
     /// The driver is to be told.
-    Answered = 13,
+    pub(crate) const ANSWERED: Self = Self(13);
     /// The device says that its driver broke a rule.
-    Broken = 14,
+    pub(crate) const BROKEN: Self = Self(14);
     /// The index that the driver published was read.
-    Published = 20,
+    pub(crate) const PUBLISHED: Self = Self(20);
     /// A place of the available ring was read.
-    Head = 21,
+    pub(crate) const HEAD: Self = Self(21);
     /// A descriptor was read: its number and its two words.
-    Descriptor = 22,
+    pub(crate) const DESCRIPTOR: Self = Self(22);
     /// A place of the used ring was written.
-    Put = 23,
+    pub(crate) const PUT: Self = Self(23);
     /// The index of the used ring was.
-    Publish = 24,
+    pub(crate) const PUBLISH: Self = Self(24);
     /// What the driver asks for was read: whether by its index, and what it was.
-    Wish = 25,
+    pub(crate) const WISH: Self = Self(25);
     /// The device wrote which index it waits for.
-    Listen = 26,
+    pub(crate) const LISTEN: Self = Self(26);
     /// Bytes of the pool were read from an offset, or written there.
-    Read = 30,
-    Write = 31,
+    pub(crate) const READ: Self = Self(30);
+    pub(crate) const WRITE: Self = Self(31);
     /// A sector of the real disk was read or written.
-    SectorRead = 32,
-    SectorWrite = 33,
+    pub(crate) const SECTOR_READ: Self = Self(32);
+    pub(crate) const SECTOR_WRITE: Self = Self(33);
     /// A frame left the device.
-    Frame = 34,
+    pub(crate) const FRAME: Self = Self(34);
 }
 
 /// The guest whose doings are written down.
@@ -180,7 +181,7 @@ impl Of {
             return;
         };
         let more = bytes.map_or(0, |bytes| 1 + bytes.len().div_ceil(8));
-        let first = u64::from(kind as u8)
+        let first = u64::from(kind.0)
             | u64::from(self.device) << 8
             | u64::from(self.queue) << 16
             | number(words.len() + more) << 32;
@@ -198,13 +199,13 @@ impl Of {
 
     /// Tells the machine that the device gave buffers back.
     pub(crate) fn answered(self, machine: &mut Machine, device: Virtio) {
-        self.note(Kind::Answered, &[]);
+        self.note(Kind::ANSWERED, &[]);
         machine.answered(device);
     }
 
     /// Tells it that the driver broke a rule.
     pub(crate) fn broken(self, machine: &mut Machine, device: Virtio) {
-        self.note(Kind::Broken, &[]);
+        self.note(Kind::BROKEN, &[]);
         machine.broken(device);
     }
 }

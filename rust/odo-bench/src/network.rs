@@ -130,7 +130,7 @@ impl Network {
         });
         let [mut taken, mut given] = [1, 0].map(|queue| Pool(*pool, of.queue(queue)));
         let out = |frame: &[u8]| {
-            of.bytes(Kind::Frame, &[], frame);
+            of.bytes(Kind::FRAME, &[], frame);
             with(|between| {
                 let receivers = between.switch.send(*guest, frame);
                 for (port, processor) in between.processors.iter().enumerate() {

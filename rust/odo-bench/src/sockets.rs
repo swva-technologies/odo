@@ -100,11 +100,12 @@ impl Sockets {
             (own.unwrap_or_default(), between.waiting, between.until)
         });
         let of = Of::device(self.guest, Virtio::Socket);
-        if own.broken {
-            of.broken(machine, Virtio::Socket);
-        }
+        // What was given back was so before the rule was broken: nothing is after that.
         if own.signal {
             of.answered(machine, Virtio::Socket);
+        }
+        if own.broken {
+            of.broken(machine, Virtio::Socket);
         }
         (more, until.map(|until| until.saturating_sub(now)))
     }
