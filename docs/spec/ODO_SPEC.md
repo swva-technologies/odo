@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.4.3`
+**Version:** `0.4.4`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -393,9 +393,11 @@ are its queues, there are requests, let go.  A write that resets a device return
 **A disk that several share.**  A machine's disk is one or more extents of a real disk, one after another (`Odo.Spec.Extent.locate`).
 What serves the disk asks the core for the place of each sector and touches no other: `odo_disk::Part` is a store of one guest's
 extents alone.  No request of a guest reaches a sector outside its own extents (`clientSector_in_extent`).  Whatever a guest writes, every other
-guest reads what it did before (`others_keep`), and the guest itself reads what it wrote (`fetch_store`).  On the test bench two
-Linux guests have two extents each of one disk of 8 MiB in memory, and check from the inside that theirs hold what they came with
-and then what was written.
+guest reads what it did before (`others_keep`), and the guest itself reads what it wrote (`fetch_store`).
+An extent can be only read.  Several machines may have it, a system that they all start from, and it is stored once.  The core gives
+no place for a write there, so the request fails, and whatever all machines write, it holds what it did (`readOnly_keeps`).  On the test bench two
+Linux guests have two extents each of one disk of 9 MiB in memory and a third in common, and check from the inside that theirs hold what they came with
+and then what was written, and that they can read the third and not change it.
 
 **A network.**  `Odo.Spec.Switch` is the switch between the machines.  Each has a port, with one address that Odo chose, and
 the ports from which frames may flow to which are fixed too.  `ofManifest` takes both from the manifest: a port for each machine
@@ -533,7 +535,8 @@ and what the monitor answers from that one plan, so they cannot differ.  The man
 say which program carries the frames.
 
 **Disks.**  A disk has a row with the program that serves it and how many sectors it has, and an extent has one with its machine, its
-disk, its first sector and how many there are.  No sector is in two extents, and all of a machine's are of one disk, so
+disk, its first sector, how many there are and whether they are only read.  A sector is in two extents only if both are only
+read, and all of a machine's are of one disk, so
 `Odo.Spec.Extent.ofManifest` gives each machine a disk of its own.  Information must be allowed to flow both ways between the domain
 of a machine and that of the program that serves its disk.  With the kernel's labels this means that they have the same one, so
 machines that must be apart need a disk and a program each (X10).

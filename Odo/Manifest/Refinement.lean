@@ -518,7 +518,7 @@ theorem disk_agrees (m : Manifest) (c np : UInt64) (d : Disk)
 theorem extent_agrees (m : Manifest) (c nk nd : UInt64) (e : Extent) (d : Disk)
     (hk : nk.toNat = m.machines.length) (hd : nd.toNat = m.disks.length)
     (hs : ∀ d', m.disks[e.disk.toNat]? = some d' → d = d') :
-    Agrees (Core.Manifest.extent nk nd e.machine e.disk e.first e.count d.sectors
+    Agrees (Core.Manifest.extent nk nd e.machine e.disk e.first e.count e.access d.sectors
       (m.labelOf d.server.toNat) (m.labelOf (m.keeper 1 e.machine))) (m.extent c.toNat e) := by
   refine need_agrees (by agree) rfl fun _ => ?_
   cases h : m.disks[e.disk.toNat]? with
@@ -532,7 +532,8 @@ theorem extent_agrees (m : Manifest) (c nk nd : UInt64) (e : Extent) (d : Disk)
     have h2 : e.disk < nd := by
       rw [UInt64.lt_iff_toNat_lt, hd]; exact (List.getElem?_eq_some_iff.mp h).1
     rw [Core.Manifest.need, decide_eq_true h2, ite_eq_left rfl]
-    refine need_agrees ?_ rfl fun _ => need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
+    refine need_agrees ?_ rfl fun _ => need_agrees (by agree) rfl fun _ =>
+      need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
     · simp only [Bool.and_eq_true, decide_eq_true_eq, Extent.Within, Extent.endSector]
       constructor
       · rintro ⟨⟨h1, h2⟩, h3⟩
@@ -548,8 +549,8 @@ theorem extent_agrees (m : Manifest) (c nk nd : UInt64) (e : Extent) (d : Disk)
 /-- **Refinement**, for two extents that end before 2^64. -/
 theorem separate_agrees (c : UInt64) (x : Extent × Extent)
     (h : x.1.endSector < 2 ^ 64 ∧ x.2.endSector < 2 ^ 64) :
-    Agrees (Core.Manifest.separate x.1.machine x.1.disk x.1.first x.1.count x.2.machine x.2.disk
-      x.2.first x.2.count) (separate c.toNat x) := by
+    Agrees (Core.Manifest.separate x.1.machine x.1.disk x.1.first x.1.count x.1.access
+      x.2.machine x.2.disk x.2.first x.2.count x.2.access) (separate c.toNat x) := by
   unfold Extent.endSector at h
   have h1 : (x.1.first + x.1.count).toNat = x.1.endSector := by
     rw [UInt64.toNat_add]; unfold Extent.endSector; omega
@@ -557,7 +558,7 @@ theorem separate_agrees (c : UInt64) (x : Extent × Extent)
     rw [UInt64.toNat_add]; unfold Extent.endSector; omega
   refine need_agrees (by simp; grind) rfl fun _ => need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
   simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, UInt64.le_iff_toNat_le, h1, h2,
-    Extent.Apart]
+    Extent.Apart, Extent.readOnly, Bool.and_eq_true, beq_iff_eq]
   grind
 
 /-- What each step of a pass that succeeds makes sure of holds of every row. -/
@@ -788,10 +789,10 @@ noncomputable def validate (words : List UInt64) : UInt64 :=
   andThen (pass (fun _ d => Core.Manifest.disk (count 2) d.server d.sectors) 0 m.disks) fun _ =>
   andThen (pass (fun _ e =>
     let d := (m.disks[e.disk.toNat]?).getD ⟨0, 0⟩
-    Core.Manifest.extent (count 3) (count 11) e.machine e.disk e.first e.count d.sectors
+    Core.Manifest.extent (count 3) (count 11) e.machine e.disk e.first e.count e.access d.sectors
       (m.labelOf d.server.toNat) (m.labelOf (m.keeper 1 e.machine))) 0 m.extents) fun _ =>
   andThen (pass (fun _ x => Core.Manifest.separate x.1.machine x.1.disk x.1.first x.1.count
-    x.2.machine x.2.disk x.2.first x.2.count) 0 (laterPairs m.extents)) fun _ =>
+    x.1.access x.2.machine x.2.disk x.2.first x.2.count x.2.access) 0 (laterPairs m.extents)) fun _ =>
   andThen (pass (fun _ x => Core.Manifest.stored x.1.flags
     (UInt64.ofNat (m.extentsOf x.2).length)) 0 m.machines.zipIdx) fun _ => used
 

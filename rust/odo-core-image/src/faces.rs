@@ -716,18 +716,21 @@ fn lives() -> Result<usize, Failure> {
 fn disks() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholeextent.vectors"));
     let mut disk = Extents::<8>::new();
-    each(VECTORS, 5489, |line| match line.next()? {
+    each(VECTORS, 5490, |line| match line.next()? {
         0 => {
             disk = Extents::new();
             while let Some(first) = line.next() {
-                disk.add(first, line.next()?)?;
+                disk.add(first, line.next()?, line.next()? == 1)?;
             }
             Some(true)
         }
         1 => Some(disk.capacity() == line.next()?),
         2 => {
-            let [sector, there, place] = line.take()?;
-            Some(disk.locate(sector) == (there == 1).then_some(place))
+            let [sector, there, writable, place] = line.take()?;
+            Some(
+                disk.locate(sector) == (there == 1).then_some(place)
+                    && disk.locate_to_write(sector) == (writable == 1).then_some(place),
+            )
         }
         _ => None,
     })

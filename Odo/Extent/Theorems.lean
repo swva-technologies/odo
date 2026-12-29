@@ -21,81 +21,127 @@ namespace Odo.Spec.Extent
 
 /-- **A disk has the sectors below its capacity** and no others. -/
 theorem locate_isSome (extents : List Extent) (sector : Nat) :
-    (locate extents sector).isSome ↔ sector < capacity extents := by
+    (locate false extents sector).isSome ↔ sector < capacity extents := by
   induction extents generalizing sector with
   | nil => simp [locate, capacity]
   | cons e rest ih =>
     have sum : capacity (e :: rest) = e.count + capacity rest := by simp [capacity]
     unfold locate
     split
-    · simp only [Option.isSome_some, true_iff]; omega
+    · simp only [Bool.and_false, Bool.false_eq_true, ite_false, Option.isSome_some, true_iff]
+      omega
     · rw [ih, sum]; omega
 
-/-- **What is found is in an extent.** -/
+/-- **What is found is in an extent**, and is there to be written unless that is only read. -/
 theorem locate_in {extents : List Extent} {sector place : Nat}
-    (h : locate extents sector = some place) : ∃ e ∈ extents, e.Has place := by
+    (h : locate false extents sector = some place) :
+    ∃ e ∈ extents, e.Has place ∧
+      locate true extents sector = if e.readOnly then none else some place := by
   induction extents generalizing sector with
   | nil => cases h
   | cons e rest ih =>
-    unfold locate at h
+    unfold locate at h ⊢
     split at h
-    · cases h
-      exact ⟨e, .head _, Nat.le_add_right _ _, by omega⟩
-    · obtain ⟨x, hx, hp⟩ := ih h
-      exact ⟨x, .tail _ hx, hp⟩
+    · next hs =>
+      simp only [Bool.and_false, Bool.false_eq_true, ite_false, Option.some.injEq] at h
+      subst h
+      exact ⟨e, .head _, ⟨Nat.le_add_right _ _, by omega⟩, by simp [hs]⟩
+    · next hs =>
+      obtain ⟨x, hx, hp⟩ := ih h
+      exact ⟨x, .tail _ hx, hp.1, by rw [ite_eq_right hs]; exact hp.2⟩
 
-/-- Extents that are apart have no sector in common. -/
-theorem Extent.Apart.not_both {a b : Extent} (h : a.Apart b) {place : Nat} :
+/-- What is found to be written is what is found to be read. -/
+theorem locate_read {extents : List Extent} {sector place : Nat}
+    (h : locate true extents sector = some place) : locate false extents sector = some place := by
+  induction extents generalizing sector with
+  | nil => cases h
+  | cons e rest ih =>
+    unfold locate at h ⊢
+    split at h
+    · split at h
+      · cases h
+      · cases h; simp [*]
+    · next hs => rw [ite_eq_right hs]; exact ih h
+
+/-- **What is written is in an extent that can be.** -/
+theorem locate_write {extents : List Extent} {sector place : Nat}
+    (h : locate true extents sector = some place) :
+    ∃ e ∈ extents, e.Has place ∧ e.readOnly = false := by
+  obtain ⟨e, he, hp, hw⟩ := locate_in (locate_read h)
+  rw [h] at hw
+  refine ⟨e, he, hp, ?_⟩
+  cases hr : e.readOnly with
+  | false => rfl
+  | true => rw [hr] at hw; cases hw
+
+/-- Extents that are apart have no sector in common, if one of them can be written. -/
+theorem Extent.Apart.not_both {a b : Extent} (h : a.Apart b)
+    (hw : a.readOnly = false ∨ b.readOnly = false) {place : Nat} :
     ¬ (a.Has place ∧ b.Has place) := by
-  unfold Extent.Apart at h; unfold Extent.Has; omega
+  unfold Extent.Has
+  rcases h with ⟨h1, h2⟩ | h
+  · rcases hw with h | h <;> simp_all
+  · omega
 
-/-- **Two sectors of a disk are two sectors of the real one**, if its extents are apart. -/
+/-- **A sector that is written is no other sector of the disk**, if its extents are apart. -/
 theorem locate_inj {extents : List Extent} (h : extents.Pairwise Extent.Apart) {a b place : Nat}
-    (ha : locate extents a = some place) (hb : locate extents b = some place) : a = b := by
+    (ha : locate true extents a = some place) (hb : locate false extents b = some place) :
+    a = b := by
   induction extents generalizing a b with
   | nil => cases ha
   | cons e rest ih =>
     obtain ⟨h1, h2⟩ := List.pairwise_cons.mp h
-    have later : ∀ x, x < e.count → locate rest (a - e.count) = some (e.first + x) ∨
-        locate rest (b - e.count) = some (e.first + x) → False := by
-      rintro x hx (h | h) <;>
-      · obtain ⟨y, hy, hp⟩ := locate_in h
-        exact (h1 y hy).not_both ⟨⟨Nat.le_add_right _ _, by omega⟩, hp⟩
     unfold locate at ha hb
     split at ha <;> split at hb
-    · cases ha; simp only [Option.some.injEq] at hb; omega
-    · cases ha; exact (later _ ‹_› (.inr hb)).elim
-    · cases hb; exact (later _ ‹_› (.inl ha)).elim
+    · simp only [Bool.and_false, Bool.false_eq_true, ite_false, Option.some.injEq] at hb
+      split at ha
+      · cases ha
+      · cases ha; omega
+    · split at ha
+      · cases ha
+      · next hr =>
+        cases ha
+        obtain ⟨y, hy, hp, _⟩ := locate_in hb
+        exact ((h1 y hy).not_both (.inl (by simpa using hr))
+          ⟨⟨Nat.le_add_right _ _, by omega⟩, hp⟩).elim
+    · simp only [Bool.and_false, Bool.false_eq_true, ite_false, Option.some.injEq] at hb
+      subst hb
+      obtain ⟨y, hy, hp, hr⟩ := locate_write ha
+      exact ((h1 y hy).not_both (.inr hr) ⟨⟨Nat.le_add_right _ _, by omega⟩, hp⟩).elim
     · have := ih h2 ha hb; omega
 
 /-- **It is a disk**: a sector holds what was last written there, and writing one leaves the others
-as they were. -/
+as they were.  A write to a sector that is only read changes nothing. -/
 theorem fetch_store {α : Type} {extents : List Extent} (h : extents.Pairwise Extent.Apart)
     (content : Content α) (a b : Nat) (value : α) :
     fetch extents (store extents content a value) b =
-      if a = b ∧ b < capacity extents then some value else fetch extents content b := by
+      if a = b ∧ (locate true extents a).isSome then some value else fetch extents content b := by
   unfold fetch store
-  cases ha : locate extents a with
-  | none =>
-    have : ¬ (a = b ∧ b < capacity extents) := by
-      rintro ⟨rfl, hc⟩
-      rw [← locate_isSome, ha] at hc; cases hc
-    rw [ite_eq_right this]
+  cases ha : locate true extents a with
+  | none => simp
   | some place =>
-    cases hb : locate extents b with
-    | none =>
-      have : ¬ b < capacity extents := by rw [← locate_isSome, hb]; decide
-      simp [this]
-    | some other =>
-      have hc : b < capacity extents := by rw [← locate_isSome, hb]; rfl
-      by_cases e : other = place
-      · subst e
-        simp [locate_inj h ha hb, hc]
-      · have : a ≠ b := by rintro rfl; rw [ha] at hb; cases hb; exact e rfl
-        simp [e, this]
+    by_cases hab : a = b
+    · subst hab; simp [locate_read ha]
+    · cases hb : locate false extents b with
+      | none => simp [hab]
+      | some other =>
+        have : other ≠ place := by rintro rfl; exact hab (locate_inj h ha hb)
+        simp [hab, this]
 
-/-- Writes to one disk do not change what another holds, if no extent of one has a sector of the
-other's. -/
+/-- Writes to one disk do not change a sector that is in no extent of it, or in one that is apart
+from all of them. -/
+theorem store_elsewhere {α : Type} {mine : List Extent} {b : Extent} (h : ∀ a ∈ mine, a.Apart b)
+    {place : Nat} (hp : b.Has place) (content : Content α) (sector : Nat) (value : α) :
+    store mine content sector value place = content place := by
+  unfold store
+  cases ha : locate true mine sector with
+  | none => rfl
+  | some other =>
+    obtain ⟨a, ma, pa, wa⟩ := locate_write ha
+    have : place ≠ other := by rintro rfl; exact (h a ma).not_both (.inl wa) ⟨pa, hp⟩
+    simp [this]
+
+/-- Writes to one disk do not change what another holds, if their extents are apart. -/
 theorem fetch_storeAll_other {α : Type} {mine others : List Extent}
     (h : ∀ a ∈ mine, ∀ b ∈ others, a.Apart b) (content : Content α) (writes : List (Nat × α))
     (sector : Nat) :
@@ -105,17 +151,16 @@ theorem fetch_storeAll_other {α : Type} {mine others : List Extent}
   | cons w writes ih =>
     show fetch others (storeAll mine (store mine content w.1 w.2) writes) sector = _
     rw [ih]
-    unfold fetch store
-    cases ha : locate mine w.1 with
+    unfold fetch
+    cases hb : locate false others sector with
     | none => rfl
     | some place =>
-      cases hb : locate others sector with
-      | none => rfl
-      | some other =>
-        obtain ⟨a, ma, pa⟩ := locate_in ha
-        obtain ⟨b, mb, pb⟩ := locate_in hb
-        have : other ≠ place := by rintro rfl; exact (h a ma b mb).not_both ⟨pa, pb⟩
-        simp [this]
+      obtain ⟨b, mb, pb, _⟩ := locate_in hb
+      exact congrArg some (store_elsewhere (fun a ma => h a ma b mb) pb content w.1 w.2)
+
+/-- Being apart has no order. -/
+theorem Extent.Apart.symm {a b : Extent} (h : a.Apart b) : b.Apart a := by
+  unfold Extent.Apart at *; grind
 
 /-! ## The disks of a system -/
 
@@ -128,16 +173,16 @@ theorem mem_ofManifest {m : Manifest} {i : Nat} {e : Extent} (h : e ∈ ofManife
   obtain ⟨h1, h2⟩ := List.mem_filter.mp hr
   exact ⟨row, h1, by simpa using h2, rfl⟩
 
-/-- Two rows for two machines, which are of one disk, are apart. -/
+/-- Two rows of one disk are apart, unless they are the same. -/
 theorem rows_apart {m : Manifest} (w : m.WellFormed) {a b : Manifest.Extent}
-    (ha : a ∈ m.extents) (hb : b ∈ m.extents) (hm : a.machine ≠ b.machine) (hd : a.disk = b.disk) :
+    (ha : a ∈ m.extents) (hb : b ∈ m.extents) (hm : a ≠ b) (hd : a.disk = b.disk) :
     (ofRow a).Apart (ofRow b) := by
   obtain ⟨i, hi⟩ := List.getElem?_of_mem ha
   obtain ⟨j, hj⟩ := List.getElem?_of_mem hb
   have hne : i ≠ j := by rintro rfl; rw [hi] at hj; cases hj; exact hm rfl
   rcases Manifest.pairwise_ne w.extentsApart hi hj hne with h | h
   · exact h hd
-  · exact (h hd.symm).symm
+  · exact Extent.Apart.symm (h hd.symm)
 
 /-- **A machine's extents are apart**, so its disk is one (`fetch_store`). -/
 theorem own_apart {m : Manifest} (w : m.WellFormed) (i : Nat) :
@@ -153,23 +198,25 @@ theorem own_apart {m : Manifest} (w : m.WellFormed) (i : Nat) :
 
 /-- **No request leaves its machine's extents.**  Whatever a guest puts in a request, each sector of
 the real disk that is read or written for it is in an extent that the manifest gives that machine,
-and is one that the real disk has. -/
+and is one that the real disk has.  None is written that is only read. -/
 theorem clientSector_in_extent {m : Manifest} (w : m.WellFormed) (i : Nat) {bytes : List UInt8}
     {readable writable first length : Nat}
     (h : VirtioDevice.blockAction (capacity (ofManifest m i)) bytes readable writable =
         .read first length ∨
       VirtioDevice.blockAction (capacity (ofManifest m i)) bytes readable writable =
         .write first length) {n : Nat} (hn : n < length / 512) :
-    ∃ place, locate (ofManifest m i) (first + n) = some place ∧
+    ∃ place, locate false (ofManifest m i) (first + n) = some place ∧
       ∃ row ∈ m.extents, row.machine.toNat = i ∧ (ofRow row).Has place ∧
+        locate true (ofManifest m i) (first + n) =
+          (if row.readOnly then none else some place) ∧
         ∃ d, m.disks[row.disk.toNat]? = some d ∧ place < d.sectors.toNat := by
   have hc := VirtioDevice.action_in_capacity h
   have := (locate_isSome (ofManifest m i) (first + n)).mpr (by omega)
   obtain ⟨place, hp⟩ := Option.isSome_iff_exists.mp this
-  obtain ⟨e, he, has⟩ := locate_in hp
+  obtain ⟨e, he, has, hs⟩ := locate_in hp
   obtain ⟨row, hr, hi, rfl⟩ := mem_ofManifest he
   obtain ⟨_, d, hd, hw, _⟩ := w.extents row hr
-  exact ⟨place, hp, row, hr, hi, has, d, hd, Nat.lt_of_lt_of_le has.2 hw.2⟩
+  exact ⟨place, hp, row, hr, hi, has, hs, d, hd, Nat.lt_of_lt_of_le has.2 hw.2⟩
 
 /-- The disk that machine `i` has extents of. -/
 noncomputable def diskOf (m : Manifest) (i : Nat) : Option UInt64 := (m.extentsOf i).head?.map (·.disk)
@@ -205,6 +252,26 @@ theorem others_keep {α : Type} {m : Manifest} (w : m.WellFormed) {i j : Nat} (h
   obtain ⟨x, hx, rfl, rfl⟩ := mem_ofManifest ha
   obtain ⟨y, hy, rfl, rfl⟩ := mem_ofManifest hb
   rw [disk_eq w hx, disk_eq w hy] at hd
-  exact rows_apart w hx hy (fun h => hij (congrArg _ h)) (Option.some.inj hd)
+  exact rows_apart w hx hy (fun h => hij (congrArg (·.machine.toNat) h)) (Option.some.inj hd)
+
+/-- **What is only read stays what it is**: whatever the machines of a disk write, in any order and
+however often, each sector that is in an extent that is only read holds what it held before. -/
+theorem readOnly_keeps {α : Type} {m : Manifest} (w : m.WellFormed) {row : Manifest.Extent}
+    (hr : row ∈ m.extents) (ho : row.readOnly = true) {place : Nat} (hp : (ofRow row).Has place)
+    (content : Content α) (writes : List (Nat × Nat × α))
+    (hd : ∀ x ∈ writes, diskOf m x.1 = some row.disk) :
+    storeEach m content writes place = content place := by
+  induction writes generalizing content with
+  | nil => rfl
+  | cons x writes ih =>
+    show storeEach m (store (ofManifest m x.1) content x.2.1 x.2.2) writes place = _
+    rw [ih _ fun y hy => hd y (.tail _ hy)]
+    refine store_elsewhere (b := ofRow row) (fun a ha => ?_) hp content x.2.1 x.2.2
+    obtain ⟨y, hy, hi, rfl⟩ := mem_ofManifest ha
+    by_cases e : y = row
+    · subst e; exact .inl ⟨ho, ho⟩
+    · have := hd x (.head _)
+      rw [← hi, disk_eq w hy] at this
+      exact rows_apart w hy hr e (Option.some.inj this)
 
 end Odo.Spec.Extent

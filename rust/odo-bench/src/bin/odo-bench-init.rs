@@ -28,6 +28,7 @@ mod init {
     use core::arch::{asm, global_asm};
     use core::ffi::CStr;
     use core::fmt::{self, Write};
+    use core::ops::Range;
     use core::panic::PanicInfo;
     use core::ptr::{with_exposed_provenance, with_exposed_provenance_mut};
 
@@ -407,7 +408,8 @@ mod init {
         words.iter().enumerate().all(|(n, word)| *word == value(n))
     }
 
-    /// The size of the disk, and of the piece of it that is read or written at once.
+    /// The size of what a guest may write of its disk, which is all of it or its beginning, and of the
+    /// piece that is read or written at once.
     const DISK_SIZE: usize = 4 << 20;
     const PIECE: usize = 1 << 14;
 
@@ -415,6 +417,15 @@ mod init {
     /// many it has.  Then the first sector of its second part.
     const LEFT: (usize, usize, usize) = (0, 3000, 9000);
     const RIGHT: (usize, usize, usize) = (14_192, 2192, 3000);
+
+    /// What two side by side both read and neither can write, which is the last part of each one's
+    /// disk: its first sector and its size.
+    const SHARED: (usize, usize) = (16_384, 1 << 20);
+
+    /// Word `n` of the disk, of its last part.
+    const fn shared_word(n: usize) -> usize {
+        first_word(SHARED.0 * (512 / 8) + n - DISK_SIZE / 8)
+    }
 
     /// Word `n` of a disk of these two parts before the first run.
     const fn first_of((first, count, second): (usize, usize, usize), n: usize) -> usize {
@@ -446,14 +457,19 @@ mod init {
             call(call_number, [self.file, piece, PIECE, at, 0, 0])
         }
 
-        /// Whether the whole disk holds this, read from the device and not from what Linux
-        /// keeps of it.
+        /// Whether all that the guest may write holds this.
         fn holds(&mut self, word: fn(usize) -> usize) -> bool {
+            self.holds_in(0..DISK_SIZE, word)
+        }
+
+        /// Whether these bytes of the disk hold this, read from the device and not from what Linux
+        /// keeps of it.
+        fn holds_in(&mut self, bytes: Range<usize>, word: fn(usize) -> usize) -> bool {
             const FORGET: usize = 0x1261;
             if call(CONTROL, [self.file, FORGET, 0, 0, 0, 0]) != 0 {
                 return false;
             }
-            (0..DISK_SIZE).step_by(PIECE).all(|at| {
+            bytes.step_by(PIECE).all(|at| {
                 direct_disk(at / PIECE % self.processors)
                     && self.pass(READ_AT, at) == PIECE.cast_signed()
                     && (at / 8..)
@@ -462,9 +478,14 @@ mod init {
             })
         }
 
-        /// Fills the whole disk, and makes it last.
+        /// Fills all that the guest may write, and makes it last.
         fn fill(&mut self, word: fn(usize) -> usize) -> bool {
-            (0..DISK_SIZE).step_by(PIECE).all(|at| {
+            self.fill_in(0..DISK_SIZE, word)
+        }
+
+        /// Fills these bytes of the disk, and makes them last.
+        fn fill_in(&mut self, bytes: Range<usize>, word: fn(usize) -> usize) -> bool {
+            bytes.step_by(PIECE).all(|at| {
                 for (n, bytes) in (at / 8..).zip(self.piece.as_chunks_mut().0) {
                     *bytes = word(n).to_le_bytes();
                 }
@@ -511,7 +532,7 @@ mod init {
     /// other words, and the second finds them.
     fn check_disk(
         first_run: bool,
-        processors: usize,
+        (size, processors): (usize, usize),
         came_with: fn(usize) -> usize,
         written: fn(usize) -> usize,
     ) {
@@ -526,12 +547,24 @@ mod init {
             processors,
             piece: &mut [0; PIECE],
         };
-        check("the disk has its size", disk.size() == DISK_SIZE);
+        check("the disk has its size", disk.size() == size);
         if first_run {
             check("the disk holds what it came with", disk.holds(came_with));
             check("it takes what is written", disk.fill(written));
         }
         check("the disk holds what was written", disk.holds(written));
+        if size > DISK_SIZE {
+            let shared = DISK_SIZE..size;
+            let came_with = disk.holds_in(shared.clone(), shared_word);
+            check(
+                "a part that others read too holds what it came with",
+                came_with,
+            );
+            let failed = !disk.fill_in(shared.clone(), written);
+            check("nobody can write there", failed);
+            let kept = disk.holds_in(shared, shared_word);
+            check("it holds what it did", kept);
+        }
         call(CLOSE, [disk.file, 0, 0, 0, 0, 0]);
     }
 
@@ -1407,9 +1440,19 @@ mod init {
             if drawing.other {
                 let written = |n| first_word(n).swap_bytes();
                 first_run = !wrote_before(written);
-                check_disk(first_run, 2, |n| first_of(RIGHT, n), written);
+                check_disk(
+                    first_run,
+                    (DISK_SIZE + SHARED.1, 2),
+                    |n| first_of(RIGHT, n),
+                    written,
+                );
             } else {
-                check_disk(true, 2, |n| first_of(LEFT, n), |n| !first_word(n));
+                check_disk(
+                    true,
+                    (DISK_SIZE + SHARED.1, 2),
+                    |n| first_of(LEFT, n),
+                    |n| !first_word(n),
+                );
             }
             check_random();
             // Whoever is in front of the screen comes only once.
@@ -1425,7 +1468,9 @@ mod init {
         } else {
             check_processors();
             let before = interrupts(DISK);
-            check_disk(first_run, PROCESSORS, first_word, |n| !first_word(n));
+            check_disk(first_run, (DISK_SIZE, PROCESSORS), first_word, |n| {
+                !first_word(n)
+            });
             check("each processor took its interrupts", took(DISK, before, 1));
             let answered = console_answers();
             check("what is typed at the console comes, all of it", answered);

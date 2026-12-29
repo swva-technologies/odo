@@ -100,7 +100,7 @@ pub enum Refusal {
     DiskAgainstFlow,
     /// A machine has extents of two disks.
     TwoDisks,
-    /// A sector is in two extents.
+    /// A sector is in two extents, and one of them can be written.
     SectorsShared,
     /// A machine that has a disk has no extent, or one that has none has an
     /// extent.

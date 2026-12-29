@@ -45,7 +45,7 @@ def encode (m : Manifest) : List UInt64 :=
     m.windows.map fun w =>
       [w.machine, w.pictures, w.name0, w.name1, w.color, w.width, w.height, w.slots, w.hears],
     m.disks.map fun d => [d.server, d.sectors],
-    m.extents.map fun e => [e.machine, e.disk, e.first, e.count]]
+    m.extents.map fun e => [e.machine, e.disk, e.first, e.count, e.access]]
   magic :: (tables.map fun t => .ofNat t.length) ++ (tables.flatMap List.flatten)
 
 /-- Half a name, from its characters. -/
@@ -96,17 +96,17 @@ def base : Manifest where
   desktops := [⟨3, 0⟩]
   windows := [red, blue]
   disks := [⟨4, 1000⟩]
-  extents := [⟨0, 0, 500, 100⟩, ⟨0, 0, 20, 80⟩]
+  extents := [⟨0, 0, 500, 100, 0⟩, ⟨0, 0, 20, 80, 1⟩]
 
 /-- `base`, in which the second machine is of red's domain too, so that frames flow between
 the two.  It has sockets, is started again if it ends, and has what is between
-red's parts of the disk. -/
+red's parts of the disk, and reads some of the one that red only reads. -/
 def kin : Manifest :=
   { base with
     machines := [redMachine, { blueMachine with monitor := 4, flags := 795 }]
     regions := ((base.regions.set 18 ⟨0x10005000, 0x2000, 1, 0, 4⟩).set 8
       ⟨0x2000000, 0x800000, 1, 1, 1⟩).set 11 ⟨0x2e00000, 0x200000, 1, 1, 1⟩
-    extents := base.extents ++ [⟨1, 0, 100, 400⟩] }
+    extents := base.extents ++ [⟨1, 0, 100, 400, 0⟩, ⟨1, 0, 30, 60, 1⟩] }
 
 /-- `base`, in which blue has a disk too, no window, and one pool for both devices that is not
 whole blocks.  Red's disk is nothing to blue, whose monitor serves one itself. -/
@@ -117,7 +117,7 @@ def common : Manifest :=
       ⟨0x2800000, 0x200000, 0, 1, 1⟩).set 12 ⟨0x3000000, 0x200000, 0, 1, 1⟩
     windows := [red]
     disks := base.disks ++ [⟨2, 5⟩]
-    extents := [⟨1, 1, 4, 1⟩] ++ base.extents }
+    extents := [⟨1, 1, 4, 1, 0⟩] ++ base.extents }
 
 /-- `base`, in which the console's program runs blue too, which has sockets.  So red's frames flow to
 blue and none back, and neither has a socket to the other. -/
@@ -284,25 +284,29 @@ def refused : List (Refusal × Manifest) := [
   (.noSuchProgram, { base with disks := [⟨5, 1000⟩] }),
   (.diskSize, { base with disks := [⟨4, 0⟩] }),
   (.diskSize, { base with disks := [⟨4, 0x40000000000001⟩] }),
-  (.noSuchMachine, bluesPart ⟨2, 0, 100, 400⟩),
-  (.noSuchDisk, bluesPart ⟨1, 1, 100, 400⟩),
+  (.noSuchMachine, bluesPart ⟨2, 0, 100, 400, 0⟩),
+  (.noSuchDisk, bluesPart ⟨1, 1, 100, 400, 0⟩),
   -- No sector, one past the end, and an end past the last word.
-  (.extentRange, bluesPart ⟨1, 0, 100, 0⟩),
-  (.extentRange, bluesPart ⟨1, 0, 601, 400⟩),
-  (.extentRange, bluesPart ⟨1, 0, 0xffffffffffffffff, 2⟩),
+  (.extentRange, bluesPart ⟨1, 0, 100, 0, 0⟩),
+  (.extentRange, bluesPart ⟨1, 0, 601, 400, 0⟩),
+  (.extentRange, bluesPart ⟨1, 0, 0xffffffffffffffff, 2, 0⟩),
   -- Blue is given what is free of the disk that red's service sees, then red's service is
   -- the console, which red may write to and not hear.
-  (.diskAgainstFlow, { common with extents := base.extents ++ [⟨1, 0, 0, 10⟩] }),
+  (.diskAgainstFlow, { common with extents := base.extents ++ [⟨1, 0, 0, 10, 0⟩] }),
   (.diskAgainstFlow, { base with disks := [⟨3, 1000⟩] }),
   -- Red's second part is on another disk.
   (.twoDisks, { base with
-    disks := base.disks ++ [⟨4, 1000⟩], extents := base.extents.set 1 ⟨0, 1, 20, 80⟩ }),
+    disks := base.disks ++ [⟨4, 1000⟩], extents := base.extents.set 1 ⟨0, 1, 20, 80, 0⟩ }),
+  (.field, bluesPart ⟨1, 0, 100, 400, 2⟩),
   -- Blue has the last sector of one of red's parts, then the first, then all, and then red has
   -- one sector twice.
-  (.sectorsShared, bluesPart ⟨1, 0, 99, 400⟩),
-  (.sectorsShared, bluesPart ⟨1, 0, 101, 400⟩),
-  (.sectorsShared, bluesPart ⟨1, 0, 0, 1000⟩),
-  (.sectorsShared, { base with extents := base.extents.set 1 ⟨0, 0, 21, 480⟩ }),
+  (.sectorsShared, bluesPart ⟨1, 0, 99, 400, 0⟩),
+  (.sectorsShared, bluesPart ⟨1, 0, 101, 400, 0⟩),
+  (.sectorsShared, bluesPart ⟨1, 0, 0, 1000, 0⟩),
+  -- Blue only reads what red may write, and writes what red only reads.
+  (.sectorsShared, bluesPart ⟨1, 0, 599, 1, 1⟩),
+  (.sectorsShared, bluesPart ⟨1, 0, 20, 80, 0⟩),
+  (.sectorsShared, { base with extents := base.extents.set 1 ⟨0, 0, 21, 480, 1⟩ }),
   -- A disk of nothing, and parts for a machine that has no disk.
   (.diskMissing, { base with extents := [] }),
   (.diskMissing, { base with
@@ -343,11 +347,12 @@ def optional : Option Image → List Nat
   | some i => [1, i.item.toNat, i.hash0.toNat, i.hash1.toNat, i.hash2.toNat, i.hash3.toNat]
 
 /-- The words of a disk with at most two extents: how many there are, the disk that they are of,
-and each one's first sector and how many it has. -/
+and each one's first sector, how many it has and whether they are only read. -/
 def parts (m : Manifest) (i : Nat) : List Nat :=
   let extents := Odo.Spec.Extent.ofManifest m i
   let disk := ((m.extentsOf i).head?.map (·.disk.toNat)).getD 0
-  [extents.length, disk] ++ (extents.flatMap (fun e : Odo.Spec.Extent.Extent => [e.first, e.count]) ++ [0, 0, 0, 0]).take 4
+  [extents.length, disk] ++ (extents.flatMap (fun e : Odo.Spec.Extent.Extent => [e.first, e.count, e.readOnly.toNat]) ++
+    .replicate 6 0).take 6
 
 /-- Prints what manifest `number` says of its machine `i`: its plan, the ports that its
 frames may flow to if every machine has a network device, the machines that its sockets reach, and

@@ -169,7 +169,7 @@ fn guest(manifest: &Manifest<'_>, machine: u64) -> Described {
 fn parts(manifest: &Manifest<'_>, machine: u64) -> Extents<PARTS> {
     let mut parts = Extents::new();
     for part in manifest.parts(machine) {
-        if parts.add(part.first, part.count).is_none() {
+        if parts.add(part.first, part.count, part.read_only).is_none() {
             stop(format_args!("bench: guest {machine} has too many parts"));
         }
     }

@@ -252,8 +252,8 @@ fn a_sector_that_the_disk_does_not_have_fails_and_moves_nothing() {
 fn sharer() -> Bench {
     let mut bench = Bench::new();
     let mut parts = Extents::new();
-    parts.add(5, 2).unwrap();
-    parts.add(1, 1).unwrap();
+    parts.add(5, 2, false).unwrap();
+    parts.add(1, 1, false).unwrap();
     bench.parts = Some(parts);
     bench
 }
@@ -285,6 +285,30 @@ fn a_write_changes_only_the_guests_own_parts() {
     bench.ask(1, 3, &[512, 1], 1);
     ends(&mut bench, 1, 1, 0x1200);
     assert_eq!(bench.store.data, before);
+}
+
+#[test]
+fn a_write_to_what_is_only_read_fails_and_a_read_does_not() {
+    let mut bench = sharer();
+    let mut parts = Extents::new();
+    parts.add(5, 2, false).unwrap();
+    parts.add(1, 1, true).unwrap();
+    bench.parts = Some(parts);
+    let mut after = bench.store.data.clone();
+    bench.guest.pool[0x1000..0x1400].fill(0x77);
+    bench.ask(1, 1, &[1024, 1], 1);
+    ends(&mut bench, 1, 1, 0x1400);
+    after[6] = [0x77; SECTOR];
+    assert_eq!(bench.store.data, after);
+    let mut bench = Bench {
+        parts: Some(parts),
+        ..Bench::new()
+    };
+    bench.ask(0, 2, &[512, 1], 0);
+    ends(&mut bench, 0, 513, 0x1200);
+    assert!(bench.guest.pool[0x1000..0x1200]
+        .iter()
+        .all(|byte| *byte == 2));
 }
 
 #[test]

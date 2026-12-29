@@ -16,10 +16,13 @@ The code that runs.  `rust/odo-core-extent` calls `place` for one extent after a
 
 namespace Odo.Core.Extent
 
-/-- Where in the real disk sector `sector` is, counted from the start of this extent.  If it is in
-a later one: 2^63 and its number there. -/
+/-- Where in the real disk sector `sector` is, counted from the start of this extent.  2^62 if it
+is to be written and `access` says that this extent is only read.  If it is in a later one: 2^63
+and its number there. -/
 @[export odo_core_extent_place]
-def place (sector first count : UInt64) : UInt64 :=
-  if sector < count then first + sector else 0x8000000000000000 + (sector - count)
+def place (sector first count access write : UInt64) : UInt64 :=
+  if sector < count then
+    if access != 0 && write != 0 then 0x4000000000000000 else first + sector
+  else 0x8000000000000000 + (sector - count)
 
 end Odo.Core.Extent

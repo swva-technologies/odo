@@ -18,7 +18,7 @@
 //! | From | What |
 //! |---|---|
 //! | `0x40100000` | this program |
-//! | `0x44000000` | the disk, of which each guest has parts, unless it is a file on the host |
+//! | `0x43f00000` | the disk, of which each guest has parts, unless it is a file on the host |
 //! | `0x44800000` | by the manifest, the pictures of the first guest's window |
 //! | `0x45400000` | those of the second's |
 //! | `0x46000000` | what is on the screen |
@@ -64,8 +64,8 @@ use crate::terminal::{Person, Terminal};
 use crate::workplace::{Workplace, FRAME, WORKPLACE};
 
 /// Where the content of the disk is.  No manifest says what is on one.
-const DISK: u64 = 0x4400_0000;
-const DISK_SIZE: u64 = 0x80_0000;
+const DISK: u64 = 0x43f0_0000;
+const DISK_SIZE: u64 = 0x90_0000;
 /// Where the pictures of the first guest's window are.  Those of the second's follow.
 const PICTURES: u64 = 0x4480_0000;
 /// Where the screen's content is.

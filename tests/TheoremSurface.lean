@@ -956,16 +956,19 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {p : Spec.Gues
     (h5 : (0 : UInt8) ∉ line) : (p.board start stop line).Valid :=
   Spec.GuestPlan.board_valid w hp h1 h2 h3 h4 h5
 
--- No request of a guest reaches a sector outside its own parts of the disk.
+-- No request of a guest reaches a sector outside its own parts of the disk, or writes one that it
+-- only reads.
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) {bytes : List UInt8}
     {readable writable first length : Nat}
     (h : Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i)) bytes
           readable writable = .read first length ∨
       Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i)) bytes
           readable writable = .write first length) {n : Nat} (hn : n < length / 512) :
-    ∃ place, Spec.Extent.locate (Spec.Extent.ofManifest m i) (first + n) = some place ∧
+    ∃ place, Spec.Extent.locate false (Spec.Extent.ofManifest m i) (first + n) = some place ∧
       ∃ row ∈ m.extents, row.machine.toNat = i ∧
         (row.first.toNat ≤ place ∧ place < row.first.toNat + row.count.toNat) ∧
+        Spec.Extent.locate true (Spec.Extent.ofManifest m i) (first + n) =
+          (if row.readOnly then none else some place) ∧
         ∃ d, m.disks[row.disk.toNat]? = some d ∧ place < d.sectors.toNat :=
   Spec.Extent.clientSector_in_extent w i h hn
 -- Whatever a guest writes, another guest's disk holds what it did before, ...
@@ -981,9 +984,17 @@ example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) (c
     (a b : Nat) (value : α) :
     Spec.Extent.fetch (Spec.Extent.ofManifest m i)
         (Spec.Extent.store (Spec.Extent.ofManifest m i) content a value) b =
-      if a = b ∧ b < Spec.Extent.capacity (Spec.Extent.ofManifest m i) then some value
+      if a = b ∧ (Spec.Extent.locate true (Spec.Extent.ofManifest m i) a).isSome then some value
       else Spec.Extent.fetch (Spec.Extent.ofManifest m i) content b :=
   Spec.Extent.fetch_store (Spec.Extent.own_apart w i) content a b value
+-- Whatever all guests write, what is only read holds what it did before.
+example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {row : Spec.Manifest.Extent}
+    (hr : row ∈ m.extents) (ho : row.readOnly = true) {place : Nat}
+    (hp : row.first.toNat ≤ place ∧ place < row.first.toNat + row.count.toNat)
+    (content : Nat → α) (writes : List (Nat × Nat × α))
+    (hd : ∀ x ∈ writes, Spec.Extent.diskOf m x.1 = some row.disk) :
+    Spec.Extent.storeEach m content writes place = content place :=
+  Spec.Extent.readOnly_keeps w hr ho hp content writes hd
 
 -- What Odo relies on of Lean-sha256 (decision D33): the core's loops compute the hash the
 -- standard defines, its tables included.

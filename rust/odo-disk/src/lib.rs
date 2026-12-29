@@ -11,7 +11,8 @@
 //! is read again.  A guest that changes its data while the disk copies it gets either.
 //!
 //! A guest's disk is [`Part`] of a store that others have parts of too.  `odo-core-extent` finds
-//! each sector of the guest's in the store, and gives none that is not the guest's.
+//! each sector of the guest's in the store, and gives none that is not the guest's, or that it only
+//! reads and wants to write: such a write fails.
 //!
 //! It allocates nothing, and one call does a limited number of requests, so a guest that asks
 //! without end does not keep the disk from its other guests.
@@ -101,7 +102,7 @@ impl<S: Store, const N: usize> Store for Part<'_, S, N> {
 
     fn write(&mut self, sector: u64, from: &[u8; SECTOR]) -> Result<(), Failed> {
         self.store
-            .write(self.extents.locate(sector).ok_or(Failed)?, from)
+            .write(self.extents.locate_to_write(sector).ok_or(Failed)?, from)
     }
 
     fn flush(&mut self) -> Result<(), Failed> {
