@@ -24,7 +24,7 @@ use crate::hardware::{number, stop, File, Lock};
 pub(crate) struct Kind(u8);
 
 impl Kind {
-    /// The guest begins.
+    /// The guest begins, and counts from this count of the system.
     pub(crate) const BEGUN: Self = Self(1);
     /// An exit: the processor, the syndrome, the address, the operand, the first four registers, the
     /// program counter, the status, the other address, and two registers of its kernel's.
@@ -35,6 +35,15 @@ impl Kind {
     pub(crate) const PRINTED: Self = Self(4);
     /// A processor begins.
     pub(crate) const ARRIVED: Self = Self(5);
+    /// The guest goes on after it was held, and counts from here now.
+    pub(crate) const RESUMED: Self = Self(6);
+    /// A processor has its turn: which, the system's count, and whether its virtual timer's line is up.
+    pub(crate) const SETTLE: Self = Self(7);
+    /// What the monitor says after that: whether the guest ends, or whether the turn is to end by itself,
+    /// and in how many ticks.
+    pub(crate) const TURN: Self = Self(8);
+    /// Whether another processor is to have its turn: which, and what the monitor says.
+    pub(crate) const DUE: Self = Self(9);
     /// The driver started the device: the features, and for each queue its size and areas.
     pub(crate) const START: Self = Self(10);
     pub(crate) const NOTIFY: Self = Self(11);
@@ -43,6 +52,16 @@ impl Kind {
     pub(crate) const ANSWERED: Self = Self(13);
     /// The device says that its driver broke a rule.
     pub(crate) const BROKEN: Self = Self(14);
+    /// What the monitor was told when it asked for the system's count, or for the time.
+    pub(crate) const COUNT: Self = Self(15);
+    pub(crate) const TIME: Self = Self(16);
+    /// The same for an identification register: its `CRm`, its `op2` and what the hardware has there.
+    pub(crate) const IDENTIFICATION: Self = Self(17);
+    /// How far the guest is with an interrupt that it was offered: 0 if it did not acknowledge it, 1 if it
+    /// did, 2 if it is done with it.
+    pub(crate) const PROGRESS: Self = Self(18);
+    /// The monitor offers an interrupt: its number, who sent it, and its priority.
+    pub(crate) const OFFER: Self = Self(19);
     /// The index that the driver published was read.
     pub(crate) const PUBLISHED: Self = Self(20);
     /// A place of the available ring was read.
@@ -57,6 +76,8 @@ impl Kind {
     pub(crate) const WISH: Self = Self(25);
     /// The device wrote which index it waits for.
     pub(crate) const LISTEN: Self = Self(26);
+    /// The monitor takes back an interrupt that it offered.
+    pub(crate) const TAKE_BACK: Self = Self(27);
     /// Bytes of the pool were read from an offset, or written there.
     pub(crate) const READ: Self = Self(30);
     pub(crate) const WRITE: Self = Self(31);

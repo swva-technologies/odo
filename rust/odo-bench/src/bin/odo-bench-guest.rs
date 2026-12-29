@@ -27,8 +27,8 @@ mod guest {
     use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
     use crate::kernel::{
-        call, load, store, tree_bytes, Out, CLOCK, CONSOLE, DISTRIBUTOR, PET, TAKEN, WATCHDOG,
-        WATCHDOG_TIME,
+        call, load, store, tree_bytes, Out, CLOCK, CONSOLE, DISTRIBUTOR, INTERFACE, PET, TAKEN,
+        WATCHDOG, WATCHDOG_TIME,
     };
 
     /// What undefined instructions, aborts of a fetch and of a data access, and `BRK` report.
@@ -57,8 +57,6 @@ mod guest {
         (class, syndrome & 0x3ff_ffff, address)
     }
 
-    /// Where the processor's own half of the interrupt controller is.
-    const INTERFACE: u64 = 0x0801_0000;
     /// The distributor's registers that switch an interrupt on and off, that say which are
     /// pending and active, that say how urgent each is, and that interrupt a processor.
     const ENABLE: u64 = DISTRIBUTOR + 0x100;

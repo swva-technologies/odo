@@ -158,8 +158,10 @@ pub(crate) fn store(address: u64, value: u32) {
     run!("str {:w}, [{}]", "dsb sy", in(reg) value, in(reg) address);
 }
 
-/// Where the interrupt controller's distributor, the console, the real-time clock and the watchdog are.
+/// Where the interrupt controller's distributor and the processor's own half of it, the console, the
+/// real-time clock and the watchdog are.
 pub(crate) const DISTRIBUTOR: u64 = 0x0800_0000;
+pub(crate) const INTERFACE: u64 = 0x0801_0000;
 pub(crate) const CONSOLE: u64 = 0x0900_0000;
 pub(crate) const CLOCK: u64 = 0x0901_0000;
 pub(crate) const WATCHDOG: u64 = 0x0902_0000;

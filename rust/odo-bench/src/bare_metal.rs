@@ -646,10 +646,10 @@ fn begin(described: &Described, number: usize, mut guest: Guest) -> Guest {
         INTERFACE_BASE.raw(),
         interrupts::VIRTUAL_CPU,
     );
-    Of::guest(number).note(Kind::BEGUN, &[]);
     if guest.life.happens(count(), Event::Begun) != Action::Go {
         stop(format_args!("bench: guest {number} does not begin"));
     }
+    Of::guest(number).note(Kind::BEGUN, &[guest.life.origin()]);
     let mut starts = [None; MOST_PROCESSORS];
     let [begins, ..] = &mut starts;
     *begins = Some(Start {
@@ -846,9 +846,16 @@ impl Processor {
         // Read once: were it read again for the end of the turn, a timer that fires in
         // between would be neither offered to the guest nor able to end its turn.
         self.timer = interrupts::virtual_timer();
+        let of = Of::guest(self.guest);
+        of.note(Kind::SETTLE, &[self.number.into(), now, self.timer.into()]);
         let delay = match guest.machine.settle(id, now, self) {
-            Ok(Turn::Goes(delay)) => delay,
+            Ok(Turn::Goes(delay)) => {
+                let given = delay.is_some().into();
+                of.note(Kind::TURN, &[0, given, delay.unwrap_or(0)]);
+                delay
+            }
             Ok(Turn::Ends(end)) => {
+                of.note(Kind::TURN, &[1, 0, 0]);
                 guest.ended = Some(end);
                 self.call_others(guest, |_, _| true);
                 return false;
@@ -856,8 +863,9 @@ impl Processor {
             Err(why) => stop(format_args!("bench: not settled: {why:?}")),
         };
         self.call_others(guest, |guest, other| {
-            guest.starts.get(index(other)).is_some_and(Option::is_some)
-                || guest.machine.is_due(other)
+            let due = guest.machine.is_due(other);
+            of.note(Kind::DUE, &[other.raw().into(), due.into()]);
+            due || guest.starts.get(index(other)).is_some_and(Option::is_some)
         });
         if matches!(self.doing, Doing::Waiting | Doing::Suspended) && interrupts::offered() {
             if self.doing == Doing::Suspended {
@@ -900,6 +908,7 @@ impl Processor {
             if guest.life.happens(count(), Event::Resume) != Action::Go {
                 stop(format_args!("bench: a guest does not go on"));
             }
+            Of::guest(self.guest).note(Kind::RESUMED, &[guest.life.origin()]);
             guest.machine.resumed(guest.life.origin());
             guest.pause = Pause {
                 at: guest.pause.at * HELD_LATER,
@@ -1032,16 +1041,27 @@ impl Processor {
 
 impl Interface for Processor {
     fn progress(&self, interrupt: u32) -> Progress {
-        interrupts::progress(interrupt)
+        let progress = interrupts::progress(interrupt);
+        let far = match progress {
+            Progress::Offered => 0,
+            Progress::Active => 1,
+            Progress::Done => 2,
+        };
+        Of::guest(self.guest).note(Kind::PROGRESS, &[interrupt.into(), far]);
+        progress
     }
 
     fn offer(&mut self, offer: Offer) {
+        let source = offer.source.raw();
+        let words = [offer.interrupt, source, offer.priority.into()].map(u64::from);
+        Of::guest(self.guest).note(Kind::OFFER, &words);
         if !interrupts::offer(offer) {
             stop(format_args!("bench: no list register for {offer:?}"));
         }
     }
 
     fn take_back(&mut self, interrupt: u32) {
+        Of::guest(self.guest).note(Kind::TAKE_BACK, &[interrupt.into()]);
         interrupts::take_back(interrupt);
     }
 
@@ -1081,15 +1101,22 @@ impl Exited for Processor {
     }
 
     fn identification(&self, register: IdRegister) -> u64 {
-        identification(register.crm(), register.op2())
+        let value = identification(register.crm(), register.op2());
+        let words = [register.crm().into(), register.op2().into(), value];
+        Of::guest(self.guest).note(Kind::IDENTIFICATION, &words);
+        value
     }
 
     fn count(&self) -> u64 {
-        count()
+        let now = count();
+        Of::guest(self.guest).note(Kind::COUNT, &[now]);
+        now
     }
 
     fn time(&self) -> u64 {
-        time()
+        let now = time();
+        Of::guest(self.guest).note(Kind::TIME, &[now]);
+        now
     }
 }
 
