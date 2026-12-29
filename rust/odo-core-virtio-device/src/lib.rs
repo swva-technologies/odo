@@ -5,7 +5,8 @@
 //! [`Configuration`] is what a guest reads above a device's registers, and [`block`] says
 //! what a disk does with a request.  `Odo.Refinement.VirtioDevice` proves that the core
 //! answers both as `Odo.Spec.VirtioDevice` does.  It answers a read or a write only if every
-//! sector it names is one the disk has (`action_in_capacity`).  [`sent`] and [`frame_fits`] are
+//! sector it names is one the disk has (`action_in_capacity`) and it asks for no more than the disk told its
+//! driver (`action_limited`).  [`sent`] and [`frame_fits`] are
 //! the same for a network device's two queues.
 
 #![no_std]
@@ -126,6 +127,15 @@ pub enum Block {
     /// Say that there is no such request.
     Unsupported,
 }
+
+/// The longest buffer that a disk tells its driver to put in a request.
+pub const LONGEST_BUFFER: u32 = 65536;
+
+/// The most buffers of data that it tells it to put in one.
+pub const MOST_BUFFERS: u32 = 62;
+
+/// The most bytes that one request moves (`action_limited`).
+pub const LONGEST_TRANSFER: u64 = 62 * 65536;
 
 /// The bytes in the header of a disk's request.
 pub const BLOCK_HEADER: u64 = 16;

@@ -543,6 +543,12 @@ example {capacity readable writable : Nat} {bytes : List UInt8} {sector length :
       Spec.VirtioDevice.blockAction capacity bytes readable writable = .write sector length) :
     512 * sector + length ≤ 512 * capacity := Spec.VirtioDevice.action_in_capacity h
 
+-- No block request moves more than 62 buffers of 64 KiB, however often it names the same memory.
+example {capacity readable writable : Nat} {bytes : List UInt8} {sector length : Nat}
+    (h : Spec.VirtioDevice.blockAction capacity bytes readable writable = .read sector length ∨
+      Spec.VirtioDevice.blockAction capacity bytes readable writable = .write sector length) :
+    length ≤ 62 * 65536 := Spec.VirtioDevice.action_limited h
+
 -- The linked core answers a block request as the specification does.
 example (capacity kind sector readable writable : UInt64) (bytes : List UInt8)
     (length : bytes.length = min 16 readable.toNat)

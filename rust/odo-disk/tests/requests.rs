@@ -16,7 +16,7 @@ use odo_disk::{Disk, Failed, Part, Store, NAME, SECTOR};
 use odo_types::{Ipa, Untrusted};
 
 const POOL: u64 = 0x4000_0000;
-const SIZE: usize = 0x4000;
+const SIZE: usize = 0x1_2000;
 const SECTORS: usize = 8;
 const FEATURES: u64 = 1 << 29;
 
@@ -86,7 +86,7 @@ impl Sectors {
 
 impl Store for Sectors {
     fn capacity(&self) -> u64 {
-        SECTORS as u64
+        self.data.len() as u64
     }
     fn name(&self) -> [u8; NAME] {
         *b"a disk\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
@@ -397,4 +397,58 @@ fn one_call_does_no_more_than_it_was_told() {
     let served = bench.serve(2).unwrap();
     assert!(served.more);
     assert_eq!((bench.queue.used.len(), bench.store.flushed), (2, 2));
+}
+
+/// A disk that is large enough for the longest request, and that request, which names the same 64 KiB
+/// for each of its buffers, with so many sectors more.
+fn longest(kind: u32, more: u32) -> Bench {
+    let mut bench = Bench::new();
+    bench.store.data = vec![[5; SECTOR]; 0x2000];
+    let mut header = [0; 16];
+    header[..4].copy_from_slice(&kind.to_le_bytes());
+    bench.guest.pool[0x100..0x110].copy_from_slice(&header);
+    let mut buffers = vec![(0x100, 16, false)];
+    buffers.extend([(0x1000, 0x1_0000 + more * 256, kind == 0); 2]);
+    buffers.extend([(0x1000, 0x1_0000, kind == 0); 60]);
+    buffers.push((0x200, 1, true));
+    bench.chain(&buffers);
+    bench
+}
+
+#[test]
+fn the_longest_request_is_done() {
+    let mut bench = longest(0, 0);
+    assert!(bench.serve(4).unwrap().more);
+    assert_eq!(bench.queue.used[0] >> 32, 62 * 0x1_0000 + 1);
+    assert_eq!(bench.guest.pool[0x200], 0);
+    assert!(bench.guest.pool[0x1000..0x1_1000]
+        .iter()
+        .all(|byte| *byte == 5));
+    let mut bench = longest(1, 0);
+    assert!(bench.serve(4).unwrap().more);
+    assert_eq!(bench.guest.pool[0x200], 0);
+    let changed = |bench: &Bench| bench.store.data.iter().filter(|s| s[0] == 0xee).count();
+    assert_eq!(changed(&bench), 62 * 128);
+}
+
+#[test]
+fn a_request_for_more_than_the_disk_told_fails_and_moves_nothing() {
+    for kind in [0, 1] {
+        let mut bench = longest(kind, 2);
+        assert!(!bench.serve(4).unwrap().more);
+        assert_eq!(bench.guest.pool[0x200], 1);
+        assert!(bench.guest.pool[0x1000..].iter().all(|byte| *byte == 0xee));
+        assert!(bench.store.data.iter().all(|sector| *sector == [5; SECTOR]));
+    }
+}
+
+#[test]
+fn a_call_ends_once_it_moved_as_much_as_the_longest_request() {
+    for (kind, done) in [(0, 1), (1, 1), (8, 3)] {
+        let mut bench = longest(kind, 0);
+        // The same one twice more.
+        bench.queue.heads.extend([0, 0]);
+        let served = bench.serve(4).unwrap();
+        assert_eq!((bench.queue.used.len(), served.more), (done, done == 1));
+    }
 }

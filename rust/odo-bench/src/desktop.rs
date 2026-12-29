@@ -16,6 +16,7 @@ use odo_screen::{Pictures, Run, Screen};
 use crate::hardware::{number, stop, Window};
 use crate::queue::{Areas, Pool, SharedRings};
 use crate::shown::{Drawing, ALONE};
+use crate::trace::Of;
 use crate::workplace::{Picture, WORKPLACE};
 
 /// The slots for pictures, each of which holds one that fills the screen: Linux's own console
@@ -95,7 +96,7 @@ impl Heard {
     /// Tells the guest some of what waits.  Whether more may wait.
     fn serve(
         &mut self,
-        device: Virtio,
+        (guest, device): (usize, Virtio),
         map: &MemoryMap<1>,
         pool: Window,
         machine: &mut Machine,
@@ -104,19 +105,28 @@ impl Heard {
         let Some((queues, places)) = serving else {
             return false;
         };
-        let [events, lights] = places.map(|areas| areas.map(|areas| SharedRings { pool, areas }));
-        let told =
-            events.map(|mut rings| queues.tell(input, map, &mut rings, &mut Pool(pool), AT_ONCE));
-        let ignored = lights.map(|mut rings| queues.ignore_lights(map, &mut rings, AT_ONCE));
+        let of = Of::device(guest, device);
+        let [events, lights] = [0, 1].map(|queue| {
+            let areas = places.get(queue).copied().flatten()?;
+            let of = of.queue(queue);
+            Some(SharedRings { pool, areas, of })
+        });
+        let told = events
+            .map(|mut rings| queues.tell(input, map, &mut rings, &mut Pool(pool, of), AT_ONCE));
+        // Once the driver broke a rule in one queue, the other is not looked at.
+        let whole = !matches!(told, Some(Err(_)));
+        let ignored = lights
+            .filter(|_| whole)
+            .map(|mut rings| queues.ignore_lights(map, &mut rings, AT_ONCE));
         let (Ok(told), Ok(ignored)) = (told.transpose(), ignored.transpose()) else {
             *serving = None;
-            machine.broken(device);
+            of.broken(machine, device);
             return false;
         };
         let mut more = false;
         for served in told.into_iter().chain(ignored) {
             if served.signal {
-                machine.answered(device);
+                of.answered(machine, device);
             }
             more |= served.more;
         }
@@ -198,7 +208,8 @@ impl Desktop {
         let pool = self.pool;
         let devices = [Virtio::Keyboard, Virtio::Pointer];
         for (heard, device) in self.heard.iter_mut().zip(devices) {
-            heard.waiting = heard.waiting && heard.serve(device, &self.map, pool, machine);
+            heard.waiting =
+                heard.waiting && heard.serve((self.guest, device), &self.map, pool, machine);
             more |= heard.waiting;
         }
         more
@@ -210,19 +221,22 @@ impl Desktop {
             return false;
         };
         let mut more = false;
-        for (from, areas) in [From::Control, From::Cursor].into_iter().zip(*places) {
+        let device = Of::device(self.guest, Virtio::Screen);
+        let queues = (0..).zip([From::Control, From::Cursor]);
+        for ((queue, from), areas) in queues.zip(*places) {
             let Some(areas) = areas else { continue };
             let pool = self.pool;
-            let mut rings = SharedRings { pool, areas };
-            let memory = &mut Pool(pool);
+            let of = device.queue(queue);
+            let mut rings = SharedRings { pool, areas, of };
+            let memory = &mut Pool(pool, of);
             let Ok(served) = screen.serve(from, &self.map, &mut rings, memory, slots, AT_ONCE)
             else {
                 *serving = None;
-                machine.broken(Virtio::Screen);
+                of.broken(machine, Virtio::Screen);
                 return false;
             };
             if served.signal {
-                machine.answered(Virtio::Screen);
+                of.answered(machine, Virtio::Screen);
             }
             more |= served.more;
         }

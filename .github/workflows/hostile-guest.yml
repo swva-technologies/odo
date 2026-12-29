@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: MIT
+#
+# A guest attacks the monitor and its devices every night, each time in another way, and the proved
+# specifications judge the answers.  The CI does the same on every pull request, for a short time and always
+# with the same seed.  The run says its seeds first, and `scripts/run_hostile_guest.py SEED STEPS` repeats one.
+name: Hostile guest
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hostile-guest
+  cancel-in-progress: false
+
+jobs:
+  attack:
+    name: Attack from a hostile guest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Restored and never saved: Tier 3 of the CI builds the same.
+      - name: Restore Cargo caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-odo-target-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-odo-target-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
+            ${{ runner.os }}-odo-target-
+
+      - name: Install the pinned Rust toolchain and target
+        working-directory: rust
+        run: cargo --version && rustup target list --installed
+
+      # The proved cores are compiled from Lean by a Cargo build script.
+      - name: Restore the seLe4n, Cada, Lean-gz and Lean-sha256 builds
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/packages
+          key: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ hashFiles('Odo/System.lean', 'Odo/System/**') }}
+          restore-keys: ${{ runner.os }}-odo-sele4n-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
+
+      - name: Restore the Lean toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-odo-elan-${{ hashFiles('lean-toolchain', 'scripts/setup_env.sh') }}
+
+      - name: Set up toolchains and git hooks
+        run: ./scripts/setup_env.sh
+
+      - name: Install QEMU
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-system-arm
+
+      - name: Build the test bench
+        working-directory: rust
+        run: source ~/.elan/env && cargo build --locked --release --target aarch64-unknown-none-softfloat -p odo-bench
+
+      # Another seed for each part of each run.  All parts are done, whatever comes of one.
+      - name: Attack
+        run: |
+          source ~/.elan/env
+          failed=0
+          for part in 0 1 2 3 4 5; do
+            seed=$((GITHUB_RUN_ID * 100 + GITHUB_RUN_ATTEMPT * 10 + part))
+            echo "seed ${seed}"
+            python3 scripts/run_hostile_guest.py "${seed}" 60000 || failed=1
+          done
+          exit "${failed}"

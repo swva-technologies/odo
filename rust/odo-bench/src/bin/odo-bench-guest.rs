@@ -14,129 +14,50 @@ fn main() {
 }
 
 #[cfg(target_os = "none")]
+#[macro_use]
+#[path = "../kernel.rs"]
+mod kernel;
+
+#[cfg(target_os = "none")]
 mod guest {
     #![allow(unsafe_code)]
 
-    use core::arch::{asm, global_asm};
     use core::fmt::{self, Write};
     use core::panic::PanicInfo;
     use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-    // The header of an arm64 `Image`, and the entry behind it.
-    global_asm!(
-        ".section .text.start, \"ax\"",
-        ".global _start",
-        "_start:",
-        "b 1f",
-        ".word 0",
-        ".quad 0",            // The image goes to the start of a 2 MiB block,
-        ".quad __image_size", // needs this much memory,
-        ".quad 0xa",          // is little-endian with 4 KiB pages, and may go anywhere.
-        ".quad 0, 0, 0",
-        ".ascii \"ARM\\x64\"",
-        ".word 0",
-        "1:",
-        "adrp x1, __stack_top",
-        "add x1, x1, :lo12:__stack_top",
-        "mov sp, x1",
-        "adrp x1, vectors",
-        "add x1, x1, :lo12:vectors",
-        "msr vbar_el1, x1",
-        "isb",
-        "adr x1, _start",
-        "bl {main}",
-        "b .",
-        ".text",
-        // Every exception from this program itself keeps what it reports, and goes on where
-        // X30 says if it was a fetch, or else after the instruction.
-        ".balign 2048",
-        "vectors:",
-        ".rept 5",
-        ".balign 128",
-        "b 2f",
-        ".endr",
-        ".balign 128", // An interrupt, at EL1 with its own stack pointer.
-        "b 3f",
-        ".rept 10",
-        ".balign 128",
-        "b 2f",
-        ".endr",
-        "2:",
-        "stp x0, x1, [sp, #-16]!",
-        "stp x2, x3, [sp, #-16]!",
-        "adrp x0, {taken}",
-        "add x0, x0, :lo12:{taken}",
-        "mrs x1, esr_el1",
-        "mrs x2, far_el1",
-        "stp x1, x2, [x0]",
-        "mrs x2, elr_el1",
-        "mrs x3, spsr_el1",
-        "stp x2, x3, [x0, #16]",
-        "add x2, x2, #4",
-        "lsr x1, x1, #26",
-        "cmp x1, #0x21",
-        "csel x2, x30, x2, eq",
-        "msr elr_el1, x2",
-        "ldp x2, x3, [sp], #16",
-        "ldp x0, x1, [sp], #16",
-        "eret",
-        "3:",
-        "stp x0, x1, [sp, #-176]!",
-        "stp x2, x3, [sp, #16]",
-        "stp x4, x5, [sp, #32]",
-        "stp x6, x7, [sp, #48]",
-        "stp x8, x9, [sp, #64]",
-        "stp x10, x11, [sp, #80]",
-        "stp x12, x13, [sp, #96]",
-        "stp x14, x15, [sp, #112]",
-        "stp x16, x17, [sp, #128]",
-        "stp x18, x30, [sp, #144]",
-        "mrs x0, elr_el1",
-        "mrs x1, spsr_el1",
-        "stp x0, x1, [sp, #160]",
-        "bl {interrupted}",
-        "ldp x0, x1, [sp, #160]",
-        "msr elr_el1, x0",
-        "msr spsr_el1, x1",
-        "ldp x18, x30, [sp, #144]",
-        "ldp x16, x17, [sp, #128]",
-        "ldp x14, x15, [sp, #112]",
-        "ldp x12, x13, [sp, #96]",
-        "ldp x10, x11, [sp, #80]",
-        "ldp x8, x9, [sp, #64]",
-        "ldp x6, x7, [sp, #48]",
-        "ldp x4, x5, [sp, #32]",
-        "ldp x2, x3, [sp, #16]",
-        "ldp x0, x1, [sp], #176",
-        "eret",
-        interrupted = sym interrupted,
-        main = sym main,
-        taken = sym TAKEN,
-    );
+    use crate::kernel::{
+        call, load, store, tree_bytes, Out, CLOCK, CONSOLE, DISTRIBUTOR, PET, TAKEN, WATCHDOG,
+        WATCHDOG_TIME,
+    };
 
-    /// What the last exception reported: its syndrome, address, program counter and status.
-    static TAKEN: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+    /// What undefined instructions, aborts of a fetch and of a data access, and `BRK` report.
+    const UNDEFINED: u64 = 0x00;
+    const FETCH_ABORT: u64 = 0x21;
+    const DATA_ABORT: u64 = 0x25;
+    const BREAKPOINT: u64 = 0x3c;
 
-    /// Runs instructions that change nothing but the operands named, and that may trap.
-    macro_rules! run {
-        ($($tokens:tt)*) => {
-            // SAFETY: the guest runs alone, and what each use runs changes only its operands,
-            // a register that nothing else here relies on, or memory where nothing is.
-            unsafe { asm!($($tokens)*) }
+    /// Clears the record of the last exception.
+    fn forget() {
+        for word in &TAKEN {
+            word.store(0, Relaxed);
+        }
+    }
+
+    /// The last exception since [`forget`]: its class, its other syndrome bits, and for
+    /// an abort its address.  All are 0 if there was none.
+    fn taken() -> (u64, u64, u64) {
+        let [syndrome, address, ..] = TAKEN.each_ref().map(|word| word.load(Relaxed));
+        let class = syndrome >> 26;
+        let address = if matches!(class, FETCH_ABORT | DATA_ABORT) {
+            address
+        } else {
+            0
         };
+        (class, syndrome & 0x3ff_ffff, address)
     }
 
-    /// Reads a system register.
-    macro_rules! read {
-        ($register:literal) => {{
-            let value: u64;
-            run!(concat!("mrs {}, ", $register), out(reg) value);
-            value
-        }};
-    }
-
-    /// Where the two halves of the interrupt controller are.
-    const DISTRIBUTOR: u64 = 0x0800_0000;
+    /// Where the processor's own half of the interrupt controller is.
     const INTERFACE: u64 = 0x0801_0000;
     /// The distributor's registers that switch an interrupt on and off, that say which are
     /// pending and active, that say how urgent each is, and that interrupt a processor.
@@ -152,8 +73,6 @@ mod guest {
     /// About a millisecond, and more than many ways out of the guest and in again take.
     const TICKS: u64 = 100_000;
 
-    /// The real-time clock.
-    const CLOCK: u64 = 0x0901_0000;
     /// When QEMU's machine starts, in seconds since the beginning of 1970, by the scripts that
     /// start it.
     const NOW: u32 = 1_800_000_000;
@@ -162,25 +81,9 @@ mod guest {
     const VIRTUAL_TIMER: u32 = 27;
     const PHYSICAL_TIMER: u32 = 30;
 
-    /// The watchdog: the registers that switch it on, that say how long the guest has, and what it is,
-    /// and the one that pets it.
-    const WATCHDOG: u64 = 0x0902_0000;
-    const WATCHDOG_TIME: u64 = WATCHDOG + 0x8;
+    /// The register that says what the watchdog is.
     const WATCHDOG_KIND: u64 = WATCHDOG + 0xfcc;
-    const PET: u64 = WATCHDOG + 0x1000;
     const WATCHDOG_INTERRUPT: u32 = 41;
-
-    /// Reads a word of a device.
-    fn load(address: u64) -> u32 {
-        let value;
-        run!("ldr {:w}, [{}]", out(reg) value, in(reg) address);
-        value
-    }
-
-    /// Writes one.
-    fn store(address: u64, value: u32) {
-        run!("str {:w}, [{}]", "dsb sy", in(reg) value, in(reg) address);
-    }
 
     /// The interrupts taken since [`listen`], the last in the lowest byte, and whether each
     /// was active when it was taken.
@@ -190,7 +93,7 @@ mod guest {
     static LEAVE: AtomicU64 = AtomicU64::new(0);
 
     /// Takes one interrupt, and switches a timer off that caused it.
-    extern "C" fn interrupted() {
+    pub(crate) extern "C" fn interrupted() {
         let acknowledged = load(INTERFACE + 0xc);
         let interrupt = acknowledged % 1024;
         ORDER.store(ORDER.load(Relaxed) << 8 | u64::from(interrupt), Relaxed);
@@ -218,59 +121,14 @@ mod guest {
         ORDER.load(Relaxed)
     }
 
-    /// Clears the record of the last exception.
-    fn forget() {
-        for word in &TAKEN {
-            word.store(0, Relaxed);
-        }
-    }
-
-    /// The last exception since [`forget`]: its class, its other syndrome bits, and for
-    /// an abort its address.  All are 0 if there was none.
-    fn taken() -> (u64, u64, u64) {
-        let [syndrome, address, ..] = TAKEN.each_ref().map(|word| word.load(Relaxed));
-        let class = syndrome >> 26;
-        let address = if matches!(class, FETCH_ABORT | DATA_ABORT) {
-            address
-        } else {
-            0
-        };
-        (class, syndrome & 0x3ff_ffff, address)
-    }
-
     /// Words that no file holds.
     static ZERO: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 
-    /// Where the console is.
-    const CONSOLE: u64 = 0x0900_0000;
     /// An address where nothing is.
     const NOTHING: u64 = 0x0a00_0000;
 
-    /// What undefined instructions, aborts of a fetch and of a data access, and `BRK` report.
-    const UNDEFINED: u64 = 0x00;
-    const FETCH_ABORT: u64 = 0x21;
-    const DATA_ABORT: u64 = 0x25;
-    const BREAKPOINT: u64 = 0x3c;
     /// What an exception from an instruction of four bytes reports with it.
     const LONG: u64 = 1 << 25;
-
-    struct Out;
-
-    impl Write for Out {
-        fn write_str(&mut self, s: &str) -> fmt::Result {
-            for byte in s.bytes() {
-                run!("strb {:w}, [{}]", in(reg) byte, in(reg) CONSOLE);
-            }
-            Ok(())
-        }
-    }
-
-    /// Makes a call to the hypervisor.
-    fn call(function: u64, x1: u64, x2: u64, x3: u64) -> u64 {
-        let answer;
-        run!("hvc #0", inout("x0") function => answer, in("x1") x1, in("x2") x2, in("x3") x3);
-        answer
-    }
 
     const VERSION: u64 = 0x8400_0000;
     const SUSPEND: u64 = 0xc400_0001;
@@ -285,7 +143,7 @@ mod guest {
         code.cast_unsigned()
     }
 
-    extern "C" fn main(tree: *const u8, start: u64) -> ! {
+    pub(crate) extern "C" fn main(tree: *const u8, start: u64) -> ! {
         let end = Checks { failed: 0 }.all(tree, start);
         loop {
             call(end, 0, 0, 0);
@@ -718,16 +576,7 @@ mod guest {
 
     /// Finds the run's name in the device tree's bytes.
     fn run_name(tree: *const u8) -> Option<Run> {
-        // SAFETY: the boot protocol puts a device tree here, and its second word is its
-        // length.
-        let header = unsafe { tree.cast::<[[u8; 4]; 2]>().read() };
-        let [magic, length] = header.map(u32::from_be_bytes);
-        if magic != 0xd00d_feed {
-            return None;
-        }
-        let length = usize::try_from(length).ok()?;
-        // SAFETY: as above.
-        let bytes = unsafe { core::slice::from_raw_parts(tree, length) };
+        let bytes = tree_bytes(tree)?;
         [
             (Run::First, &b"run=first\0"[..]),
             (Run::Second, b"run=second\0"),

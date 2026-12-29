@@ -15,6 +15,7 @@ use crate::described::Run;
 use crate::hardware::{stop, Lock, Window, MOST_GUESTS};
 use crate::interrupts;
 use crate::queue::{Areas, Pool, SharedRings};
+use crate::trace::{Kind, Of};
 
 /// The frames that the switch keeps for a guest.
 const PLACES: usize = 64;
@@ -118,10 +119,18 @@ impl Network {
         let Some((queues, places)) = serving else {
             return false;
         };
-        let [incoming, outgoing] =
-            places.map(|areas| areas.map(|areas| SharedRings { pool: *pool, areas }));
-        let mut memory = Pool(*pool);
+        let of = Of::device(*guest, Virtio::Network);
+        let [incoming, outgoing] = [0, 1].map(|queue| {
+            let areas = places.get(queue).copied().flatten()?;
+            Some(SharedRings {
+                pool: *pool,
+                areas,
+                of: of.queue(queue),
+            })
+        });
+        let [mut taken, mut given] = [1, 0].map(|queue| Pool(*pool, of.queue(queue)));
         let out = |frame: &[u8]| {
+            of.bytes(Kind::FRAME, &[], frame);
             with(|between| {
                 let receivers = between.switch.send(*guest, frame);
                 for (port, processor) in between.processors.iter().enumerate() {
@@ -133,23 +142,25 @@ impl Network {
         };
         let sent = outgoing
             .filter(|_| *sends)
-            .map(|mut rings| queues.send(map, &mut rings, &mut memory, out, AT_ONCE));
-        let received = incoming.and_then(|mut rings| {
+            .map(|mut rings| queues.send(map, &mut rings, &mut taken, out, AT_ONCE));
+        // Once the driver broke a rule in one queue, the other is not looked at.
+        let whole = !matches!(sent, Some(Err(_)));
+        let received = incoming.filter(|_| whole).and_then(|mut rings| {
             with(|between| {
                 let mut frames = Waiting(between.switch.inbox(*guest)?);
-                Some(queues.receive(map, &mut rings, &mut memory, &mut frames, AT_ONCE))
+                Some(queues.receive(map, &mut rings, &mut given, &mut frames, AT_ONCE))
             })
         });
         let (Ok(sent), Ok(received)) = (sent.transpose(), received.transpose()) else {
             *serving = None;
-            machine.broken(Virtio::Network);
+            of.broken(machine, Virtio::Network);
             return false;
         };
         *sends = sent.is_some_and(|sent| sent.more);
         let mut more = false;
         for served in sent.into_iter().chain(received) {
             if served.signal {
-                machine.answered(Virtio::Network);
+                of.answered(machine, Virtio::Network);
             }
             more |= served.more;
         }

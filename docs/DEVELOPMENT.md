@@ -24,7 +24,7 @@ into `.lake/packages/`.
 | `test_tier0_hygiene.sh` | 0 | version sync, dependency policy, guest firmware pin, file names, shellcheck, rustfmt |
 | `test_tier1_build.sh` | 1 | `lake build`, `OdoSystem`, axiom audit, theorem surface, import graph, cargo build, clippy, identifier names |
 | `test_tier2_tests.sh` | 2 | `cargo test`, the runtime's memory code in Miri, `test_gates.py` |
-| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, a guest under the monitor on the test bench, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded, three distributions booted from their own disk images, with a login to each |
+| `test_tier3_target.sh` | 3 | aarch64 release build, target clippy, no allocator in the symbol tables, the linked cores run under QEMU, a guest under the monitor on the test bench, a hostile one judged by the specifications, how the example components stop and that they have no formatting code, guests' device trees against Linux's bindings, the guest firmware built and loaded, three distributions booted from their own disk images, with a login to each |
 | `test_fast.sh` | 0–1 | |
 | `test_smoke.sh` | 0–2 | minimum before a PR |
 | `test_full.sh` | 0–3 | after any `rust/` or proof change |
@@ -102,11 +102,17 @@ images and needs `qemu-img` (Debian and Ubuntu: `qemu-utils`).
 (cd rust && cargo build --release --target aarch64-unknown-none-softfloat -p odo-bench)
 ./scripts/run_test_bench.sh
 ./scripts/run_linux_guest.py
+./scripts/run_hostile_guest.py          # or with a seed and a number of steps
 ```
 
 `odo-bench` stands in for the kernel at EL2 (decision D31), `odo-monitor` answers the guest's exits, and
 `odo-bench-guest` checks what it finds.  A change to how the monitor answers an exit comes with a check in the
 guest, and the check is shown to fail in `scripts/test_gates.py`.
+
+`run_hostile_guest.py` starts two guests from `guests/hostile.toml`.  One attacks every device from two processors, and what it does depends only on
+its seed and on time; the other must not notice.  The bench writes down what happened to the first (`odo-bench/src/trace.rs`), and
+`tests/HostileJudge.lean` asks the specifications whether each answer is right.  It also fails if a kind of request that it names was never made.
+A failure names the seed and the record.  `.github/workflows/hostile-guest.yml` does the same every night with new seeds and more steps.
 
 The second script boots Linux in the same place: alone twice, and then two of them side by side.  The kernel and its drivers are Ubuntu 24.04's own packages, from Ubuntu's
 archive of past days, pinned by their hashes in `guests/linux.json` (230 MB, fetched once), and `dpkg-deb` unpacks them.  `odo-bench-init` is the only program in that Linux.  It

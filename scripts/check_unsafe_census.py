@@ -16,6 +16,7 @@ attributes name a symbol and a section.
 """
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -28,10 +29,11 @@ VOLATILE = "clippy::disallowed_methods"
 CORE_DECLARATION = "the linked function's declaration"
 ALLOWED = {
     UNSAFE: {
+        "odo-bench/src/attack.rs",
         "odo-bench/src/bare_metal.rs",
-        "odo-bench/src/bin/odo-bench-guest.rs",
         "odo-bench/src/bin/odo-bench-init.rs",
         "odo-bench/src/hardware.rs",
+        "odo-bench/src/kernel.rs",
         "odo-core-image/src/bare_metal.rs",
         "odo-rt/src/shared.rs",
         "odo-rt/src/start.rs",
@@ -69,7 +71,8 @@ def reports(*arguments: str) -> set[tuple[str, str, int]]:
             if crate.startswith("odo-core-") and file.is_absolute() and file.name == "extern.rs":
                 place = CORE_DECLARATION
             else:
-                place = str(file)
+                # A program of the test bench names the files that it shares with others by "..".
+                place = os.path.normpath(file)
             found.add((lint, place, span["line_start"]))
     return found
 

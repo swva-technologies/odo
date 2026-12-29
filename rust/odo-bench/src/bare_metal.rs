@@ -22,6 +22,7 @@
 //! | `0x44800000` | by the manifest, the pictures of the first guest's window |
 //! | `0x45400000` | those of the second's |
 //! | `0x46000000` | what is on the screen |
+//! | `0x47000000` | what is not yet written of the record of a guest |
 //! | `0x47fff000` | which of [`WORKS`] the runs are to have |
 //! | `0x48000000` | the boot bundle, with a manifest for each run and what the guests start from |
 //! | `0x50000000` | the guests' RAM, where the manifests say |
@@ -61,6 +62,7 @@ use crate::network::{self, Network};
 use crate::shown::{ALONE, BESIDE};
 use crate::sockets::{self, Sockets};
 use crate::terminal::{Person, Terminal};
+use crate::trace::{self, Kind, Of};
 use crate::workplace::{Workplace, FRAME, WORKPLACE};
 
 /// Where the content of the disk is.  No manifest says what is on one.
@@ -70,6 +72,9 @@ const DISK_SIZE: u64 = 0xa0_0000;
 const PICTURES: u64 = 0x4480_0000;
 /// Where the screen's content is.
 const SCREEN: u64 = 0x4600_0000;
+/// Where what is not yet written of a record is.
+const RECORD: u64 = 0x4700_0000;
+const RECORD_SIZE: u64 = 0x10_0000;
 /// Where the number is that says which of [`WORKS`] is wanted.
 const WANTED: u64 = 0x47ff_f000;
 /// Where the bundle is, and the most it can be.
@@ -77,8 +82,9 @@ const BUNDLE: u64 = 0x4800_0000;
 const LONGEST_BUNDLE: u64 = 0x800_0000;
 
 /// What the bench can do: of `odo-bench-guest`, of Linux alone, of two of them side by side, of a
-/// distribution on its own disk that is started again once, and of the same that is not.
-const WORKS: [Work; 5] = [
+/// distribution on its own disk that is started again once, of the same that is not, and of a guest that
+/// attacks everything with one beside it that must not notice.
+const WORKS: [Work; 6] = [
     Work::in_memory(&[
         &[&[End::Reset]],
         &[&[End::Shutdown]],
@@ -91,10 +97,17 @@ const WORKS: [Work; 5] = [
     Work {
         ends: &[&[&[End::Reset, End::Shutdown]]],
         disk: Some(c"disk"),
+        record: None,
     },
     Work {
         ends: &[&[&[End::Shutdown]]],
         disk: Some(c"disk"),
+        record: None,
+    },
+    Work {
+        ends: &[&[&[End::Shutdown], &[]]],
+        disk: None,
+        record: Some(c"record"),
     },
 ];
 
@@ -106,14 +119,20 @@ struct Work {
     /// The file on the host that is the disk.  Without one, the disk is in memory, and
     /// nobody on the host types at its console.
     disk: Option<&'static CStr>,
+    /// The file on the host, empty at first, for a record of what the first guest does.
+    record: Option<&'static CStr>,
 }
 
-/// How each guest of a run must end.
+/// How each guest of a run must end.  One with no end runs until all others had their last.
 type Ends = &'static [&'static [End]];
 
 impl Work {
     const fn in_memory(ends: &'static [Ends]) -> Self {
-        Self { ends, disk: None }
+        Self {
+            ends,
+            disk: None,
+            record: None,
+        }
     }
 }
 
@@ -154,6 +173,8 @@ struct Guest {
     starts: [Option<Start>; MOST_PROCESSORS],
     exits: u64,
     ended: Option<End>,
+    /// Whether the bench ended it, since nobody else runs any more.
+    alone: bool,
     printer: Printer,
 }
 
@@ -169,6 +190,8 @@ struct Pause {
 
 /// What serves the guest's devices.
 struct Served {
+    /// The guest's number.
+    guest: usize,
     /// Where the guest's RAM is, which has the devices' pools.
     ram: u64,
     disk: Disk,
@@ -216,6 +239,18 @@ impl Served {
 impl Backends for Served {
     fn start(&mut self, device: Virtio, features: u64, queues: [Option<Queue>; QUEUES]) {
         self.uses(device, true);
+        // What says how many entries a queue has is 0 for one that is not there.
+        let mut said = [0; 1 + 4 * QUEUES];
+        let (all, areas) = said.split_at_mut(1);
+        all.fill(features);
+        for (areas, queue) in areas.as_chunks_mut().0.iter_mut().zip(queues) {
+            if let Some(queue) = queue {
+                let [descriptors, available, used] =
+                    [queue.descriptors, queue.available, queue.used].map(Ipa::raw);
+                *areas = [queue.size.into(), descriptors, available, used];
+            }
+        }
+        Of::device(self.guest, device).note(Kind::START, &said);
         // Only the sockets have a third.
         let [first, second, _] = queues;
         match (device, queues) {
@@ -234,7 +269,9 @@ impl Backends for Served {
         }
     }
 
-    fn notify(&mut self, device: Virtio, _: usize) {
+    fn notify(&mut self, device: Virtio, queue: usize) {
+        let of = Of::device(self.guest, device).queue(queue);
+        of.note(Kind::NOTIFY, &[]);
         match device {
             Virtio::Disk => self.disk.notify(),
             Virtio::Variables => self.variables.notify(),
@@ -265,6 +302,8 @@ impl Backends for Served {
                 }
             }
         }
+        // Not before: another guest's processor may be moving packets of this one's until then.
+        Of::device(self.guest, device).note(Kind::RELEASE, &[]);
     }
 }
 
@@ -372,6 +411,10 @@ fn follow(number: usize, described: &Described) {
         let _taken = PRINTS.take();
         let _ = writeln!(Host, "bench: {end:?} after {} exits", ended.exits);
     }
+    if ended.alone {
+        *guest(number).take() = Some(ended);
+        return;
+    }
     if expected.get(ended.ends) != Some(&end) {
         stop(format_args!(
             "bench: expected {:?}",
@@ -382,6 +425,7 @@ fn follow(number: usize, described: &Described) {
     if ended.ends == expected.len() {
         let _ = ended.life.happens(count(), Event::Stop);
         *guest(number).take() = Some(ended);
+        end_the_rest();
         return;
     }
     let why = match end {
@@ -402,11 +446,33 @@ fn follow(number: usize, described: &Described) {
     *guest(number).take() = Some(begun);
 }
 
+/// After the last end of a guest: ends those that run only as long as others do, if no other does.
+fn end_the_rest() {
+    let ends = *ENDS.take();
+    let had_all = |(number, ends): (usize, &&[End])| {
+        let taken = guest(number).take();
+        taken.as_ref().is_some_and(|guest| guest.ends == ends.len())
+    };
+    // One that is being started again is not there now.
+    if !ends.iter().enumerate().all(had_all) {
+        return;
+    }
+    for (number, _) in ends.iter().enumerate().filter(|(_, ends)| ends.is_empty()) {
+        if let Some(rest) = guest(number).take().as_mut() {
+            rest.ended = Some(End::Shutdown);
+            rest.alone = true;
+            for processor in rest.first..rest.first + rest.processors {
+                interrupts::call(processor);
+            }
+        }
+    }
+}
+
 /// Runs the guests that QEMU put in memory, as their manifests say.
 fn first() -> ! {
     // SAFETY: QEMU wrote the number, or nothing did, and nothing else is there.
     let wanted = unsafe { memory(WANTED, 8) };
-    let Work { ends, disk } = wanted
+    let Work { ends, disk, record } = wanted
         .first_chunk()
         .and_then(|bytes| usize::try_from(u64::from_le_bytes(*bytes)).ok())
         .and_then(|number| WORKS.get(number))
@@ -421,6 +487,10 @@ fn first() -> ! {
         || Sectors::Memory(unsafe { memory(DISK, DISK_SIZE) }),
         Sectors::of_file,
     );
+    if let Some(record) = record {
+        // SAFETY: nothing else is there.
+        trace::begin(record, unsafe { memory(RECORD, RECORD_SIZE) });
+    }
     let there = store.capacity();
     if files
         .disks()
@@ -488,6 +558,7 @@ fn first() -> ! {
             let _ = writeln!(Host, "bench: every guest's window showed both pictures");
         }
     }
+    trace::end();
     let _ = writeln!(Host, "bench: every run ended as it should");
     finish(0)
 }
@@ -515,6 +586,7 @@ fn new(described: &Described, served: Served, beside: Option<usize>) -> Guest {
         starts: [None; MOST_PROCESSORS],
         exits: 0,
         ended: None,
+        alone: false,
         printer: Printer::new(beside),
     }
 }
@@ -574,6 +646,7 @@ fn begin(described: &Described, number: usize, mut guest: Guest) -> Guest {
         INTERFACE_BASE.raw(),
         interrupts::VIRTUAL_CPU,
     );
+    Of::guest(number).note(Kind::BEGUN, &[]);
     if guest.life.happens(count(), Event::Begun) != Action::Go {
         stop(format_args!("bench: guest {number} does not begin"));
     }
@@ -622,9 +695,9 @@ fn served(guest: usize, described: &Described, typing: bool) -> Served {
         Desktop::new(guest, slots, pool(devices.window_pool()).1)
     });
     let (base, disk_pool) = pool(devices.disk_pool());
-    let disk = Disk::new(guest, Virtio::Disk, described.parts, base, disk_pool);
+    let disk = Disk::new(guest, Virtio::Disk, &described.parts, base, disk_pool);
     let (base, variables_pool) = pool(devices.variables_pool());
-    let variables = described.variables;
+    let variables = &described.variables;
     let variables = Disk::new(guest, Virtio::Variables, variables, base, variables_pool);
     let (base, network_pool) = pool(devices.network_pool());
     let network = Network::new(guest, base, network_pool);
@@ -634,11 +707,12 @@ fn served(guest: usize, described: &Described, typing: bool) -> Served {
         Person::Mirror
     };
     let (base, terminal_pool) = pool(devices.terminal_pool());
-    let terminal = Terminal::new(person, base, terminal_pool);
+    let terminal = Terminal::new(guest, person, base, terminal_pool);
     let (base, entropy_pool) = pool(devices.entropy_pool());
-    let entropy = Entropy::new(base, entropy_pool);
+    let entropy = Entropy::new(guest, base, entropy_pool);
     let (base, socket_pool) = pool(devices.socket_pool());
     Served {
+        guest,
         ram,
         disk,
         variables,
@@ -760,6 +834,7 @@ impl Processor {
             write!("elr_el2", entry);
             // EL1 with its own stack pointer, and every interrupt masked.
             write!("spsr_el2", 0x3c5);
+            Of::guest(self.guest).note(Kind::ARRIVED, &[self.number.into()]);
             guest.machine.arrived(id);
             self.doing = Doing::Running;
         }
@@ -853,18 +928,27 @@ impl Processor {
     /// Has the monitor answer an exit, and does what it says.
     fn answer(&mut self, guest: &mut Guest) {
         let id = VcpuId::new(self.number);
-        match guest
+        self.note_exit();
+        let reply = guest
             .machine
-            .answer(id, self, &mut guest.printer, &mut guest.served)
-        {
+            .answer(id, self, &mut guest.printer, &mut guest.served);
+        let note = |words: &[u64]| Of::guest(self.guest).note(Kind::REPLY, words);
+        match reply {
             Reply::Resume { value, advance: by } => {
+                note(&[0, value.is_some().into(), value.unwrap_or(0), by.into()]);
                 if let (Some(value), Some(register)) = (value, self.named()) {
                     *register = value;
                 }
                 advance(by);
             }
-            Reply::Return(value) => self.registers[0] = value,
-            Reply::Hold => self.doing = Doing::Suspended,
+            Reply::Return(value) => {
+                note(&[1, value]);
+                self.registers[0] = value;
+            }
+            Reply::Hold => {
+                note(&[2]);
+                self.doing = Doing::Suspended;
+            }
             Reply::Start {
                 processor,
                 entry,
@@ -873,31 +957,59 @@ impl Processor {
                 let Some(start) = guest.starts.get_mut(index(processor)) else {
                     stop(format_args!("bench: no processor {processor:?}"));
                 };
-                *start = Some(Start {
-                    entry: entry.raw(),
-                    context: open(context),
-                });
+                let (entry, context) = (entry.raw(), open(context));
+                note(&[3, processor.raw().into(), entry, context]);
+                *start = Some(Start { entry, context });
                 self.registers[0] = 0;
             }
             Reply::Stop => {
+                note(&[4]);
                 write!("cntv_ctl_el0", 0);
                 self.doing = Doing::Off;
             }
             Reply::Enter(entry) => {
-                write!("elr_el2", open(entry.pc));
-                write!("spsr_el2", open(entry.status));
-                write!("elr_el1", open(entry.elr));
-                write!("spsr_el1", open(entry.spsr));
-                write!("esr_el1", open(entry.esr));
-                if let Some(far) = entry.far {
-                    write!("far_el1", open(far));
+                let far = entry.far.map(open);
+                let words = [entry.pc, entry.status, entry.elr, entry.spsr, entry.esr].map(open);
+                let [pc, status, elr, spsr, esr] = words;
+                let given = far.is_some().into();
+                note(&[5, pc, status, elr, spsr, esr, given, far.unwrap_or(0)]);
+                write!("elr_el2", pc);
+                write!("spsr_el2", status);
+                write!("elr_el1", elr);
+                write!("spsr_el1", spsr);
+                write!("esr_el1", esr);
+                if let Some(far) = far {
+                    write!("far_el1", far);
                 }
             }
             Reply::End(end) => {
+                note(&[6]);
                 guest.ended = Some(end);
                 self.call_others(guest, |_, _| true);
             }
         }
+    }
+
+    /// Writes down what the exit is.
+    fn note_exit(&self) {
+        let [x0, x1, x2, x3, ..] = self.registers;
+        let operand = self.registers.get(Self::number()).copied().unwrap_or(0);
+        let words = [
+            self.number.into(),
+            read!("esr_el2"),
+            open(self.accessed()).raw(),
+            operand,
+            x0,
+            x1,
+            x2,
+            x3,
+            read!("elr_el2"),
+            read!("spsr_el2"),
+            read!("far_el2"),
+            read!("vbar_el1"),
+            read!("sctlr_el1"),
+        ];
+        Of::guest(self.guest).note(Kind::EXIT, &words);
     }
 
     /// The number of the general-purpose register that the exit's syndrome names.  31 is the
@@ -1016,9 +1128,10 @@ impl Printer {
 
 impl Console for Printer {
     fn print(&mut self, byte: u8) {
-        let Some(_) = self.guest else {
+        let Some(guest) = self.guest else {
             return put(byte);
         };
+        Of::guest(guest).note(Kind::PRINTED, &[byte.into()]);
         if let Some(place) = self.line.get_mut(self.length) {
             *place = byte;
             self.length += 1;

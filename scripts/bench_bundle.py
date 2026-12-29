@@ -30,6 +30,13 @@ BUILT = (pathlib.Path(__file__).resolve().parent.parent
 
 def bundle(source: pathlib.Path, files: dict[str, bytes]) -> bytes:
     """The bundle: the images of the source in their order, the runs' lines, and the manifests."""
+    return make_bundle.bundle(items(source, files))
+
+
+def items(source: pathlib.Path, files: dict[str, bytes],
+          more: dict[str, str] | None = None) -> list[tuple[str, bytes]]:
+    """What is in the bundle: a kind and a content each.  `more` has command lines for machines that no
+    run gives one."""
     with source.open("rb") as file:
         system = tomllib.load(file)
     start, runs = system.pop("line", ""), system.pop("runs")
@@ -38,9 +45,10 @@ def bundle(source: pathlib.Path, files: dict[str, bytes]) -> bytes:
         raise make_manifest.Mistake("the images are not the bundle's first items")
     contents = [files[image["file"]] for image in named]
     manifests = []
+    given = {machine: {"line": line} for machine, line in (more or {}).items()}
     for run in runs:
         described, lines = copy.deepcopy(system), {}
-        for machine, added in run.items():
+        for machine, added in (given | run).items():
             if "line" not in added:
                 described["machines"][machine] |= added
                 continue
@@ -55,7 +63,7 @@ def bundle(source: pathlib.Path, files: dict[str, bytes]) -> bytes:
     kinds = ["component" if image in programs else "guest" for image in
              sorted(system["images"], key=lambda name: system["images"][name]["item"])]
     kinds += ["guest"] * (len(contents) - len(kinds))
-    return make_bundle.bundle([*zip(kinds, contents), *(("manifest", m) for m in manifests)])
+    return [*zip(kinds, contents), *(("manifest", m) for m in manifests)]
 
 
 def emulator(path: pathlib.Path, wanted: int) -> list[str]:

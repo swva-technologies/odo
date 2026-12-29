@@ -288,8 +288,11 @@ theorem fits_eq (capacity sector length : UInt64) :
   have hm : (length &&& 511).toNat = length.toNat % 512 := and_ones length 511 9 rfl
   have hd : (length >>> 9).toNat = length.toNat / 512 := by
     rw [UInt64.toNat_shiftRight, Nat.shiftRight_eq_div_pow]; rfl
+  have hl : (length ≤ 4063232) ↔ length.toNat ≤ longestTransfer := UInt64.le_iff_toNat_le
   unfold Core.VirtioDevice.fits transferOk
-  rw [word_eq_iff, hm, show (0 : UInt64).toNat = 0 from rfl]
+  rw [word_eq_iff, hm, show (0 : UInt64).toNat = 0 from rfl,
+    show decide (length ≤ 4063232) = decide (length.toNat ≤ longestTransfer) from
+      decide_eq_decide.mpr hl]
   by_cases h : length.toNat / 512 ≤ capacity.toNat
   · have h' : length >>> 9 ≤ capacity := UInt64.le_iff_toNat_le.mpr (hd ▸ h)
     rw [Bool.eq_iff_iff]

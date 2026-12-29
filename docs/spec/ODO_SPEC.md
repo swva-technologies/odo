@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.4.10`
+**Version:** `0.4.11`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -390,8 +390,11 @@ the console, block, network, entropy and socket devices.
 **A disk.**  `blockAction` says what a disk does with a request, from the header and from how many bytes
 it may read and write; how the driver splits them over buffers means nothing.  A request for a sector
 that the disk does not have fails, and one with no room for a header or a status shows a broken driver
-(`block_eq_spec`, `action_in_capacity`).  `odo-disk` takes requests from the queue and does them on a
-store.  It reads each byte once, allocates nothing, and does a limited number at a time.
+(`block_eq_spec`, `action_in_capacity`).  So does one for more than 62 buffers of 64 KiB, which is what the disk
+tells its driver (`action_limited`): the buffers of a request may all be the same memory, so the size of a
+guest's pool limits nothing.  `odo-disk` takes requests from the queue and does them on a
+store.  It reads each byte once, allocates nothing, and does a limited number at a time, and none after it
+moved as much as the longest request.  A turn thus moves less than 8 MiB.
 
 The monitor answers the registers of all these devices, from `0x0a000000` on and 4 KiB apart,
 from the proved transport, each confined to its pool,

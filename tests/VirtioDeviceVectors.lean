@@ -55,7 +55,10 @@ def main : IO Unit := do
           UInt64.ofNat) (some (readConfiguration space offset width))
   -- A read, a write and a name that are allowed, and what is near them.
   for w in around [2048, 0, 2040, 16, 4097] ++ around [2048, 1, 2040, 4112, 1] ++
-      around [2048, 8, 0, 16, 21] do
+      around [2048, 8, 0, 16, 21] ++
+      -- The most that one request moves, and a sector more.
+      [longestTransfer, longestTransfer + 512].flatMap (fun most =>
+        around [2 ^ 40, 0, 7, 16, .ofNat (most + 1)] ++ around [2 ^ 40, 1, 7, .ofNat (most + 16), 1]) do
     if let [capacity, kind, sector, readable, writable] := w then
       line 1 w (some (answer capacity kind sector readable writable))
   -- Every kind, with a high half that means nothing.

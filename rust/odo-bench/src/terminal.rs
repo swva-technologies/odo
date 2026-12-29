@@ -13,6 +13,7 @@ use odo_types::Ipa;
 
 use crate::hardware::{stop, Serial, Window};
 use crate::queue::{Areas, Pool, SharedRings};
+use crate::trace::Of;
 
 /// The most pieces of text moved one way at once.
 const AT_ONCE: usize = 8;
@@ -70,6 +71,7 @@ type Queues = odo_terminal::Terminal<QUEUE, { QUEUE.div_ceil(64) }>;
 
 /// The device and its driver's queues.
 pub(crate) struct Terminal {
+    of: Of,
     pool: Window,
     /// Where the guest has it.
     base: Ipa,
@@ -83,12 +85,13 @@ pub(crate) struct Terminal {
 
 impl Terminal {
     /// The device of a guest that has this pool at `base`.
-    pub(crate) fn new(person: Person, base: Ipa, pool: Window) -> Self {
+    pub(crate) fn new(guest: usize, person: Person, base: Ipa, pool: Window) -> Self {
         let mut map = MemoryMap::new();
         if map.add(Use::Ram, base, pool.size()).is_err() {
             stop(format_args!("bench: no pool for the console"));
         }
         Self {
+            of: Of::device(guest, Virtio::Terminal),
             pool,
             base,
             map,
@@ -111,6 +114,7 @@ impl Terminal {
     /// Moves some text, and tells the machine what came of it.  Whether more may wait.
     pub(crate) fn serve(&mut self, machine: &mut Machine) -> bool {
         let Self {
+            of,
             pool,
             map,
             serving,
@@ -122,19 +126,25 @@ impl Terminal {
         let Some((queues, places)) = serving else {
             return false;
         };
-        let [incoming, outgoing] =
-            places.map(|areas| areas.map(|areas| SharedRings { pool: *pool, areas }));
-        let mut memory = Pool(*pool);
+        let of = *of;
+        let [incoming, outgoing] = [0, 1].map(|queue| {
+            let areas = places.get(queue).copied().flatten()?;
+            Some(SharedRings {
+                pool: *pool,
+                areas,
+                of: of.queue(queue),
+            })
+        });
+        let [mut taken, mut given] = [1, 0].map(|queue| Pool(*pool, of.queue(queue)));
         let sent = outgoing.filter(|_| *sends).map(|mut rings| {
             let out = |text: &[u8]| match person {
                 Person::Host(serial) => text.iter().copied().for_each(|byte| serial.put(byte)),
-                Person::Mirror => {
-                    if !text.iter().all(|byte| typed.add(!byte)) {
-                        stop(format_args!("bench: the guest does not read"));
-                    }
-                }
+                // What there is no room for is lost, and a guest that looks for it sees that.
+                Person::Mirror => text.iter().for_each(|byte| {
+                    typed.add(!byte);
+                }),
             };
-            queues.send(map, &mut rings, &mut memory, out, AT_ONCE)
+            queues.send(map, &mut rings, &mut taken, out, AT_ONCE)
         });
         if let Person::Host(serial) = person {
             // What there is no room for stays on the line.
@@ -145,18 +155,21 @@ impl Terminal {
                 typed.add(byte);
             }
         }
-        let received =
-            incoming.map(|mut rings| queues.receive(map, &mut rings, &mut memory, typed, AT_ONCE));
+        // Once the driver broke a rule in one queue, the other is not looked at.
+        let whole = !matches!(sent, Some(Err(_)));
+        let received = incoming
+            .filter(|_| whole)
+            .map(|mut rings| queues.receive(map, &mut rings, &mut given, typed, AT_ONCE));
         let (Ok(sent), Ok(received)) = (sent.transpose(), received.transpose()) else {
             *serving = None;
-            machine.broken(Virtio::Terminal);
+            of.broken(machine, Virtio::Terminal);
             return false;
         };
         *sends = sent.is_some_and(|sent| sent.more);
         let mut more = false;
         for served in sent.into_iter().chain(received) {
             if served.signal {
-                machine.answered(Virtio::Terminal);
+                of.answered(machine, Virtio::Terminal);
             }
             more |= served.more;
         }
