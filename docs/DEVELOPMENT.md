@@ -62,7 +62,8 @@ seLe4n's model is under `Odo/System/`.
   `Odo.Core.Timer`.
 
 `tests/ModuleAudit.lean` checks where a file stands and what it imports, and
-`tests/CompiledCode.lean` that all that ships is in `Impl.lean`.  To add a component:
+`tests/CompiledCode.lean` that all that ships is in `Impl.lean`, and that nothing else runs in
+its place (`implemented_by`, `extern`).  To add a component:
 
 1. `Odo/Foo/Spec.lean`: the types and definitions that say what the component
    does.  `Odo/Foo/Theorems.lean`: its invariants, with proofs.  Import both

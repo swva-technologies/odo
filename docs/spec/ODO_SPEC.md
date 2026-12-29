@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.4.8`
+**Version:** `0.4.9`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -686,7 +686,7 @@ each start a new number; until a manager does (VM18.7), that is a registered deb
 - Lean: specifications do not import the code they specify, and only
   `Odo.System` reaches the kernel (`tests/ModuleAudit.lean`); all that an exported
   function of a core reaches is in a file for cores, and none of it in a specification or
-  a proof (`tests/CompiledCode.lean`); every theorem a
+  a proof, and no other code runs in the place of what is proved (`tests/CompiledCode.lean`); every theorem a
   public claim cites is restated in `tests/TheoremSurface.lean`.
 - Rust: `unsafe` only to declare a linked core, in the bare-metal test
   program and the test bench, and in the runtime's entry and shared-memory modules

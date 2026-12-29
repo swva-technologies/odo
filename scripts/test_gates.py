@@ -533,6 +533,17 @@ CASES = [
      edit("Odo/Timer/Spec.lean", "def count (system offset : UInt64)",
           "@[export planted] def count (system offset : UInt64)"),
      "ships from Odo.Timer.Spec, which is not an Impl file"),
+    ("lean", "another function in the place of a proved one", COMPILED,
+     edit("Odo/Timer/Impl.lean", "\nend Odo.Core.Timer",
+          f"\n{PLANTED}def plantedOther (x : UInt64) : UInt64 := x + 1\n"
+          f"\n{PLANTED}@[implemented_by plantedOther] def planted (x : UInt64) : UInt64 := x\n"
+          "\nend Odo.Core.Timer"),
+     "plantedOther runs in its place"),
+    ("lean", "C in the place of a proved function", COMPILED,
+     edit("Odo/Timer/Impl.lean", "\nend Odo.Core.Timer",
+          f"\n{PLANTED}@[extern c inline \"(#1 + 1)\"] def planted (x : UInt64) : UInt64 := x\n"
+          "\nend Odo.Core.Timer"),
+     "C runs in its place"),
     ("lean", "a plan code in a Lean name", [*NAMES, "lean"],
      append(PRELUDE, f"\n{PLANTED}def vm3Planted : Nat := 0\n"), "vm3Planted"),
 
