@@ -18,7 +18,7 @@ use odo_core_device_tree::{length, write, Devices, Guest, LONGEST};
 use odo_core_display::{self as display, Display, Request};
 use odo_core_distributor::{Distributor, Offer};
 use odo_core_elf::{Permission, Program};
-use odo_core_extent::Extents;
+use odo_core_extent::{Changes, Extent, Extents};
 use odo_core_focus::{Keys, Listener, Said, Seat};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_lifecycle::{Action, End, Event as Happens, Lifecycle};
@@ -712,25 +712,42 @@ fn lives() -> Result<usize, Failure> {
     })
 }
 
-/// Finds the sectors of whole disks.
+/// Finds the sectors of whole disks, while their guest changes them and starts again.
 fn disks() -> Result<usize, Failure> {
     const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholeextent.vectors"));
     let mut disk = Extents::<8>::new();
-    each(VECTORS, 5490, |line| match line.next()? {
+    let mut words = [0; 8];
+    let mut changes = Changes::new(&mut words);
+    each(VECTORS, 18_526, |line| match line.next()? {
         0 => {
             disk = Extents::new();
+            changes.forget();
             while let Some(first) = line.next() {
-                disk.add(first, line.next()?, line.next()? == 1)?;
+                let [count, access, changes] = line.take()?;
+                disk.add(Extent {
+                    first,
+                    count,
+                    access,
+                    changes,
+                })?;
             }
             Some(true)
         }
         1 => Some(disk.capacity() == line.next()?),
         2 => {
-            let [sector, there, writable, place] = line.take()?;
+            let [sector, there, place, writable, to] = line.take()?;
             Some(
-                disk.locate(sector) == (there == 1).then_some(place)
-                    && disk.locate_to_write(sector) == (writable == 1).then_some(place),
+                disk.locate(sector, &changes) == (there == 1).then_some(place)
+                    && disk.locate_to_write(sector) == (writable == 1).then_some(to),
             )
+        }
+        3 => {
+            changes.add(line.next()?);
+            Some(changes.suffice(&disk))
+        }
+        4 => {
+            changes.forget();
+            Some(true)
         }
         _ => None,
     })

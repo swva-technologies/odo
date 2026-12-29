@@ -18,14 +18,28 @@ the first of the next.  `locate` says which sector of the real disk a sector of 
 that there is none past the end of its last extent, and none to write in an extent that is only
 read.
 
+Several machines may read one extent, a system that all of them start from.  A machine that is to
+write there too has `changes`: as many sectors of its own, where what it writes goes.  What it wrote
+is found there until it starts again, and then the disk is the system as it was.  Which sectors it
+wrote is kept in memory alone, so if that is lost the machine starts from the system too.
+
 What serves the disk asks `locate` for each sector of each request, and touches no other.  The
-manifest gives no sector that can be written to two machines, so `Odo.Spec.Extent.others_keep`
-proves that whatever a machine writes, every other machine reads what it did before.  Several
-machines may read one extent, a system that all of them start from, and `readOnly_keeps` proves
-that it stays what it is whatever they do.
+manifest gives no sector that is written for one machine to another, so
+`Odo.Spec.Extent.others_keep` proves that whatever a machine does, every other machine reads what it
+did before, and `shared_keeps` that a system stays what it is.
 -/
 
 namespace Odo.Spec.Extent
+
+/-- What a machine may do with an extent. -/
+inductive Access where
+  /-- It writes there. -/
+  | written
+  /-- It only reads. -/
+  | readOnly
+  /-- What it writes goes to as many sectors from this one on, until it starts again. -/
+  | fresh (changes : Nat)
+  deriving DecidableEq, Repr
 
 /-- Sectors of a real disk that follow one another. -/
 structure Extent where
@@ -33,62 +47,112 @@ structure Extent where
   first : Nat
   /-- How many there are. -/
   count : Nat
-  /-- Whether they are only read. -/
-  readOnly : Bool
+  /-- What the machine may do with them. -/
+  access : Access
   deriving DecidableEq, Repr
 
 /-- The extent has this sector of the real disk. -/
 def Extent.Has (e : Extent) (place : Nat) : Prop := e.first ≤ place ∧ place < e.first + e.count
 
-/-- No sector is in both, or both are only read. -/
+/-- What is written for the extent may be in this sector of the real disk. -/
+def Extent.Writes (e : Extent) (place : Nat) : Prop :=
+  match e.access with
+  | .written => e.Has place
+  | .readOnly => False
+  | .fresh changes => changes ≤ place ∧ place < changes + e.count
+
+/-- No sector that is written for one of them is read or written for the other. -/
 def Extent.Apart (a b : Extent) : Prop :=
-  (a.readOnly = true ∧ b.readOnly = true) ∨
-  a.first + a.count ≤ b.first ∨ b.first + b.count ≤ a.first
+  ∀ place, (a.Writes place → ¬ b.Has place ∧ ¬ b.Writes place) ∧ (b.Writes place → ¬ a.Has place)
+
+/-- Changes are kept outside the extent that they change. -/
+def Extent.Kept (e : Extent) : Prop :=
+  e.access ≠ .written → ∀ place, e.Writes place → ¬ e.Has place
 
 /-- How many sectors a disk of these extents has. -/
 def capacity (extents : List Extent) : Nat := (extents.map (·.count)).sum
 
-/-- The sector of the real disk that is this one of a disk of these extents, to write it or to read
-it. -/
-def locate (write : Bool) : List Extent → Nat → Option Nat
+/-- The extent that has a sector of a disk of these extents, and its number there. -/
+def find : List Extent → Nat → Option (Extent × Nat)
   | [], _ => none
-  | e :: rest, sector =>
-    if sector < e.count then if e.readOnly && write then none else some (e.first + sector)
-    else locate write rest (sector - e.count)
+  | e :: rest, sector => if sector < e.count then some (e, sector) else find rest (sector - e.count)
 
-/-! ## The machines at work -/
+/-- The sector of the real disk that is sector `number` of the extent, to write it or to read it.
+`changed` says whether the machine wrote it since it started. -/
+def Extent.place (e : Extent) (write changed : Bool) (number : Nat) : Option Nat :=
+  match e.access with
+  | .written => some (e.first + number)
+  | .readOnly => if write then none else some (e.first + number)
+  | .fresh changes => some ((if write || changed then changes else e.first) + number)
+
+/-- The sector of the real disk that is this one of a disk of these extents. -/
+def locate (write changed : Bool) (extents : List Extent) (sector : Nat) : Option Nat :=
+  (find extents sector).bind fun x => x.1.place write changed x.2
+
+/-! ## A machine at work -/
 
 /-- What every sector of a real disk holds. -/
 abbrev Content (α : Type) := Nat → α
 
-/-- What a disk of these extents holds in a sector of its own. -/
-def fetch {α : Type} (extents : List Extent) (content : Content α) (sector : Nat) : Option α :=
-  (locate false extents sector).map content
+/-- What a disk of these extents holds in a sector of its own, if the machine wrote these. -/
+def fetch {α : Type} (extents : List Extent) (content : Content α) (changed : Nat → Bool)
+    (sector : Nat) : Option α :=
+  (locate false (changed sector) extents sector).map content
 
 /-- What the real disk holds after a sector of a disk of these extents was written, or was to be. -/
 def store {α : Type} (extents : List Extent) (content : Content α) (sector : Nat) (value : α) :
     Content α :=
-  match locate true extents sector with
+  match locate true false extents sector with
   | none => content
   | some place => fun x => if x = place then value else content x
 
-/-- What it holds after several were, one after the other. -/
-def storeAll {α : Type} (extents : List Extent) (content : Content α) (writes : List (Nat × α)) :
-    Content α :=
-  writes.foldl (fun content w => store extents content w.1 w.2) content
+/-- The sectors that a machine changed, and this one too. -/
+def also (changed : Nat → Bool) (sector : Nat) : Nat → Bool := fun x => x == sector || changed x
 
 /-! ## The disks that a manifest gives -/
 
 /-- The extent that a row of the manifest gives. -/
-def ofRow (e : Manifest.Extent) : Extent := ⟨e.first.toNat, e.count.toNat, e.readOnly⟩
+def ofRow (e : Manifest.Extent) : Extent :=
+  ⟨e.first.toNat, e.count.toNat,
+    if e.access = 0 then .written else if e.access = 2 then .fresh e.changes.toNat else .readOnly⟩
 
 /-- **The disk of machine `i`**: its extents, in the order of their rows. -/
 def ofManifest (m : Manifest.Manifest) (i : Nat) : List Extent := (m.extentsOf i).map ofRow
 
-/-- What a real disk holds after machines wrote sectors of their own, one after the other: each time
-the machine, its sector and the value. -/
-def storeEach {α : Type} (m : Manifest.Manifest) (content : Content α)
-    (writes : List (Nat × Nat × α)) : Content α :=
-  writes.foldl (fun content w => store (ofManifest m w.1) content w.2.1 w.2.2) content
+/-! ## All machines of a disk at work -/
+
+/-- A real disk, and what each machine changed since it started. -/
+structure State (α : Type) where
+  /-- What the real disk holds. -/
+  content : Content α
+  /-- Whether a machine changed a sector of its own. -/
+  changed : Nat → Nat → Bool
+
+/-- What happens to a real disk. -/
+inductive Event (α : Type) where
+  /-- A machine writes a sector of its own. -/
+  | write (machine sector : Nat) (value : α)
+  /-- A machine starts, for the first time or again. -/
+  | start (machine : Nat)
+
+/-- Whose doing it is. -/
+def Event.machine {α : Type} : Event α → Nat
+  | .write machine _ _ => machine
+  | .start machine => machine
+
+/-- What is so after it happened. -/
+def step {α : Type} (m : Manifest.Manifest) (s : State α) : Event α → State α
+  | .write i sector value =>
+    ⟨store (ofManifest m i) s.content sector value,
+      fun j => if j = i then also (s.changed i) sector else s.changed j⟩
+  | .start i => ⟨s.content, fun j => if j = i then fun _ => false else s.changed j⟩
+
+/-- What is so after all of these. -/
+def run {α : Type} (m : Manifest.Manifest) (s : State α) (events : List (Event α)) : State α :=
+  events.foldl (step m) s
+
+/-- What machine `i` finds in a sector of its disk. -/
+def read {α : Type} (m : Manifest.Manifest) (s : State α) (i sector : Nat) : Option α :=
+  fetch (ofManifest m i) s.content (s.changed i) sector
 
 end Odo.Spec.Extent

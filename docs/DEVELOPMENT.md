@@ -109,9 +109,9 @@ guest, and the check is shown to fail in `scripts/test_gates.py`.
 
 The second script boots Linux in the same place: alone twice, and then two of them side by side.  The kernel and its drivers are Ubuntu 24.04's own packages, from Ubuntu's
 archive of past days, pinned by their hashes in `guests/linux.json` (230 MB, fetched once), and `dpkg-deb` unpacks them.  `odo-bench-init` is the only program in that Linux.  It
-checks memory, the clock, four processors, their timers and interrupts, a disk of 4 MiB, a console at which somebody types back what they read, random numbers, a screen, and a keyboard and a pointer that a script uses, and ends the machine.  Each of the two side by side has two processors, two parts of one disk, a third that both read and neither can write, and a window, and hears only
+checks memory, the clock, four processors, their timers and interrupts, a disk of 4 MiB, a console at which somebody types back what they read, random numbers, a screen, and a keyboard and a pointer that a script uses, and ends the machine.  Each of the two side by side has two processors, two parts of one disk, a system that both start from, and a window, and hears only
 what is typed while its window has the focus.  They send each other a mebibyte each way over TCP, and frames under a false address, which must not arrive.  They do the same over a socket, and connections to the host and to a guest that is not there must be refused at once.  The bench holds every guest for three seconds now and then, whose own clock must not show it.  Once both are done, the second pets its watchdog for a while and
-then crashes.  It takes nothing more, so the first is told that its stream to it is gone; the watchdog has it started again, and it finds its disk as it left it and is reached again.  The bench draws the windows and the bar, and checks each pixel.  What Linux printed is in
+then crashes.  It takes nothing more, so the first is told that its stream to it is gone; the watchdog has it started again, and it finds its own parts of the disk as it left them, the system as it was, and is reached again.  The bench draws the windows and the bar, and checks each pixel.  What Linux printed is in
 `rust/target/linux-guest`: `alone.log`, `beside.log` with `1|` and `2|` before the lines of the two, and `screen.png` with what was
 on their screen near the end.  With `alone` or `beside` the script does only that part.
 
@@ -125,7 +125,7 @@ asks for random numbers (not in Fedora, whose machine has none, as `guests/fedor
 Such an image has no user who can log in, and its own `cloud-init` makes one, `odo` with the password `odo`, from the files on that partition.  Each takes three to four minutes, and with a name, as in `run_distribution.py debian`, the script boots only that one.  The images are pinned by their hashes in
 `guests/distributions.json` (200, 430 and 600 MB, fetched once), the machines are described in `guests/ubuntu.toml` and its neighbors, and what each
 printed is in `rust/target/distributions`, in `ubuntu.log` and so on, with what was on the console in `ubuntu.console`.  The bench reads and writes a copy of the image, a file on
-the host.  `common_pool = true` in a machine's description is for a kernel built without `CONFIG_DMA_RESTRICTED_POOL`, and only for a guest that starts with lean-boot.  If lean-boot is at fault, give its maintainer that log.  Do not work around it here.  When a publisher no longer has a pinned
+the host.  Ubuntu's machine has `changes`: it never writes the image, and the script checks that what it writes is after it.  `common_pool = true` in a machine's description is for a kernel built without `CONFIG_DMA_RESTRICTED_POOL`, and only for a guest that starts with lean-boot.  If lean-boot is at fault, give its maintainer that log.  Do not work around it here.  When a publisher no longer has a pinned
 image, move the pin to a newer one: the address and the hash.
 
 ## 4. Writing a component

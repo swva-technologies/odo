@@ -9,7 +9,7 @@
 )]
 
 use odo_buffers::{Memory, Served};
-use odo_core_extent::Extents;
+use odo_core_extent::{Changes, Extent, Extents};
 use odo_core_memory_map::{Buffer, MemoryMap, Use};
 use odo_core_virtqueue::{Refusal, Rings};
 use odo_disk::{Disk, Failed, Part, Store, NAME, SECTOR};
@@ -112,6 +112,8 @@ struct Bench {
     store: Sectors,
     /// The parts of the store that are the guest's, or all of it.
     parts: Option<Extents<2>>,
+    /// Which sectors the guest changed.
+    changes: [u64; 1],
 }
 
 impl Bench {
@@ -129,6 +131,7 @@ impl Bench {
             queue: Queue::default(),
             store,
             parts: None,
+            changes: [0],
         }
     }
 
@@ -167,7 +170,11 @@ impl Bench {
         let mut disk = Disk::<64, 1>::start(64, FEATURES).unwrap();
         let (queue, guest, store) = (&mut self.queue, &mut self.guest, &mut self.store);
         match &self.parts {
-            Some(parts) => disk.serve(&map, queue, guest, &mut Part::new(parts, store), most),
+            Some(parts) => {
+                let changes = Changes::new(&mut self.changes);
+                let mut part = Part::new(parts, changes, store).unwrap();
+                disk.serve(&map, queue, guest, &mut part, most)
+            }
             None => disk.serve(&map, queue, guest, store, most),
         }
     }
@@ -248,14 +255,26 @@ fn a_sector_that_the_disk_does_not_have_fails_and_moves_nothing() {
     }
 }
 
-/// A guest whose disk is sectors 5 and 6 of the store and then sector 1.
-fn sharer() -> Bench {
-    let mut bench = Bench::new();
+/// A guest whose disk is sectors 5 and 6 of the store and then sector 1, to which it may do this.
+fn sharer_of(access: u64, changes: u64) -> Bench {
     let mut parts = Extents::new();
-    parts.add(5, 2, false).unwrap();
-    parts.add(1, 1, false).unwrap();
-    bench.parts = Some(parts);
-    bench
+    for (first, count, access, changes) in [(5, 2, 0, 0), (1, 1, access, changes)] {
+        let extent = Extent {
+            first,
+            count,
+            access,
+            changes,
+        };
+        parts.add(extent).unwrap();
+    }
+    Bench {
+        parts: Some(parts),
+        ..Bench::new()
+    }
+}
+
+fn sharer() -> Bench {
+    sharer_of(0, 0)
 }
 
 #[test]
@@ -289,26 +308,51 @@ fn a_write_changes_only_the_guests_own_parts() {
 
 #[test]
 fn a_write_to_what_is_only_read_fails_and_a_read_does_not() {
-    let mut bench = sharer();
-    let mut parts = Extents::new();
-    parts.add(5, 2, false).unwrap();
-    parts.add(1, 1, true).unwrap();
-    bench.parts = Some(parts);
+    let mut bench = sharer_of(1, 0);
     let mut after = bench.store.data.clone();
     bench.guest.pool[0x1000..0x1400].fill(0x77);
     bench.ask(1, 1, &[1024, 1], 1);
     ends(&mut bench, 1, 1, 0x1400);
     after[6] = [0x77; SECTOR];
     assert_eq!(bench.store.data, after);
-    let mut bench = Bench {
-        parts: Some(parts),
-        ..Bench::new()
-    };
-    bench.ask(0, 2, &[512, 1], 0);
-    ends(&mut bench, 0, 513, 0x1200);
-    assert!(bench.guest.pool[0x1000..0x1200]
-        .iter()
-        .all(|byte| *byte == 2));
+    assert_eq!(reads(&mut sharer_of(1, 0), 2), 2);
+}
+
+/// Reads a sector whose bytes are all the same, and gives one of them.
+fn reads(bench: &mut Bench, sector: u64) -> u8 {
+    bench.queue = Queue::default();
+    bench.ask(0, sector, &[512, 1], 0);
+    ends(bench, 0, 513, 0x1200);
+    let data = &bench.guest.pool[0x1000..0x1200];
+    assert!(data.iter().all(|byte| *byte == data[0]));
+    data[0]
+}
+
+#[test]
+fn what_is_written_to_a_shared_system_goes_elsewhere_and_is_forgotten() {
+    // Sector 1 is the system's, and 3 is where the guest's changes go.
+    let mut bench = sharer_of(2, 3);
+    let mut after = bench.store.data.clone();
+    assert_eq!(reads(&mut bench, 2), 2);
+    bench.guest.pool[0x1000..0x1200].fill(0x77);
+    bench.queue = Queue::default();
+    bench.ask(1, 2, &[512, 1], 1);
+    ends(&mut bench, 0, 1, 0x1200);
+    after[3] = [0x77; SECTOR];
+    assert_eq!(bench.store.data, after);
+    assert_eq!(reads(&mut bench, 2), 0x77);
+    assert_eq!(reads(&mut bench, 1), 7);
+    Changes::new(&mut bench.changes).forget();
+    assert_eq!(reads(&mut bench, 2), 2);
+}
+
+#[test]
+fn a_write_that_the_store_fails_is_no_change() {
+    let mut bench = sharer_of(2, 3);
+    bench.store.broken = Some(3);
+    bench.ask(1, 2, &[512, 1], 1);
+    ends(&mut bench, 1, 1, 0x1200);
+    assert_eq!(reads(&mut bench, 2), 2);
 }
 
 #[test]

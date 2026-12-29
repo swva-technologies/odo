@@ -18,7 +18,7 @@
 //! | From | What |
 //! |---|---|
 //! | `0x40100000` | this program |
-//! | `0x43f00000` | the disk, of which each guest has parts, unless it is a file on the host |
+//! | `0x43e00000` | the disk, of which each guest has parts, unless it is a file on the host |
 //! | `0x44800000` | by the manifest, the pictures of the first guest's window |
 //! | `0x45400000` | those of the second's |
 //! | `0x46000000` | what is on the screen |
@@ -64,8 +64,8 @@ use crate::terminal::{Person, Terminal};
 use crate::workplace::{Workplace, FRAME, WORKPLACE};
 
 /// Where the content of the disk is.  No manifest says what is on one.
-const DISK: u64 = 0x43f0_0000;
-const DISK_SIZE: u64 = 0x90_0000;
+const DISK: u64 = 0x43e0_0000;
+const DISK_SIZE: u64 = 0xa0_0000;
 /// Where the pictures of the first guest's window are.  Those of the second's follow.
 const PICTURES: u64 = 0x4480_0000;
 /// Where the screen's content is.
@@ -517,7 +517,7 @@ fn machine(board: &Board, served: &Served, start: u64) -> Machine {
 }
 
 /// Puts guest `number` in its RAM, which nothing uses any more, and gives it a machine that is new.
-/// It keeps its disk, how often it was started, and nothing else.
+/// It keeps what is its own of its disk, how often it was started, and nothing else.
 fn begin(described: &Described, number: usize, mut guest: Guest) -> Guest {
     let &Described {
         board,
@@ -536,6 +536,7 @@ fn begin(described: &Described, number: usize, mut guest: Guest) -> Guest {
         ));
     }
     let drawing = guest.printer.guest.and_then(|number| BESIDE.get(number));
+    served.disk.start_fresh();
     if let Some(desktop) = &mut served.desktop {
         desktop.clear(*drawing.unwrap_or(&ALONE));
     }
@@ -607,7 +608,7 @@ fn served(guest: usize, described: &Described, typing: bool) -> Served {
         Desktop::new(guest, slots, pool(devices.window_pool()).1)
     });
     let (base, disk_pool) = pool(devices.disk_pool());
-    let disk = Disk::new(described.parts, base, disk_pool);
+    let disk = Disk::new(guest, described.parts, base, disk_pool);
     let (base, network_pool) = pool(devices.network_pool());
     let network = Network::new(guest, base, network_pool);
     let person = if typing {

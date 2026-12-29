@@ -137,8 +137,12 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
         parts = [Row(f"{row.where}: disk[{j}]", part)
                  for j, part in enumerate(row.take("disk", list, []))]
         for part in parts:
+            # It is written, only read, or its changes are kept elsewhere until the next start.
+            if part.entry.get("read_only") and "changes" in part.entry:
+                raise Mistake(f"{part.where}: what is only read has no changes")
+            access = 2 if "changes" in part.entry else int(part.take("read_only", bool, False))
             tables[12].append((i, part.find("of", disks), part.take("first", int),
-                               part.take("count", int), part.take("read_only", bool, False)))
+                               part.take("count", int), access, part.take("changes", int, 0)))
             part.end()
         flags = (row.take("debugged", bool, False), row.take("exposed", bool, False),
                  row.take("console", bool, False),
@@ -186,7 +190,7 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
 
     words = [len(table) for table in tables]
     words += [word for table in tables for row in table for word in row]
-    return b"ODOMNFT5" + struct.pack(f"<{len(words)}Q", *words)
+    return b"ODOMNFT6" + struct.pack(f"<{len(words)}Q", *words)
 
 
 def main() -> int:

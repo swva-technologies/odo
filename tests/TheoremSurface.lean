@@ -956,45 +956,57 @@ example {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i : Nat} {p : Spec.Gues
     (h5 : (0 : UInt8) ∉ line) : (p.board start stop line).Valid :=
   Spec.GuestPlan.board_valid w hp h1 h2 h3 h4 h5
 
--- No request of a guest reaches a sector outside its own parts of the disk, or writes one that it
--- only reads.
+-- No request of a guest reaches a sector outside its own parts of the disk and its changes, and
+-- none is written that it only reads.
 example {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) {bytes : List UInt8}
     {readable writable first length : Nat}
     (h : Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i)) bytes
           readable writable = .read first length ∨
       Spec.VirtioDevice.blockAction (Spec.Extent.capacity (Spec.Extent.ofManifest m i)) bytes
-          readable writable = .write first length) {n : Nat} (hn : n < length / 512) :
-    ∃ place, Spec.Extent.locate false (Spec.Extent.ofManifest m i) (first + n) = some place ∧
-      ∃ row ∈ m.extents, row.machine.toNat = i ∧
-        (row.first.toNat ≤ place ∧ place < row.first.toNat + row.count.toNat) ∧
-        Spec.Extent.locate true (Spec.Extent.ofManifest m i) (first + n) =
-          (if row.readOnly then none else some place) ∧
-        ∃ d, m.disks[row.disk.toNat]? = some d ∧ place < d.sectors.toNat :=
-  Spec.Extent.clientSector_in_extent w i h hn
--- Whatever a guest writes, another guest's disk holds what it did before, ...
-example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i j : Nat} (hij : i ≠ j)
-    (hd : Spec.Extent.diskOf m i = Spec.Extent.diskOf m j) (content : Nat → α)
-    (writes : List (Nat × α)) (sector : Nat) :
-    Spec.Extent.fetch (Spec.Extent.ofManifest m j)
-        (Spec.Extent.storeAll (Spec.Extent.ofManifest m i) content writes) sector =
-      Spec.Extent.fetch (Spec.Extent.ofManifest m j) content sector :=
-  Spec.Extent.others_keep w hij hd content writes sector
--- ... and its own holds what it wrote.
-example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) (i : Nat) (content : Nat → α)
-    (a b : Nat) (value : α) :
-    Spec.Extent.fetch (Spec.Extent.ofManifest m i)
-        (Spec.Extent.store (Spec.Extent.ofManifest m i) content a value) b =
-      if a = b ∧ (Spec.Extent.locate true (Spec.Extent.ofManifest m i) a).isSome then some value
-      else Spec.Extent.fetch (Spec.Extent.ofManifest m i) content b :=
-  Spec.Extent.fetch_store (Spec.Extent.own_apart w i) content a b value
--- Whatever all guests write, what is only read holds what it did before.
+          readable writable = .write first length) {n : Nat} (hn : n < length / 512)
+    (changed : Bool) :
+    (Spec.Extent.locate false changed (Spec.Extent.ofManifest m i) (first + n)).isSome ∧
+      ∀ write place,
+        Spec.Extent.locate write changed (Spec.Extent.ofManifest m i) (first + n) = some place →
+        ∃ row ∈ m.extents, row.machine.toNat = i ∧
+          ((row.written.1 ≤ place ∧ place < row.written.2) ∨
+            write = false ∧ row.first.toNat ≤ place ∧ place < row.first.toNat + row.count.toNat) ∧
+          ∃ d, m.disks[row.disk.toNat]? = some d ∧ place < d.sectors.toNat := by
+  have := Spec.Extent.clientSector_in_extent w i h hn changed
+  simp only [Spec.Extent.writes_iff] at this
+  exact this
+-- Whatever the others do, and however often they start, a guest's disk holds what it did, ...
+example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {j : Nat}
+    (s : Spec.Extent.State α) (events : List (Spec.Extent.Event α))
+    (h : ∀ x ∈ events, x.machine ≠ j ∧
+      Spec.Extent.diskOf m x.machine = Spec.Extent.diskOf m j) (sector : Nat) :
+    Spec.Extent.read m (Spec.Extent.run m s events) j sector = Spec.Extent.read m s j sector :=
+  Spec.Extent.others_keep w s events h sector
+-- ... and it reads what it wrote.
+example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) (s : Spec.Extent.State α)
+    (i a b : Nat) (value : α) :
+    Spec.Extent.read m (Spec.Extent.step m s (.write i a value)) i b =
+      if a = b ∧ (Spec.Extent.locate true false (Spec.Extent.ofManifest m i) a).isSome then
+        some value
+      else Spec.Extent.read m s i b :=
+  Spec.Extent.read_write w s i a b value
+-- Whatever all guests do, a system that they share holds what it did, ...
 example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {row : Spec.Manifest.Extent}
-    (hr : row ∈ m.extents) (ho : row.readOnly = true) {place : Nat}
+    (hr : row ∈ m.extents) (ho : row.access ≠ 0) {place : Nat}
     (hp : row.first.toNat ≤ place ∧ place < row.first.toNat + row.count.toNat)
-    (content : Nat → α) (writes : List (Nat × Nat × α))
-    (hd : ∀ x ∈ writes, Spec.Extent.diskOf m x.1 = some row.disk) :
-    Spec.Extent.storeEach m content writes place = content place :=
-  Spec.Extent.readOnly_keeps w hr ho hp content writes hd
+    (s : Spec.Extent.State α) (events : List (Spec.Extent.Event α))
+    (hd : ∀ x ∈ events, Spec.Extent.diskOf m x.machine = some row.disk) :
+    (Spec.Extent.run m s events).content place = s.content place :=
+  Spec.Extent.shared_keeps w hr ho hp s events hd
+-- ... and a guest that starts finds it as it was, whatever it did in its earlier lives.
+example {α : Type} {m : Spec.Manifest.Manifest} (w : m.WellFormed) {i sector n : Nat}
+    {e : Spec.Extent.Extent}
+    (hf : Spec.Extent.find (Spec.Extent.ofManifest m i) sector = some (e, n))
+    (ho : e.access ≠ .written) (s : Spec.Extent.State α) (events : List (Spec.Extent.Event α))
+    (hd : ∀ x ∈ events, Spec.Extent.diskOf m x.machine = Spec.Extent.diskOf m i) :
+    Spec.Extent.read m (Spec.Extent.step m (Spec.Extent.run m s events) (.start i)) i sector =
+      some (s.content (e.first + n)) :=
+  Spec.Extent.start_fresh w hf ho s events hd
 
 -- What Odo relies on of Lean-sha256 (decision D33): the core's loops compute the hash the
 -- standard defines, its tables included.

@@ -22,6 +22,7 @@ rust/target/distributions, and so is what each printed the last time, in `NAME.l
 on its console, in `NAME.console`.
 """
 
+import hashlib
 import json
 import os
 import pathlib
@@ -30,11 +31,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 import bench_bundle
 import check_guest_firmware
 import seed_disk
-from pinned_file import digest, fetched
+from pinned_file import fetched
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PINS = ROOT / "guests/distributions.json"
@@ -142,6 +144,15 @@ def talk(machine: subprocess.Popen, asked: dict[str, tuple[bytes, str]], kept: p
     return waiting[0] if waiting else "" if machine.poll() is not None else "it switches itself off"
 
 
+def halves(disk: pathlib.Path, size: int) -> tuple[str, str]:
+    """The hashes of the image, which is the first `size` bytes, and of what is after it."""
+    image, rest = hashlib.sha256(), hashlib.sha256()
+    with disk.open("rb") as file:
+        while piece := file.read(min(1 << 20, max(size - file.tell(), 0)) or 1 << 20):
+            (image if file.tell() <= size else rest).update(piece)
+    return image.hexdigest(), rest.hexdigest()
+
+
 def boot(name: str, pin: dict[str, str]) -> None:
     image = fetched(KEPT / f"{name}.img", pin["image"], pin["sha256"], f"distribution, {name}")
     built = bench_bundle.BUILT / "odo-bench"
@@ -160,7 +171,13 @@ def boot(name: str, pin: dict[str, str]) -> None:
         disk = pathlib.Path(room) / "disk"
         subprocess.run(["qemu-img", "convert", "-O", "raw", str(image), str(disk)], check=True)
         seed_disk.add(disk, "cidata", SEED)
-        before = digest(disk)
+        # A machine that only starts from the image has sectors after it for what it writes.
+        size = disk.stat().st_size
+        described = tomllib.loads((ROOT / f"guests/{name}.toml").read_text())
+        [part] = described["machines"][name]["disk"]
+        if "changes" in part:
+            os.truncate(disk, described["disks"]["image"]["sectors"] * 512)
+        before = halves(disk, size)
         # The serial line of QEMU's machine is the other end of the guest's console.
         machine = subprocess.Popen([*bench_bundle.emulator(bundle, WORK), "-serial", "stdio"],
                                    cwd=room, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -171,7 +188,7 @@ def boot(name: str, pin: dict[str, str]) -> None:
             ended = machine.poll()
             machine.kill()
             machine.wait()
-        written = digest(disk) != before
+        changed = [now != then for now, then in zip(halves(disk, size), before)]
     done = reached(log.read_bytes())
     # What the machine printed on its way comes first.
     missing = next((stage for stage in STAGES if stage not in done), missing)
@@ -180,8 +197,8 @@ def boot(name: str, pin: dict[str, str]) -> None:
             print(b"\n".join(file.read_bytes().splitlines()[-40:]).decode(errors="replace"))
         how = f"took over {SECONDS} seconds" if ended is None else f"ended with {ended}"
         sys.exit(f"distribution, {name}: the bench {how}; missing: {missing or 'nothing'}")
-    if not written:
-        sys.exit(f"distribution, {name}: what the machine wrote is not on its disk")
+    if changed != ["changes" not in part, "changes" in part]:
+        sys.exit(f"distribution, {name}: what the machine wrote is not where it belongs")
     print(f"distribution, {name}: {', '.join([*done, *asked])}, and it switches itself off")
 
 

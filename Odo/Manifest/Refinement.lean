@@ -514,11 +514,19 @@ theorem disk_agrees (m : Manifest) (c np : UInt64) (d : Disk)
   need_agrees (by agree) rfl fun _ => need_agrees (by unfold mostSectors; agree) rfl fun _ =>
     ⟨rfl, by decide⟩
 
+/-- Two ranges of words are disjoint when the core says so. -/
+theorem disjoint_iff {a a' b b' : UInt64} {p q : Nat × Nat} (h1 : a.toNat = p.1)
+    (h2 : a'.toNat = p.2) (h3 : b.toNat = q.1) (h4 : b'.toNat = q.2) :
+    Core.Manifest.disjoint a a' b b' = true ↔ Disjoint p q := by
+  simp only [Core.Manifest.disjoint, Bool.or_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
+    h1, h2, h3, h4, Disjoint]
+
 /-- **Refinement**, for an extent. -/
 theorem extent_agrees (m : Manifest) (c nk nd : UInt64) (e : Extent) (d : Disk)
     (hk : nk.toNat = m.machines.length) (hd : nd.toNat = m.disks.length)
     (hs : ∀ d', m.disks[e.disk.toNat]? = some d' → d = d') :
-    Agrees (Core.Manifest.extent nk nd e.machine e.disk e.first e.count e.access d.sectors
+    Agrees (Core.Manifest.extent nk nd e.machine e.disk e.first e.count e.access
+      e.changes d.sectors
       (m.labelOf d.server.toNat) (m.labelOf (m.keeper 1 e.machine))) (m.extent c.toNat e) := by
   refine need_agrees (by agree) rfl fun _ => ?_
   cases h : m.disks[e.disk.toNat]? with
@@ -532,33 +540,79 @@ theorem extent_agrees (m : Manifest) (c nk nd : UInt64) (e : Extent) (d : Disk)
     have h2 : e.disk < nd := by
       rw [UInt64.lt_iff_toNat_lt, hd]; exact (List.getElem?_eq_some_iff.mp h).1
     rw [Core.Manifest.need, decide_eq_true h2, ite_eq_left rfl]
-    refine need_agrees ?_ rfl fun _ => need_agrees (by agree) rfl fun _ =>
+    refine need_agrees ?_ rfl fun hm => need_agrees ?_ rfl fun hw => need_agrees ?_ rfl fun _ =>
       need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
-    · simp only [Bool.and_eq_true, decide_eq_true_eq, Extent.Within, Extent.endSector]
+    · simp only [Extent.Meant, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+        UInt64.le_iff_toNat_le]
+      refine and_congr Iff.rfl ?_
+      by_cases h : e.access = 2 <;> simp [h]
+    · have hz := hm.2
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Extent.Within, Extent.written,
+        Extent.endSector]
       constructor
-      · rintro ⟨⟨h1, h2⟩, h3⟩
-        rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h2] at h3
+      · rintro ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h2] at h3 h4
         rw [UInt64.le_iff_toNat_le] at h2
-        exact ⟨UInt64.lt_iff_toNat_lt.mp h1, by omega⟩
-      · rintro ⟨h1, h2⟩
+        exact ⟨UInt64.lt_iff_toNat_lt.mp h1, by omega, by
+          split <;> (try split) <;> dsimp only <;> omega⟩
+      · rintro ⟨h1, h2, h4⟩
         have h3 : e.count ≤ d.sectors := UInt64.le_iff_toNat_le.mpr (by omega)
-        refine ⟨⟨UInt64.lt_iff_toNat_lt.mpr h1, h3⟩, ?_⟩
-        rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h3]; omega
+        refine ⟨⟨⟨UInt64.lt_iff_toNat_lt.mpr h1, h3⟩, ?_⟩, ?_⟩ <;>
+          rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h3]
+        · omega
+        · by_cases ha : e.access = 2
+          · simp [ha] at h4; omega
+          · rw [hz ha]; simp
+    · unfold Extent.Kept
+      by_cases ha : e.access = 2
+      · have h1 := d.sectors.toNat_lt
+        have h2 := hw.2.1
+        have h3 := hw.2.2
+        have e1 : (e.first + e.count).toNat = e.endSector := by
+          rw [UInt64.toNat_add]; unfold Extent.endSector at *; omega
+        have e2 : (e.changes + e.count).toNat = e.written.2 := by
+          rw [UInt64.toNat_add]; simp [Extent.written, ha] at *; omega
+        have e3 : e.changes.toNat = e.written.1 := by simp [Extent.written, ha]
+        simp only [ha, bne_self_eq_false, Bool.false_or, forall_const]
+        exact disjoint_iff (p := e.written) (q := (e.first.toNat, e.endSector)) e3 e2 rfl e1
+      · simp [ha]
     · simp [Core.Manifest.flowsTo, flowsTo, Served]
 
-/-- **Refinement**, for two extents that end before 2^64. -/
+/-- The words of what is written for an extent. -/
+theorem written_words {e : Extent} (h : e.endSector < 2 ^ 64) (hw : e.written.2 < 2 ^ 64) :
+    (Core.Manifest.writtenFrom e.first e.access e.changes).toNat = e.written.1 ∧
+      (Core.Manifest.writtenTo e.first e.count e.access e.changes).toNat = e.written.2 := by
+  unfold Core.Manifest.writtenFrom Core.Manifest.writtenTo
+  unfold Extent.written at *
+  unfold Extent.endSector at *
+  by_cases h0 : e.access = 0
+  · simp only [h0, beq_self_eq_true, ite_true, UInt64.toNat_add, true_and]; omega
+  · by_cases h2 : e.access = 2
+    · simp only [h2] at hw ⊢
+      simp only [show ((2 : UInt64) = 0) = False by decide, ite_false, ite_true] at hw
+      simp only [show ((2 : UInt64) == 0) = false by decide, beq_self_eq_true, ite_true,
+        show ((2 : UInt64) = 0) = False by decide, ite_false, Bool.false_eq_true,
+        UInt64.toNat_add, true_and]
+      omega
+    · simp [h0, h2]
+
+/-- **Refinement**, for two extents of which all that they read and write ends before 2^64. -/
 theorem separate_agrees (c : UInt64) (x : Extent × Extent)
-    (h : x.1.endSector < 2 ^ 64 ∧ x.2.endSector < 2 ^ 64) :
-    Agrees (Core.Manifest.separate x.1.machine x.1.disk x.1.first x.1.count x.1.access
-      x.2.machine x.2.disk x.2.first x.2.count x.2.access) (separate c.toNat x) := by
-  unfold Extent.endSector at h
-  have h1 : (x.1.first + x.1.count).toNat = x.1.endSector := by
-    rw [UInt64.toNat_add]; unfold Extent.endSector; omega
-  have h2 : (x.2.first + x.2.count).toNat = x.2.endSector := by
-    rw [UInt64.toNat_add]; unfold Extent.endSector; omega
+    (h1 : x.1.endSector < 2 ^ 64 ∧ x.1.written.2 < 2 ^ 64)
+    (h2 : x.2.endSector < 2 ^ 64 ∧ x.2.written.2 < 2 ^ 64) :
+    Agrees (Core.Manifest.separate x.1.machine x.1.disk x.1.first x.1.count x.1.access x.1.changes
+      x.2.machine x.2.disk x.2.first x.2.count x.2.access x.2.changes) (separate c.toNat x) := by
+  have e1 : (x.1.first + x.1.count).toNat = x.1.endSector := by
+    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt h1.1
+  have e2 : (x.2.first + x.2.count).toNat = x.2.endSector := by
+    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt h2.1
+  obtain ⟨a1, a2⟩ := written_words h1.1 h1.2
+  obtain ⟨b1, b2⟩ := written_words h2.1 h2.2
   refine need_agrees (by simp; grind) rfl fun _ => need_agrees ?_ rfl fun _ => ⟨rfl, by decide⟩
-  simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, UInt64.le_iff_toNat_le, h1, h2,
-    Extent.Apart, Extent.readOnly, Bool.and_eq_true, beq_iff_eq]
+  have d1 := disjoint_iff (p := x.1.written) (q := (x.2.first.toNat, x.2.endSector)) a1 a2 rfl e2
+  have d2 := disjoint_iff (p := x.1.written) (q := x.2.written) a1 a2 b1 b2
+  have d3 := disjoint_iff (p := x.2.written) (q := (x.1.first.toNat, x.1.endSector)) b1 b2 rfl e1
+  simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, d1, d2, d3, Extent.Apart]
   grind
 
 /-- What each step of a pass that succeeds makes sure of holds of every row. -/
@@ -583,13 +637,14 @@ theorem mem_laterPairs {α : Type} {xs : List α} {x : α × α} (h : x ∈ late
       exact ⟨.head _, .tail _ hb⟩
     · exact ⟨.tail _ (ih h).1, .tail _ (ih h).2⟩
 
-/-- An extent of a disk that passed ends before 2^64. -/
+/-- An extent of a disk that passed ends before 2^64, and so does what is written for it. -/
 theorem extent_end {m : Manifest} {a b : Nat} (hd : m.disks.foldlM m.disk 0 = .ok a)
     (he : m.extents.foldlM m.extent 0 = .ok b) {e : Extent} (h : e ∈ m.extents) :
-    e.endSector < 2 ^ 64 := by
+    e.endSector < 2 ^ 64 ∧ e.written.2 < 2 ^ 64 := by
   have h1 := fold_each (P := fun d : Disk => d.sectors.toNat ≤ mostSectors)
     (by intro c x n h; simp only [Manifest.disk, need_eq_ok] at h; exact h.2.1.2) hd
-  have h2 := fold_each (P := fun e : Extent => ∃ d ∈ m.disks, e.endSector ≤ d.sectors.toNat)
+  have h2 := fold_each (P := fun e : Extent => ∃ d ∈ m.disks, e.endSector ≤ d.sectors.toNat ∧
+      e.written.2 ≤ d.sectors.toNat)
     (by
       intro c x n h
       simp only [Manifest.extent, need_eq_ok] at h
@@ -598,7 +653,7 @@ theorem extent_end {m : Manifest} {a b : Nat} (hd : m.disks.foldlM m.disk 0 = .o
       · cases h
       · next d hx =>
         simp only [need_eq_ok] at h
-        exact ⟨d, List.mem_of_getElem? hx, h.1.2⟩) he
+        exact ⟨d, List.mem_of_getElem? hx, h.2.1.2⟩) he
   obtain ⟨d, hm, hl⟩ := h2 e h
   have := h1 d hm
   unfold mostSectors at this; omega
@@ -789,10 +844,10 @@ noncomputable def validate (words : List UInt64) : UInt64 :=
   andThen (pass (fun _ d => Core.Manifest.disk (count 2) d.server d.sectors) 0 m.disks) fun _ =>
   andThen (pass (fun _ e =>
     let d := (m.disks[e.disk.toNat]?).getD ⟨0, 0⟩
-    Core.Manifest.extent (count 3) (count 11) e.machine e.disk e.first e.count e.access d.sectors
-      (m.labelOf d.server.toNat) (m.labelOf (m.keeper 1 e.machine))) 0 m.extents) fun _ =>
+    Core.Manifest.extent (count 3) (count 11) e.machine e.disk e.first e.count e.access
+      e.changes d.sectors (m.labelOf d.server.toNat) (m.labelOf (m.keeper 1 e.machine))) 0 m.extents) fun _ =>
   andThen (pass (fun _ x => Core.Manifest.separate x.1.machine x.1.disk x.1.first x.1.count
-    x.1.access x.2.machine x.2.disk x.2.first x.2.count x.2.access) 0 (laterPairs m.extents)) fun _ =>
+    x.1.access x.1.changes x.2.machine x.2.disk x.2.first x.2.count x.2.access x.2.changes) 0 (laterPairs m.extents)) fun _ =>
   andThen (pass (fun _ x => Core.Manifest.stored x.1.flags
     (UInt64.ofNat (m.extentsOf x.2).length)) 0 m.machines.zipIdx) fun _ => used
 
@@ -1106,9 +1161,8 @@ theorem validate_eq_spec (words : List UInt64) (hw : words.length < 2 ^ 64) :
     refine andThen_agrees (pass_agrees _ 0 z fun c d _ => disk_agrees m c _ d n2) fun _ hd => ?_
     refine andThen_agrees (pass_agrees _ 0 z fun c e _ => extent_agrees m c _ _ e _ n3 n11
       (by intro d' hd'; simp [hd'])) fun _ he => ?_
-    refine andThen_agrees (pass_agrees _ 0 z fun c x hx => separate_agrees c x ?_) fun _ _ => ?_
-    · have := mem_laterPairs hx
-      exact ⟨extent_end hd he this.1, extent_end hd he this.2⟩
+    refine andThen_agrees (pass_agrees _ 0 z fun c x hx => separate_agrees c x
+      (extent_end hd he (mem_laterPairs hx).1) (extent_end hd he (mem_laterPairs hx).2)) fun _ _ => ?_
     refine andThen_agrees (pass_agrees _ 0 z fun c x _ => stored_agrees m c x ?_) fun _ _ => ?_
     · have := List.length_filter_le (fun e : Extent => e.machine.toNat == x.2) m.extents
       unfold Manifest.extentsOf; omega

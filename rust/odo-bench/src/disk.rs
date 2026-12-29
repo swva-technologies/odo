@@ -8,14 +8,14 @@
 
 use core::ffi::CStr;
 
-use odo_core_extent::Extents;
+use odo_core_extent::{Changes, Extents};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_disk::{Failed, Part, Store, NAME, SECTOR};
 use odo_monitor::{Machine, Queue, Virtio, QUEUE};
 use odo_types::Ipa;
 
 use crate::described::PARTS;
-use crate::hardware::{number, stop, File, Lock, Window};
+use crate::hardware::{number, stop, File, Lock, Window, MOST_GUESTS};
 use crate::queue::{Areas, Pool, SharedRings};
 
 /// The most requests done at once.
@@ -24,8 +24,15 @@ const AT_ONCE: usize = 8;
 /// All of the one real disk.
 pub(crate) static STORE: Lock<Option<Sectors>> = Lock::new(None);
 
+/// Which sectors each guest changed since it started, of at most 4 GiB of a system that is not its
+/// own alone.
+static CHANGES: [Lock<[u64; 1 << 17]>; MOST_GUESTS] =
+    [const { Lock::new([0; 1 << 17]) }; MOST_GUESTS];
+
 /// A guest's disk and its driver's queue.
 pub(crate) struct Disk {
+    /// Which sectors the guest changed since it started.
+    changes: &'static Lock<[u64; 1 << 17]>,
     /// Where its sectors are in the [`STORE`].
     parts: Extents<PARTS>,
     pool: Window,
@@ -39,12 +46,16 @@ pub(crate) struct Disk {
 
 impl Disk {
     /// A disk of these parts of the [`STORE`], for the guest that has this pool at `base`.
-    pub(crate) fn new(parts: Extents<PARTS>, base: Ipa, pool: Window) -> Self {
+    pub(crate) fn new(guest: usize, parts: Extents<PARTS>, base: Ipa, pool: Window) -> Self {
         let mut map = MemoryMap::new();
         if map.add(Use::Ram, base, pool.size()).is_err() {
             stop(format_args!("bench: no pool"));
         }
+        let Some(changes) = CHANGES.get(guest) else {
+            stop(format_args!("bench: no guest {guest}"));
+        };
         Self {
+            changes,
             parts,
             pool,
             base,
@@ -57,6 +68,11 @@ impl Disk {
     /// How many sectors it has.
     pub(crate) fn capacity(&self) -> u64 {
         self.parts.capacity()
+    }
+
+    /// The guest starts, and finds a system that is not its own alone as it was at first.
+    pub(crate) fn start_fresh(&self) {
+        Changes::new(&mut *self.changes.take()).forget();
     }
 
     /// Does some of the requests that wait, and tells the machine what came of them.  Whether
@@ -79,7 +95,11 @@ impl Disk {
         let Some(store) = store.as_mut() else {
             stop(format_args!("bench: no disk"));
         };
-        let mut part = Part::new(&self.parts, store);
+        let mut changes = self.changes.take();
+        let changes = Changes::new(&mut *changes);
+        let Some(mut part) = Part::new(&self.parts, changes, store) else {
+            stop(format_args!("bench: too large a system"));
+        };
         let mut pool = Pool(self.pool);
         let Ok(served) = disk.serve(&self.map, &mut rings, &mut pool, &mut part, AT_ONCE) else {
             self.serving = None;

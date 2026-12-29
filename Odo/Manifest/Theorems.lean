@@ -312,7 +312,7 @@ theorem check_iff (m : Manifest) : (∃ n, m.check = .ok n) ↔ m.WellFormed := 
   have h18 := pass_each (step := m.extent)
     (P := fun e => e.machine.toNat < m.machines.length ∧
       ∃ d, m.disks[e.disk.toNat]? = some d ∧ e.Within d.sectors.toNat ∧
-        e.access.toNat ≤ 1 ∧
+        e.Meant ∧ e.Kept ∧
         Served (m.labelOf (m.keeper 1 e.machine)) (m.labelOf d.server.toNat))
     (by
       intro c x n

@@ -202,35 +202,38 @@ def main : IO Unit := do
     if let [server, sectors] := w then
       line 19 [4, server, sectors] (answer ((sized 4 0).disk 0 ⟨server, sectors⟩))
   -- An extent of a disk of 1000 sectors, whose server has label `b`, for a machine of label `a`.
-  let stored := fun (a b machine disk first count access sectors : UInt64) =>
+  let stored := fun (a b machine disk first count access changes sectors : UInt64) =>
     let m := { labelled a b 0 with
       machines := [⟨0, 0, 0, 0, 0, 0⟩]
       disks := .replicate 2 ⟨1, sectors⟩ }
-    line 20 [1, 2, machine, disk, first, count, access, sectors, b, m.labelOf (m.keeper 1 machine)]
-      (answer (m.extent 0 ⟨machine, disk, first, count, access⟩))
-  for w in around [0, 1, 900, 100, 1] do
-    if let [machine, disk, first, count, access] := w then
-      stored 1 1 machine disk first count access 1000
+    line 20 [1, 2, machine, disk, first, count, access, changes, sectors, b, m.labelOf (m.keeper 1 machine)]
+      (answer (m.extent 0 ⟨machine, disk, first, count, access, changes⟩))
+  for w in around [0, 1, 900, 100, 1, 0] ++ around [0, 1, 500, 100, 2, 600] ++
+      around [0, 1, 500, 100, 2, 400] do
+    if let [machine, disk, first, count, access, changes] := w then
+      stored 1 1 machine disk first count access changes 1000
   for (first, count) in [(0, 0x40000000000000), (1, 0x40000000000000), (0x3fffffffffffff, 1),
       (0xffffffffffffffff, 2), (2, 0xffffffffffffffff)] do
-    stored 2 2 0 0 first count 0 0x40000000000000
+    stored 2 2 0 0 first count 0 0 0x40000000000000
   for a in [0, 1, 2, 3] do
-    for b in [0, 1, 2, 3] do stored a b 0 0 0 1 0 1
-  -- Two extents that touch, in either order, of the same machine and disk or not, and only read or not.
+    for b in [0, 1, 2, 3] do stored a b 0 0 0 1 0 0 1
+  -- Two extents that touch, in either order, of the same machine and disk or not, and written, read or changed
+  -- elsewhere.
   for w in around [5, 6, 100, 50] do
     if let [machine, disk, first, count] := w then
       if first.toNat + count.toNat < 2 ^ 64 then
-        for (first', count') in [(150, 7), (90, 10), (0, 99), (120, 1), (0, 1000)] do
-          for (access, access') in [(0, 0), (0, 1), (1, 1), (2, 1)] do
+        for (first', count', changes') in [(150, 7, 93), (90, 10, 200), (0, 99, 270), (120, 1, 49),
+            (0, 1000, 5000)] do
+          for (access, access') in [(0, 0), (0, 1), (1, 1), (2, 1), (2, 2), (0, 2)] do
             let (a, b) : Extent × Extent :=
-              (⟨machine, disk, first, count, access⟩, ⟨5, 6, first', count', access'⟩)
+              (⟨machine, disk, first, count, access, 220⟩, ⟨5, 6, first', count', access', changes'⟩)
             for (x, y) in [(a, b), (b, a)] do
-              line 21 [x.machine, x.disk, x.first, x.count, x.access,
-                  y.machine, y.disk, y.first, y.count, y.access]
+              line 21 [x.machine, x.disk, x.first, x.count, x.access, x.changes,
+                  y.machine, y.disk, y.first, y.count, y.access, y.changes]
                 (answer (separate 0 (x, y)))
   for flags in [0, 15, 16, 17, 239, 495, 511] do
     for count in [0, 1, 2, 128] do
-      let m := { sized 0 0 with extents := .replicate count ⟨0, 0, 0, 0, 0⟩ }
+      let m := { sized 0 0 with extents := .replicate count ⟨0, 0, 0, 0, 0, 0⟩ }
       line 22 [flags, .ofNat count] (answer (m.stored 0 (⟨0, 0, 0, 0, flags, 0⟩, 0)))
   -- A machine with each set of devices, and the beginnings and ends of their pools.
   for flags in [0, 47, 16, 48, 64, 96, 128, 160, 208, 256, 288, 464, 511] do

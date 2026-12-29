@@ -21,19 +21,30 @@ if it is only read and was to be written, or 2^63 and its number in what follows
 open Odo.Spec.Extent WordVectors
 
 /-- Prints the vector for a sector and an extent, if they are ones that a caller can ask about. -/
-def ask (sector first count access write : UInt64) : IO Unit := do
-  if sector.toNat < 2 ^ 63 ∧ first.toNat + count.toNat ≤ 2 ^ 62 then
+def ask (sector first count access changes write marked : UInt64) : IO Unit := do
+  if sector.toNat < 2 ^ 63 ∧ first.toNat + count.toNat ≤ 2 ^ 62 ∧
+      changes.toNat + count.toNat ≤ 2 ^ 62 then
     let answer := if sector.toNat < count.toNat then
-        (locate (write != 0) [⟨first.toNat, count.toNat, access != 0⟩] sector.toNat).getD (2 ^ 62)
+        (locate (write != 0) (marked != 0) [ofRow ⟨0, 0, first, count, access, changes⟩]
+          sector.toNat).getD (2 ^ 62)
       else 2 ^ 63 + (sector.toNat - count.toNat)
-    line 1 [sector, first, count, access, write] (some answer)
+    line 1 [sector, first, count, access, changes, write, marked] (some answer)
 
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
-  for w in around [100, 5000, 100, 1, 1] ++ around [0, 1, 1, 0, 1] ++
-      around [2 ^ 61, 2 ^ 61, 2 ^ 61, 1, 0] do
-    if let [sector, first, count, access, write] := w then ask sector first count access write
+  for w in around [100, 5000, 101, 2, 9000, 1, 1] ++ around [0, 1, 1, 0, 2, 1, 0] ++
+      around [2 ^ 61, 2 ^ 61, 2 ^ 61, 1, 0, 0, 0] do
+    if let [sector, first, count, access, changes, write, marked] := w then
+      ask sector first count access changes write marked
   for sector in edges do
     for first in edges do
       for count in edges do
-        for (access, write) in [(0, 1), (1, 0), (1, 1)] do ask sector first count access write
+        for (access, write, marked) in [(0, 1, 0), (1, 0, 0), (1, 1, 0), (2, 0, 0), (2, 0, 1),
+            (2, 1, 0)] do
+          ask sector first count access 7 write marked
+  -- The bit of a sector among a machine's changes.
+  for w in around [0x5555555555555555, 70] do
+    if let [word, sector] := w then
+      let bit := sector.toNat % 64
+      line 2 [word, sector] (some (word.toNat.testBit bit).toNat)
+      line 3 [word, sector] (some (word.toNat ||| 2 ^ bit))

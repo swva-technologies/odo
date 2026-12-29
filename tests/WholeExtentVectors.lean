@@ -17,9 +17,11 @@ whole Rust face of the core.  A line is numbers:
 
 | First | Rest |
 |---|---|
-| 0 | a new disk: for each of its extents, the first sector, how many there are and whether they are only read |
+| 0 | a new disk and its machine: for each of its extents, the words of a row of the manifest that say which sectors it has and what may be done there |
 | 1 | how many sectors the disk has |
-| 2 | a sector, whether the disk has it, whether it may be written, and its place |
+| 2 | a sector, whether the disk has it and where it is read, and whether it may be written and where |
+| 3 | a sector that the machine writes |
+| 4 | the machine starts again |
 -/
 
 open Odo.Spec.Extent
@@ -28,26 +30,40 @@ open Odo.Spec.Extent
 def say (numbers : List Nat) : IO Unit :=
   IO.println (" ".intercalate (numbers.map toString))
 
-/-- Prints a disk, and where its sectors `sectors` are. -/
-def disk (extents : List Extent) (sectors : List Nat) : IO Unit := do
-  say (0 :: extents.flatMap fun e => [e.first, e.count, e.readOnly.toNat])
-  say [1, capacity extents]
+/-- Prints where these sectors of a disk are after some were changed. -/
+def places (extents : List Extent) (changed : Nat → Bool) (sectors : List Nat) : IO Unit := do
   for sector in sectors do
-    let place := locate false extents sector
-    say [2, sector, place.isSome.toNat, (locate true extents sector).isSome.toNat, place.getD 0]
+    let place := locate false (changed sector) extents sector
+    let target := locate true false extents sector
+    say [2, sector, place.isSome.toNat, place.getD 0, target.isSome.toNat, target.getD 0]
+
+/-- Prints a disk, where its sectors `sectors` are, and that again after the machine wrote every
+third of them and after it started again. -/
+def disk (rows : List (Nat × Nat × Nat × Nat)) (sectors : List Nat) : IO Unit := do
+  let extents := rows.map fun (first, count, access, changes) =>
+    ofRow ⟨0, 0, .ofNat first, .ofNat count, .ofNat access, .ofNat changes⟩
+  say (0 :: rows.flatMap fun (first, count, access, changes) => [first, count, access, changes])
+  say [1, capacity extents]
+  places extents (fun _ => false) sectors
+  let written := sectors.filter (· % 3 = 1)
+  for sector in written do say [3, sector]
+  places extents (written.foldl also fun _ => false) sectors
+  say [4]
+  places extents (fun _ => false) sectors
 
 /-- Entry point: prints every vector. -/
 def main : IO Unit := do
   disk [] [0, 1, 2 ^ 64 - 1]
-  disk [⟨0, 2 ^ 62, false⟩] [0, 1, 2 ^ 62 - 1, 2 ^ 62, 2 ^ 63, 2 ^ 64 - 1]
-  disk [⟨2 ^ 62 - 1, 1, true⟩, ⟨0, 0, false⟩, ⟨7, 1, false⟩] [0, 1, 2, 3]
+  disk [(0, 2 ^ 62, 0, 0)] [0, 1, 2 ^ 62 - 1, 2 ^ 62, 2 ^ 63, 2 ^ 64 - 1]
+  disk [(2 ^ 62 - 1, 1, 1, 0), (0, 0, 0, 0), (7, 1, 2, 90)] [0, 1, 2, 3]
   let mut seed : UInt64 := 1
-  let mut extents : List Extent := []
+  let mut rows : List (Nat × Nat × Nat × Nat) := []
   for n in List.range 64 do
     let mut drawn : List Nat := []
-    for _ in List.range 2 do
+    for _ in List.range 3 do
       seed := seed * 6364136223846793005 + 1442695040888963407
       drawn := (seed >>> 32).toNat :: drawn
-    let [a, b] := drawn | continue
-    extents := (if n % 8 = 0 then [] else extents) ++ [⟨a, b % 40, b / 40 % 3 = 0⟩]
-    disk extents (List.range (capacity extents + 2))
+    let [a, b, c] := drawn | continue
+    let access := b / 40 % 3
+    rows := (if n % 8 = 0 then [] else rows) ++ [(a, b % 40, access, if access = 2 then c else 0)]
+    disk rows (List.range ((rows.map (·.2.1)).sum + 2))
