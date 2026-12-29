@@ -1143,8 +1143,8 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
   /-- Every disk has a server and sectors. -/
   disks : ∀ d ∈ m.disks, d.server.toNat < m.programs.length ∧
     0 < d.sectors.toNat ∧ d.sectors.toNat ≤ mostSectors
-  /-- Every extent is a machine's and some sectors of a disk, those for variables are enough, and information may flow both ways
-  between the machine and the disk's server. -/
+  /-- Every extent is a machine's and some sectors of a disk, those for variables are enough, and
+  information may flow both ways between the machine and the disk's server. -/
   extents : ∀ e ∈ m.extents, e.machine.toNat < m.machines.length ∧ e.use.toNat < 2 ∧ e.Roomy ∧
     ∃ d, m.disks[e.disk.toNat]? = some d ∧ e.Within d.sectors.toNat ∧ e.Meant ∧ e.Kept ∧
       Served (m.labelOf (m.keeper 1 e.machine)) (m.labelOf d.server.toNat)

@@ -38,7 +38,7 @@ import tomllib
 import bench_bundle
 import check_guest_firmware
 import seed_disk
-from pinned_file import fetched
+from pinned_file import digest, fetched
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PINS = ROOT / "guests/distributions.json"

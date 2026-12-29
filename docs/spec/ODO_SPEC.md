@@ -415,7 +415,8 @@ In return no write has to look for room or can find none, and there is no table 
 
 On the test bench two Linux guests have two extents each of one disk of 10 MiB in memory and start from a third together.  They check from the inside
 that theirs hold what they came with and then what was written.  One can only read the third.  The other changes it, reads its changes, crashes, and
-finds the third as it was, but its own two as it left them.  Ubuntu starts from its image, which is the same afterwards, bit for bit.
+finds the third as it was, but its own two as it left them.  Ubuntu starts from its image, which is the same afterwards, bit for bit: a file that
+it wrote is gone after a restart, and the UEFI variable that it set is there, because the disk for its variables is written.
 
 **A network.**  `Odo.Spec.Switch` is the switch between the machines.  Each has a port, with one address that Odo chose, and
 the ports from which frames may flow to which are fixed too.  `ofManifest` takes both from the manifest: a port for each machine

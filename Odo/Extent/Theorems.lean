@@ -269,7 +269,8 @@ theorem own_kept {m : Manifest} (w : m.WellFormed) (i : Nat) (use : UInt64) :
 
 /-- **No request leaves its machine's extents.**  Whatever a guest puts in a request, each sector of
 the real disk that is read or written for it is in an extent that the manifest gives that machine
-for that disk or in the changes of one, and is one that the real disk has.  None is written that is only read. -/
+for that disk or in the changes of one, and is one that the real disk has.  None is written that is
+only read. -/
 theorem clientSector_in_extent {m : Manifest} (w : m.WellFormed) (i : Nat) (use : UInt64)
     {bytes : List UInt8} {readable writable first length : Nat}
     (h : VirtioDevice.blockAction (capacity (ofManifest m i use)) bytes readable writable =

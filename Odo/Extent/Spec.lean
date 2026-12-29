@@ -144,7 +144,8 @@ inductive Event (α : Type) where
 def step {α : Type} (m : Manifest.Manifest) (s : State α) : Event α → State α
   | .write i use sector value =>
     ⟨store (ofManifest m i use) s.content sector value,
-      fun j other => if j = i ∧ other = use then also (s.changed i use) sector else s.changed j other⟩
+      fun j other =>
+        if j = i ∧ other = use then also (s.changed i use) sector else s.changed j other⟩
   | .start i => ⟨s.content, fun j other => if j = i then fun _ => false else s.changed j other⟩
 
 /-- What is so after all of these. -/

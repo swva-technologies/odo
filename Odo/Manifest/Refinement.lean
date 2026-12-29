@@ -606,7 +606,8 @@ theorem separate_agrees (c : UInt64) (x : Extent × Extent)
     (h1 : x.1.endSector < 2 ^ 64 ∧ x.1.written.2 < 2 ^ 64)
     (h2 : x.2.endSector < 2 ^ 64 ∧ x.2.written.2 < 2 ^ 64) :
     Agrees (Core.Manifest.separate x.1.machine x.1.disk x.1.first x.1.count x.1.use x.1.access
-      x.1.changes x.2.machine x.2.disk x.2.first x.2.count x.2.use x.2.access x.2.changes) (separate c.toNat x) := by
+      x.1.changes x.2.machine x.2.disk x.2.first x.2.count x.2.use x.2.access x.2.changes)
+      (separate c.toNat x) := by
   have e1 : (x.1.first + x.1.count).toNat = x.1.endSector := by
     rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt h1.1
   have e2 : (x.2.first + x.2.count).toNat = x.2.endSector := by
