@@ -282,6 +282,15 @@ impl Machine {
         self.processors.woken(cpu);
     }
 
+    /// The guest goes on after it was held, and counts from `start` now, which is as much later as it
+    /// was held for.  None of its processors may have run since, and each has its turn next.
+    pub fn resumed(&mut self, start: u64) {
+        self.start = start;
+        for timer in &mut self.timers {
+            timer.resumed(start);
+        }
+    }
+
     /// A device gave buffers back, and the guest's driver is to be told.
     pub fn answered(&mut self, device: Virtio) {
         if let Some(Some(registers)) = self.virtio.get_mut(device.place()) {

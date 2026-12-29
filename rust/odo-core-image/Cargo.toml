@@ -23,6 +23,7 @@ odo-core-exception = { workspace = true }
 odo-core-extent = { workspace = true }
 odo-core-focus = { workspace = true }
 odo-core-kernel-image = { workspace = true }
+odo-core-lifecycle = { workspace = true }
 odo-core-manifest = { workspace = true }
 odo-core-memory-map = { workspace = true }
 odo-core-message = { workspace = true }

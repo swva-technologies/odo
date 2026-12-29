@@ -99,6 +99,7 @@ const BOARD: Board = Board {
     address: LinkAddress::new([0; 6]),
     number: 0,
     unclaimed: Unclaimed::Abort,
+    restarts: false,
 };
 
 /// A reply in words that can be compared, and what was printed.

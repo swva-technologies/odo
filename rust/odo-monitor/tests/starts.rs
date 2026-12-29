@@ -61,6 +61,7 @@ fn start(change: impl Fn(&mut Images<'_>, &mut Board)) -> (Result<Begin, Refusal
         address: LinkAddress::default(),
         number: 0,
         unclaimed: Unclaimed::Abort,
+        restarts: false,
     };
     change(&mut images, &mut board);
     let mut ram = vec![0x11; RAM_SIZE];

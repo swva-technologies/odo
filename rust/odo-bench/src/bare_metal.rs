@@ -9,6 +9,10 @@
 //! on processors of their own, and share only the `workplace`, the switch in `network` and the
 //! relay in `sockets`.
 //!
+//! What becomes of a guest is a [`Lifecycle`]'s to say.  The bench has each guest held for a while
+//! now and then, as a manager may, and starts one again that ended if its manifest wants that,
+//! while the other runs on.
+//!
 //! The RAM of QEMU's machine, 768 MiB from `0x40000000`, holds:
 //!
 //! | From | What |
@@ -30,14 +34,15 @@ use core::panic::PanicInfo;
 
 use odo_core_device_tree::RAM_BASE;
 use odo_core_exception::Interrupted;
+use odo_core_lifecycle::{self as lifecycle, Action, Event, Lifecycle, Rate};
 use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_disk::Store;
 use odo_kernel_loader::Work as Room;
 use odo_monitor::start::prepare;
 use odo_monitor::{
-    Backends, Console, End, Exited, Interface, Machine, Offer, Progress, Queue, Reply, Virtio,
-    INTERFACE_BASE, MOST_PROCESSORS, QUEUES,
+    Backends, Board, Console, End, Exited, Interface, Machine, Offer, Progress, Queue, Reply,
+    Virtio, INTERFACE_BASE, MOST_PROCESSORS, QUEUES,
 };
 use odo_types::{Ipa, Untrusted, VcpuId};
 use odo_untrusted::open;
@@ -74,29 +79,51 @@ const LONGEST_BUNDLE: u64 = 0x800_0000;
 /// What the bench can do: of `odo-bench-guest`, of Linux alone, of two of them side by side, and of
 /// a distribution on its own disk.
 const WORKS: [Work; 4] = [
-    Work::in_memory(&[&[End::Reset], &[End::Shutdown], &[End::Unclaimed]]),
-    Work::in_memory(&[&[End::Reset], &[End::Shutdown]]),
-    Work::in_memory(&[&[End::Shutdown, End::Shutdown]]),
+    Work::in_memory(&[
+        &[&[End::Reset]],
+        &[&[End::Shutdown]],
+        &[&[End::Unclaimed]],
+        &[&[End::Reset; 4]],
+    ]),
+    Work::in_memory(&[&[&[End::Reset]], &[&[End::Shutdown]]]),
+    Work::in_memory(&[&[&[End::Shutdown], &[End::Reset, End::Shutdown]]]),
     Work {
-        ends: &[&[End::Shutdown]],
+        ends: &[&[&[End::Shutdown]]],
         disk: Some(c"disk"),
     },
 ];
 
 /// Some runs.  Everything else about their guests is in the manifests.
 struct Work {
-    /// How each run's guests must end.
-    ends: &'static [&'static [End]],
+    /// How each run's guests must end, one after another each time they are started.  After the last
+    /// the bench stops a guest, whatever its manifest says.
+    ends: &'static [Ends],
     /// The file on the host that is the disk.  Without one, the disk is in memory, and
     /// nobody on the host types at its console.
     disk: Option<&'static CStr>,
 }
 
+/// How each guest of a run must end.
+type Ends = &'static [&'static [End]];
+
 impl Work {
-    const fn in_memory(ends: &'static [&'static [End]]) -> Self {
+    const fn in_memory(ends: &'static [Ends]) -> Self {
         Self { ends, disk: None }
     }
 }
+
+/// How often a guest that ends by itself is started again: one time every five seconds, and two at
+/// once if there was none before.
+fn restarts() -> Rate {
+    let cost = 5 * ticks_per_second();
+    Rate::new(cost, 2 * cost).unwrap_or_else(|| stop(format_args!("bench: no such rate")))
+}
+
+/// For how many seconds a guest is held, how many it has run by then, and how many times longer it runs
+/// before the next time.
+const HELD: u64 = 3;
+const HELD_AFTER: u64 = 1;
+const HELD_LATER: u64 = 8;
 
 /// How many of the machine's processors a run needs: up to the last that a guest has.
 fn processors(run: &Run) -> u32 {
@@ -114,13 +141,25 @@ struct Guest {
     first: u32,
     machine: Machine,
     served: Served,
-    /// The system's count when it began.
-    start: u64,
+    life: Lifecycle,
+    /// How often it ended.
+    ends: usize,
+    pause: Pause,
     /// Where each processor that was started, and has not begun, is to begin.
     starts: [Option<Start>; MOST_PROCESSORS],
     exits: u64,
     ended: Option<End>,
     printer: Printer,
+}
+
+/// The next time that a guest is held.
+struct Pause {
+    /// What the guest counts when it is to be held.
+    at: u64,
+    /// The processors that stopped for it, a bit for each.
+    stopped: u32,
+    /// The system's count when the guest goes on, once all of them did.
+    until: Option<u64>,
 }
 
 /// What serves the guest's devices.
@@ -134,9 +173,18 @@ struct Served {
     sockets: Sockets,
     /// Its window, if it has one.
     desktop: Option<Desktop>,
+    /// Which of the devices have queues in its memory.
+    working: [bool; Virtio::ALL.len()],
 }
 
 impl Served {
+    /// Notes whether a device uses the guest's memory.
+    fn uses(&mut self, device: Virtio, now: bool) {
+        if let Some(works) = self.working.get_mut(device.place()) {
+            *works = now;
+        }
+    }
+
     /// Does some of what waits.  Whether more may wait, and in how many ticks something else will.
     fn serve(&mut self, machine: &mut Machine) -> (bool, Option<u64>) {
         // Each has its turn, also when the other has more.
@@ -159,6 +207,7 @@ impl Served {
 
 impl Backends for Served {
     fn start(&mut self, device: Virtio, features: u64, queues: [Option<Queue>; QUEUES]) {
+        self.uses(device, true);
         // Only the sockets have a third.
         let [first, second, _] = queues;
         match (device, queues) {
@@ -192,6 +241,7 @@ impl Backends for Served {
     }
 
     fn release(&mut self, device: Virtio) {
+        self.uses(device, false);
         match device {
             Virtio::Disk => self.disk.release(),
             Virtio::Network => self.network.release(),
@@ -220,6 +270,14 @@ static GUESTS: [Lock<Option<Guest>>; MOST_GUESTS] = [const { Lock::new(None) }; 
 static KEPT: [Lock<Option<Served>>; MOST_GUESTS] = [const { Lock::new(None) }; MOST_GUESTS];
 /// The run.
 static RUN: Lock<Run> = Lock::new([None; MOST_GUESTS]);
+/// How its guests must end, what they start from, and the room to unpack that in.
+static ENDS: Lock<Ends> = Lock::new(&[]);
+static FILES: Lock<Option<Files>> = Lock::new(None);
+static ROOM: Lock<Room> = Lock::new(Room::new());
+/// Raised by each processor of a guest but the first when it is done with one life of the guest, and
+/// by the first when the guest has another or had its last.
+static LEFT: [Signal; MOST_GUESTS] = [const { Signal::new() }; MOST_GUESTS];
+static DECIDED: [Signal; MOST_GUESTS] = [const { Signal::new() }; MOST_GUESTS];
 /// Raised when a run begins, and by each processor but the first when it is done with one.
 static BEGUN: Signal = Signal::new();
 static DONE: Signal = Signal::new();
@@ -253,14 +311,83 @@ fn take_part(run: &Run, cpu: u32) {
         .map(|guest| guest.board.processors)
         .sum();
     for (guest, described) in run.iter().enumerate() {
-        let Some(Described { first, board, .. }) = described else {
+        let Some(described) = described else {
             continue;
         };
+        let Described { first, board, .. } = described;
         if (*first..first + board.processors).contains(&cpu) {
-            Processor::new(guest, cpu - first).run(whole == 1);
+            for life in 1.. {
+                Processor::new(guest, cpu - first).run(whole == 1);
+                if !goes_on(guest, described, cpu - first, life) {
+                    break;
+                }
+            }
         }
     }
     check_stack(cpu);
+}
+
+/// After life number `life` of a guest in this run, once for each of its processors: whether it has
+/// another.
+fn goes_on(number: usize, described: &Described, processor: u32, life: u64) -> bool {
+    let (Some(left), Some(decided)) = (LEFT.get(number), DECIDED.get(number)) else {
+        stop(format_args!("bench: no guest {number}"));
+    };
+    if processor == 0 {
+        // Nothing of it runs any more, so its memory can be another's.
+        left.wait_for(life * u64::from(described.board.processors - 1));
+        follow(number, described);
+        decided.raise();
+    } else {
+        left.raise();
+        decided.wait_for(life);
+    }
+    // Not what the guest does now: it may have ended again before all its processors came by here.
+    let expected = ENDS.take().get(number).copied().unwrap_or_default();
+    usize::try_from(life).is_ok_and(|life| life < expected.len())
+}
+
+/// Does what is to be done about a guest that ended: starts it again, or leaves it.
+fn follow(number: usize, described: &Described) {
+    let Some(mut ended) = guest(number).take().take() else {
+        stop(format_args!("bench: no guest {number}"));
+    };
+    ended.printer.end_line();
+    let expected = ENDS.take().get(number).copied().unwrap_or_default();
+    let Some(end) = ended.ended else {
+        stop(format_args!("bench: guest {number} did not end"));
+    };
+    {
+        let _taken = PRINTS.take();
+        let _ = writeln!(Host, "bench: {end:?} after {} exits", ended.exits);
+    }
+    if expected.get(ended.ends) != Some(&end) {
+        stop(format_args!(
+            "bench: expected {:?}",
+            expected.get(ended.ends)
+        ));
+    }
+    ended.ends += 1;
+    if ended.ends == expected.len() {
+        let _ = ended.life.happens(count(), Event::Stop);
+        *guest(number).take() = Some(ended);
+        return;
+    }
+    let why = match end {
+        End::Shutdown => lifecycle::End::Shutdown,
+        End::Reset => lifecycle::End::Reset,
+        End::Unclaimed | End::Unexpected => lifecycle::End::Broken,
+    };
+    let mut action = ended.life.happens(count(), Event::Ended(why));
+    while let Some(ticks) = ended.life.delay(count()) {
+        interrupts::wait_until(count() + ticks);
+        action = ended.life.happens(count(), Event::Due);
+    }
+    if action != Action::Start {
+        stop(format_args!("bench: guest {number} is not started again"));
+    }
+    let begun = begin(described, number, ended);
+    *guest(number).take() = Some(begun);
 }
 
 /// Runs the guests that QEMU put in memory, as their manifests say.
@@ -290,7 +417,7 @@ fn first() -> ! {
         stop(format_args!("bench: the disk has {there} sectors"));
     }
     *STORE.take() = Some(store);
-    let mut room = Room::new();
+    *FILES.take() = Some(files);
     let most = files.runs().map(|run| processors(&run)).max().unwrap_or(0);
     (1..most).for_each(start_processor);
     // A machine that restarts keeps its disk.  The first run has new machines.
@@ -303,6 +430,8 @@ fn first() -> ! {
         let frame = unsafe { Window::new(SCREEN, FRAME) };
         network::begin(&run);
         sockets::begin(&run);
+        LEFT.iter().chain(&DECIDED).for_each(Signal::clear);
+        *ENDS.take() = ends;
         *WORKPLACE.take() = Workplace::new(frame, &run);
         let count = run.iter().flatten().count();
         if count != ends.len() {
@@ -320,28 +449,23 @@ fn first() -> ! {
             if served.ram != described.ram {
                 stop(format_args!("bench: guest {number}'s RAM has moved"));
             }
-            let beside = beside.then_some(number);
-            let begun = begin(described, number, beside, served, &files, &mut room);
+            let begun = begin(
+                described,
+                number,
+                new(described, served, beside.then_some(number)),
+            );
             *guest(number).take() = Some(begun);
         }
         *RUN.take() = run;
         BEGUN.raise();
         take_part(&run, 0);
         DONE.wait_for(n * u64::from(most - 1));
-        for ((number, end), kept) in ends.iter().enumerate().zip(&KEPT) {
-            let Some(mut guest) = guest(number).take().take() else {
+        for (number, kept) in (0..ends.len()).zip(&KEPT) {
+            let Some(guest) = guest(number).take().take() else {
                 stop(format_args!("bench: no guest"));
             };
-            guest.printer.end_line();
             *kept.take() = Some(guest.served);
-            let _ = match guest.ended {
-                Some(ended) => writeln!(Host, "bench: {ended:?} after {} exits", guest.exits),
-                None => Ok(()),
-            };
-            if guest.ended != Some(*end) {
-                stop(format_args!("bench: expected {end:?}"));
-            }
-            restarted = *end == End::Reset;
+            restarted = guest.ended == Some(End::Reset);
         }
         if let Some(workplace) = WORKPLACE.take().take() {
             if !workplace.has_seen_all() {
@@ -356,28 +480,70 @@ fn first() -> ! {
     finish(0)
 }
 
-/// Puts guest `number` in its RAM before it runs.  `beside` is its number too if it does not run
-/// alone.
-fn begin(
-    described: &Described,
-    number: usize,
-    beside: Option<usize>,
-    mut served: Served,
-    files: &Files,
-    room: &mut Room,
-) -> Guest {
+/// A guest that was not started yet, with a machine that is not its own.  `beside` is its number if
+/// it does not run alone.
+fn new(described: &Described, served: Served, beside: Option<usize>) -> Guest {
+    let board = &described.board;
+    let mut life = Lifecycle::new(board.restarts, restarts());
+    if life.happens(count(), Event::Start) != Action::Start {
+        stop(format_args!("bench: a guest does not start"));
+    }
+    Guest {
+        processors: board.processors,
+        first: described.first,
+        machine: machine(board, &served, 0),
+        served,
+        life,
+        ends: 0,
+        pause: Pause {
+            at: 0,
+            stopped: 0,
+            until: None,
+        },
+        starts: [None; MOST_PROCESSORS],
+        exits: 0,
+        ended: None,
+        printer: Printer::new(beside),
+    }
+}
+
+/// The machine of a guest that began at this count.
+fn machine(board: &Board, served: &Served, start: u64) -> Machine {
+    Machine::new(board, served.disk.capacity(), start)
+        .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")))
+}
+
+/// Puts guest `number` in its RAM, which nothing uses any more, and gives it a machine that is new.
+/// It keeps its disk, how often it was started, and nothing else.
+fn begin(described: &Described, number: usize, mut guest: Guest) -> Guest {
     let &Described {
         board,
         ref plan,
         ram: at,
-        first,
         ..
     } = described;
+    // What the last life left in the queues, or on the screen, is not this one's.
+    let served = &mut guest.served;
+    for device in Virtio::ALL {
+        served.release(device);
+    }
+    if served.working.contains(&true) {
+        stop(format_args!(
+            "bench: a device still uses guest {number}'s memory"
+        ));
+    }
+    let drawing = guest.printer.guest.and_then(|number| BESIDE.get(number));
+    if let Some(desktop) = &mut served.desktop {
+        desktop.clear(*drawing.unwrap_or(&ALONE));
+    }
+    let Some(files) = *FILES.take() else {
+        stop(format_args!("bench: no files"));
+    };
     let begin = {
         // SAFETY: nothing else is there, and the guest does not run now.
         let ram = unsafe { memory(at, board.ram) };
         ram.fill(0);
-        let begin = prepare(&files.images(plan), &board, ram, room)
+        let begin = prepare(&files.images(plan), &board, ram, &mut ROOM.take())
             .unwrap_or_else(|why| stop(format_args!("bench: not started: {why:?}")));
         clean(ram);
         begin
@@ -390,18 +556,9 @@ fn begin(
         INTERFACE_BASE.raw(),
         interrupts::VIRTUAL_CPU,
     );
-    // What the last run left in the queues, or on the screen, is not this one's.
-    served.disk.release();
-    served.network.release();
-    served.terminal.release();
-    served.entropy.release();
-    let drawing = beside.and_then(|number| BESIDE.get(number));
-    if let Some(desktop) = &mut served.desktop {
-        desktop.clear(*drawing.unwrap_or(&ALONE));
+    if guest.life.happens(count(), Event::Begun) != Action::Go {
+        stop(format_args!("bench: guest {number} does not begin"));
     }
-    let start = count();
-    let machine = Machine::new(&board, served.disk.capacity(), start)
-        .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")));
     let mut starts = [None; MOST_PROCESSORS];
     let [begins, ..] = &mut starts;
     *begins = Some(Start {
@@ -409,15 +566,16 @@ fn begin(
         context: begin.tree.raw(),
     });
     Guest {
-        processors: board.processors,
-        first,
-        machine,
-        served,
-        start,
+        machine: machine(&board, &guest.served, guest.life.origin()),
+        pause: Pause {
+            at: HELD_AFTER * ticks_per_second(),
+            stopped: 0,
+            until: None,
+        },
         starts,
         exits: 0,
         ended: None,
-        printer: Printer::new(beside),
+        ..guest
     }
 }
 
@@ -467,6 +625,7 @@ fn served(guest: usize, described: &Described, typing: bool) -> Served {
         entropy,
         sockets: Sockets::new(guest, base, socket_pool),
         desktop,
+        working: [false; Virtio::ALL.len()],
     }
 }
 
@@ -502,6 +661,8 @@ struct Processor {
     registers: Registers,
     /// Whether its virtual timer held its line up when the turn was last settled.
     timer: bool,
+    /// What its virtual timer's control register held when it stopped because the guest is held.
+    held: Option<u64>,
 }
 
 impl Processor {
@@ -513,6 +674,7 @@ impl Processor {
             doing: Doing::Off,
             registers: [0; 31],
             timer: false,
+            held: None,
         }
     }
 
@@ -523,7 +685,7 @@ impl Processor {
         write!("cntv_ctl_el0", 0);
         interrupts::begin();
         while self.settle() {
-            if self.doing != Doing::Running {
+            if self.doing != Doing::Running || self.held.is_some() {
                 if !interrupts::wait_for_end_of_turn(alone) {
                     stop(format_args!("bench: the guest waits for nothing"));
                 }
@@ -560,11 +722,16 @@ impl Processor {
         let Some(guest) = taken.as_mut().filter(|guest| guest.ended.is_none()) else {
             return false;
         };
+        self.hold(guest);
+        if self.held.is_some() {
+            interrupts::turn_ends_at(guest.pause.until, true);
+            return true;
+        }
         let id = VcpuId::new(self.number);
         if let Some(Start { entry, context }) =
             guest.starts.get_mut(index(id)).and_then(Option::take)
         {
-            hold(self.guest, self.number, guest.start);
+            hold(self.guest, self.number, guest.life.origin());
             interrupts::restart();
             self.registers = [0; 31];
             self.registers[0] = context;
@@ -590,8 +757,6 @@ impl Processor {
             guest.starts.get(index(other)).is_some_and(Option::is_some)
                 || guest.machine.is_due(other)
         });
-        let delay = delay.into_iter().chain(wait).min();
-        interrupts::turn_ends_at(delay.map(|ticks| now.saturating_add(ticks)), self.timer);
         if matches!(self.doing, Doing::Waiting | Doing::Suspended) && interrupts::offered() {
             if self.doing == Doing::Suspended {
                 self.registers[0] = 0;
@@ -599,7 +764,54 @@ impl Processor {
             }
             self.doing = Doing::Running;
         }
+        // One that runs may never leave, and is held all the same.  One that waits runs before that.
+        let counted = now.saturating_sub(guest.life.origin());
+        let pause = (self.doing == Doing::Running).then(|| guest.pause.at.saturating_sub(counted));
+        let delay = delay.into_iter().chain(wait).chain(pause).min();
+        interrupts::turn_ends_at(delay.map(|ticks| now.saturating_add(ticks)), self.timer);
         true
+    }
+
+    /// Stops this processor if the guest is to be held, and lets it go on if the guest does.  Its timer
+    /// stands still meanwhile, and so does its count.
+    fn hold(&mut self, guest: &mut Guest) {
+        let now = count();
+        let own = 1 << self.number;
+        if guest.pause.stopped & own == 0
+            && (guest.pause.stopped != 0 || now - guest.life.origin() >= guest.pause.at)
+        {
+            self.held = Some(read!("cntv_ctl_el0"));
+            write!("cntv_ctl_el0", 0);
+            guest.pause.stopped |= own;
+            if guest.pause.stopped.count_ones() < guest.processors {
+                self.call_others(guest, |_, _| true);
+                return;
+            }
+            // None of them runs, so none has counted further than this.
+            if guest.life.happens(count(), Event::Pause) != Action::Hold {
+                stop(format_args!("bench: a guest is not held"));
+            }
+            guest.pause.until = Some(now + HELD * ticks_per_second());
+            self.call_others(guest, |_, _| true);
+        }
+        if guest.pause.until.is_some_and(|until| until <= now) {
+            if guest.life.happens(count(), Event::Resume) != Action::Go {
+                stop(format_args!("bench: a guest does not go on"));
+            }
+            guest.machine.resumed(guest.life.origin());
+            guest.pause = Pause {
+                at: guest.pause.at * HELD_LATER,
+                stopped: 0,
+                until: None,
+            };
+            self.call_others(guest, |_, _| true);
+        }
+        if guest.pause.stopped & own == 0 {
+            if let Some(control) = self.held.take() {
+                write!("cntvoff_el2", guest.life.origin());
+                write!("cntv_ctl_el0", control);
+            }
+        }
     }
 
     /// Ends the turns of those of the guest's other processors that something waits for.

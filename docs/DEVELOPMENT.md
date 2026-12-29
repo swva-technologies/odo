@@ -110,7 +110,8 @@ guest, and the check is shown to fail in `scripts/test_gates.py`.
 The second script boots Linux in the same place: alone twice, and then two of them side by side.  The kernel and its drivers are Ubuntu 24.04's own packages, from Ubuntu's
 archive of past days, pinned by their hashes in `guests/linux.json` (100 MB, fetched once), and `dpkg-deb` unpacks them.  `odo-bench-init` is the only program in that Linux.  It
 checks memory, the clock, four processors, their timers and interrupts, a disk of 4 MiB, a console at which somebody types back what they read, random numbers, a screen, and a keyboard and a pointer that a script uses, and ends the machine.  Each of the two side by side has two processors, two parts of one disk and a window, and hears only
-what is typed while its window has the focus.  They send each other a mebibyte each way over TCP, and frames under a false address, which must not arrive.  They do the same over a socket, and connections to the host and to a guest that is not there must be refused at once.  The bench draws the windows and the bar, and checks each pixel.  What Linux printed is in
+what is typed while its window has the focus.  They send each other a mebibyte each way over TCP, and frames under a false address, which must not arrive.  They do the same over a socket, and connections to the host and to a guest that is not there must be refused at once.  The bench holds every guest for three seconds now and then, whose own clock must not show it.  Once both are done, the second asks for a restart, and
+finds its disk as it left it, while the first runs on and then reaches it again.  The bench draws the windows and the bar, and checks each pixel.  What Linux printed is in
 `rust/target/linux-guest`: `alone.log`, `beside.log` with `1|` and `2|` before the lines of the two, and `screen.png` with what was
 on their screen near the end.  With `alone` or `beside` the script does only that part.
 

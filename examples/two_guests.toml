@@ -62,7 +62,8 @@ input = "input"
 
 # A machine starts from its kernel, and an initial file system and a file with the
 # kernel's command line if it names them.  `unclaimed` says what an access to an address
-# where nothing is does: the guest takes an `abort`, or the machine is to `end`.
+# where nothing is does: the guest takes an `abort`, or the machine is to `end`.  With `restart` a
+# machine that ends by itself is started again, unless it switched itself off, but not often.
 [machines.red]
 monitor = "red-monitor"
 image = "linux"
@@ -76,6 +77,7 @@ disk = [
 terminal = true
 entropy = true
 sockets = true
+restart = true
 network = "02:64:6f:00:00:01"
 vcpus = [
   { core = 1, priority = 90, budget = 108000, period = 540000 },

@@ -636,6 +636,63 @@ example {now whole cost burst : UInt64} (hn : now.toNat + burst.toNat + cost.toN
       Spec.Allowance.Rate.delay ⟨cost.toNat, burst.toNat⟩ now.toNat whole.toNat :=
   Refinement.Allowance.delay_eq_spec hn hw
 
+-- A guest that is held or let go on does not see its count move, whatever happens to it.
+example {restarted : Bool} {r : Spec.Allowance.Rate} {s : Spec.Lifecycle.State} {now : Nat}
+    (h : s.Fits r now) (e : Spec.Lifecycle.Event)
+    (h1 : s.phase = .running ∨ s.phase = .paused)
+    (h2 : (Spec.Lifecycle.step restarted r s now e).1.phase = .running ∨
+      (Spec.Lifecycle.step restarted r s now e).1.phase = .paused) :
+    (Spec.Lifecycle.step restarted r s now e).1.count now = s.count now :=
+  Spec.Lifecycle.count_step h e h1 h2
+-- While it is held its count stands still, and while it runs it goes as the system's does.
+example {s : Spec.Lifecycle.State} (h : s.phase = .paused) (now later : Nat) :
+    s.count later = s.count now := Spec.Lifecycle.paused_count h now later
+example {r : Spec.Allowance.Rate} {s : Spec.Lifecycle.State} {now : Nat} (h : s.Fits r now)
+    (hp : s.phase = .running) (ticks : Nat) : s.count (now + ticks) = s.count now + ticks :=
+  Spec.Lifecycle.running_count h hp ticks
+example {restarted : Bool} {r : Spec.Allowance.Rate} {s : Spec.Lifecycle.State} {now : Nat}
+    (h : s.phase = .starting) :
+    let next := (Spec.Lifecycle.step restarted r s now .begun).1
+    next.phase = .running ∧ next.count now = 0 := Spec.Lifecycle.begun_count h
+-- Only its manager starts a guest that was stopped, or one that ended if its manifest says so.
+example {restarted : Bool} {r : Spec.Allowance.Rate} {s : Spec.Lifecycle.State} {now : Nat}
+    {e : Spec.Lifecycle.Event} (h : s.phase = .stopped) (he : e ≠ .start) :
+    Spec.Lifecycle.step restarted r s now e = (s, .none) := Spec.Lifecycle.stopped_stays h he
+example {r : Spec.Allowance.Rate} {s : Spec.Lifecycle.State} {now : Nat} (h : s.phase = .running)
+    (why : Spec.Lifecycle.End) :
+    (Spec.Lifecycle.step false r s now (.ended why)).1.phase = .stopped :=
+  Spec.Lifecycle.ended_stops h why
+-- The starts that nobody asked for cost no more than the ticks between two counts and a burst,
+-- and a guest that waits for one gets it.
+example {restarted : Bool} {r : Spec.Allowance.Rate} {last : Nat}
+    (events : List (Nat × Spec.Lifecycle.Event)) (s : Spec.Lifecycle.State) (first : Nat)
+    (h : s.whole ≤ first + r.burst) (ordered : Spec.Lifecycle.InOrder first last events) :
+    Spec.Lifecycle.ownStarts restarted r s events * r.cost + max first s.whole ≤ last + r.burst :=
+  Spec.Lifecycle.restarts_bounded events s first h ordered
+example {restarted : Bool} {r : Spec.Allowance.Rate} {s : Spec.Lifecycle.State}
+    (hr : 0 < r.cost ∧ r.cost ≤ r.burst) (h : s.phase = .waiting) (now ticks : Nat) :
+    (Spec.Lifecycle.step restarted r s (now + ticks) .due).2 = .start ↔ s.delay r now ≤ ticks :=
+  Spec.Lifecycle.due_starts hr h now ticks
+-- No two starts of a guest have one number.
+example {restarted : Bool} {r : Spec.Allowance.Rate} (events : List (Nat × Spec.Lifecycle.Event))
+    (s : Spec.Lifecycle.State) :
+    (Spec.Lifecycle.run restarted r s events).1.starts =
+      s.starts + (Spec.Lifecycle.run restarted r s events).2.count .start :=
+  Spec.Lifecycle.starts_run events s
+-- The linked code does what the specification says, in every state that can be.
+example {restarted : Bool} {cost burst now : UInt64} {w : Refinement.Lifecycle.Words}
+    {s : Spec.Lifecycle.State} (hw : w.Hold s) (hr : 0 < cost.toNat ∧ cost.toNat ≤ burst.toNat)
+    (hf : s.Fits ⟨cost.toNat, burst.toNat⟩ now.toNat) (hn : now.toNat + burst.toNat < 2 ^ 64)
+    (hs : s.starts + 1 < 2 ^ 64) (e : Spec.Lifecycle.Event) :
+    let spec := Spec.Lifecycle.step restarted ⟨cost.toNat, burst.toNat⟩ s now.toNat e
+    let core := Refinement.Lifecycle.step restarted cost burst w now
+      (Refinement.Lifecycle.eventWord e)
+    core.1.Hold spec.1 ∧ core.2 = Refinement.Lifecycle.actionWord spec.2 :=
+  Refinement.Lifecycle.step_eq_spec hw hr hf hn hs e
+example {restarted : Bool} {r : Spec.Allowance.Rate} {s : Spec.Lifecycle.State} {now : Nat}
+    (h : s.Fits r now) (e : Spec.Lifecycle.Event) :
+    (Spec.Lifecycle.step restarted r s now e).1.Fits r now := Spec.Lifecycle.fits_step h e
+
 -- A socket packet carries the address of the guest that sent it.
 example {guest : Nat} {bytes : List UInt8} {p : Spec.VirtioDevice.SocketHeader}
     (h : Spec.VirtioDevice.parseSocket guest bytes = .ok p) :

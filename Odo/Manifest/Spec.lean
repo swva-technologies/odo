@@ -269,7 +269,8 @@ structure Machine where
   Bit 3: it ends when it accesses an address where nothing is, and does not take an
   abort.  Bit 4: it has a disk.  Bit 5: its devices have one pool in common.  Bit 6: it
   has a console that it is typed to at.  Bit 7: it has a source of random numbers.  Bit 8:
-  it has sockets to other machines. -/
+  it has sockets to other machines.  Bit 9: it is started again when it ends by itself, unless
+  it switched itself off. -/
   flags : UInt64
   /-- The address of its network device, the first byte on the wire lowest, or 0 if it
   has none. -/
@@ -302,6 +303,9 @@ def Machine.entropy (k : Machine) : Bool := k.flags &&& 128 == 128
 
 /-- Whether the machine has sockets to other machines. -/
 def Machine.sockets (k : Machine) : Bool := k.flags &&& 256 == 256
+
+/-- Whether the machine is started again when it asks for that, hangs or breaks. -/
+def Machine.restarts (k : Machine) : Bool := k.flags &&& 512 == 512
 
 /-- Whether the machine has a network device. -/
 def Machine.network (k : Machine) : Bool := k.address != 0
@@ -690,7 +694,7 @@ def Manifest.machine (m : Manifest) (lowest : Nat) (k : Machine) : Except Refusa
   need (lowest ≤ k.monitor.toNat) .monitorShared <|
   need (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
     k.commandLine.toNat ≤ m.images.length) .noSuchImage <|
-  need (k.flags.toNat < 512) .field <|
+  need (k.flags.toNat < 1024) .field <|
   need (k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0) .address <|
   .ok (k.monitor.toNat + 1)
 
@@ -1006,7 +1010,7 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
   /-- Every machine has a monitor and images, and a network address that is no group's. -/
   machines : ∀ k ∈ m.machines, k.monitor.toNat < m.programs.length ∧
     (k.image.toNat < m.images.length ∧ k.initramfs.toNat ≤ m.images.length ∧
-      k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 512 ∧
+      k.commandLine.toNat ≤ m.images.length) ∧ k.flags.toNat < 1024 ∧
     k.address.toNat < 2 ^ 48 ∧ k.address.toNat % 2 = 0
   /-- No program monitors two machines. -/
   monitorsOnce : m.machines.Pairwise fun a b => a.monitor.toNat < b.monitor.toNat

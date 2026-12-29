@@ -83,6 +83,10 @@ import Odo.KernelLoad.Spec
 import Odo.KernelLoad.Theorems
 import Odo.Lanes.Refinement
 import Odo.Lanes.Spec
+import Odo.Lifecycle.Impl
+import Odo.Lifecycle.Refinement
+import Odo.Lifecycle.Spec
+import Odo.Lifecycle.Theorems
 import Odo.Manifest.Impl
 import Odo.Manifest.Refinement
 import Odo.Manifest.Spec

@@ -35,6 +35,8 @@ pub struct Board {
     pub number: u32,
     /// What an access to an address where nothing is does.
     pub unclaimed: Unclaimed,
+    /// Whether the guest is started again when it ends by itself, unless it switched itself off.
+    pub restarts: bool,
 }
 
 impl Board {
@@ -69,6 +71,7 @@ impl Board {
             } else {
                 Unclaimed::Abort
             },
+            restarts: plan.restarts,
         })
     }
 }

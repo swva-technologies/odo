@@ -38,6 +38,7 @@ members = [
     "odo-core-focus",
     "odo-core-image",
     "odo-core-kernel-image",
+    "odo-core-lifecycle",
     "odo-core-manifest",
     "odo-core-memory-map",
     "odo-core-message",
@@ -71,7 +72,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/swva-technologies/odo"
@@ -95,6 +96,7 @@ odo-core-exception = { path = "odo-core-exception" }
 odo-core-extent = { path = "odo-core-extent" }
 odo-core-focus = { path = "odo-core-focus" }
 odo-core-kernel-image = { path = "odo-core-kernel-image" }
+odo-core-lifecycle = { path = "odo-core-lifecycle" }
 odo-core-manifest = { path = "odo-core-manifest" }
 odo-core-memory-map = { path = "odo-core-memory-map" }
 odo-core-message = { path = "odo-core-message" }

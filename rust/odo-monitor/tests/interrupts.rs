@@ -121,6 +121,7 @@ const BOARD: Board = Board {
     address: LinkAddress::new([0; 6]),
     number: 0,
     unclaimed: Unclaimed::Abort,
+    restarts: false,
 };
 
 struct Guest {
@@ -248,6 +249,31 @@ fn the_emulated_timer_asks_for_a_turn_and_then_interrupts() {
     guest.timer(1, 0);
     assert_eq!(guest.settle(1501), None);
     assert!(guest.held().is_empty());
+}
+
+#[test]
+fn a_guest_that_was_held_counts_on_from_where_it_was() {
+    let mut guest = Guest::new(2);
+    guest.timer(2, 1500);
+    guest.timer(1, 1);
+    assert_eq!(guest.settle(1000), Some(500));
+    // Held from 1000 to 9000.
+    guest.machine.resumed(8000);
+    assert_eq!(guest.settle(9000), Some(500));
+    assert_eq!(guest.settle(9500), None);
+    assert_eq!(guest.held(), [PHYSICAL]);
+    // So does a processor that starts after that, and one that starts again.
+    let entry = [1, 0x4000_0000, 0];
+    for _ in 0..2 {
+        let started = guest.call(0xc400_0003, entry);
+        assert!(matches!(started, Reply::Start { .. }));
+        guest.machine.arrived(VcpuId::new(1));
+        guest.on(1).timer(2, 2000);
+        guest.timer(1, 1);
+        assert_eq!(guest.settle(9500), Some(500));
+        assert!(matches!(guest.call(0x8400_0002, [0; 3]), Reply::Stop));
+        guest.on(0);
+    }
 }
 
 #[test]

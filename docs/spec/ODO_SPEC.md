@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.4.1`
+**Version:** `0.4.2`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -57,6 +57,7 @@ subvert its own monitor into misusing the authority it holds.
 | Virtio split queue | `odo-core-virtqueue` | `Odo.Spec.Virtqueue`, `Odo.Core.Virtqueue`, `Odo.Refinement.Virtqueue` | proved, linked and measured |
 | Where a guest's sectors are on a disk that several share | `odo-core-extent` | `Odo.Spec.Extent`, `Odo.Core.Extent`, `Odo.Refinement.Extent` | proved, linked and measured |
 | The switch between guests | `odo-core-switch` | `Odo.Spec.Switch`, `Odo.Core.Switch`, `Odo.Refinement.Switch` | proved, linked and measured |
+| A guest's life: held, let go on, started again, stopped | `odo-core-lifecycle` | `Odo.Spec.Lifecycle`, `Odo.Core.Lifecycle`, `Odo.Refinement.Lifecycle` | proved, linked and measured |
 | Sockets between guests | `odo-core-socket` | `Odo.Spec.Socket`, `Odo.Core.Socket`, `Odo.Refinement.Socket` | proved, linked and measured |
 | Virtio device formats | `odo-core-virtio-device` | `Odo.Spec.VirtioDevice`, `Odo.Core.VirtioDevice`, `Odo.Refinement.VirtioDevice` | proved, linked and measured |
 | A guest's screen device | `odo-core-display` | `Odo.Spec.Display`, `Odo.Core.Display`, `Odo.Refinement.Display` | proved, linked and measured |
@@ -207,6 +208,25 @@ deadline is the kernel's part.
 interrupt; optional functions answer "not supported".  The core holds the
 states of up to 32 processors in one word, and `step_eq_spec` proves its
 outcome and the states after it for every call in every state.
+
+**A guest's life.**  `Odo.Spec.Lifecycle` says what happens to a guest as a whole: it runs, is held, waits to be started
+again, is being put in its memory, or is stopped.  The guest that ends by itself switched off, asked for a restart, hung or broke.
+`step` is total, and says for each event what is to be done.
+
+A guest that is held counts no further (`paused_count`), and nothing that happens to one in the middle of its life moves its
+count (`count_step`): letting it go on moves its origin by as long as it was held.  So its timers are late by nothing, and to its
+programs no time went by.  Its wall clock, which counts the host's seconds, goes on.
+
+A guest is started again after it ends only if its manifest says `restart = true`, and never after it switched itself off.  Each such start takes
+a unit of an allowance (`Odo.Spec.Allowance`), so a guest that ends at once every time cannot keep the machine busy: its
+own starts between two moments cost at most the ticks between them and one burst (`restarts_bounded`).  One that has to wait is started
+once there is a unit (`due_starts`).  What its manager starts takes none.  Each start has a number that none before had (`starts_run`).
+`step_eq_spec` states that the core does what `step` does while the system's count is below 2^63.  An answer takes 19 instructions.
+
+On the test bench a restart stops the guest's processors, has its devices let go of its memory, clears and loads that anew from the bundle, and makes the
+monitor's state for it from nothing.  A small guest finds there that nothing it wrote before is left, in memory, in
+its timer or in its interrupt controller, and a Linux guest is started again while the one beside it runs on.  There is no manager yet:
+the bench itself holds each guest for a while now and then.  How often a guest may be started again is a constant of the bench.
 
 **Booting a kernel.**  `Odo.Spec.KernelImage` places an arm64 `Image`, its
 initial file system and its device tree in one region of guest RAM, as Linux's
@@ -483,7 +503,7 @@ is marked exposed (D10).  A device that masters the bus is never a machine's
 **What a guest is started from.**  A machine's row names its kernel, its initial file system and its
 command line, each an image with its hash.  It says whether the guest has a disk and the development
 console, the address of its network device if it has one, and whether an access to an address where
-nothing is ends the guest or is only refused.  Two machines never have the same address, and one of a
+nothing is ends the guest or is only refused, and whether a guest that ends by itself is started again.  Two machines never have the same address, and one of a
 group is refused.
 
 A machine's RAM is its regions of memory put one after another, in the order of their addresses, from

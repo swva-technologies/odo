@@ -5,7 +5,7 @@
 //! `WholeKernelLoadVectors`, `WholeDeviceTreeVectors`, `WholeDistributorVectors`,
 //! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors`,
 //! `WholeWindowsVectors`, `WholeDisplayVectors`, `WholeFocusVectors`,
-//! `WholeVirtioInputVectors`, `WholeSwitchVectors`, `WholeAllowanceVectors`,
+//! `WholeVirtioInputVectors`, `WholeSwitchVectors`, `WholeAllowanceVectors`, `WholeLifecycleVectors`,
 //! `WholeExtentVectors` and `WholeSocketVectors`).
 
 use core::ptr;
@@ -21,6 +21,7 @@ use odo_core_elf::{Permission, Program};
 use odo_core_extent::Extents;
 use odo_core_focus::{Keys, Listener, Said, Seat};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
+use odo_core_lifecycle::{Action, End, Event as Happens, Lifecycle};
 use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
 use odo_core_socket::{Header, Verdict, HEADER};
@@ -46,7 +47,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 18] = [
+pub(crate) const FACES: [Face; 19] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -110,6 +111,10 @@ pub(crate) const FACES: [Face; 18] = [
     Face {
         name: "whole allowances",
         replay: allowances,
+    },
+    Face {
+        name: "whole lives",
+        replay: lives,
     },
     Face {
         name: "whole disks",
@@ -619,6 +624,51 @@ fn allowances() -> Result<usize, Failure> {
                 allowance.delay(now) == before
                     && allowance.take(now, wanted) == granted
                     && allowance.delay(now) == after,
+            )
+        }
+        _ => None,
+    })
+}
+
+/// Follows guests through their lives.
+fn lives() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholelifecycle.vectors"));
+    const EVENTS: [Happens; 10] = [
+        Happens::Begun,
+        Happens::Pause,
+        Happens::Resume,
+        Happens::Start,
+        Happens::Stop,
+        Happens::Due,
+        Happens::Ended(End::Shutdown),
+        Happens::Ended(End::Reset),
+        Happens::Ended(End::Hung),
+        Happens::Ended(End::Broken),
+    ];
+    const ACTIONS: [Action; 5] = [
+        Action::None,
+        Action::Hold,
+        Action::Go,
+        Action::Halt,
+        Action::Start,
+    ];
+    let mut life = None;
+    each(VECTORS, 3005, |line| match line.next()? {
+        0 => {
+            let [restarted, cost, burst] = line.take()?;
+            life = Some(Lifecycle::new(restarted == 1, Rate::new(cost, burst)?));
+            Some(true)
+        }
+        1 => {
+            let life = life.as_mut()?;
+            let now = line.next()?;
+            let event = EVENTS.get(line.size()?)?;
+            let action = ACTIONS.get(line.size()?)?;
+            let [origin, starts, waits, delay] = line.take()?;
+            Some(
+                life.happens(now, *event) == *action
+                    && (life.origin(), life.starts()) == (origin, starts)
+                    && life.delay(now) == (waits == 1).then_some(delay),
             )
         }
         _ => None,

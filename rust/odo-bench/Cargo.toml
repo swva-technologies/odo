@@ -13,6 +13,7 @@ odo-buffers = { workspace = true }
 odo-compositor = { workspace = true }
 odo-core-allowance = { workspace = true }
 odo-core-bundle = { workspace = true }
+odo-core-lifecycle = { workspace = true }
 odo-core-manifest = { workspace = true }
 odo-core-extent = { workspace = true }
 odo-core-power = { workspace = true }

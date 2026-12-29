@@ -22,6 +22,7 @@ fn a_board_has_what_the_plan_says_and_no_more() {
         terminal: false,
         entropy: false,
         sockets: false,
+        restarts: true,
         address: 0,
         window: 0,
         hears: false,
@@ -35,6 +36,7 @@ fn a_board_has_what_the_plan_says_and_no_more() {
         address: LinkAddress::default(),
         number: 5,
         unclaimed: Unclaimed::Stop,
+        restarts: true,
     };
     assert_eq!(Board::of(5, &plan), Ok(board));
     plan.console = true;

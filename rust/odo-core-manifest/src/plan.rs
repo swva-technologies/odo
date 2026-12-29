@@ -42,6 +42,8 @@ pub struct Plan {
     pub entropy: bool,
     /// Whether it has sockets to other machines.
     pub sockets: bool,
+    /// Whether it is started again when it ends by itself, unless it switched itself off.
+    pub restarts: bool,
     /// The address of its network device, the first byte on the wire lowest, or 0 if it has
     /// none.
     pub address: u64,
@@ -106,6 +108,7 @@ impl Manifest<'_> {
             terminal: flags & 64 != 0,
             entropy: flags & 128 != 0,
             sockets: flags & 256 != 0,
+            restarts: flags & 512 != 0,
             address,
             window,
             hears: self.window(machine).is_some_and(|[.., hears]| hears == 1),
