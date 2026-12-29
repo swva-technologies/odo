@@ -121,7 +121,7 @@ on their screen near the end.  With `alone` or `beside` the script does only tha
 ```
 
 This boots Ubuntu 24.04, Debian 13 and Fedora 45: lean-boot starts the boot loader on the disk, and so on to a login prompt.  Then the script types at the guest's console.  It logs in,
-asks for random numbers (not in Fedora, whose machine has none, as `guests/fedora.toml` explains) and the time, and switches the guest off.  The images are as their publishers ship them, but for one small partition that `scripts/seed_disk.py` adds.
+asks for random numbers (not in Fedora, whose machine has none, as `guests/fedora.toml` explains) and the time, sets a UEFI variable and restarts the guest.  It looks for the variable, switches the guest off, starts the bench again on the same disk, and looks once more.  The images are as their publishers ship them, but for one small partition that `scripts/seed_disk.py` adds.  After it comes 1 MiB of zeros, which is no part of the guest's disk: there its firmware keeps the variables.
 Such an image has no user who can log in, and its own `cloud-init` makes one, `odo` with the password `odo`, from the files on that partition.  Each takes three to four minutes, and with a name, as in `run_distribution.py debian`, the script boots only that one.  The images are pinned by their hashes in
 `guests/distributions.json` (200, 430 and 600 MB, fetched once), the machines are described in `guests/ubuntu.toml` and its neighbors, and what each
 printed is in `rust/target/distributions`, in `ubuntu.log` and so on, with what was on the console in `ubuntu.console`.  The bench reads and writes a copy of the image, a file on

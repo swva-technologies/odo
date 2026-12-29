@@ -15,10 +15,10 @@ gives any of them from the guest's description, so nothing is kept between two.
 
 What a guest has is one word, `has`, with a bit for each: the development console 1, a disk 2, a
 network device 4, a keyboard and a pointer 8, a console that it is typed to at 16, a source of
-random numbers 32, and sockets to other guests 64.  It has a window if its pool has a size, and a
+random numbers 32, sockets to other guests 64, and a disk for its firmware's variables 128.  It has a window if its pool has a size, and a
 common pool if that has one.
 
-The trees of all guests are one template of 1012 words, that of a guest with one
+The trees of all guests are one template of 1082 words, that of a guest with one
 processor, a command line of one word, every device, and both a pool for each and a common one,
 in which:
 
@@ -27,7 +27,7 @@ in which:
 * words 65 to 71 say that the console is where to write, and are left out for a guest without
   one;
 * words 102 to 125 are a processor's node, repeated for each;
-* words 297 to 890 are the nodes that only some guests have, each left out for a guest
+* words 297 to 958 are the nodes that only some guests have, each left out for a guest
   without it, as `spot` lists them;
 * the last five words but one of a device's node belong to the common pool;
 * a few words hold what differs between guests.
@@ -59,14 +59,20 @@ namespace Odo.Core.DeviceTree
 /-- Whether it has sockets to other guests. -/
 @[inline] def socket (has : UInt64) : UInt64 := has &&& 64
 
-/-- Whether it has a device beside those of its window. -/
+/-- Whether it has a disk for its firmware's variables. -/
+@[inline] def variables (has : UInt64) : UInt64 := has &&& 128
+
+/-- Whether its kernel has a device beside those of its window. -/
 @[inline] def served (has : UInt64) : UInt64 := has &&& 118
 
 /-- How many words nodes take in a tree: none if the guest does not have them, which is 0. -/
 @[inline] def part (has words : UInt64) : UInt64 := if has == 0 then 0 else words
 
 /-- Whether there are pools: 0 if not. -/
-@[inline] def pools (has window : UInt64) : UInt64 := if served has == 0 then window else 1
+@[inline] def pools (has window : UInt64) : UInt64 := if has &&& 246 == 0 then window else 1
+
+/-- Where a common pool begins: after the pool for variables, if there is one. -/
+@[inline] def first (has : UInt64) : UInt64 := if variables has == 0 then 0x40000000 else 0x40200000
 
 /-- `has`, for a guest without a common pool, and 0 for one with it: whether a device has a
 pool of its own. -/
@@ -83,14 +89,15 @@ pool of its own. -/
 @[inline] def someWords (has window common : UInt64) : UInt64 :=
   part (console has) 48 + part (pools has window) 17 + device (disk has) common +
     device (network has) common + device (terminal has) common + device (entropy has) common +
-    device (socket has) common + part window 62 + part (hears has) 66 + part common 77
+    device (socket has) common + part window 62 + part (hears has) 66 + part common 77 +
+    part (variables has) 68
 
 /-- How many bytes the tree has for this many processors and bytes of command
 line, with what the guest has, or 0 if a guest cannot have so many processors or bytes. -/
 @[export odo_core_device_tree_length]
 def length (processors text has window common : UInt64) : UInt64 :=
   if processors - 1 < 8 && text < 2048 then
-    4 * (383 + text / 4 + 24 * processors + someWords has window common)
+    4 * (385 + text / 4 + 24 * processors + someWords has window common)
   else 0
 
 /-- 1 if RAM of this size, from 1 GiB, is whole pages within a guest's addresses
@@ -103,18 +110,17 @@ def fits (ram start stop has window common : UInt64) : UInt64 :=
     window % 0x200000 == 0 && window ≤ 0x40000000 && (hears has == 0 || window != 0) &&
     common % 0x1000 == 0 && common ≤ 0x40000000 &&
     (common == 0 || (window == 0 && served has != 0)) &&
-    (if common != 0 then 0x40000000 + common
-      else if pools has window == 0 then 0x40000000 else 0x41000000 + window) ≤ start &&
+    (if common != 0 then first has + common
+      else if pools has window == 0 then 0x40000000 else 0x41200000 + window) ≤ start &&
     start ≤ stop && stop ≤ 0x40000000 + ram then 1 else 0
 
 /-- `template` as far as `psci`. -/
 @[inline] def templateStart (k : UInt64) : UInt64 :=
   -- The header.
   if k == 0 then 0xd00dfeed00000000 else if k == 1 then 0x0 else if k == 2 then 0x2800000011
-  else if k == 3 then 0x1000000000 else if k == 4 then 0x1dc00000000
+  else if k == 3 then 0x1000000000 else if k == 4 then 0x1e400000000
   -- The reservation of the common pool, and the end of the reservations.
-  else if k == 5 then 0x40000000 else if k == 6 then 0x0 else if k == 7 then 0x0
-  else if k == 8 then 0x0
+  else if k == 5 then 0x0 else if k == 6 then 0x0 else if k == 7 then 0x0 else if k == 8 then 0x0
   -- The root.
   else if k == 9 then 0x100000000 else if k == 10 then 0x300000004 else if k == 11 then 0x2
   else if k == 12 then 0x300000004 else if k == 13 then 0x1000000002
@@ -210,7 +216,7 @@ def fits (ram start stop has window common : UInt64) : UInt64 :=
   else if k == 165 then 0x1100000148 else if k == 166 then 0x75617274636c6b00
   else if k == 167 then 0x6170625f70636c6b else 0x2
 
-/-- `template` from `reserved-memory` to the last device's own pool. -/
+/-- `template` from `reserved-memory` to the window's pool. -/
 @[inline] def templatePools (k : UInt64) : UInt64 :=
   -- `reserved-memory`.
   if k == 169 then 0x172657365 else if k == 170 then 0x727665642d6d656d
@@ -259,11 +265,11 @@ def fits (ram start stop has window common : UInt64) : UInt64 :=
   else if k == 248 then 0xcc00000009 else if k == 249 then 0x200000001
   -- The window's pool, from the second word on.
   else if k == 250 then 0x7265737472696374 else if k == 251 then 0x65642d646d612d70
-  else if k == 252 then 0x6f6f6c4034313030 else if k == 253 then 0x3030303000000000
+  else if k == 252 then 0x6f6f6c4034313230 else if k == 253 then 0x3030303000000000
   else if k == 254 then 0x300000014 else if k == 255 then 0x1c72657374
   else if k == 256 then 0x7269637465642d64 else if k == 257 then 0x6d612d706f6f6c00
   else if k == 258 then 0x300000010 else if k == 259 then 0x8400000000
-  else if k == 260 then 0x4100000000000000 else if k == 261 then 0x3
+  else if k == 260 then 0x4120000000000000 else if k == 261 then 0x3
   else if k == 262 then 0x4000000cc else 0x300000002
 
 /-- `template` from what a guest has with a common pool to the disk. -/
@@ -276,153 +282,171 @@ def fits (ram start stop has window common : UInt64) : UInt64 :=
   else if k == 273 then 0x8000001b8 else if k == 274 then 0x2000000
   else if k == 275 then 0x300000008 else if k == 276 then 0x1c000000000
   else if k == 277 then 0x40000000000003 else if k == 278 then 0x10000001cc
-  else if k == 279 then 0x0 else if k == 280 then 0x0 else if k == 281 then 0x200000002
-  -- `dma-bus`.
-  else if k == 282 then 0x1646d612d else if k == 283 then 0x6275730000000003
-  else if k == 284 then 0xb0000001c else if k == 285 then 0x73696d706c652d62
-  else if k == 286 then 0x7573000000000003 else if k == 287 then 0x400000000
-  else if k == 288 then 0x200000003 else if k == 289 then 0x400000010
-  else if k == 290 then 0x200000003 else if k == 291 then 0xec else if k == 292 then 0x300000018
-  else if k == 293 then 0x15400000000 else if k == 294 then 0x4000000000000000
-  else if k == 295 then 0x4000000000000000 else if k == 296 then 0x3
-  else if k == 297 then 0x400000160 else if k == 298 then 0x3 else if k == 299 then 0x4000000cc
-  else if k == 300 then 0x600000002
-  -- The disk.
-  else if k == 301 then 0x176697274 else if k == 302 then 0x696f5f6d6d696f40
-  else if k == 303 then 0x6130303030303000 else if k == 304 then 0x30000000c
-  else if k == 305 then 0x1c76697274 else if k == 306 then 0x696f2c6d6d696f00
-  else if k == 307 then 0x300000010 else if k == 308 then 0x8400000000
-  else if k == 309 then 0xa00000000000000 else if k == 310 then 0x100000000003
-  else if k == 311 then 0xc000000d4 else if k == 312 then 0x1 else if k == 313 then 0x400000003
-  else if k == 314 then 0xf4 else if k == 315 then 0x300000004 else if k == 316 then 0x0
-  else if k == 317 then 0x300000008 else if k == 318 then 0x184646d612d else 0x6d656d0000000002
+  else if k == 279 then 0x0 else if k == 280 then 0x0 else if k == 281 then 0x200000001
+  -- The pool for variables, from the second word on.
+  else if k == 282 then 0x7265737472696374 else if k == 283 then 0x65642d646d612d70
+  else if k == 284 then 0x6f6f6c4000000000 else if k == 285 then 0x3030303000000000
+  else if k == 286 then 0x300000014 else if k == 287 then 0x1c72657374
+  else if k == 288 then 0x7269637465642d64 else if k == 289 then 0x6d612d706f6f6c00
+  else if k == 290 then 0x300000010 else if k == 291 then 0x8400000000 else if k == 292 then 0x0
+  else if k == 293 then 0x20000000000003 else if k == 294 then 0x4000000cc
+  else if k == 295 then 0xa00000002 else if k == 296 then 0x200000001
+  -- `dma-bus`, from the second word on.
+  else if k == 297 then 0x646d612d62757300 else if k == 298 then 0x30000000b
+  else if k == 299 then 0x1c73696d70 else if k == 300 then 0x6c652d6275730000
+  else if k == 301 then 0x300000004 else if k == 302 then 0x2 else if k == 303 then 0x300000004
+  else if k == 304 then 0x1000000002 else if k == 305 then 0x300000000
+  else if k == 306 then 0xec00000003 else if k == 307 then 0x1800000154 else if k == 308 then 0x0
+  else if k == 309 then 0x0 else if k == 310 then 0x0 else if k == 311 then 0x300000004
+  else if k == 312 then 0x16000000000 else if k == 313 then 0x300000004
+  else if k == 314 then 0xcc00000006 else if k == 315 then 0x200000001
+  -- The disk, from the second word on.
+  else if k == 316 then 0x76697274696f5f6d else if k == 317 then 0x6d696f4061303030
+  else if k == 318 then 0x3030300000000003 else if k == 319 then 0xc0000001c
+  else if k == 320 then 0x76697274696f2c6d else if k == 321 then 0x6d696f0000000003
+  else if k == 322 then 0x1000000084 else if k == 323 then 0xa000000 else if k == 324 then 0x1000
+  else if k == 325 then 0x30000000c else if k == 326 then 0xd400000000
+  else if k == 327 then 0x100000004 else if k == 328 then 0x300000000
+  else if k == 329 then 0xf400000003 else if k == 330 then 0x400000000 else if k == 331 then 0x3
+  else if k == 332 then 0x800000184 else if k == 333 then 0x646d612d6d656d00 else 0x200000001
 
 /-- `template` from the screen to the pointer. -/
 @[inline] def templateInputs (k : UInt64) : UInt64 :=
-  -- The screen.
-  if k == 320 then 0x176697274 else if k == 321 then 0x696f5f6d6d696f40
-  else if k == 322 then 0x6130303130303000 else if k == 323 then 0x30000000c
-  else if k == 324 then 0x1c76697274 else if k == 325 then 0x696f2c6d6d696f00
-  else if k == 326 then 0x300000010 else if k == 327 then 0x8400000000
-  else if k == 328 then 0xa00100000000000 else if k == 329 then 0x100000000003
-  else if k == 330 then 0xc000000d4 else if k == 331 then 0x2 else if k == 332 then 0x400000003
-  else if k == 333 then 0xf4 else if k == 334 then 0x300000004 else if k == 335 then 0x10400000003
-  else if k == 336 then 0x200000001
-  -- The keyboard, from the second word on.
-  else if k == 337 then 0x76697274696f5f6d else if k == 338 then 0x6d696f4061303032
-  else if k == 339 then 0x3030300000000003 else if k == 340 then 0xc0000001c
-  else if k == 341 then 0x76697274696f2c6d else if k == 342 then 0x6d696f0000000003
-  else if k == 343 then 0x1000000084 else if k == 344 then 0xa002000 else if k == 345 then 0x1000
-  else if k == 346 then 0x30000000c else if k == 347 then 0xd400000000
-  else if k == 348 then 0x300000004 else if k == 349 then 0x300000000
-  else if k == 350 then 0xf400000003 else if k == 351 then 0x400000104
-  else if k == 352 then 0x300000002
-  -- The pointer.
-  else if k == 353 then 0x176697274 else if k == 354 then 0x696f5f6d6d696f40
-  else if k == 355 then 0x6130303330303000 else if k == 356 then 0x30000000c
-  else if k == 357 then 0x1c76697274 else if k == 358 then 0x696f2c6d6d696f00
-  else if k == 359 then 0x300000010 else if k == 360 then 0x8400000000
-  else if k == 361 then 0xa00300000000000 else if k == 362 then 0x100000000003
-  else if k == 363 then 0xc000000d4 else if k == 364 then 0x4 else if k == 365 then 0x400000003
-  else if k == 366 then 0xf4 else if k == 367 then 0x300000004 else if k == 368 then 0x10400000003
-  else 0x200000001
+  -- The screen, from the second word on.
+  if k == 335 then 0x76697274696f5f6d else if k == 336 then 0x6d696f4061303031
+  else if k == 337 then 0x3030300000000003 else if k == 338 then 0xc0000001c
+  else if k == 339 then 0x76697274696f2c6d else if k == 340 then 0x6d696f0000000003
+  else if k == 341 then 0x1000000084 else if k == 342 then 0xa001000 else if k == 343 then 0x1000
+  else if k == 344 then 0x30000000c else if k == 345 then 0xd400000000
+  else if k == 346 then 0x200000004 else if k == 347 then 0x300000000
+  else if k == 348 then 0xf400000003 else if k == 349 then 0x400000104
+  else if k == 350 then 0x300000002
+  -- The keyboard.
+  else if k == 351 then 0x176697274 else if k == 352 then 0x696f5f6d6d696f40
+  else if k == 353 then 0x6130303230303000 else if k == 354 then 0x30000000c
+  else if k == 355 then 0x1c76697274 else if k == 356 then 0x696f2c6d6d696f00
+  else if k == 357 then 0x300000010 else if k == 358 then 0x8400000000
+  else if k == 359 then 0xa00200000000000 else if k == 360 then 0x100000000003
+  else if k == 361 then 0xc000000d4 else if k == 362 then 0x3 else if k == 363 then 0x400000003
+  else if k == 364 then 0xf4 else if k == 365 then 0x300000004 else if k == 366 then 0x10400000003
+  else if k == 367 then 0x200000001
+  -- The pointer, from the second word on.
+  else if k == 368 then 0x76697274696f5f6d else if k == 369 then 0x6d696f4061303033
+  else if k == 370 then 0x3030300000000003 else if k == 371 then 0xc0000001c
+  else if k == 372 then 0x76697274696f2c6d else if k == 373 then 0x6d696f0000000003
+  else if k == 374 then 0x1000000084 else if k == 375 then 0xa003000 else if k == 376 then 0x1000
+  else if k == 377 then 0x30000000c else if k == 378 then 0xd400000000
+  else if k == 379 then 0x400000004 else if k == 380 then 0x300000000
+  else if k == 381 then 0xf400000003 else if k == 382 then 0x400000104 else 0x300000002
 
 /-- `template` from the network device to the last one. -/
 @[inline] def templateDevices (k : UInt64) : UInt64 :=
-  -- The network device, from the second word on.
-  if k == 370 then 0x76697274696f5f6d else if k == 371 then 0x6d696f4061303034
-  else if k == 372 then 0x3030300000000003 else if k == 373 then 0xc0000001c
-  else if k == 374 then 0x76697274696f2c6d else if k == 375 then 0x6d696f0000000003
-  else if k == 376 then 0x1000000084 else if k == 377 then 0xa004000 else if k == 378 then 0x1000
-  else if k == 379 then 0x30000000c else if k == 380 then 0xd400000000
-  else if k == 381 then 0x500000004 else if k == 382 then 0x300000000
-  else if k == 383 then 0xf400000003 else if k == 384 then 0x400000000 else if k == 385 then 0x3
-  else if k == 386 then 0x800000184 else if k == 387 then 0x646d612d6d656d00
-  else if k == 388 then 0x200000001
-  -- The console that is typed to at, from the second word on.
-  else if k == 389 then 0x76697274696f5f6d else if k == 390 then 0x6d696f4061303035
-  else if k == 391 then 0x3030300000000003 else if k == 392 then 0xc0000001c
-  else if k == 393 then 0x76697274696f2c6d else if k == 394 then 0x6d696f0000000003
-  else if k == 395 then 0x1000000084 else if k == 396 then 0xa005000 else if k == 397 then 0x1000
-  else if k == 398 then 0x30000000c else if k == 399 then 0xd400000000
-  else if k == 400 then 0x600000004 else if k == 401 then 0x300000000
-  else if k == 402 then 0xf400000003 else if k == 403 then 0x400000000 else if k == 404 then 0x3
-  else if k == 405 then 0x800000184 else if k == 406 then 0x646d612d6d656d00
-  else if k == 407 then 0x200000001
-  -- The source of random numbers, from the second word on.
-  else if k == 408 then 0x76697274696f5f6d else if k == 409 then 0x6d696f4061303036
-  else if k == 410 then 0x3030300000000003 else if k == 411 then 0xc0000001c
-  else if k == 412 then 0x76697274696f2c6d else if k == 413 then 0x6d696f0000000003
-  else if k == 414 then 0x1000000084 else if k == 415 then 0xa006000 else if k == 416 then 0x1000
-  else if k == 417 then 0x30000000c else if k == 418 then 0xd400000000
-  else if k == 419 then 0x700000004 else if k == 420 then 0x300000000
-  else if k == 421 then 0xf400000003 else if k == 422 then 0x400000000 else if k == 423 then 0x3
-  else if k == 424 then 0x800000184 else if k == 425 then 0x646d612d6d656d00
-  else if k == 426 then 0x200000001
-  -- The sockets, from the second word on.
-  else if k == 427 then 0x76697274696f5f6d else if k == 428 then 0x6d696f4061303037
-  else if k == 429 then 0x3030300000000003 else if k == 430 then 0xc0000001c
-  else if k == 431 then 0x76697274696f2c6d else if k == 432 then 0x6d696f0000000003
-  else if k == 433 then 0x1000000084 else if k == 434 then 0xa007000 else if k == 435 then 0x1000
-  else if k == 436 then 0x30000000c else if k == 437 then 0xd400000000
-  else if k == 438 then 0x800000004 else if k == 439 then 0x300000000
-  else if k == 440 then 0xf400000003 else if k == 441 then 0x400000000 else if k == 442 then 0x3
-  else if k == 443 then 0x800000184 else if k == 444 then 0x646d612d6d656d00 else 0x200000002
+  -- The network device.
+  if k == 384 then 0x176697274 else if k == 385 then 0x696f5f6d6d696f40
+  else if k == 386 then 0x6130303430303000 else if k == 387 then 0x30000000c
+  else if k == 388 then 0x1c76697274 else if k == 389 then 0x696f2c6d6d696f00
+  else if k == 390 then 0x300000010 else if k == 391 then 0x8400000000
+  else if k == 392 then 0xa00400000000000 else if k == 393 then 0x100000000003
+  else if k == 394 then 0xc000000d4 else if k == 395 then 0x5 else if k == 396 then 0x400000003
+  else if k == 397 then 0xf4 else if k == 398 then 0x300000004 else if k == 399 then 0x0
+  else if k == 400 then 0x300000008 else if k == 401 then 0x184646d612d
+  else if k == 402 then 0x6d656d0000000002
+  -- The console that is typed to at.
+  else if k == 403 then 0x176697274 else if k == 404 then 0x696f5f6d6d696f40
+  else if k == 405 then 0x6130303530303000 else if k == 406 then 0x30000000c
+  else if k == 407 then 0x1c76697274 else if k == 408 then 0x696f2c6d6d696f00
+  else if k == 409 then 0x300000010 else if k == 410 then 0x8400000000
+  else if k == 411 then 0xa00500000000000 else if k == 412 then 0x100000000003
+  else if k == 413 then 0xc000000d4 else if k == 414 then 0x6 else if k == 415 then 0x400000003
+  else if k == 416 then 0xf4 else if k == 417 then 0x300000004 else if k == 418 then 0x0
+  else if k == 419 then 0x300000008 else if k == 420 then 0x184646d612d
+  else if k == 421 then 0x6d656d0000000002
+  -- The source of random numbers.
+  else if k == 422 then 0x176697274 else if k == 423 then 0x696f5f6d6d696f40
+  else if k == 424 then 0x6130303630303000 else if k == 425 then 0x30000000c
+  else if k == 426 then 0x1c76697274 else if k == 427 then 0x696f2c6d6d696f00
+  else if k == 428 then 0x300000010 else if k == 429 then 0x8400000000
+  else if k == 430 then 0xa00600000000000 else if k == 431 then 0x100000000003
+  else if k == 432 then 0xc000000d4 else if k == 433 then 0x7 else if k == 434 then 0x400000003
+  else if k == 435 then 0xf4 else if k == 436 then 0x300000004 else if k == 437 then 0x0
+  else if k == 438 then 0x300000008 else if k == 439 then 0x184646d612d
+  else if k == 440 then 0x6d656d0000000002
+  -- The sockets.
+  else if k == 441 then 0x176697274 else if k == 442 then 0x696f5f6d6d696f40
+  else if k == 443 then 0x6130303730303000 else if k == 444 then 0x30000000c
+  else if k == 445 then 0x1c76697274 else if k == 446 then 0x696f2c6d6d696f00
+  else if k == 447 then 0x300000010 else if k == 448 then 0x8400000000
+  else if k == 449 then 0xa00700000000000 else if k == 450 then 0x100000000003
+  else if k == 451 then 0xc000000d4 else if k == 452 then 0x8 else if k == 453 then 0x400000003
+  else if k == 454 then 0xf4 else if k == 455 then 0x300000004 else if k == 456 then 0x0
+  else if k == 457 then 0x300000008 else if k == 458 then 0x184646d612d
+  else if k == 459 then 0x6d656d0000000002
+  -- The disk for variables.
+  else if k == 460 then 0x176697274 else if k == 461 then 0x696f5f6d6d696f40
+  else if k == 462 then 0x6130313030303000 else if k == 463 then 0x30000000c
+  else if k == 464 then 0x1c76697274 else if k == 465 then 0x696f2c6d6d696f00
+  else if k == 466 then 0x300000010 else if k == 467 then 0x8400000000
+  else if k == 468 then 0xa01000000000000 else if k == 469 then 0x100000000003
+  else if k == 470 then 0xc000000d4 else if k == 471 then 0xa else if k == 472 then 0x400000003
+  else if k == 473 then 0xf4 else if k == 474 then 0x300000004 else if k == 475 then 0x1040000000a
+  else if k == 476 then 0x300000009 else if k == 477 then 0x1dc72657365
+  else if k == 478 then 0x7276656400000000 else 0x200000002
 
 /-- `template` from the end of the nodes on. -/
 @[inline] def templateEnd (k : UInt64) : UInt64 :=
   -- The end, from the second word on.
-  if k == 446 then 0x923616464
+  if k == 480 then 0x923616464
   -- The strings block, from the second word on.
-  else if k == 447 then 0x726573732d63656c else if k == 448 then 0x6c7300002373697a
-  else if k == 449 then 0x652d63656c6c7300 else if k == 450 then 0x636f6d7061746962
-  else if k == 451 then 0x6c6500006d6f6465 else if k == 452 then 0x6c000000696e7465
-  else if k == 453 then 0x72727570742d7061 else if k == 454 then 0x72656e7400000000
-  else if k == 455 then 0x6c696e75782c696e else if k == 456 then 0x697472642d737461
-  else if k == 457 then 0x727400006c696e75 else if k == 458 then 0x782c696e69747264
-  else if k == 459 then 0x2d656e6400000000 else if k == 460 then 0x626f6f7461726773
-  else if k == 461 then 0x64657669 else if k == 462 then 0x63655f7479706500
-  else if k == 463 then 0x72656700656e6162 else if k == 464 then 0x6c652d6d6574686f
-  else if k == 465 then 0x640000006d657468 else if k == 466 then 0x6f64000023696e74
-  else if k == 467 then 0x6572727570742d63 else if k == 468 then 0x656c6c7300000000
-  else if k == 469 then 0x696e746572727570 else if k == 470 then 0x742d636f6e74726f
-  else if k == 471 then 0x6c6c657200000000 else if k == 472 then 0x7068616e646c6500
-  else if k == 473 then 0x696e746572727570 else if k == 474 then 0x74730000616c7761
-  else if k == 475 then 0x79732d6f6e000000 else if k == 476 then 0x72616e6765730000
-  else if k == 477 then 0x646d612d636f6865 else if k == 478 then 0x72656e7400000000
-  else if k == 479 then 0x6d656d6f72792d72 else if k == 480 then 0x6567696f6e000000
-  else if k == 481 then 0x7374646f75742d70 else if k == 482 then 0x6174680023636c6f
-  else if k == 483 then 0x636b2d63656c6c73 else if k == 484 then 0x636c6f63
-  else if k == 485 then 0x6b2d667265717565 else if k == 486 then 0x6e637900636c6f63
-  else if k == 487 then 0x6b730000636c6f63 else if k == 488 then 0x6b2d6e616d657300
-  else if k == 489 then 0x646d612d72616e67 else if k == 490 then 0x6573000023696e74
-  else if k == 491 then 0x6572636f6e6e6563 else if k == 492 then 0x742d63656c6c7300
-  else if k == 493 then 0x696e746572636f6e else if k == 494 then 0x6e65637473000000
-  else if k == 495 then 0x696e746572636f6e else if k == 496 then 0x6e6563742d6e616d
-  else if k == 497 then 0x6573000072657573 else if k == 498 then 0x61626c6500000000
-  else if k == 499 then 0x6c696e75782c636d else if k == 500 then 0x612d64656661756c
-  else if k == 501 then 0x7400000073697a65 else if k == 502 then 0x616c6967
-  else if k == 503 then 0x6e6d656e74000000 else if k == 504 then 0x616c6c6f632d7261
-  else 0x6e67657300000000
+  else if k == 481 then 0x726573732d63656c else if k == 482 then 0x6c7300002373697a
+  else if k == 483 then 0x652d63656c6c7300 else if k == 484 then 0x636f6d7061746962
+  else if k == 485 then 0x6c6500006d6f6465 else if k == 486 then 0x6c000000696e7465
+  else if k == 487 then 0x72727570742d7061 else if k == 488 then 0x72656e7400000000
+  else if k == 489 then 0x6c696e75782c696e else if k == 490 then 0x697472642d737461
+  else if k == 491 then 0x727400006c696e75 else if k == 492 then 0x782c696e69747264
+  else if k == 493 then 0x2d656e6400000000 else if k == 494 then 0x626f6f7461726773
+  else if k == 495 then 0x64657669 else if k == 496 then 0x63655f7479706500
+  else if k == 497 then 0x72656700656e6162 else if k == 498 then 0x6c652d6d6574686f
+  else if k == 499 then 0x640000006d657468 else if k == 500 then 0x6f64000023696e74
+  else if k == 501 then 0x6572727570742d63 else if k == 502 then 0x656c6c7300000000
+  else if k == 503 then 0x696e746572727570 else if k == 504 then 0x742d636f6e74726f
+  else if k == 505 then 0x6c6c657200000000 else if k == 506 then 0x7068616e646c6500
+  else if k == 507 then 0x696e746572727570 else if k == 508 then 0x74730000616c7761
+  else if k == 509 then 0x79732d6f6e000000 else if k == 510 then 0x72616e6765730000
+  else if k == 511 then 0x646d612d636f6865 else if k == 512 then 0x72656e7400000000
+  else if k == 513 then 0x6d656d6f72792d72 else if k == 514 then 0x6567696f6e000000
+  else if k == 515 then 0x7374646f75742d70 else if k == 516 then 0x6174680023636c6f
+  else if k == 517 then 0x636b2d63656c6c73 else if k == 518 then 0x636c6f63
+  else if k == 519 then 0x6b2d667265717565 else if k == 520 then 0x6e637900636c6f63
+  else if k == 521 then 0x6b730000636c6f63 else if k == 522 then 0x6b2d6e616d657300
+  else if k == 523 then 0x646d612d72616e67 else if k == 524 then 0x6573000023696e74
+  else if k == 525 then 0x6572636f6e6e6563 else if k == 526 then 0x742d63656c6c7300
+  else if k == 527 then 0x696e746572636f6e else if k == 528 then 0x6e65637473000000
+  else if k == 529 then 0x696e746572636f6e else if k == 530 then 0x6e6563742d6e616d
+  else if k == 531 then 0x6573000072657573 else if k == 532 then 0x61626c6500000000
+  else if k == 533 then 0x6c696e75782c636d else if k == 534 then 0x612d64656661756c
+  else if k == 535 then 0x7400000073697a65 else if k == 536 then 0x616c6967
+  else if k == 537 then 0x6e6d656e74000000 else if k == 538 then 0x616c6c6f632d7261
+  else if k == 539 then 0x6e67657300000000 else 0x7374617475730000
 
 /-- Words `2 * k` and `2 * k + 1` of the template, the first in the high half,
 with 0 for what differs between guests.  The compiler makes tables of it. -/
 @[inline] def template (k : UInt64) : UInt64 :=
   if k < 72 then templateStart k else if k < 106 then templateRest k
   else if k < 169 then templateConsole k else if k < 264 then templatePools k
-  else if k < 320 then templateCommon k else if k < 370 then templateInputs k
-  else if k < 446 then templateDevices k else templateEnd k
+  else if k < 335 then templateCommon k else if k < 384 then templateInputs k
+  else if k < 480 then templateDevices k else templateEnd k
 
 /-- Word `k` of the template, filled in for a guest.  `size` is the tree's length
 in words, and `i` the processor whose node the word is in. -/
-@[inline] def fill (k size i text ram start stop window common : UInt64) : UInt64 :=
+@[inline] def fill (k size i text first ram start stop window common : UInt64) : UInt64 :=
   if k == 1 then 4 * size
   -- Where the nodes begin: after the header, the reservation if there is one, and four zeros.
   else if k == 2 then if common == 0 then 56 else 72
-  -- Where the names of properties begin: they are the last 119 words.
-  else if k == 3 then 4 * (size - 119)
-  else if k == 9 then 4 * (size - if common == 0 then 133 else 137)
-  -- The size of the common pool, whose high half is 0.
+  -- Where the names of properties begin: they are the last 121 words.
+  else if k == 3 then 4 * (size - 121)
+  else if k == 9 then 4 * (size - if common == 0 then 135 else 139)
+  -- Where the common pool begins, and its size, whose high halves are 0.
+  else if k == 11 then first % 0x100000000
   else if k == 13 then common % 0x100000000
   else if k == 54 then start >>> 32
   else if k == 55 then start % 0x100000000
@@ -437,22 +461,27 @@ in words, and `i` the processor whose node the word is in. -/
   -- The size of the window's pool, whose high half is 0.
   else if k == 522 then window % 0x100000000
   -- The RAM beyond the common pool.
-  else if k == 559 then (0x40000000 + common) % 0x100000000
-  else if k == 560 then (ram - common) >>> 32
-  else if k == 561 then (ram - common) % 0x100000000
+  else if k == 559 then (first + common) % 0x100000000
+  else if k == 560 then (0x40000000 + ram - (first + common)) >>> 32
+  else if k == 561 then (0x40000000 + ram - (first + common)) % 0x100000000
+  -- The digits in the name of the pool for variables, and where it begins.
+  else if k == 569 then if common == 0 then 0x34313030 else 0x34303030
+  else if k == 584 then if common == 0 then 0x41000000 else 0x40000000
   -- What the devices reach on their bus.
-  else if k == 592 then common % 0x100000000
+  else if k == 617 then first % 0x100000000
+  else if k == 619 then first % 0x100000000
+  else if k == 621 then common % 0x100000000
   -- Whether a device names its own pool or that bus.
-  else if k == 632 then if common == 0 then 260 else 372
-  else if k == 633 then if common == 0 then 2 else 6
-  else if k == 769 then if common == 0 then 260 else 372
-  else if k == 770 then if common == 0 then 4 else 6
-  else if k == 807 then if common == 0 then 260 else 372
-  else if k == 808 then if common == 0 then 7 else 6
-  else if k == 845 then if common == 0 then 260 else 372
-  else if k == 846 then if common == 0 then 8 else 6
-  else if k == 883 then if common == 0 then 260 else 372
-  else if k == 884 then if common == 0 then 9 else 6
+  else if k == 661 then if common == 0 then 260 else 372
+  else if k == 662 then if common == 0 then 2 else 6
+  else if k == 798 then if common == 0 then 260 else 372
+  else if k == 799 then if common == 0 then 4 else 6
+  else if k == 836 then if common == 0 then 260 else 372
+  else if k == 837 then if common == 0 then 7 else 6
+  else if k == 874 then if common == 0 then 260 else 372
+  else if k == 875 then if common == 0 then 8 else 6
+  else if k == 912 then if common == 0 then 260 else 372
+  else if k == 913 then if common == 0 then 9 else 6
   else if k % 2 == 0 then template (k / 2) >>> 32
   else template (k / 2) % 0x100000000
 
@@ -475,21 +504,23 @@ command line of one word, if `k` is beyond the processor and counts the reservat
   let k := skip (own (socket has) common) 470 29 k
   let k := skip window 499 29 k
   let k := skip common 528 35 k
-  let k := skip (pools has window) 563 1 k
+  let k := skip (variables has) 563 29 k
+  let k := skip (pools has window) 592 1 k
   -- The devices' way to a common pool, and the devices.
-  let k := skip common 564 38 k
-  let k := skip (disk has) 602 33 k
-  let k := skip (both (disk has) common) 634 5 k
-  let k := skip window 640 33 k
-  let k := skip (hears has) 673 66 k
-  let k := skip (network has) 739 33 k
-  let k := skip (both (network has) common) 771 5 k
-  let k := skip (terminal has) 777 33 k
-  let k := skip (both (terminal has) common) 809 5 k
-  let k := skip (entropy has) 815 33 k
-  let k := skip (both (entropy has) common) 847 5 k
-  let k := skip (socket has) 853 33 k
-  skip (both (socket has) common) 885 5 k
+  let k := skip common 593 38 k
+  let k := skip (disk has) 631 33 k
+  let k := skip (both (disk has) common) 663 5 k
+  let k := skip window 669 33 k
+  let k := skip (hears has) 702 66 k
+  let k := skip (network has) 768 33 k
+  let k := skip (both (network has) common) 800 5 k
+  let k := skip (terminal has) 806 33 k
+  let k := skip (both (terminal has) common) 838 5 k
+  let k := skip (entropy has) 844 33 k
+  let k := skip (both (entropy has) common) 876 5 k
+  let k := skip (socket has) 882 33 k
+  let k := skip (both (socket has) common) 914 5 k
+  skip (variables has) 920 39 k
 
 /-- Word `n` of the tree, if `n` counts the reservation of a common pool also where there is
 none. -/
@@ -504,8 +535,8 @@ none. -/
       if i < processors then 102 + (j - 102) % 24
       else if j < 102 then j
       else spot has window common (j - 24 * (processors - 1))
-    fill k (382 + texts + 24 * processors + someWords has window common) i text ram start stop
-      window common
+    fill k (384 + texts + 24 * processors + someWords has window common) i text (first has) ram
+      start stop window common
 
 /-- Word `n` of the tree.  From `2 ^ 32` the answer means a word of the command
 line and the zeros after it, counted from there. -/

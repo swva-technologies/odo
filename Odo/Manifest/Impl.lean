@@ -32,7 +32,7 @@ namespace Odo.Core.Manifest
   if table == 0 then 2 else if table == 1 then 5 else if table == 2 then 6
   else if table == 3 then 6 else if table == 4 then 5 else if table == 5 then 5
   else if table == 9 then 2 else if table == 10 then 9 else if table == 11 then 2
-  else if table == 12 then 4 else 3
+  else if table == 12 then 5 else 3
 
 /-- The most rows of each table. -/
 @[inline] def limit (table : UInt64) : UInt64 :=
@@ -43,7 +43,7 @@ namespace Odo.Core.Manifest
 
 /-- The word the first table starts at. -/
 @[export odo_core_manifest_begin] def begin (magic length : UInt64) : UInt64 :=
-  need (magic == 0x3454464e4d4f444f && decide (14 ≤ length)) 1 14
+  need (magic == 0x3554464e4d4f444f && decide (14 ≤ length)) 1 14
 
 /-- The word after table `table`, which has `count` rows and starts at word
 `start` of `length`.  The last table must end the manifest. -/
@@ -93,7 +93,7 @@ namespace Odo.Core.Manifest
   need (decide (monitor < programs)) 8 <| need (decide (lowest ≤ monitor)) 14 <|
   need (decide (image < images) && decide (initramfs ≤ images) &&
     decide (commandLine ≤ images)) 7 <|
-  need (decide (flags < 1024)) 15 <|
+  need (decide (flags < 2048)) 15 <|
   need (decide (address < 0x1000000000000) && address &&& 1 == 0) 34 (monitor + 1)
 
 /-- One virtual CPU. -/
@@ -203,8 +203,14 @@ this half is zero from there on, and so is the half `after` it. -/
 /-- Whether the devices of a machine with these flags have one pool in common. -/
 @[inline] def common (flags : UInt64) : Bool := flags &&& 32 == 32
 
+/-- Whether a machine with these flags has a disk for its firmware's variables. -/
+@[inline] def variables (flags : UInt64) : Bool := flags &&& 1024 == 1024
+
+/-- Where its devices' common pool begins. -/
+@[inline] def commonPlace (flags : UInt64) : UInt64 := if variables flags then 0x200000 else 0
+
 /-- Whether a machine with these flags and this address has a virtio device beside those of its
-window. -/
+window, for its kernel. -/
 @[inline] def served (flags address : UInt64) : Bool :=
   flags &&& 16 == 16 || address != 0 || flags &&& 64 == 64 || flags &&& 128 == 128 ||
     flags &&& 256 == 256
@@ -221,53 +227,61 @@ for its window's pictures. -/
   if guest == 1 && owner == machine && decide (use < 2) then
     need (decide (length ≤ 0x7fc0000000) && decide (offset ≤ 0x7fc0000000 - length)) 39 <|
     need (use != 1 ||
-      if common flags then offset == 0 && served flags address && pictures == 0 &&
+      (offset == (if common flags then 0 else 0x1000000) && variables flags &&
+        length == 0x200000) ||
+      if common flags then offset == commonPlace flags && served flags address && pictures == 0 &&
         decide (length ≤ 0x40000000)
       else (offset == 0 && flags &&& 16 == 16 && length == 0x800000) ||
         (offset == 0x800000 && address != 0 && length == 0x200000) ||
         (offset == 0xa00000 && flags &&& 64 == 64 && length == 0x200000) ||
         (offset == 0xc00000 && flags &&& 128 == 128 && length == 0x200000) ||
         (offset == 0xe00000 && flags &&& 256 == 256 && length == 0x200000) ||
-        (offset == 0x1000000 && pictures != 0 && decide (pictures ≤ length) &&
+        (offset == 0x1200000 && pictures != 0 && decide (pictures ≤ length) &&
           length &&& 0x1fffff == 0 && decide (length ≤ 0x40000000))) 37 <|
     need (use != 0 ||
-      if common flags then decide (0 < offset)
+      if common flags then decide (commonPlace flags < offset)
       else (flags &&& 16 != 16 || decide (0 < offset)) &&
         without (address != 0) 0x800000 offset length &&
         without (flags &&& 64 == 64) 0xa00000 offset length &&
         without (flags &&& 128 == 128) 0xc00000 offset length &&
         without (flags &&& 256 == 256) 0xe00000 offset length &&
-        without (pictures != 0) 0x1000000 offset length) 38
+        without (variables flags) 0x1000000 offset length &&
+        without (pictures != 0) 0x1200000 offset length) 38
       (offset + length)
   else offset
 
 /-- So many bytes are enough RAM for the machine. -/
 @[export odo_core_manifest_enough] def enough (size flags address pictures : UInt64) : UInt64 :=
-  need (decide (0 < size) && (common flags || (!served flags address && pictures == 0) ||
-    decide (0x1000000 < size))) 39 0
+  need (decide (0 < size) && (if common flags then decide (commonPlace flags < size)
+    else (!served flags address && pictures == 0 && !variables flags) ||
+      decide (0x1200000 < size))) 39 0
 
 /-- One disk. -/
 @[export odo_core_manifest_disk] def disk (programs server sectors : UInt64) : UInt64 :=
   need (decide (server < programs)) 8 <|
   need (decide (0 < sectors) && decide (sectors ≤ 0x40000000000000)) 41 0
 
-/-- One extent, of a disk with so many sectors and a server with this label, for a machine with
+/-- One extent, for the use `use` and of a disk with so many sectors and a server with this label, for a machine with
 label `label`. -/
 @[export odo_core_manifest_extent] def extent
-    (machines disks machine disk first count sectors serverLabel label : UInt64) : UInt64 :=
-  need (decide (machine < machines)) 9 <| need (decide (disk < disks)) 40 <|
+    (machines disks machine disk first count use sectors serverLabel label : UInt64) : UInt64 :=
+  need (decide (machine < machines)) 9 <| need (decide (use < 2)) 15 <|
+  need (use != 1 || decide (2048 ≤ count)) 47 <| need (decide (disk < disks)) 40 <|
   need (decide (0 < count) && decide (count ≤ sectors) && decide (first ≤ sectors - count)) 42 <|
   need (flowsTo label serverLabel && flowsTo serverLabel label) 43 0
 
 /-- One extent against another. -/
 @[export odo_core_manifest_separate] def separate
-    (machine disk first count otherMachine otherDisk otherFirst otherCount : UInt64) : UInt64 :=
-  need (machine != otherMachine || disk == otherDisk) 44 <|
+    (machine disk first count use otherMachine otherDisk otherFirst otherCount otherUse : UInt64) :
+    UInt64 :=
+  need (machine != otherMachine || use != otherUse || disk == otherDisk) 44 <|
   need (disk != otherDisk || decide (first + count ≤ otherFirst) ||
     decide (otherFirst + otherCount ≤ first)) 45 0
 
-/-- A machine with these flags has so many extents. -/
-@[export odo_core_manifest_stored] def stored (flags extents : UInt64) : UInt64 :=
-  need ((flags &&& 16 == 16) == decide (0 < extents)) 46 0
+/-- A machine with these flags has so many extents for its disk, and so many for the one of its
+firmware's variables. -/
+@[export odo_core_manifest_stored] def stored (flags extents kept : UInt64) : UInt64 :=
+  need ((flags &&& 16 == 16) == decide (0 < extents)) 46 <|
+  need (variables flags == decide (0 < kept)) 46 0
 
 end Odo.Core.Manifest

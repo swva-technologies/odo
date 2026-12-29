@@ -41,8 +41,8 @@ use odo_disk::Store;
 use odo_kernel_loader::Work as Room;
 use odo_monitor::start::prepare;
 use odo_monitor::{
-    Backends, Board, Console, End, Exited, Interface, Machine, Offer, Progress, Queue, Reply, Turn,
-    Virtio, INTERFACE_BASE, MOST_PROCESSORS, QUEUES,
+    Backends, Board, Capacity, Console, End, Exited, Interface, Machine, Offer, Progress, Queue,
+    Reply, Turn, Virtio, INTERFACE_BASE, MOST_PROCESSORS, QUEUES,
 };
 use odo_types::{Ipa, Untrusted, VcpuId};
 use odo_untrusted::open;
@@ -76,9 +76,9 @@ const WANTED: u64 = 0x47ff_f000;
 const BUNDLE: u64 = 0x4800_0000;
 const LONGEST_BUNDLE: u64 = 0x800_0000;
 
-/// What the bench can do: of `odo-bench-guest`, of Linux alone, of two of them side by side, and of
-/// a distribution on its own disk.
-const WORKS: [Work; 4] = [
+/// What the bench can do: of `odo-bench-guest`, of Linux alone, of two of them side by side, of a
+/// distribution on its own disk that is started again once, and of the same that is not.
+const WORKS: [Work; 5] = [
     Work::in_memory(&[
         &[&[End::Reset]],
         &[&[End::Shutdown]],
@@ -88,6 +88,10 @@ const WORKS: [Work; 4] = [
     ]),
     Work::in_memory(&[&[&[End::Reset]], &[&[End::Shutdown]]]),
     Work::in_memory(&[&[&[End::Shutdown], &[End::Hung, End::Shutdown]]]),
+    Work {
+        ends: &[&[&[End::Reset, End::Shutdown]]],
+        disk: Some(c"disk"),
+    },
     Work {
         ends: &[&[&[End::Shutdown]]],
         disk: Some(c"disk"),
@@ -168,6 +172,7 @@ struct Served {
     /// Where the guest's RAM is, which has the devices' pools.
     ram: u64,
     disk: Disk,
+    variables: Disk,
     network: Network,
     terminal: Terminal,
     entropy: Entropy,
@@ -196,6 +201,7 @@ impl Served {
         let (filled, wait) = self.entropy.serve(machine);
         let (moved, patience) = self.sockets.serve(machine);
         let more = self.disk.serve(machine)
+            | self.variables.serve(machine)
             | self.network.serve(machine)
             | self.terminal.serve(machine)
             | moved
@@ -214,11 +220,12 @@ impl Backends for Served {
         let [first, second, _] = queues;
         match (device, queues) {
             (Virtio::Disk, [Some(queue), ..]) => self.disk.start(features, &queue),
+            (Virtio::Variables, [Some(queue), ..]) => self.variables.start(features, &queue),
             (Virtio::Network, _) => self.network.start(features, [first, second]),
             (Virtio::Terminal, _) => self.terminal.start(features, [first, second]),
             (Virtio::Entropy, [Some(queue), ..]) => self.entropy.start(features, &queue),
             (Virtio::Socket, _) => self.sockets.start(features, queues),
-            (Virtio::Disk | Virtio::Entropy, _) => {}
+            (Virtio::Disk | Virtio::Variables | Virtio::Entropy, _) => {}
             _ => {
                 if let Some(desktop) = &mut self.desktop {
                     desktop.start(device, features, [first, second]);
@@ -230,6 +237,7 @@ impl Backends for Served {
     fn notify(&mut self, device: Virtio, _: usize) {
         match device {
             Virtio::Disk => self.disk.notify(),
+            Virtio::Variables => self.variables.notify(),
             Virtio::Network => self.network.notify(),
             Virtio::Terminal => self.terminal.notify(),
             Virtio::Entropy => self.entropy.notify(),
@@ -246,6 +254,7 @@ impl Backends for Served {
         self.uses(device, false);
         match device {
             Virtio::Disk => self.disk.release(),
+            Virtio::Variables => self.variables.release(),
             Virtio::Network => self.network.release(),
             Virtio::Terminal => self.terminal.release(),
             Virtio::Entropy => self.entropy.release(),
@@ -511,12 +520,16 @@ fn new(described: &Described, served: Served, beside: Option<usize>) -> Guest {
 
 /// The machine of a guest that began at this count.
 fn machine(board: &Board, served: &Served, start: u64) -> Machine {
-    Machine::new(board, served.disk.capacity(), start)
+    let capacity = Capacity {
+        disk: served.disk.capacity(),
+        variables: served.variables.capacity(),
+    };
+    Machine::new(board, capacity, start)
         .unwrap_or_else(|why| stop(format_args!("bench: no machine: {why:?}")))
 }
 
 /// Puts guest `number` in its RAM, which nothing uses any more, and gives it a machine that is new.
-/// It keeps its disk, how often it was started, and nothing else.
+/// It keeps its disks, how often it was started, and nothing else.
 fn begin(described: &Described, number: usize, mut guest: Guest) -> Guest {
     let &Described {
         board,
@@ -606,7 +619,9 @@ fn served(guest: usize, described: &Described, typing: bool) -> Served {
         Desktop::new(guest, slots, pool(devices.window_pool()).1)
     });
     let (base, disk_pool) = pool(devices.disk_pool());
-    let disk = Disk::new(described.parts, base, disk_pool);
+    let disk = Disk::new(Virtio::Disk, described.parts, base, disk_pool);
+    let (base, variables_pool) = pool(devices.variables_pool());
+    let variables = Disk::new(Virtio::Variables, described.variables, base, variables_pool);
     let (base, network_pool) = pool(devices.network_pool());
     let network = Network::new(guest, base, network_pool);
     let person = if typing {
@@ -622,6 +637,7 @@ fn served(guest: usize, described: &Described, typing: bool) -> Served {
     Served {
         ram,
         disk,
+        variables,
         network,
         terminal,
         entropy,

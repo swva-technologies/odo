@@ -34,12 +34,13 @@ LISTS = [ROOT / "scripts/device_tree_build_tools.txt", ROOT / "scripts/device_tr
 BOARD = re.compile(r": /: failed to match any schema with compatible: \['odo,virtual-board'\]$")
 # What the bindings do not know, though every kernel that has restricted pools reads it on any
 # device (`of_dma_configure_id`): the disk names its pool, the devices of a window theirs, and the
-# network device its own.  So does the bus that a device with the common pool reaches memory by
+# network device and the firmware's disk their own.  So does the bus that a device with the common pool reaches memory by
 # (`of_dma_get_max_cpu_address`, `of_dma_configure_id`).
 POOL = re.compile(r": virtio_mmio@a00(0000 \(virtio,mmio\): memory-region: \[\[2|"
                   r"[123]000 \(virtio,mmio\): memory-region: \[\[3|"
                   r"4000 \(virtio,mmio\): memory-region: \[\[4|5000 \(virtio,mmio\): memory-region: \[\[7|"
                   r"6000 \(virtio,mmio\): memory-region: \[\[8|7000 \(virtio,mmio\): memory-region: \[\[9)\]\] is not of type 'object'$|"
+                  r": virtio_mmio@a010000 \(virtio,mmio\): memory-region: \[\[10\]\] is not of type 'object'$|"
                   r": virtio_mmio@a00[04567]000 \(virtio,mmio\): (interconnects: \[\[6\]\]|"
                   r"interconnect-names: \['dma-mem'\]) is not of type 'object'$")
 # A value no binding allows, of the same length as the one it replaces, and what

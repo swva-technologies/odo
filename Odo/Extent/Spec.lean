@@ -17,6 +17,9 @@ the machine's is the first of its first extent, and what follows the last sector
 the first of the next.  `locate` says which sector of the real disk a sector of the machine's is,
 and that there is none past the end of its last extent.
 
+A machine may have two such disks, its own and one for its firmware's variables, and each row of the
+manifest says which of them it is of.
+
 What serves the disk asks `locate` for each sector of each request, and touches no other.  The
 manifest gives no sector to two machines, so `Odo.Spec.Extent.others_keep` proves that whatever a
 machine writes, every other machine reads what it did before.
@@ -74,7 +77,9 @@ def storeAll {α : Type} (extents : List Extent) (content : Content α) (writes 
 /-- The extent that a row of the manifest gives. -/
 def ofRow (e : Manifest.Extent) : Extent := ⟨e.first.toNat, e.count.toNat⟩
 
-/-- **The disk of machine `i`**: its extents, in the order of their rows. -/
-def ofManifest (m : Manifest.Manifest) (i : Nat) : List Extent := (m.extentsOf i).map ofRow
+/-- **A disk of machine `i`**: its extents, in the order of their rows.  It is the machine's own if
+`use` is 0, and the one for its firmware's variables if that is 1. -/
+def ofManifest (m : Manifest.Manifest) (i : Nat) (use : UInt64) : List Extent :=
+  (m.extentsOf i use).map ofRow
 
 end Odo.Spec.Extent

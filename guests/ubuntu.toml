@@ -16,24 +16,29 @@ firmware = { item = 1, file = "lean-boot.img" }
 [programs]
 monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget = 27000, period = 540000 }
 
-# The distribution's image and the small partition that `scripts/seed_disk.py` puts after it.
+# The distribution's image and the small partition that `scripts/seed_disk.py` puts after it,
+# then 1 MiB of zeros, where its firmware keeps variables.
 [disks]
-image = { server = "monitor", sectors = 7342113 }
+image = { server = "monitor", sectors = 7346176 }
 
 [machines.ubuntu]
 monitor = "monitor"
 image = "firmware"
 console = true
 disk = [{ of = "image", first = 0, count = 7342113 }]
+variables = [{ of = "image", first = 7344128, count = 2048 }]
 terminal = true
 entropy = true
+# Somebody at its console restarts it once.
+restart = true
 vcpus = [
   { core = 0, priority = 90, budget = 270000, period = 540000 },
   { core = 1, priority = 90, budget = 270000, period = 540000 },
 ]
 
 # The disk's pool, 2 MiB of its own because it has no network device, the pools of its console and
-# its random numbers, and the rest of its RAM.
+# its random numbers, 2 MiB of its own because it has no sockets, the pool of its firmware's disk, and
+# the rest of its RAM.
 [[regions]]
 base = 0x5000_0000
 length = 0x80_0000
@@ -60,6 +65,18 @@ owner = "ubuntu"
 
 [[regions]]
 base = 0x50e0_0000
-length = 0x1f20_0000
+length = 0x20_0000
+use = "memory"
+owner = "ubuntu"
+
+[[regions]]
+base = 0x5100_0000
+length = 0x20_0000
+use = "shareable"
+owner = "ubuntu"
+
+[[regions]]
+base = 0x5120_0000
+length = 0x1ee0_0000
 use = "memory"
 owner = "ubuntu"

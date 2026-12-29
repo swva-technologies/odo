@@ -36,6 +36,7 @@ a guest with so many processors and so much RAM:
 | `virtio_mmio@a005000` | the console that it is typed to at, if the guest has one |
 | `virtio_mmio@a006000` | the source of random numbers, if the guest has one |
 | `virtio_mmio@a007000` | the sockets to other guests, if the guest has them |
+| `virtio_mmio@a010000` | the disk for its firmware's variables, if the guest has one |
 
 The names and values are the Devicetree Specification's and those of Linux's
 bindings.  The other virtio devices join the tree with the code that emulates them: a
@@ -45,7 +46,8 @@ What serves the disk sees none of the guest's RAM but the disk's pool (decision 
 pool is the RAM's first 8 MiB, and the guest's driver copies through it what it reads
 and writes.  What serves the network device sees only the 2 MiB after those, what serves the console
 the next 2 MiB, what gives random numbers the next, what carries packets between guests the next,
-and what serves the screen, the keyboard and the pointer only the window's pool, which begins
+and what serves the disk for variables the next, and
+what serves the screen, the keyboard and the pointer only the window's pool, which begins
 where those end.  Each pool is where it is also if there is no other.  A guest keeps whole
 pictures in the window's, so its size is the guest's own.  Nothing that the guest starts from is
 in a pool.
@@ -59,6 +61,14 @@ tree's reservation block names the pool, so that the firmware gives none of it t
 the kernel is not placed in it.  A kernel drops that reservation if firmware started it, and would
 otherwise keep to it, so a guest with a common pool is one that starts with firmware.  And the RAM
 that the kernel sets aside for large buffers is asked for outside the pool, which it would fill.
+
+A guest may have a second disk, on which its firmware keeps the variables of UEFI over a restart.
+Only the firmware uses it, also while the kernel runs, so its node is `reserved` and a kernel leaves it
+alone.  It has a pool of its own in every guest, since a common pool is the kernel's by then.  In a
+guest with a common pool this one is the first 2 MiB of RAM, and the common pool begins after it.  A
+kernel maps the pool and the registers for the firmware in pages of up to 64 KiB, so nothing else is in
+the same 64 KiB as either.  The firmware asks for no interrupt; the node names one because its binding
+wants it.
 
 A guest with a console is told in `chosen` that it is where to write.  A distribution that
 was made for no board in particular looks there.
@@ -99,8 +109,14 @@ def entropyPlace : Nat := terminalPlace + terminalPoolSize
 /-- How far the sockets' pool is from there. -/
 def socketPlace : Nat := entropyPlace + entropyPoolSize
 
+/-- The size of the pool for variables, which begins where the sockets' ends. -/
+def variablesPoolSize : Nat := 0x200000
+
+/-- How far the pool for variables is from there, in a guest without a common pool. -/
+def variablesPlace : Nat := socketPlace + socketPoolSize
+
 /-- How far the window's pool is from there. -/
-def windowPlace : Nat := socketPlace + socketPoolSize
+def windowPlace : Nat := variablesPlace + variablesPoolSize
 
 /-- The most that a common pool can have. -/
 def mostCommon : Nat := 0x40000000
@@ -135,21 +151,27 @@ structure Guest where
   hears : Bool
   /-- The size of the pool that its devices have in common in bytes.  0 if each has its own. -/
   common : UInt64
+  /-- Whether it has a disk for its firmware's variables. -/
+  variables : Bool
   deriving DecidableEq, Repr
 
 /-- Whether it has a window. -/
 def Guest.shown (g : Guest) : Bool := g.window != 0
 
-/-- Whether it has a virtio device beside those of its window. -/
+/-- Whether its kernel has a virtio device beside those of its window. -/
 def Guest.served (g : Guest) : Bool :=
   g.disk || g.network || g.terminal || g.entropy || g.socket
 
 /-- Whether it has any pool. -/
-def Guest.pooled (g : Guest) : Bool := g.served || g.shown
+def Guest.pooled (g : Guest) : Bool := g.served || g.shown || g.variables
+
+/-- Where a common pool begins: after the pool for variables, if there is one. -/
+def Guest.commonStart (g : Guest) : UInt64 :=
+  if g.variables then .ofNat (ramBase + variablesPoolSize) else .ofNat ramBase
 
 /-- Where its pools end.  Without any, that is where its RAM begins. -/
 def Guest.poolsEnd (g : Guest) : Nat :=
-  if g.common ≠ 0 then ramBase + g.common.toNat
+  if g.common ≠ 0 then g.commonStart.toNat + g.common.toNat
   else if g.pooled then ramBase + windowPlace + g.window.toNat else ramBase
 
 /-- What the board can be. -/
@@ -319,6 +341,9 @@ def entropyPool : UInt32 := 8
 /-- What the tree calls the sockets' pool. -/
 def socketPool : UInt32 := 9
 
+/-- What the tree calls the pool for variables. -/
+def variablesPool : UInt32 := 10
+
 /-- RAM that the guest's kernel keeps for devices: what the node's name says after the `@`,
 where it is, its size, and what the tree calls it. -/
 def pool (address : String) (start size : UInt64) (handle : UInt32) : Node :=
@@ -343,8 +368,14 @@ def pools (g : Guest) : List Node :=
       [pool "40e00000" (.ofNat (ramBase + socketPlace)) (.ofNat socketPoolSize) socketPool]
     else []) ++
     if g.shown then
-      [pool "41000000" (.ofNat (ramBase + windowPlace)) g.window windowPool]
+      [pool "41200000" (.ofNat (ramBase + windowPlace)) g.window windowPool]
     else []
+
+/-- The pool of the disk for variables. -/
+def keptPool (g : Guest) : Node :=
+  if g.common = 0 then
+    pool "41000000" (.ofNat (ramBase + variablesPlace)) (.ofNat variablesPoolSize) variablesPool
+  else pool "40000000" (.ofNat ramBase) (.ofNat variablesPoolSize) variablesPool
 
 /-- The RAM that Linux keeps for large buffers, if the guest has a common pool: 32 MiB,
 anywhere beyond that. -/
@@ -355,7 +386,8 @@ def contiguous (g : Guest) : Node :=
     cells "linux,cma-default" [],
     cells "size" (halves 0x2000000),
     cells "alignment" (halves 0x400000),
-    cells "alloc-ranges" (halves (.ofNat ramBase + g.common) ++ halves (g.ramSize - g.common))] []
+    cells "alloc-ranges" (halves (g.commonStart + g.common) ++
+      halves (.ofNat ramBase + g.ramSize - (g.commonStart + g.common)))] []
 
 /-- The RAM that the guest's kernel keeps for the devices it has. -/
 def reserved (g : Guest) : Node :=
@@ -363,7 +395,8 @@ def reserved (g : Guest) : Node :=
     cells "#address-cells" [2],
     cells "#size-cells" [2],
     cells "ranges" []]
-    (if g.common = 0 then pools g else [contiguous g])
+    ((if g.common = 0 then pools g else [contiguous g]) ++
+      if g.variables then [keptPool g] else [])
 
 /-- What the tree calls the devices' way to a common pool. -/
 def busHandle : UInt32 := 6
@@ -376,7 +409,7 @@ def bus (g : Guest) : Node :=
     cells "#size-cells" [2],
     cells "ranges" [],
     cells "dma-ranges"
-      (halves (.ofNat ramBase) ++ halves (.ofNat ramBase) ++ halves g.common),
+      (halves g.commonStart ++ halves g.commonStart ++ halves g.common),
     cells "#interconnect-cells" [0],
     cells "phandle" [busHandle]] []
 
@@ -420,6 +453,16 @@ def entropy (g : Guest) : Node := virtio g "a006000" 0x0a006000 7 entropyPool
 /-- The sockets to other guests. -/
 def socket (g : Guest) : Node := virtio g "a007000" 0x0a007000 8 socketPool
 
+/-- The disk for the firmware's variables, which a kernel leaves alone. -/
+def variables : Node :=
+  .mk (text "virtio_mmio@a010000") [
+    texts "compatible" ["virtio,mmio"],
+    cells "reg" (halves 0x0a010000 ++ halves 0x1000),
+    cells "interrupts" [0, 10, 4],
+    cells "dma-coherent" [],
+    cells "memory-region" [variablesPool],
+    texts "status" ["reserved"]] []
+
 /-- The guest's device tree. -/
 def tree (g : Guest) : Node :=
   .mk [] [
@@ -435,11 +478,12 @@ def tree (g : Guest) : Node :=
       (if g.disk then [disk g] else []) ++ (if g.shown then [screen g] else []) ++
       (if g.hears then [keyboard g, pointer g] else []) ++
       (if g.network then [network g] else []) ++ (if g.terminal then [terminal g] else []) ++
-      (if g.entropy then [entropy g] else []) ++ if g.socket then [socket g] else [])
+      (if g.entropy then [entropy g] else []) ++ (if g.socket then [socket g] else []) ++
+      if g.variables then [variables] else [])
 
 /-- What the guest's firmware is to give to no program. -/
 def reservations (g : Guest) : List Reservation :=
-  if g.common = 0 then [] else [⟨.ofNat ramBase, g.common⟩]
+  if g.common = 0 then [] else [⟨g.commonStart, g.common⟩]
 
 /-- The names of every guest's properties.  A guest's tree holds all of them, whichever
 devices it has, so that each is at one place. -/
@@ -449,7 +493,8 @@ def names : List (List UInt8) :=
     "#interrupt-cells", "interrupt-controller", "phandle", "interrupts", "always-on", "ranges",
     "dma-coherent", "memory-region", "stdout-path", "#clock-cells", "clock-frequency", "clocks",
     "clock-names", "dma-ranges", "#interconnect-cells", "interconnects", "interconnect-names",
-    "reusable", "linux,cma-default", "size", "alignment", "alloc-ranges"].map text
+    "reusable", "linux,cma-default", "size", "alignment", "alloc-ranges",
+    "status"].map text
 
 /-- The device tree as the guest finds it in memory. -/
 def blob (g : Guest) : List UInt8 := (write (reservations g) names (tree g)).flatMap bytes
