@@ -16,7 +16,7 @@ The plan's §7, with where each one stands.
 
 | Item | Where | State | Owner | Needed by |
 |---|---|---|---|---|
-| X1. A slot in seLe4n's queue for the kernel phases | seLe4n | Registered there as WS-VZ (`docs/planning/HYPERVISOR_SUPPORT_PLAN.md`), last in the queue; no row has landed | seLe4n | VM5 |
+| X1. A slot in seLe4n's queue for the kernel phases | seLe4n | Registered there as WS-VZ (`docs/planning/HYPERVISOR_SUPPORT_PLAN.md`), a track of its own beside seLe4n's other workstreams since its owner's card of 2026-12-29, with VZ1 (the kernel at EL2) inside seLe4n's hardware layer rewrite; VZ1.1 and VZ3.1 have landed, and VZ1.2's pin is met | seLe4n | VM5 |
 | X2. A root task that starts separately built programs | seLe4n | Absent; seLe4n's SM10 owns it | seLe4n | VM10.4, VM10.8, VM10.9 |
 | X3. SMP closure, for guests on more than one core | seLe4n | In flight (WS-SM) | seLe4n | VM14 |
 | X4. The RP1 model | rpi5_machine | Met at `0da91e0`: RP1 with its Ethernet and both USB controllers, on which Linux reads a USB drive and a keyboard and exchanges frames.  Its plan calls M5 done at `1d0ec36`, with RP1's own DMA controller deferred (its WS7.10), which no row here needs.  RP1's mailbox and I²S are placeholders.  Some details, such as the configuration registers of its Ethernet controller, are assumptions until they are compared with a real board | rpi5_machine | VM17.5 to VM17.11 under emulation |

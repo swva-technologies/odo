@@ -119,7 +119,7 @@ Three separate things have to agree.
 user program traps, and the calls that would clean a page for it (`ARMPageClean_Data` and
 `ARMVSpaceClean_Data`) are absent, planned there as SX77.1.  This is a new outside need, **X16**.
 It also asks that the kernel go on cleaning a frame it has cleared before a guest gets it, when
-the clearing moves out of the carve (seLe4n's VZ3.20): a guest whose MMU is off would otherwise read
+the clearing moves out of the carve (seLe4n's VZ5.20): a guest whose MMU is off would otherwise read
 what the frame's last owner left in memory.
 
 **Specification and proofs.**  `Odo.Spec.KernelLoad` gains the list of ranges to clean, with a
