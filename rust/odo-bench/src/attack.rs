@@ -272,7 +272,8 @@ impl Attack {
             54..58 => self.interrupt(),
             58..60 => self.watch(),
             60..64 => self.start_device(),
-            64..78 => self.touch_registers(),
+            64..75 => self.touch_registers(),
+            75..78 => self.be_answered(),
             78..82 => self.touch_other_devices(),
             82..86 => self.reach_nowhere(),
             86..90 => self.call(),
@@ -392,6 +393,29 @@ impl Attack {
             pieces.add(head, 0x40, false);
             pieces.add(head + 0x800, 408, true);
             self.submit(SCREEN, device, 0, &pieces);
+        }
+    }
+
+    /// Sends packets that nobody takes, and gives no more room than their answers need.
+    fn be_answered(&mut self) {
+        let device = &DEVICES[SOCKET];
+        // Nothing waits in its queues then.
+        self.start(SOCKET);
+        for n in 0..4 {
+            // From this guest to one that is not there: the start of a connection.
+            let head = 0x1_0000 + 0x1000 * n;
+            let at = device.pool + head;
+            for (word, value) in
+                (0..).zip([3, 5, 1 | 1 << 32, 1 << 32 | 1 << 48, 0x1_0000 << 32, 0])
+            {
+                poke(at + 8 * word, value);
+            }
+            let mut packet = Pieces::new();
+            packet.add(head, 44, false);
+            self.submit(SOCKET, device, 1, &packet);
+            let mut room = Pieces::new();
+            room.add(head + 0x800, 44, true);
+            self.submit(SOCKET, device, 0, &room);
         }
     }
 
@@ -527,6 +551,8 @@ impl Attack {
                 pieces.add(head, 12, false);
                 pieces.add(head + 12, 14 + random.below(1510), false);
             }
+            // Room for an answer, and for no data.
+            SOCKET if queue == 0 && random.once_in(12) => pieces.add(data, 44, true),
             SOCKET if queue == 1 => {
                 let length = random.pick(&[0, 1, 100, 5000]);
                 // From this guest or not, to itself, the one beside it, the host or nobody.

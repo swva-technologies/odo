@@ -568,12 +568,12 @@ def Heard.hear (h : Heard) (kind : VirtioInput.Kind) (e : VirtioInput.Event) : H
   else
     let h := { h with held := after h.held e }
     if e == .report && !h.isOpen && !h.lost then h else
-    let h := match e, h.place with
-      | .across _, [_, down] => { h with place := [e, down] }
-      | .downwards _, [across, _] => { h with place := [across, e] }
-      -- The place across is always said first.
-      | .across _, _ | .downwards _, _ => { h with place := h.place.filter (·.code != e.code) ++ [e] }
-      | _, _ => h
+    let others := h.place.filter (·.code != e.code)
+    -- The place across is always said first, whichever was heard first.
+    let h := match e with
+      | .across _ => { h with place := e :: others }
+      | .downwards _ => { h with place := others ++ [e] }
+      | _ => h
     if h.lost then h else h.say e
 
 /-- The device looks for something to tell.  After a loss, and once nothing waits any more, that is whatever has the
@@ -835,7 +835,9 @@ def unfit (device queue : Nat) (chain : Virtqueue.Chain) (done : Done) : Judging
   | 5, 1 => return says (writable != 0) "room in what the guest writes"
   | 7, 0 =>
     let left := ((← get).holding.between.comes.map (·.left)).getD 0
-    return says (readable != 0 || writable < 44 || (writable == 44 && left != 0)) "no room for a packet"
+    -- An answer to this guest's own packet has no data, whatever else waits.  `judgeReceived` tells the two apart.
+    let short := writable == 44 && left != 0 && done.writes.isEmpty
+    return says (readable != 0 || writable < 44 || short) "no room for a packet"
   | 7, 1 =>
     let action ← relayed 0 (bytesOf (together done.reads).2 0 44) readable writable
     return says (action == .refuse) "a packet that breaks a rule"
@@ -998,6 +1000,11 @@ def happens (what : Expected) : Judging Unit := do
     modify fun j => { j with expected := rest }
   | [] => wrong s!"{reprStr what}, and nothing was expected"
 
+/-- A device does no more with what it holds.  If that is no request, its driver is broken. -/
+def judgeHeld (device : Nat) : Judging Unit := do
+  for (ring, queue) in ((← get).devices.getD device default).rings.zipIdx do
+    if let some { walk := .holds chain, done, .. } := ring then judgeChain device queue chain done none
+
 /-- A device starts, is told of something, or lets go; or it tells the monitor. -/
 def judgeTold (note : Note) : Judging Unit := do
   let { device, queue, words, .. } := note
@@ -1025,10 +1032,7 @@ def judgeTold (note : Note) : Judging Unit := do
     check (owes != 0) fun _ => s!"{name}: interrupts the driver, which did not ask for that"
     update device fun w => { w with owes := owes - 1, state := w.state.usedBuffer }
   | _ =>
-    let working := (← get).devices.getD device default
-    -- What it has is no request then.
-    for (ring, queue) in working.rings.zipIdx do
-      if let some { walk := .holds chain, done, .. } := ring then judgeChain device queue chain done none
+    judgeHeld device
     let why := ((← get).devices.getD device default).mustBreak
     check why.isSome fun _ => s!"{name}: says that the driver is broken, and it is not"
     judgeLetGo device
@@ -1451,7 +1455,11 @@ def judge (note : Note) : Judging Unit := do
       holding := { second := (note.words.getD 1 0).toNat } }
   -- What a guest left behind is taken from it before it begins.
   else if !(← get).begun then return
-  else if note.device = 9 then judgeBeside note
+  else if note.device = 9 then
+    -- Buffers that this guest gave for a packet are done with by the time that the packet ends.  If they are not, they
+    -- were refused.  The bench says so only after the turn, when it is no longer known what the packet was.
+    if note.kind != 30 then judgeHeld 7
+    judgeBeside note
   else match note.kind with
     | 2 => judgeExit note.words
     | 3 => judgeReply note.words
