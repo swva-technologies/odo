@@ -44,6 +44,7 @@ MONITOR = ["cargo", "test", "--locked", "-p", "odo-monitor"]
 DISK = ["cargo", "test", "--locked", "-p", "odo-disk"]
 NETWORK = ["cargo", "test", "--locked", "-p", "odo-network"]
 TERMINAL = ["cargo", "test", "--locked", "-p", "odo-terminal"]
+CONSOLE = ["cargo", "test", "--locked", "-p", "odo-console"]
 ENTROPY = ["cargo", "test", "--locked", "-p", "odo-entropy"]
 SWITCH = ["cargo", "test", "--locked", "-p", "odo-switch"]
 SOCKETS = ["cargo", "test", "--locked", "-p", "odo-socket"]
@@ -66,6 +67,8 @@ LINUX_ALONE, LINUX_BESIDE = (
     for runs in ("alone", "beside"))
 HOSTILE = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
            "aarch64-unknown-none-softfloat -p odo-bench) && python3 scripts/run_hostile_guest.py"]
+SHARED_CONSOLE = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
+                  "aarch64-unknown-none-softfloat -p odo-bench) && python3 scripts/run_shared_console.py"]
 SOCKET_CODE = "rust/odo-socket/src/lib.rs"
 DISK_CODE = "rust/odo-disk/src/lib.rs"
 DISTRIBUTION_PINS = "guests/distributions.json"
@@ -804,6 +807,18 @@ CASES = [
     ("rust", "a key held for good, as its machine lost the focus before it went up", REPLAY,
      edit("rust/odo-core-focus/src/lib.rs", "if answer != 0 || !down {", "if answer != 0 {"),
      "whole seats: Err(DiffersAt("),
+    ("rust", "an order to the terminal that a machine's text gives", REPLAY,
+     edit("Odo/Multiplexer/Impl.lean", "else if byte == 27 then 1\n", "else if byte == 27 then 0x1b0100\n"),
+     "multiplexer: Err(DiffersAt("),
+    ("rust", "a machine that hears the key that leads back to Odo", REPLAY,
+     edit("Odo/Multiplexer/Impl.lean", "else if byte == 29 then 0\n", "else if byte == 29 then focus <<< 8\n"),
+     "multiplexer: Err(DiffersAt("),
+    ("rust", "what Odo says in the middle of a machine's row", REPLAY,
+     edit("rust/odo-core-multiplexer/src/lib.rs", "        if place == 2 {\n            self.close(send);\n        }\n", ""),
+     "whole terminals: Err(DiffersAt("),
+    ("rust", "a long row that goes on without a word of it", REPLAY,
+     edit("rust/odo-core-multiplexer/src/lib.rs", "stream.goes_on = full;", "let _ = full;"),
+     "whole terminals: Err(DiffersAt("),
     ("rust", "a timer set without the guest's offset", REPLAY,
      edit("rust/odo-core-timer/src/lib.rs", "timer_remaining(self.count(system), value)",
           "timer_remaining(system, value)"),
@@ -1052,6 +1067,17 @@ CASES = [
     ("emulator", "a console that brings what nobody typed", LINUX_ALONE,
      edit("rust/odo-bench/src/terminal.rs", "typed.add(!byte)", "typed.add(!byte | 1)"),
      "init: FAILED: what is typed at the console comes, all of it"),
+    ("emulator", "a guest that reads nothing and keeps a person from leaving it", SHARED_CONSOLE,
+     edit("rust/odo-bench/src/terminal.rs", "let Some(byte) = self.serial.get() else {",
+          "let Some(byte) = self.serial.get().filter(|_| self.typed.iter().all(|typed| typed.end < ROOM)) else {"),
+     "shared console: '0| Press the digit"),
+    ("emulator", "text that is typed for one guest and reaches another", SHARED_CONSOLE,
+     edit("rust/odo-bench/src/terminal.rs", "self.typed.get_mut(usize::try_from(to.raw()).ok()?)",
+          "self.typed.get_mut(usize::try_from(to.raw()).ok()?.min(1))"),
+     "shared console: "),
+    ("emulator", "a guest whose last row nobody ends", SHARED_CONSOLE,
+     edit("rust/odo-bench/src/terminal.rs", "shared.console.end(self.machine, |text| serial.write(text));", "let _ = serial;"),
+     "shared console: "),
     ("emulator", "random numbers that come faster than they may", LINUX_ALONE,
      edit("rust/odo-bench/src/entropy.rs", "Rate::new(cost,", "Rate::new(cost / 16,"),
      "init: FAILED: and no faster than they may"),
@@ -1176,6 +1202,9 @@ CASES = [
      edit("rust/odo-entropy/src/lib.rs", "allowance.take(now, left.min(there))",
           "allowance.take(now, 1).max(left.min(there))"),
      "a_greedy_guest_gets_its_allowance_and_waits ... FAILED"),
+    ("rust", "rows that were not shown and that nobody is told of", CONSOLE,
+     edit("rust/odo-console/src/lib.rs", "                self.say_missed(&mut send);\n", ""),
+     "a_person_goes_from_one_machine_to_another ... FAILED"),
     ("rust", "random bytes in a buffer that is given back too soon", ENTROPY,
      edit("rust/odo-entropy/src/lib.rs", "if self.filled >= room {", "if self.filled > 0 {"),
      "a_buffer_that_is_filled_in_pieces_is_whole ... FAILED"),

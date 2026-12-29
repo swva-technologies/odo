@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.4.12`
+**Version:** `0.4.13`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -65,9 +65,11 @@ subvert its own monitor into misusing the authority it holds.
 | Windows on the screen | `odo-core-windows` | `Odo.Spec.Windows`, `Odo.Core.Windows`, `Odo.Refinement.Windows` | proved, linked and measured |
 | Who hears the keyboard | `odo-core-focus` | `Odo.Spec.Focus`, `Odo.Core.Focus`, `Odo.Refinement.Focus` | proved, linked and measured |
 | A guest's keyboard and pointer | `odo-core-virtio-input` | `Odo.Spec.VirtioInput`, `Odo.Core.VirtioInput`, `Odo.Refinement.VirtioInput` | proved, linked and measured |
+| One terminal for many guests | `odo-core-multiplexer` | `Odo.Spec.Multiplexer`, `Odo.Core.Multiplexer`, `Odo.Refinement.Multiplexer` | proved, linked and measured |
 | Screen commands | — | `Odo.Spec.VirtioGpu` | specified; `odo-core-display` reads them |
 | What serves a guest's devices | `odo-disk`, `odo-network`, `odo-screen`, `odo-input` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
 | What serves a guest's console and gives it random bytes | `odo-terminal`, `odo-entropy` | none; they ask the cores above | on the test bench (D31); not on seLe4n |
+| What Odo says at the terminal that guests share | `odo-console` | none; it asks the core of the terminal | on the test bench (D31); not on seLe4n |
 | What draws the windows and the bar, and what chooses the window that hears | `odo-compositor`, `odo-seat` | none; they ask the cores of the windows and the focus | on the test bench (D31); not on seLe4n |
 | What carries the packets of guests' sockets | `odo-socket` | none; it asks the core of the sockets | on the test bench (D31); not on seLe4n |
 | What keeps the frames that wait for a guest | `odo-switch` | none; it asks the core of the switch | on the test bench (D31); not on seLe4n |
@@ -462,8 +464,22 @@ reset.  How long the time is, is for whoever starts the relay to say; the test b
 **A console, a clock and random numbers** are served on the test bench only.  Every guest has the clock.  The manifest says which guests have
 a console that they are typed to at (`terminal = true`) and which get random numbers (`entropy = true`).
 
-The console carries bytes both ways and looks at none of them.  `odo-terminal` takes at most 4096 bytes from one chain, and what is typed
+The console's device carries bytes both ways and looks at none of them.  `odo-terminal` takes at most 4096 bytes from one chain, and what is typed
 waits until the guest gives it room.  It has 24 lines of 80 characters.  `chosen` does not name it yet (G5 of the guest firmware plan).
+
+**One terminal** serves all guests that have a console, up to nine, and Odo itself (`Odo.Spec.Multiplexer`).  Each has a stream of text of its own.
+A row of the terminal begins with the digit of the stream that wrote it, `0| ` for Odo and `1| ` for the first guest, and holds at most 76
+characters of it; a longer row goes on in the next, which begins with `1+ `.  What a guest writes is hostile.  Only printable ASCII and the ends of rows
+leave, whatever it writes (`sent_safe`): an escape sequence is taken out whole, a tab is a space, and a character
+beyond ASCII is a `?`.  So a guest gives the terminal no order, and each row says truly whose it is (`sent_rows`).  A guest can still write
+`0| ` in its row, after its own digit.
+
+At first Odo hears what is typed, and a digit chooses a guest.  That guest hears every byte after it and nobody else does (`typed_reaches_chosen_only`), but
+for Control and `]`, which bring the person back to Odo and which no guest hears (`back_reaches_nobody`).  Nothing that a guest writes changes who hears what
+(`heard_whatever_is_written`).  While a guest is chosen, the terminal shows its text as it comes, and Odo's own rows above that.  The others' rows are not shown
+(`others_are_silent`), so none can flood the one in use; `odo-console` counts them and says how many there were.  While none is chosen, each stream's rows are shown once they are
+whole.  What is typed for a guest that takes nothing waits up to 4096 bytes on the test bench, and what comes after is lost: a guest must not
+keep a person from leaving it.
 
 The clock is a PL031 without an alarm (`Odo.Spec.Clock`).  What it keeps is how far its guest is ahead of the host, so a guest that
 sets its clock changes nobody else's, and the clock goes on from what was set (`read_after_set`).  It counts 32 bits of seconds, which

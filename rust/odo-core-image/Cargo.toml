@@ -27,6 +27,7 @@ odo-core-lifecycle = { workspace = true }
 odo-core-manifest = { workspace = true }
 odo-core-memory-map = { workspace = true }
 odo-core-message = { workspace = true }
+odo-core-multiplexer = { workspace = true }
 odo-core-power = { workspace = true }
 odo-core-socket = { workspace = true }
 odo-core-switch = { workspace = true }

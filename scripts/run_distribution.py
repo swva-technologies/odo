@@ -13,7 +13,7 @@ no user who can log in, and the partition gives its user a password (`scripts/se
 
 The bench loads lean-boot, the guest's firmware (decision D24), as it loads a kernel.  lean-boot
 finds the boot loader on the disk, that finds the kernel, and so on.  This program reads what they
-print.  At the login prompt it types, as somebody at the guest's console would: it logs in, asks the
+print.  At the login prompt it types, as somebody at the bench's terminal would who chose this guest: it logs in, asks the
 machine for what only its devices can tell, sets a variable of the firmware and restarts the machine.
 Then it looks for the variable and switches the machine off.  It starts the bench again, with nothing
 kept but the disk's file, and looks once more.
@@ -39,6 +39,7 @@ import bench_bundle
 import check_guest_firmware
 import seed_disk
 from pinned_file import digest, fetched
+from run_shared_console import said
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PINS = ROOT / "guests/distributions.json"
@@ -154,12 +155,17 @@ def talk(machine: subprocess.Popen, asked: dict[str, tuple[bytes, str]], kept: p
     it waits for the machine to end."""
     end = time.monotonic() + seconds
     before = kept.read_bytes()
-    text, at, waiting = b"", 0, list(asked)
+    sent, at, waiting, chosen = b"", 0, list(asked), False
     os.set_blocking(machine.stdout.fileno(), False)
     while time.monotonic() < end:
         ended = machine.poll() is not None
-        text += machine.stdout.read() or b""
-        kept.write_bytes(before + text)
+        sent += machine.stdout.read() or b""
+        kept.write_bytes(before + sent)
+        text = said(sent, 1)
+        if sent and not chosen:
+            # The digit that chooses the guest, once the terminal says that somebody listens.
+            chosen = machine.stdin.write(b"1") == 1
+            machine.stdin.flush()
         found = re.compile(asked[waiting[0]][0], re.MULTILINE).search(text, at) if waiting else None
         if found is not None:
             machine.stdin.write(asked[waiting.pop(0)][1].encode() + b"\r")

@@ -14,6 +14,7 @@ run_step rust "no allocator in any library or program" python3 scripts/check_no_
 run_step rust "linked cores replay their specifications on an emulated Cortex-A76" ./scripts/run_core_image.sh
 run_step rust "a guest runs under the monitor on the test bench" ./scripts/run_test_bench.sh
 run_step rust "a hostile guest gets what the specifications say and harms no other" python3 scripts/run_hostile_guest.py
+run_step rust "a person at one terminal types to three guests, and none can deceive them" python3 scripts/run_shared_console.py
 run_step rust "Linux boots under the monitor on the test bench" python3 scripts/run_linux_guest.py
 run_step rust "a component returns, panics and overruns its stack as documented" python3 scripts/check_component_stops.py
 run_step rust "a component has no text formatting code" python3 scripts/check_component_formatting.py

@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: MIT
+# Three guests on the test bench that share one terminal, for `scripts/run_shared_console.py`.  Each is
+# `odo-bench-hostile` with a console and nothing else.  Addresses are those of QEMU's `virt` machine.
+
+[[runs]]
+first = { line = "run=talk" }
+second = { line = "run=talk", restart = true }
+third = { line = "run=talk" }
+
+[domains.bench]
+
+# The bench does the work of every program.
+[images]
+bench = { item = 0, file = "odo-bench" }
+kernel = { item = 1, file = "odo-bench-hostile" }
+
+[programs]
+first-monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget = 27000, period = 540000 }
+second-monitor = { domain = "bench", image = "bench", core = 1, priority = 100, budget = 27000, period = 540000 }
+third-monitor = { domain = "bench", image = "bench", core = 2, priority = 100, budget = 27000, period = 540000 }
+
+[machines.first]
+monitor = "first-monitor"
+image = "kernel"
+console = true
+terminal = true
+vcpus = [{ core = 0, priority = 90, budget = 270000, period = 540000 }]
+
+[machines.second]
+monitor = "second-monitor"
+image = "kernel"
+console = true
+terminal = true
+vcpus = [{ core = 1, priority = 90, budget = 270000, period = 540000 }]
+
+[machines.third]
+monitor = "third-monitor"
+image = "kernel"
+console = true
+terminal = true
+vcpus = [{ core = 2, priority = 90, budget = 270000, period = 540000 }]
+
+# The pool of each one's console is 10 MiB into its RAM.
+[[regions]]
+base = 0x5000_0000
+length = 0xa0_0000
+use = "memory"
+owner = "first"
+
+[[regions]]
+base = 0x50a0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "first"
+
+[[regions]]
+base = 0x50c0_0000
+length = 0x540_0000
+use = "memory"
+owner = "first"
+
+[[regions]]
+base = 0x5600_0000
+length = 0xa0_0000
+use = "memory"
+owner = "second"
+
+[[regions]]
+base = 0x56a0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "second"
+
+[[regions]]
+base = 0x56c0_0000
+length = 0x540_0000
+use = "memory"
+owner = "second"
+
+[[regions]]
+base = 0x5c00_0000
+length = 0xa0_0000
+use = "memory"
+owner = "third"
+
+[[regions]]
+base = 0x5ca0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "third"
+
+[[regions]]
+base = 0x5cc0_0000
+length = 0x540_0000
+use = "memory"
+owner = "third"

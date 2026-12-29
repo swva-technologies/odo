@@ -33,6 +33,7 @@ mod linked {
     include!(env!("ODO_CORE_MANIFEST_EXTERN"));
     include!(env!("ODO_CORE_MEMORY_MAP_EXTERN"));
     include!(env!("ODO_CORE_MESSAGE_EXTERN"));
+    include!(env!("ODO_CORE_MULTIPLEXER_EXTERN"));
     include!(env!("ODO_CORE_POWER_EXTERN"));
     include!(env!("ODO_CORE_SOCKET_EXTERN"));
     include!(env!("ODO_CORE_SWITCH_EXTERN"));
@@ -97,7 +98,7 @@ fn load(size: u64, signed: u64, wide: u64) -> Access {
 }
 
 /// Every core of this kind.
-pub(crate) const CORES: [Core; 28] = [
+pub(crate) const CORES: [Core; 29] = [
     Core {
         name: "console",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/console.vectors")),
@@ -579,6 +580,20 @@ pub(crate) const CORES: [Core; 28] = [
         },
         // Tells the listener that a key went down.
         accepted: [30, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        budget: BUDGET,
+    },
+    Core {
+        name: "multiplexer",
+        vectors: include_str!(concat!(env!("OUT_DIR"), "/multiplexer.vectors")),
+        fewest: 13924,
+        call: |function, [a, b, c, ..]| match function {
+            0 => Some(linked::odo_core_multiplexer_clean(a, b)),
+            1 => Some(linked::odo_core_multiplexer_place(a, b)),
+            2 => Some(linked::odo_core_multiplexer_hear(a, b, c)),
+            _ => None,
+        },
+        // Shows a letter.
+        accepted: [0, 0x61, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {

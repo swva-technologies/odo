@@ -24,6 +24,7 @@ members = [
     "odo-bench",
     "odo-buffers",
     "odo-compositor",
+    "odo-console",
     "odo-core-allowance",
     "odo-core-bundle",
     "odo-core-clock",
@@ -42,6 +43,7 @@ members = [
     "odo-core-manifest",
     "odo-core-memory-map",
     "odo-core-message",
+    "odo-core-multiplexer",
     "odo-core-power",
     "odo-core-socket",
     "odo-core-switch",
@@ -73,7 +75,7 @@ members = [
 [workspace.package]
 # Version tracks `lakefile.toml` (the canonical source); see
 # `scripts/version_sync.py`.
-version = "0.4.12"
+version = "0.4.13"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/swva-technologies/odo"
@@ -84,6 +86,7 @@ rust-version = "1.94"
 [workspace.dependencies]
 odo-buffers = { path = "odo-buffers" }
 odo-compositor = { path = "odo-compositor" }
+odo-console = { path = "odo-console" }
 odo-core-allowance = { path = "odo-core-allowance" }
 odo-core-bundle = { path = "odo-core-bundle" }
 odo-core-clock = { path = "odo-core-clock" }
@@ -101,6 +104,7 @@ odo-core-lifecycle = { path = "odo-core-lifecycle" }
 odo-core-manifest = { path = "odo-core-manifest" }
 odo-core-memory-map = { path = "odo-core-memory-map" }
 odo-core-message = { path = "odo-core-message" }
+odo-core-multiplexer = { path = "odo-core-multiplexer" }
 odo-core-power = { path = "odo-core-power" }
 odo-core-socket = { path = "odo-core-socket" }
 odo-core-switch = { path = "odo-core-switch" }

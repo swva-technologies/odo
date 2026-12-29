@@ -12,7 +12,7 @@ use odo_switch::{Inbox, Switch};
 use odo_types::Ipa;
 
 use crate::described::Run;
-use crate::hardware::{stop, Lock, Window, MOST_GUESTS};
+use crate::hardware::{stop, Lock, Window};
 use crate::interrupts;
 use crate::queue::{Areas, Pool, SharedRings};
 use crate::trace::{Kind, Of};
@@ -22,11 +22,11 @@ const PLACES: usize = 64;
 /// The most frames moved one way at once.
 const AT_ONCE: usize = 8;
 
-/// The switch between the guests that run side by side, and the processor to call when a frame
+/// The switch between two guests that run side by side, and the processor to call when a frame
 /// comes for a guest.
 struct Between {
-    switch: Switch<MOST_GUESTS, PLACES, LONGEST_FRAME>,
-    processors: [u32; MOST_GUESTS],
+    switch: Switch<2, PLACES, LONGEST_FRAME>,
+    processors: [u32; 2],
 }
 
 /// Whoever takes this may have a guest already, and takes no other lock before it lets go of it.
@@ -41,12 +41,12 @@ fn with<T>(body: impl FnOnce(&mut Between) -> T) -> T {
     body(between)
 }
 
-/// Before a run: a switch between its guests, by their manifest, if all that there can be have a
+/// Before a run: a switch between its guests, by their manifest, if there are two and both have a
 /// network device, and none otherwise.
 pub(crate) fn begin(run: &Run) {
     let mut taken = BETWEEN.take();
     *taken = None;
-    let [Some(first), Some(second)] = run else {
+    let [Some(first), Some(second), None] = run else {
         return;
     };
     let Some(ports) = first.port.zip(second.port) else {

@@ -99,6 +99,10 @@ import Odo.Message.Impl
 import Odo.Message.Refinement
 import Odo.Message.Spec
 import Odo.Message.Theorems
+import Odo.Multiplexer.Impl
+import Odo.Multiplexer.Refinement
+import Odo.Multiplexer.Spec
+import Odo.Multiplexer.Theorems
 import Odo.Power.Impl
 import Odo.Power.Refinement
 import Odo.Power.Spec

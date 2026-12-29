@@ -103,6 +103,7 @@ images and needs `qemu-img` (Debian and Ubuntu: `qemu-utils`).
 ./scripts/run_test_bench.sh
 ./scripts/run_linux_guest.py
 ./scripts/run_hostile_guest.py          # or with a seed and a number of steps
+./scripts/run_shared_console.py
 ```
 
 `odo-bench` stands in for the kernel at EL2 (decision D31), `odo-monitor` answers the guest's exits, and
@@ -114,7 +115,10 @@ its seed and on time; the other must not notice.  The bench writes down what hap
 `tests/HostileJudge.lean` asks the specifications whether each answer is right.  It also fails if a kind of request that it names was never made.
 A failure names the seed and the record.  `.github/workflows/hostile-guest.yml` does the same every night with new seeds and more steps.
 
-The second script boots Linux in the same place: alone twice, and then two of them side by side.  The kernel and its drivers are Ubuntu 24.04's own packages, from Ubuntu's
+`run_shared_console.py` is a person at one terminal who types to three guests from `guests/talking.toml`.  They answer what is typed (`odo-bench/src/talk.rs`), and try to
+give the terminal orders, to speak for each other, to fill it, and to keep the person from leaving.  What the terminal was sent is in `rust/target/shared-console/terminal`.
+
+`run_linux_guest.py` boots Linux in the same place: alone twice, and then two of them side by side.  The kernel and its drivers are Ubuntu 24.04's own packages, from Ubuntu's
 archive of past days, pinned by their hashes in `guests/linux.json` (230 MB, fetched once), and `dpkg-deb` unpacks them.  `odo-bench-init` is the only program in that Linux.  It
 checks memory, the clock, four processors, their timers and interrupts, a disk of 4 MiB, a console at which somebody types back what they read, random numbers, a screen, and a keyboard and a pointer that a script uses, and ends the machine.  Each of the two side by side has two processors, two parts of one disk, a system that both start from, and a window, and hears only
 what is typed while its window has the focus.  They send each other a mebibyte each way over TCP, and frames under a false address, which must not arrive.  They do the same over a socket, and connections to the host and to a guest that is not there must be refused at once.  The bench holds every guest for three seconds now and then, whose own clock must not show it.  Once both are done, the second pets its watchdog for a while and
@@ -127,7 +131,7 @@ on their screen near the end.  With `alone` or `beside` the script does only tha
 ./scripts/run_distribution.py
 ```
 
-This boots Ubuntu 24.04, Debian 13 and Fedora 45: lean-boot starts the boot loader on the disk, and so on to a login prompt.  Then the script types at the guest's console.  It logs in,
+This boots Ubuntu 24.04, Debian 13 and Fedora 45: lean-boot starts the boot loader on the disk, and so on to a login prompt.  Then the script types at the terminal, chooses the guest with `1`, and types at its console.  It logs in,
 asks for random numbers (not in Fedora, whose machine has none, as `guests/fedora.toml` explains) and the time, sets a UEFI variable and restarts the guest.  It looks for the variable, switches the guest off, starts the bench again on the same disk, and looks once more.  Ubuntu makes itself a boot option at its first start, and lean-boot starts it by that from then on.  The images are as their publishers ship them, but for one small partition that `scripts/seed_disk.py` adds.  After it comes 1 MiB of zeros, which is no part of the guest's disk: there its firmware keeps the variables.
 Such an image has no user who can log in, and its own `cloud-init` makes one, `odo` with the password `odo`, from the files on that partition.  Each is started three times and takes about ten minutes, and with a name, as in `run_distribution.py debian`, the script boots only that one.  The images are pinned by their hashes in
 `guests/distributions.json` (200, 430 and 600 MB, fetched once), the machines are described in `guests/ubuntu.toml` and its neighbors, and what each

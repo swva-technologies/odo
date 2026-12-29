@@ -2270,6 +2270,53 @@ example {before now : List UInt64} {b n : Held} (hb : Refinement.Focus.Keeps bef
 
 end Focus
 
+section Multiplexer
+
+open Odo.Spec.Multiplexer
+
+-- A byte that is typed is heard by the chosen machine or by none, and the way back by none.
+example {s : Screen} {machines stream : Nat} {b : UInt8} (h : (s.type machines b).2.1 = some stream) :
+    stream = s.focus ∧ stream ≠ 0 ∧ b ≠ 29 := typed_reaches_chosen_only h
+example (s : Screen) (machines : Nat) :
+    (s.type machines 29).2.1 = none ∧ (s.type machines 29).1.focus = 0 := back_reaches_nobody s machines
+-- What the machines write changes nothing about who hears what.
+example (machines : Nat) (steps : List Step) (s t : Screen) (h : s.focus = t.focus) :
+    (s.run machines steps).2.1 = (t.run machines (steps.filter (·.isTyped))).2.1 :=
+  heard_whatever_is_written machines steps s t h
+-- The terminal is sent printable ASCII and the ends of rows, whatever the machines write.
+example (machines : Nat) {steps : List Step} (known : ∀ w b, Step.write w b ∈ steps → w < 10) :
+    ∀ b ∈ (Screen.new.run machines steps).2.2,
+      (32 ≤ b.toNat ∧ b.toNat ≤ 126) ∨ b = 13 ∨ b = 10 := sent_safe machines known
+-- It is rows, and the beginning of at most one more.  Each names the stream that said it, in one piece, and fits.
+example (machines : Nat) {steps : List Step} (known : ∀ w b, Step.write w b ∈ steps → w < 10) :
+    ∃ (lines : List Line) (last : List Line),
+      (Screen.new.run machines steps).2.2 =
+        lines.flatMap (fun l => mark l.stream l.goesOn ++ l.text ++ [13, 10]) ++
+          last.flatMap (fun l => mark l.stream l.goesOn ++ l.text) ∧
+      last.length ≤ 1 ∧ ∀ l ∈ lines ++ last,
+        l.stream < 10 ∧ l.text.length ≤ 76 ∧ l.text <:+: shownOf .plain (wrote l.stream steps) := by
+  obtain ⟨lines, last, h, one, right⟩ := sent_rows machines known
+  exact ⟨lines, last, h, one, fun l hl => ⟨(right l hl).stream, (right l hl).short, (right l hl).own⟩⟩
+example (stream : Nat) (goesOn : Bool) :
+    mark stream goesOn = [.ofNat (48 + stream), if goesOn then 43 else 124, 32] := rfl
+example {s : Screen} {stream : Nat} (h0 : s.focus ≠ 0) (h1 : stream ≠ s.focus) (h2 : stream ≠ 0)
+    (b : UInt8) : (s.write stream b).2 = [] := others_are_silent h0 h1 h2 b
+-- The linked code answers as the specification's steps do.
+example (e : Escape) (b : UInt8) :
+    Core.Multiplexer.clean (Refinement.Multiplexer.escapeWord e) b.toUInt64 =
+      Refinement.Multiplexer.escapeWord (clean e b).1 ||| Refinement.Multiplexer.shownWord (clean e b).2 :=
+  Refinement.Multiplexer.clean_correct e b
+example (focus stream : UInt64) :
+    Core.Multiplexer.place focus stream =
+      Refinement.Multiplexer.placeWord (place focus.toNat stream.toNat) :=
+  Refinement.Multiplexer.place_correct focus stream
+example (focus machines : UInt64) (b : UInt8) (hf : focus.toNat < 10) :
+    (Core.Multiplexer.hear focus machines b.toUInt64).toNat =
+      (hear focus.toNat machines.toNat b).1 + 256 * ((hear focus.toNat machines.toNat b).2.getD 0) :=
+  Refinement.Multiplexer.hear_correct focus machines b hf
+
+end Multiplexer
+
 section Switch
 
 open Odo.Spec.Switch
