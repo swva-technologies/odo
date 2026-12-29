@@ -2,7 +2,7 @@
 //! A guest that a person types to, at a terminal that it shares with others.
 //!
 //! It shows what is typed, as a terminal's line does, and answers each line.  A few words have it do more: attack
-//! the terminal, fill it, read nothing for a while, start again or switch itself off.
+//! the terminal, fill it until something is typed, read nothing for a while, start again or switch itself off.
 
 #![allow(unsafe_code)]
 
@@ -15,8 +15,8 @@ use crate::line::{Line, SIZE};
 /// The call that has the guest started again.
 const SYSTEM_RESET: u64 = 0x8400_0009;
 
-/// How many rows fill the terminal several times over.
-const MANY: u32 = 300;
+/// How many seconds it reads nothing: long enough to type more than there is room for, on a busy host too.
+const ASLEEP: u64 = 10;
 
 /// What a hostile guest may write: orders that erase the screen, name the window, put something in the clipboard,
 /// ask for an answer and reset the terminal, each in another form.  Then it tries to speak for another: from the
@@ -55,11 +55,18 @@ pub(crate) fn run() {
     typed.receive();
     let mut line = [0; 128];
     let mut length = 0;
+    let mut fills = false;
     let _ = write!(console, "I am here.\n> ");
     loop {
         let Some((head, count)) = typed.used() else {
+            if fills {
+                console.put(b"More and more.\n");
+            }
             continue;
         };
+        if core::mem::take(&mut fills) {
+            console.put(b"> ");
+        }
         if head >= SIZE {
             let _ = writeln!(Out, "talk: FAILED: no buffer {head}");
             return;
@@ -79,11 +86,12 @@ pub(crate) fn run() {
             length = 0;
             match said {
                 b"attack" => console.put(ATTACK),
-                b"fill" => (0..MANY).for_each(|n| {
-                    let _ = writeln!(console, "row {n}");
-                }),
+                b"fill" => {
+                    fills = true;
+                    continue;
+                }
                 b"sleep" => {
-                    let end = read!("cntvct_el0") + 3 * read!("cntfrq_el0");
+                    let end = read!("cntvct_el0") + ASLEEP * read!("cntfrq_el0");
                     while read!("cntvct_el0") < end {}
                 }
                 b"again" => {

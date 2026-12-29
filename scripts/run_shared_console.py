@@ -29,7 +29,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEPT = ROOT / "rust/target/shared-console"
 # The number that the bench knows these runs by.
 RUNS = 6
-SECONDS = 20
+SECONDS = 30
+# How long a guest reads nothing that is told to sleep (`odo-bench/src/talk.rs`).
+ASLEEP = 10
 # Control and `]`, which bring a person back to Odo.
 BACK = "\x1d"
 # A row as the terminal shows it: whose it is, whether it goes on from the one before, and what it says.
@@ -128,16 +130,23 @@ def person(terminal: Terminal) -> None:
     after = rows[rows.index(TYPES.format(2)):]
     check("a guest that fills the terminal does not keep it from another",
           not any(row.startswith("1") for row in after))
-    terminal.type(BACK)
-    rows = terminal.wait(CHOOSE)
-    missed = [row for row in rows if row.startswith("0| Machine 1 wrote rows that were not shown: ")]
-    check("somebody who comes back hears how much they missed", len(missed) == 1)
+    told = 0
+    for _ in range(SECONDS):
+        terminal.type(BACK)
+        rows = terminal.wait(CHOOSE)
+        told = sum(row.startswith("0| Machine 1 wrote rows that were not shown: ") for row in rows)
+        if told != 0:
+            break
+        # It had no turn yet.
+        terminal.type("2")
+        time.sleep(1)
+    check("somebody who comes back hears how much they missed", told == 1)
+    began = time.monotonic()
     terminal.type("1sleep\r" + "x" * 6000 + BACK)
     terminal.wait(TYPES.format(1), CHOOSE)
-    began = time.monotonic()
     terminal.type("2quick\r")
     terminal.wait(TYPES.format(2), "2| heard quick", "2| > ")
-    check("a guest that reads nothing does not keep a person from leaving", time.monotonic() - began < 2)
+    check("a guest that reads nothing does not keep a person from leaving", time.monotonic() - began < ASLEEP)
     terminal.type("again\r")
     terminal.wait("2| > again", "2| I go", "2| I am here.", "2| > ")
     check("a guest that starts again is still chosen, and begins a row of its own", True)
