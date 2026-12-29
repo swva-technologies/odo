@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 odo-buffers = { workspace = true }
 odo-compositor = { workspace = true }
+odo-console = { workspace = true }
 odo-core-allowance = { workspace = true }
 odo-core-bundle = { workspace = true }
 odo-core-lifecycle = { workspace = true }

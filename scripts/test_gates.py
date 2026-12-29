@@ -44,6 +44,7 @@ MONITOR = ["cargo", "test", "--locked", "-p", "odo-monitor"]
 DISK = ["cargo", "test", "--locked", "-p", "odo-disk"]
 NETWORK = ["cargo", "test", "--locked", "-p", "odo-network"]
 TERMINAL = ["cargo", "test", "--locked", "-p", "odo-terminal"]
+CONSOLE = ["cargo", "test", "--locked", "-p", "odo-console"]
 ENTROPY = ["cargo", "test", "--locked", "-p", "odo-entropy"]
 SWITCH = ["cargo", "test", "--locked", "-p", "odo-switch"]
 SOCKETS = ["cargo", "test", "--locked", "-p", "odo-socket"]
@@ -66,6 +67,8 @@ LINUX_ALONE, LINUX_BESIDE = (
     for runs in ("alone", "beside"))
 HOSTILE = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
            "aarch64-unknown-none-softfloat -p odo-bench) && python3 scripts/run_hostile_guest.py"]
+SHARED_CONSOLE = ["bash", "-c", "(cd rust && cargo build --locked --release --target "
+                  "aarch64-unknown-none-softfloat -p odo-bench) && python3 scripts/run_shared_console.py"]
 SOCKET_CODE = "rust/odo-socket/src/lib.rs"
 DISK_CODE = "rust/odo-disk/src/lib.rs"
 DISTRIBUTION_PINS = "guests/distributions.json"
@@ -84,7 +87,7 @@ OFFERS = "rust/odo-monitor/src/interrupts.rs"
 BOARD = "rust/odo-monitor/src/board.rs"
 LOAD = "rust/odo-kernel-loader/src/lib.rs"
 CADA_HEAP = ".lake/packages/Cada/lean/Cada/Heap/Refinement.lean"
-LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Theorems/RoundTrip.lean"
+LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Encoder/Theorems.lean"
 LEAN_SHA256_PROOF = ".lake/packages/LeanSha256/lean/LeanSha256/Hash/Theorems.lean"
 
 
@@ -192,14 +195,14 @@ def extra_package(packages):
 
 
 CADA = "https://github.com/swva-technologies/cada"
-CADA_COMMIT = "c0c61df79a2d3de85c1f1604c3439961c239885c"
+CADA_COMMIT = "eb03d5f7f9c1d9a14e85d38bff3c8efe43c15419"
 LEAN_BOOT = "https://github.com/swva-technologies/lean-boot"
 LEAN_BOOT_COMMIT = "e58ff2a20d67aacb0c04e1dd3f79fe0298d5cbc4"
 LEAN_BOOT_IMAGE = "61e4c562d2b86124bb3af892d06af01d1f7b489ca5412b09565615709997dd72"
 # A commit of lean-boot's own before that one, which states another image.
 LEAN_BOOT_EARLIER = "80a3c3a6a6f2ec4dcac49cb22233234836afa508"
 LEAN_GZ = "https://github.com/swva-technologies/lean-gz"
-LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
+LEAN_GZ_COMMIT = "f588c8be7898c40543ee1b168024a7de2c6e5bbb"
 LEAN_SHA256 = "https://github.com/swva-technologies/lean-sha256"
 LEAN_SHA256_COMMIT = "605911acb1f43183f86d6edebf260d7a529c5f29"
 
@@ -485,8 +488,8 @@ CASES = [
           planted_module("Odo.Planted.Refinement", "LeanGzAudit.Consistent")),
      "Odo.Planted.Refinement: imports LeanGzAudit.Consistent, of a library Odo may not use"),
     ("lean", "a specification importing Lean-gz's code", MODULES,
-     planted_module("Odo.Planted.Spec", "LeanGz.Core.Gzip"),
-     "Odo.Planted.Spec: imports LeanGz.Core.Gzip, which is not a specification"),
+     planted_module("Odo.Planted.Spec", "LeanGz.Gzip.Impl"),
+     "Odo.Planted.Spec: imports LeanGz.Gzip.Impl, which is not a specification"),
     ("lean", "a specification importing Lean-sha256's code", MODULES,
      planted_module("Odo.Planted.Spec", "LeanSha256.Hash.Impl"),
      "Odo.Planted.Spec: imports LeanSha256.Hash.Impl, which is not a specification"),
@@ -804,6 +807,18 @@ CASES = [
     ("rust", "a key held for good, as its machine lost the focus before it went up", REPLAY,
      edit("rust/odo-core-focus/src/lib.rs", "if answer != 0 || !down {", "if answer != 0 {"),
      "whole seats: Err(DiffersAt("),
+    ("rust", "an order to the terminal that a machine's text gives", REPLAY,
+     edit("Odo/Multiplexer/Impl.lean", "else if byte == 27 then 1\n", "else if byte == 27 then 0x1b0100\n"),
+     "multiplexer: Err(DiffersAt("),
+    ("rust", "a machine that hears the key that leads back to Odo", REPLAY,
+     edit("Odo/Multiplexer/Impl.lean", "else if byte == 29 then 0\n", "else if byte == 29 then focus <<< 8\n"),
+     "multiplexer: Err(DiffersAt("),
+    ("rust", "what Odo says in the middle of a machine's row", REPLAY,
+     edit("rust/odo-core-multiplexer/src/lib.rs", "        if place == 2 {\n            self.close(send);\n        }\n", ""),
+     "whole terminals: Err(DiffersAt("),
+    ("rust", "a long row that goes on without a word of it", REPLAY,
+     edit("rust/odo-core-multiplexer/src/lib.rs", "stream.goes_on = full;", "let _ = full;"),
+     "whole terminals: Err(DiffersAt("),
     ("rust", "a timer set without the guest's offset", REPLAY,
      edit("rust/odo-core-timer/src/lib.rs", "timer_remaining(self.count(system), value)",
           "timer_remaining(system, value)"),
@@ -1052,6 +1067,17 @@ CASES = [
     ("emulator", "a console that brings what nobody typed", LINUX_ALONE,
      edit("rust/odo-bench/src/terminal.rs", "typed.add(!byte)", "typed.add(!byte | 1)"),
      "init: FAILED: what is typed at the console comes, all of it"),
+    ("emulator", "a guest that reads nothing and keeps a person from leaving it", SHARED_CONSOLE,
+     edit("rust/odo-bench/src/terminal.rs", "let Some(byte) = self.serial.get() else {",
+          "let Some(byte) = self.serial.get().filter(|_| self.typed.iter().all(|typed| typed.end < ROOM)) else {"),
+     "shared console: '0| Press the digit"),
+    ("emulator", "text that is typed for one guest and reaches another", SHARED_CONSOLE,
+     edit("rust/odo-bench/src/terminal.rs", "self.typed.get_mut(usize::try_from(to.raw()).ok()?)",
+          "self.typed.get_mut(usize::try_from(to.raw()).ok()?.min(1))"),
+     "shared console: "),
+    ("emulator", "a guest whose last row nobody ends", SHARED_CONSOLE,
+     edit("rust/odo-bench/src/terminal.rs", "shared.console.end(self.machine, |text| serial.write(text));", "let _ = serial;"),
+     "shared console: "),
     ("emulator", "random numbers that come faster than they may", LINUX_ALONE,
      edit("rust/odo-bench/src/entropy.rs", "Rate::new(cost,", "Rate::new(cost / 16,"),
      "init: FAILED: and no faster than they may"),
@@ -1176,6 +1202,13 @@ CASES = [
      edit("rust/odo-entropy/src/lib.rs", "allowance.take(now, left.min(there))",
           "allowance.take(now, 1).max(left.min(there))"),
      "a_greedy_guest_gets_its_allowance_and_waits ... FAILED"),
+    ("rust", "rows that were not shown and that nobody is told of", CONSOLE,
+     edit("rust/odo-console/src/lib.rs", "                self.say_missed(&mut send);\n", ""),
+     "a_person_goes_from_one_machine_to_another ... FAILED"),
+    ("rust", "long rows that are missing from the count of what was not shown", CONSOLE,
+     edit("rust/odo-core-multiplexer/src/lib.rs", "full && self.finish(number, true, &mut send);",
+          "full && self.finish(number, true, &mut send) && false;"),
+     "every_row_that_was_not_shown_is_counted ... FAILED"),
     ("rust", "random bytes in a buffer that is given back too soon", ENTROPY,
      edit("rust/odo-entropy/src/lib.rs", "if self.filled >= room {", "if self.filled > 0 {"),
      "a_buffer_that_is_filled_in_pieces_is_whole ... FAILED"),

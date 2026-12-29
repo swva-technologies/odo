@@ -54,14 +54,14 @@ use crate::disk::{Disk, Sectors, STORE};
 use crate::entropy::Entropy;
 use crate::hardware::{
     check_stack, clean, count, finish, give, hold, identification, mark_stack, memory, put, read,
-    run, start_processor, stop, ticks_per_second, time, write, Exit, Host, Lock, Registers, Serial,
-    Signal, Window, MOST_GUESTS,
+    run, start_processor, stop, ticks_per_second, time, write, Exit, Host, Lock, Registers, Signal,
+    Window, MOST_GUESTS,
 };
 use crate::interrupts;
 use crate::network::{self, Network};
 use crate::shown::{ALONE, BESIDE};
 use crate::sockets::{self, Sockets};
-use crate::terminal::{Person, Terminal};
+use crate::terminal::{self, Person, Terminal};
 use crate::trace::{self, Kind, Of};
 use crate::workplace::{Workplace, FRAME, WORKPLACE};
 
@@ -82,9 +82,9 @@ const BUNDLE: u64 = 0x4800_0000;
 const LONGEST_BUNDLE: u64 = 0x800_0000;
 
 /// What the bench can do: of `odo-bench-guest`, of Linux alone, of two of them side by side, of a
-/// distribution on its own disk that is started again once, of the same that is not, and of a guest that
-/// attacks everything with one beside it that must not notice.
-const WORKS: [Work; 6] = [
+/// distribution on its own disk that is started again once, of the same that is not, of a guest that
+/// attacks everything with one beside it that must not notice, and of three that share a terminal.
+const WORKS: [Work; 7] = [
     Work::in_memory(&[
         &[&[End::Reset]],
         &[&[End::Shutdown]],
@@ -98,16 +98,29 @@ const WORKS: [Work; 6] = [
         ends: &[&[&[End::Reset, End::Shutdown]]],
         disk: Some(c"disk"),
         record: None,
+        typed: true,
     },
     Work {
         ends: &[&[&[End::Shutdown]]],
         disk: Some(c"disk"),
         record: None,
+        typed: true,
     },
     Work {
         ends: &[&[&[End::Shutdown], &[]]],
         disk: None,
         record: Some(c"record"),
+        typed: false,
+    },
+    Work {
+        ends: &[&[
+            &[End::Shutdown],
+            &[End::Reset, End::Shutdown],
+            &[End::Shutdown],
+        ]],
+        disk: None,
+        record: None,
+        typed: true,
     },
 ];
 
@@ -116,11 +129,12 @@ struct Work {
     /// How each run's guests must end, one after another each time they are started.  After the last
     /// the bench stops a guest, whatever its manifest says.
     ends: &'static [Ends],
-    /// The file on the host that is the disk.  Without one, the disk is in memory, and
-    /// nobody on the host types at its console.
+    /// The file on the host that is the disk.  Without one, the disk is in memory.
     disk: Option<&'static CStr>,
     /// The file on the host, empty at first, for a record of what the first guest does.
     record: Option<&'static CStr>,
+    /// Whether somebody on the host is at the terminal that the guests' consoles share.
+    typed: bool,
 }
 
 /// How each guest of a run must end.  One with no end runs until all others had their last.
@@ -132,6 +146,7 @@ impl Work {
             ends,
             disk: None,
             record: None,
+            typed: false,
         }
     }
 }
@@ -472,7 +487,12 @@ fn end_the_rest() {
 fn first() -> ! {
     // SAFETY: QEMU wrote the number, or nothing did, and nothing else is there.
     let wanted = unsafe { memory(WANTED, 8) };
-    let Work { ends, disk, record } = wanted
+    let Work {
+        ends,
+        disk,
+        record,
+        typed,
+    } = wanted
         .first_chunk()
         .and_then(|bytes| usize::try_from(u64::from_le_bytes(*bytes)).ok())
         .and_then(|number| WORKS.get(number))
@@ -490,6 +510,9 @@ fn first() -> ! {
     if let Some(record) = record {
         // SAFETY: nothing else is there.
         trace::begin(record, unsafe { memory(RECORD, RECORD_SIZE) });
+    }
+    if *typed {
+        terminal::open(ends.iter().map(|ends| ends.len()).max().unwrap_or(0));
     }
     let there = store.capacity();
     if files
@@ -527,7 +550,7 @@ fn first() -> ! {
             let served = kept
                 .take()
                 .take()
-                .unwrap_or_else(|| served(number, described, disk.is_some()));
+                .unwrap_or_else(|| served(number, described, *typed));
             if served.ram != described.ram {
                 stop(format_args!("bench: guest {number}'s RAM has moved"));
             }
@@ -702,11 +725,7 @@ fn served(guest: usize, described: &Described, typing: bool) -> Served {
     let variables = Disk::new(guest, Virtio::Variables, variables, base, variables_pool);
     let (base, network_pool) = pool(devices.network_pool());
     let network = Network::new(guest, base, network_pool);
-    let person = if typing {
-        Person::Host(Serial::open())
-    } else {
-        Person::Mirror
-    };
+    let person = if typing { Person::Host } else { Person::Mirror };
     let (base, terminal_pool) = pool(devices.terminal_pool());
     let terminal = Terminal::new(guest, person, base, terminal_pool);
     let (base, entropy_pool) = pool(devices.entropy_pool());

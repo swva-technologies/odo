@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import LeanGz.Spec.Gzip
+import LeanGz.Gzip.Spec
 import Odo.KernelImage.Spec
 import LeanSha256.Hash.Spec
 
@@ -60,11 +60,11 @@ inductive Refusal where
 def headerBytes : Nat := 64
 
 /-- Little-endian word `i` of a kernel. -/
-def wordAt (bytes : List UInt8) (i : Nat) : UInt64 :=
+noncomputable def wordAt (bytes : List UInt8) (i : Nat) : UInt64 :=
   .ofNat (LeanGz.littleEndian ((bytes.drop (8 * i)).take 8))
 
 /-- What a kernel's header says. -/
-def headerOf (bytes : List UInt8) : Header :=
+noncomputable def headerOf (bytes : List UInt8) : Header :=
   .ofWords (wordAt bytes 1) (wordAt bytes 2) (wordAt bytes 7)
 
 /-- The file starts with gzip's magic bytes. -/
@@ -83,7 +83,7 @@ starts before byte 64 fits. -/
 def peekRoom : Nat := 65600
 
 /-- The kernel's first 64 bytes. -/
-def peek (file : List UInt8) : Except Refusal (List UInt8) :=
+noncomputable def peek (file : List UInt8) : Except Refusal (List UInt8) :=
   if isGzip file then
     let r := LeanGz.gunzip peekRoom file
     if headerBytes < r.bytes.size then .ok (r.bytes.toList.take headerBytes)
@@ -94,7 +94,7 @@ def peek (file : List UInt8) : Except Refusal (List UInt8) :=
   else .ok (file.take headerBytes)
 
 /-- The kernel's bytes, if there are at most `room` of them. -/
-def unpack (room : Nat) (file : List UInt8) : Except Refusal (List UInt8) :=
+noncomputable def unpack (room : Nat) (file : List UInt8) : Except Refusal (List UInt8) :=
   if isGzip file then
     let r := LeanGz.gunzip room file
     match r.ending with
@@ -104,14 +104,14 @@ def unpack (room : Nat) (file : List UInt8) : Except Refusal (List UInt8) :=
   else .ok file
 
 /-- Places the images for a kernel of `length` bytes that starts with `first`. -/
-def placeFor (ram : Region) (first : List UInt8) (length initramfs tree : Nat) :
+noncomputable def placeFor (ram : Region) (first : List UInt8) (length initramfs tree : Nat) :
     Except Refusal Layout :=
   match place ram (headerOf first) length initramfs tree with
   | .ok l => .ok l
   | .error why => .error (.image why)
 
 /-- The layout that says where to unpack. -/
-def early (ram : Region) (file : List UInt8) (initramfs tree : Nat) : Except Refusal Layout :=
+noncomputable def early (ram : Region) (file : List UInt8) (initramfs tree : Nat) : Except Refusal Layout :=
   match peek file with
   | .error e => .error e
   | .ok first => placeFor ram first headerBytes initramfs tree
@@ -125,7 +125,7 @@ structure Loaded where
   deriving DecidableEq, Repr
 
 /-- Accepts the kernel that was unpacked to the offset `at_`. -/
-def settle (ram : Region) (at_ : Nat) (kernel : List UInt8) (initramfs tree : Nat) :
+noncomputable def settle (ram : Region) (at_ : Nat) (kernel : List UInt8) (initramfs tree : Nat) :
     Except Refusal Loaded :=
   if kernel.length < headerBytes then .error .tooShort
   else match placeFor ram kernel kernel.length initramfs tree with
@@ -134,7 +134,7 @@ def settle (ram : Region) (at_ : Nat) (kernel : List UInt8) (initramfs tree : Na
 
 /-- Loads a guest's kernel, with an initial file system and a device tree of these
 lengths beside it. -/
-def load (ram : Region) (hash : List UInt64) (file : List UInt8) (initramfs tree : Nat) :
+noncomputable def load (ram : Region) (hash : List UInt64) (file : List UInt8) (initramfs tree : Nat) :
     Except Refusal Loaded :=
   if ¬ HasHash file hash then .error .wrongHash
   else match early ram file initramfs tree with

@@ -7,6 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
+import LeanGz.Bits.Theorems
 import Odo.KernelImage.Theorems
 import Odo.KernelLoad.Refinement
 

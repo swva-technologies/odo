@@ -7,7 +7,7 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import LeanGz.Refinement.Gzip
+import LeanGz.Gzip.Refinement
 import Odo.KernelImage.Refinement
 import Odo.KernelLoad.Spec
 import LeanSha256.Hash.Refinement

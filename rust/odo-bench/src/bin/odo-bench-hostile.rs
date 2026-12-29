@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-//! Two guests of the bench in one program: one that attacks everything it can reach, and one beside it that
-//! notices if it is harmed.
+//! Three guests of the bench in one program: one that attacks everything it can reach, one beside it that
+//! notices if it is harmed, and one that a person types to and that attacks their terminal.
 //!
-//! The command line says which: `run=attack seed=N steps=M`, or `run=watch`.  The same seed makes the same
+//! The command line says which: `run=attack seed=N steps=M`, `run=watch` or `run=talk`.  The same seed makes the same
 //! choices, though what the two processors of the attacker do at the same time falls differently each
 //! time.  The attacker checks nothing: the bench writes down what it did and what became of it, and
 //! `tests/HostileJudge.lean` asks the specifications about that.  `scripts/run_hostile_guest.py` runs
-//! them.
+//! the first two, and `scripts/run_shared_console.py` the third.
 
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
@@ -24,6 +24,14 @@ mod attack;
 mod driver;
 
 #[cfg(target_os = "none")]
+#[path = "../line.rs"]
+mod line;
+
+#[cfg(target_os = "none")]
+#[path = "../talk.rs"]
+mod talk;
+
+#[cfg(target_os = "none")]
 #[path = "../watch.rs"]
 mod watch;
 
@@ -35,7 +43,7 @@ mod guest {
     use core::panic::PanicInfo;
 
     use crate::kernel::{call, tree_bytes, Out};
-    use crate::{attack, watch};
+    use crate::{attack, talk, watch};
 
     /// The call that ends the guest.
     const SYSTEM_OFF: u64 = 0x8400_0008;
@@ -45,6 +53,8 @@ mod guest {
         let bytes = tree_bytes(tree).unwrap_or_default();
         if has(bytes, b"run=watch") {
             watch::run();
+        } else if has(bytes, b"run=talk") {
+            talk::run();
         } else if let (Some(seed), Some(steps)) = (after(bytes, b"seed="), after(bytes, b"steps="))
         {
             attack::run(seed, steps);

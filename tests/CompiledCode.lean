@@ -125,7 +125,7 @@ def linkedLibraries : List Name := [`Odo, `Cada, `LeanGz, `LeanSha256]
 
 /-- The modules that may give a definition a text of C: those that load and store memory,
 and the one for Cada's `guess`.  None is Odo's. -/
-def modulesWithC : List Name := [`Cada.Word.Impl, `Cada.Memory.Impl, `LeanGz.Core.Memory]
+def modulesWithC : List Name := [`Cada.Word.Impl, `Cada.Memory.Impl, `LeanGz.Memory.Impl]
 
 /-- Whether this is the faster form that Lean itself gives to the function that says which
 constructor a value has. -/

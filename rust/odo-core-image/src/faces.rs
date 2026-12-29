@@ -6,7 +6,7 @@
 //! `WholeTimerVectors`, `WholeVirtioTransportVectors`, `WholeVirtqueueVectors`,
 //! `WholeWindowsVectors`, `WholeDisplayVectors`, `WholeFocusVectors`,
 //! `WholeVirtioInputVectors`, `WholeSwitchVectors`, `WholeAllowanceVectors`, `WholeLifecycleVectors`,
-//! `WholeExtentVectors` and `WholeSocketVectors`).
+//! `WholeExtentVectors`, `WholeSocketVectors` and `WholeMultiplexerVectors`).
 
 use core::ptr;
 use core::str::Split;
@@ -23,6 +23,7 @@ use odo_core_focus::{Keys, Listener, Said, Seat};
 use odo_core_kernel_image::{place, Lengths, Refusal, HEADER_LENGTH};
 use odo_core_lifecycle::{Action, End, Event as Happens, Lifecycle};
 use odo_core_memory_map::{MemoryMap, Use};
+use odo_core_multiplexer::Screen;
 use odo_core_power::{Call, Outcome, Processors};
 use odo_core_socket::{Header, Verdict, HEADER};
 use odo_core_switch::{Port, Switch};
@@ -48,7 +49,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 20] = [
+pub(crate) const FACES: [Face; 21] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -100,6 +101,10 @@ pub(crate) const FACES: [Face; 20] = [
     Face {
         name: "whole seats",
         replay: seats,
+    },
+    Face {
+        name: "whole terminals",
+        replay: terminals,
     },
     Face {
         name: "whole input devices",
@@ -1352,6 +1357,37 @@ fn seats() -> Result<usize, Failure> {
                 && seat.belief(focus) == told
                 && seat.belief(other) == Keys::new(),
         )
+    })
+}
+
+/// Follows what machines write and somebody types at one terminal, and what it is sent.
+fn terminals() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholemultiplexer.vectors"));
+    let mut screen = None;
+    each(VECTORS, 6111, |line| {
+        let step = line.next()?;
+        if step == 0 {
+            screen = Screen::new(line.short()?);
+            return Some(screen.is_some());
+        }
+        let screen = screen.as_mut()?;
+        let from = if step == 1 { listener(line)? } else { None };
+        let byte = line.short()?;
+        let to = if step == 2 { listener(line)? } else { None };
+        let focus = listener(line)?;
+        let mut right = true;
+        let send = |bytes: &[u8]| {
+            for &byte in bytes {
+                right &= line.next() == Some(byte.into());
+            }
+        };
+        let heard = if step == 1 {
+            screen.write(from, byte, send);
+            None
+        } else {
+            screen.take(byte, send)
+        };
+        Some(right && line.next().is_none() && heard == to && screen.focus() == focus)
     })
 }
 

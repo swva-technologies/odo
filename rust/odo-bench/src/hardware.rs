@@ -246,7 +246,7 @@ pub(crate) fn number(word: usize) -> u64 {
 }
 
 /// The most guests that run at a time.
-pub(crate) const MOST_GUESTS: usize = 2;
+pub(crate) const MOST_GUESTS: usize = 3;
 
 /// A guest's address space: its root, the blocks of its RAM, and the tables down to the pages of
 /// its interrupt controller.
@@ -421,11 +421,18 @@ impl Serial {
     }
 
     /// Sends a byte, once there is room for it.
-    pub(crate) fn put(&mut self, byte: u8) {
+    fn put(&mut self, byte: u8) {
         while load(self.base + 0x18) & 1 << 5 != 0 {
             core::hint::spin_loop();
         }
         store(self.base, byte.into());
+    }
+
+    /// Sends some.
+    pub(crate) fn write(&mut self, text: &[u8]) {
+        for &byte in text {
+            self.put(byte);
+        }
     }
 }
 

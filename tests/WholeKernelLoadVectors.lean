@@ -7,7 +7,8 @@
   under certain conditions. See: https://github.com/swva-technologies/odo/blob/main/LICENSE
 -/
 
-import LeanGz.Spec.Encode
+import LeanGz.Encoder.Spec
+import LeanGzAudit.SpecCopies
 import Odo.KernelLoad.Spec
 
 /-!
@@ -28,6 +29,10 @@ or 0 and the refusal's code.
 -/
 
 open Odo.Spec.GuestMem Odo.Spec.KernelLoad
+
+-- Lean-gz's specification has no code, so that none can be linked in the place of its core.  These are copies for this test.
+compile_specifications LeanGz.gunzip LeanGz.gzipStored LeanGz.numberOf
+  wordAt headerOf peek unpack placeFor early settle load
 
 namespace WholeKernelLoadVectors
 

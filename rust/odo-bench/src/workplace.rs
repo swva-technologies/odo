@@ -36,7 +36,7 @@ const TITLE: usize = 20;
 const POINTER: (usize, usize) = (11, 14);
 /// A place on the bar, and for each guest one that is not on its window: in a corner of the other's.
 const ON_BAR: (usize, usize) = (3, 3);
-const ELSEWHERE: [(usize, usize); MOST_GUESTS] = [(1200, 960), (100, 130)];
+const ELSEWHERE: [(usize, usize); MOST_GUESTS] = [(1200, 960), (100, 130), (100, 130)];
 
 /// The codes of some keys and of the left button.
 const ESCAPE: u16 = 1;
@@ -44,7 +44,7 @@ const CONTROL: u16 = 29;
 const ALT: u16 = 56;
 const LEFT: u16 = 0x110;
 /// The keys that choose the windows, and one that no guest is to hear.
-const DIGITS: [u16; MOST_GUESTS] = [2, 3];
+const DIGITS: [u16; MOST_GUESTS] = [2, 3, 4];
 const UNHEARD: u16 = 34;
 
 /// The most events that wait for a guest to look.
