@@ -876,7 +876,7 @@ CASES = [
      edit(OFFERS, "offer.priority > next.priority", "offer.priority < next.priority"),
      "guest: NOT and the most urgent comes first"),
     ("emulator", "a timer that asks for no turn", BENCH,
-     edit(MACHINE, "timer.delay(count) })", "timer.delay(count).filter(|_| false) })"),
+     edit(MACHINE, "{ timer.delay(count) };", "{ timer.delay(count).filter(|_| false) };"),
      "bench: the guest waits for nothing"),
     ("rust", "a device tree that names the console of a guest without one", REPLAY,
      edit("Odo/DeviceTree/Impl.lean", "skip (console has) 297 41 k", "skip (console has ||| 1) 297 41 k"),
