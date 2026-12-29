@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! The disk of the bench, of which each guest has parts, for itself and for its firmware's variables: `odo-disk` over some of the bench's own RAM,
-//! or over a file on the host.
+//! The disk of the bench, of which each guest has parts, for itself and for its firmware's variables:
+//! `odo-disk` over some of the bench's own RAM, or over a file on the host.
 //!
 //! On Odo a component of its own serves a disk, and the kernel maps it the disk's pool and
 //! nothing else of the guest.  Here the bench does, on whichever processor asked for it,
