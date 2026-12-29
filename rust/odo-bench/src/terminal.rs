@@ -144,9 +144,9 @@ impl Terminal {
                     // What there is no room for is lost, and a guest that looks for it sees that.
                     Person::Mirror => {
                         let before = typed.end;
-                        text.iter().for_each(|byte| {
+                        for byte in text {
                             typed.add(!byte);
-                        });
+                        }
                         let new = typed.bytes.get(before..typed.end);
                         of.bytes(Kind::TOLD, &[], new.unwrap_or_default());
                     }

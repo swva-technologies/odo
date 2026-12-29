@@ -43,7 +43,7 @@ type Places = [Option<Areas>; 2];
 /// What somebody does as their `n`th: with keys, with the pointer, with its buttons and with its wheels.
 fn made_up(n: u64) -> [Event; 3] {
     let low = |n: u64| u16::try_from(n % 0x8000).unwrap_or(0);
-    let down = n / 8 % 2 == 0;
+    let down = (n / 8).is_multiple_of(2);
     let first = match n % 8 {
         // Each goes down once and then up.
         0..4 => {
@@ -297,9 +297,9 @@ impl Desktop {
         if trace::is_of(self.guest) {
             self.turns += 1;
             if self.turns.is_multiple_of(TURNS) {
-                made_up(self.turns / TURNS)
-                    .into_iter()
-                    .for_each(|event| self.hear(event));
+                for event in made_up(self.turns / TURNS) {
+                    self.hear(event);
+                }
             }
         }
         let mut taken = WORKPLACE.take();
