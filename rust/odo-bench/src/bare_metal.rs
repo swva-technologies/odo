@@ -649,7 +649,8 @@ fn begin(described: &Described, number: usize, mut guest: Guest) -> Guest {
     if guest.life.happens(count(), Event::Begun) != Action::Go {
         stop(format_args!("bench: guest {number} does not begin"));
     }
-    Of::guest(number).note(Kind::BEGUN, &[guest.life.origin()]);
+    Of::guest(number).note(Kind::BEGUN, &[guest.life.origin(), ticks_per_second()]);
+    guest.served.entropy.note();
     let mut starts = [None; MOST_PROCESSORS];
     let [begins, ..] = &mut starts;
     *begins = Some(Start {

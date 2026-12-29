@@ -11,12 +11,15 @@ import Std.Data.HashMap
 import Odo.Clock.Spec
 import Odo.Console.Spec
 import Odo.Delivery.Spec
+import Odo.Display.Spec
 import Odo.Distributor.Spec
 import Odo.Exception.Spec
 import Odo.Exit.Spec
 import Odo.Extent.Spec
+import Odo.Focus.Spec
 import Odo.GuestPlan.Spec
 import Odo.Power.Spec
+import Odo.Socket.Spec
 import Odo.SystemRegister.Spec
 import Odo.Timer.Spec
 import Odo.VirtioDevice.Spec
@@ -42,10 +45,9 @@ judged as what that read returned.
 taken back, when a processor is to have its turn, and which others are; the registers and
 the configuration of every virtio device; what each device is told; how every device takes chains from
 its queues, gives them back and signals; every request to both disks, with the sectors that it touched and what
-was in them; and every frame.
-
-**Judged in part:** for the screen, the keyboard, the pointer, the console, the random numbers and the sockets, that the
-device reads and writes nothing but the buffers of the chains that it holds, and says rightly how much it wrote.
+was in them; every frame; every request to the screen, with its answer, each byte that is copied and what is shown then; each event that the
+keyboard and the pointer tell of; what goes in and out by the console; the random numbers, of which each comes
+once and no more than the guest's share; and every packet of the sockets, both ways.
 -/
 
 open Std (HashMap)
@@ -75,10 +77,10 @@ def wordOf (bytes : ByteArray) (i : Nat) : UInt64 :=
   (List.range 8).foldr (fun j sum => sum <<< 8 ||| (bytes.get! (8 * i + j)).toUInt64) 0
 
 /-- Whether records of a kind end with bytes. -/
-def hasBytes (kind : Nat) : Bool := decide (30 ≤ kind ∧ kind ≤ 34)
+def hasBytes (kind : Nat) : Bool := decide (30 ≤ kind ∧ kind ≤ 36)
 
 /-- How many words come before those. -/
-def before (kind : Nat) : Nat := if kind = 34 then 0 else 1
+def before (kind : Nat) : Nat := if 34 ≤ kind then 0 else 1
 
 /-! ## The guest's devices -/
 
@@ -171,6 +173,8 @@ structure Done where
   stored : Array (Nat × ByteArray) := #[]
   /-- The frames that left. -/
   frames : Array ByteArray := #[]
+  /-- What of it left by the console. -/
+  said : ByteArray := .empty
   deriving Inhabited
 
 /-- One queue of a running device. -/
@@ -232,6 +236,8 @@ structure Asking where
 structure Machine where
   /-- What the system counted when the guest counted 0. -/
   start : Nat := 0
+  /-- And when the guest began. -/
+  began : Nat := 0
   /-- The physical timer of each processor. -/
   timers : Array Timer.Timer := #[]
   /-- The distributor. -/
@@ -246,6 +252,65 @@ structure Machine where
   ahead : Nat := 0
   /-- The watchdog. -/
   watchdog : Watchdog.State := .new
+
+/-- What the keyboard or the pointer has for its guest.  It keeps 64 events for one that does not take them.
+Once there is no room for one, the guest is told later what became of it all. -/
+structure Heard where
+  /-- What waits, the first first. -/
+  waiting : List VirtioInput.Event := []
+  /-- The keys that are held, and those that the guest was told are, by their codes. -/
+  held : List Nat := []
+  /-- The same as far as the guest will know once it has what waits. -/
+  told : List Nat := []
+  /-- Where the pointer is: across and down. -/
+  place : List VirtioInput.Event := []
+  /-- Something was lost. -/
+  lost : Bool := false
+  /-- The last event that waits, or was told, is no report. -/
+  isOpen : Bool := false
+  deriving BEq
+
+/-- A packet of the guest beside this one. -/
+structure Packet where
+  /-- Its header. -/
+  header : List UInt8
+  /-- How much of its data this guest does not have yet. -/
+  left : Nat
+  /-- What was read of that and is on its way. -/
+  data : ByteArray := .empty
+  /-- It was answered. -/
+  answered : Bool := false
+
+/-- What goes from one guest's sockets to the other's. -/
+structure Between where
+  /-- What the guest beside this one sends now. -/
+  comes : Option Packet := none
+  /-- What it was given of the packet that this guest sends now. -/
+  got : Array ByteArray := #[]
+  /-- That packet was answered. -/
+  answered : Bool := false
+
+/-- What the devices have for the guest, or of it. -/
+structure Held where
+  /-- What the keyboard has, and then the pointer.  When somebody looked last is not known each time, so there may
+  be more than one that it can be. -/
+  heard : Array (List Heard) := #[[{}], [{}]]
+  /-- What was typed and the guest does not have. -/
+  typed : ByteArray := .empty
+  /-- The random numbers that it is to have next. -/
+  numbers : ByteArray := .empty
+  /-- How many it got in all. -/
+  taken : Nat := 0
+  /-- How many ticks a second has. -/
+  second : Nat := 1
+  /-- The screen. -/
+  display : Display.Device := .new ⟨4, 0x300000, 256, 0, 0⟩
+  /-- Where in the pool the pieces of the picture in each slot are. -/
+  pieces : Array (List Nat) := .replicate 4 []
+  /-- What was copied for the present request: the slot, from where, to where and how much. -/
+  copies : Array (Nat × Nat × Nat × Nat) := #[]
+  /-- The packets. -/
+  between : Between := {}
 
 /-- What the judge knows. -/
 structure Judge where
@@ -271,6 +336,8 @@ structure Judge where
   asks : Option (Array UInt64) := none
   /-- What it was told then: the kind of the record, and its words. -/
   told : Option (Nat × List Nat) := none
+  /-- What the devices have. -/
+  holding : Held := {}
   /-- The processor whose turn it is, or was last. -/
   having : Nat := 0
   /-- What the guest has beside its virtio devices. -/
@@ -470,18 +537,332 @@ def judgeNetwork (device queue : Nat) (chain : Virtqueue.Chain) (done : Done) (b
 
 /-! ## Rings -/
 
+/-! ## What the other devices have for the guest -/
+
+/-- Changes what is known of what the devices have. -/
+def hold (f : Held → Held) : Judging Unit := modify fun j => { j with holding := f j.holding }
+
+/-- The first bytes of what waits are what the guest is given.  Then they wait no more. -/
+def passes (waiting got : ByteArray) : Option ByteArray :=
+  if got.size ≤ waiting.size && waiting.extract 0 got.size == got then
+    some (waiting.extract got.size waiting.size)
+  else none
+
+/-- The keys that are down after an event. -/
+def after (keys : List Nat) : VirtioInput.Event → List Nat
+  | .key code true => (code :: keys.erase code).mergeSort
+  | .key code false => keys.erase code
+  | _ => keys
+
+/-- One more event waits, if there is room. -/
+def Heard.say (h : Heard) (e : VirtioInput.Event) : Heard :=
+  if h.waiting.length < 64 then
+    { h with waiting := h.waiting ++ [e], told := after h.told e, isOpen := e != .report }
+  else { h with lost := true }
+
+/-- Somebody did something. -/
+def Heard.hear (h : Heard) (kind : VirtioInput.Kind) (e : VirtioInput.Event) : Heard :=
+  if !kind.says e then h
+  else
+    let h := { h with held := after h.held e }
+    if e == .report && !h.isOpen && !h.lost then h else
+    let h := match e, h.place with
+      | .across _, [_, down] => { h with place := [e, down] }
+      | .downwards _, [across, _] => { h with place := [across, e] }
+      -- The place across is always said first.
+      | .across _, _ | .downwards _, _ => { h with place := h.place.filter (·.code != e.code) ++ [e] }
+      | _, _ => h
+    if h.lost then h else h.say e
+
+/-- The device looks for something to tell.  After a loss, and once nothing waits any more, that is whatever has the
+guest believe what holds now. -/
+def Heard.settle (h : Heard) : Heard :=
+  if !h.lost || !h.waiting.isEmpty then h
+  else
+    let next (h : Heard) (e : VirtioInput.Event) := if h.lost then h else h.say e
+    let changes := Focus.settle (h.told.contains ·) (h.held.contains ·)
+    let h := (h.place ++ changes).foldl next { h with lost := false }
+    if h.isOpen then next h .report else h
+
+/-- The device, the keyboard or the pointer, looks. -/
+def judgeLook (device : Nat) : Judging Unit := do
+  if ((← get).holding.heard.getD (device - 2) []).any fun h =>
+      h.lost && h.waiting.isEmpty && !h.settle.waiting.isEmpty then
+    seen "input: tells what became of what was lost"
+  hold fun h => { h with heard := h.heard.modify (device - 2) fun all => (all.map (·.settle)).eraseDups }
+
+/-- The keyboard or the pointer told the guest of an event. -/
+def judgeTell (device : Nat) (bytes : List UInt8) : Judging Unit := do
+  let all := (← get).holding.heard.getD (device - 2) []
+  let right := all.filterMap fun h => match h.waiting with
+    | e :: rest => if e.bytes == bytes then some { h with waiting := rest } else none
+    | [] => none
+  check (!right.isEmpty) fun _ =>
+    s!"{device}: told of {bytes}, and not of {reprStr (all.map (·.waiting.head?))}"
+  -- Whether it has looked for more after that is not known.
+  hold fun h => { h with heard := h.heard.set! (device - 2) (right ++ right.map (·.settle)).eraseDups }
+
+/-- Something came from outside: from the one who types or points, or from where random numbers are made. -/
+def judgeCame (device : Nat) (bytes : ByteArray) : Judging Unit := do
+  match device with
+  | 5 => hold fun h => { h with typed := h.typed ++ bytes }
+  | 6 => hold fun h => { h with numbers := h.numbers ++ bytes }
+  | _ =>
+    let kind := if device = 2 then VirtioInput.Kind.keyboard else .pointer
+    let e := (VirtioInput.parse .keyboard bytes.toList).toOption <|>
+      (VirtioInput.parse .pointer bytes.toList).toOption
+    let some e := e | wrong s!"no event: {bytes.toList}"
+    hold fun h => { h with
+      heard := h.heard.modify (device - 2) fun all => (all.map (·.hear kind e)).eraseDups }
+
+/-- The driver starts a device, which forgets what it had for the last one. -/
+def judgeStart (device : Nat) : Judging Unit := do
+  let j ← get
+  match device with
+  | 1 =>
+    let some window := j.manifest.windows[0]? | wrong "no window"
+    let limits := ⟨window.slots.toNat, 0x300000, 256, window.width.toNat, window.height.toNat⟩
+    hold fun h => { h with display := .new limits, pieces := .replicate 4 [], copies := #[] }
+  | 2 | 3 => hold fun h => { h with heard := h.heard.modify (device - 2) fun all =>
+      (all.map fun h => { h with waiting := [], told := [], isOpen := false, lost := true }).eraseDups }
+  | _ => return
+
+/-- A device lets go of what its driver gave it. -/
+def judgeLetGo (device : Nat) : Judging Unit :=
+  match device with
+  | 1 => hold fun h => { h with display := .new h.display.limits }
+  | 5 => hold fun h => { h with typed := .empty }
+  | 7 => hold fun h => { h with between := { h.between with got := #[], answered := false } }
+  | _ => return
+
+/-! ## The screen -/
+
+/-- What is on the screen is what was asked for. -/
+def judgeShown (said : List Nat) : Judging Unit := do
+  let display := (← get).holding.display
+  let right : List Nat := match display.shown with
+    | none => []
+    | some { slot, part } =>
+      let width := ((display.slots[slot]?.getD none).map (·.width)).getD 0
+      [slot, width] ++ part.words
+  if said != [] then seen "screen: shows something"
+  check (said == right) fun _ => s!"screen: shows {said}, and not {right}"
+
+/-- The screen did a request and answered it. -/
+def judgeScreen (queue : Nat) (chain : Virtqueue.Chain) (done : Done) : Judging Unit := do
+  let j ← get
+  let { display, pieces, copies, .. } := j.holding
+  let (_, request) := together done.reads
+  let bytes := request.toList
+  let from' := if queue = 0 then VirtioGpu.Queue.control else .cursor
+  let command := VirtioGpu.parse from' bytes
+  -- The pieces of memory that a request to attach some lists after its two numbers.
+  let places : Option (List MemoryMap.Place × List Nat) := match command with
+    | .ok (.attach _ count) =>
+      if display.limits.pieces < count then none
+      else do
+        let listed ← (List.range count).mapM fun i => do
+          let entry := bytesOf request (32 + 16 * i) 16
+          guard (entry.length = 16)
+          let length := VirtioDevice.number entry 8 4
+          let place := MemoryMap.resolveRam (j.fixed.getD 1 default).map
+            ⟨.ofNat (VirtioDevice.number entry 0 8)⟩ length
+          return (← place.toOption, length)
+        return listed.unzip
+    | _ => none
+  let outcome := display.take from' bytes (places.map (·.2))
+  let answer := outcome.answer.bytes (VirtioGpu.fence? bytes)
+  let (_, written) := together done.writes
+  let room := lengthOf (side chain true)
+  seen s!"screen: {match outcome.answer with
+    | .done => "done"
+    | .screenSize .. => "said its size"
+    | .refused _ => "refused"
+    | .noRoom => "no room"}"
+  check (written.toList == answer.take room)
+    fun _ => s!"screen: answered {written.toList}, and not {answer.take room}"
+  -- Byte for byte: where each came from in the pool, and where it is in the slot.
+  match outcome.copied with
+  | none => check copies.isEmpty fun _ => "screen: copied what it is not to"
+  | some (slot, moves) =>
+    seen "screen: copied"
+    let starts := (pieces.getD slot []).toArray
+    let mut left := moves
+    let mut right := true
+    for (to, source, place, length) in copies do
+      right := right && to == slot
+      for i in [0:length] do
+        match left with
+        | move :: rest =>
+          right := right && starts.getD move.piece 0 + move.from == source + i && move.to == place + i
+          left := rest
+        | [] => right := false
+    check (right && left.isEmpty) fun _ => s!"screen: copied {copies}, for {bytes}"
+  let attached := match command, outcome.answer, places with
+    | .ok (.attach number _), .done, some (listed, _) =>
+      (display.slot? number).map fun slot => (slot, listed.map (·.offset))
+    | _, _, _ => none
+  hold fun h => { h with
+    display := outcome.device, copies := #[]
+    pieces := match attached with
+      | some (slot, offsets) => h.pieces.set! slot offsets
+      | none => h.pieces }
+
+/-! ## The sockets -/
+
+/-- Who reaches whom. -/
+def reaches (own other : Nat) : Judging Bool := return Socket.reachOf (← get).manifest own other
+
+/-- What the relay is to do with a packet of one of the two guests. -/
+def relayed (own : Nat) (header : List UInt8) (readable writable : Nat) : Judging Socket.Action := do
+  let other ← reaches own (1 - own)
+  return Socket.action (fun machine => machine == 1 - own && other) own header readable writable
+
+/-- The header of the packet that this guest sends, if one is on its way, and the chain that it is in. -/
+def sending : Judging (Option (List UInt8 × Virtqueue.Chain × Done)) := do
+  let rings := ((← get).devices.getD 7 default).rings
+  let some (some ring) := rings[1]? | return none
+  let .holds chain := ring.walk | return none
+  let done := ring.done
+  if done.reads.isEmpty && lengthOf (side chain false) != 0 then return none
+  return some (bytesOf (together done.reads).2 0 44, chain, done)
+
+/-- The sockets of the guest beside this one read something, were given something, or are done with a packet. -/
+def judgeBeside (note : Note) : Judging Unit := do
+  let { between, .. } := (← get).holding
+  let now (between : Between) : Judging Unit := hold fun h => { h with between }
+  match note.kind, between.comes with
+  | 30, none =>
+    let header := note.bytes.toList
+    check (header.length == 44) fun _ => "sockets: the guest beside sends no header"
+    now { between with comes := some { header, left := VirtioDevice.number header 24 4 } }
+  | 30, some packet => now { between with comes := some { packet with data := packet.data ++ note.bytes } }
+  | 31, comes =>
+    if let some packet := comes then
+      if note.bytes.toList == Socket.answered 1 packet.header then
+        seen "sockets: the guest beside is answered"
+        return ← now { between with comes := some { packet with answered := true } }
+    now { between with got := between.got.push note.bytes }
+  | 23, some packet =>
+    if note.queue = 1 then
+      let action ← relayed 1 packet.header (44 + VirtioDevice.number packet.header 24 4) 0
+      check (packet.answered || packet.left == 0 || action == .drop)
+        fun _ => "sockets: lost a packet of the guest beside"
+      now { between with comes := none }
+  | 12, _ => now { between with comes := none }
+  | _, _ => return
+
+/-- This guest was given a packet, or a piece of one. -/
+def judgeReceived (chain : Virtqueue.Chain) (done : Done) : Judging Unit := do
+  let (_, written) := together done.writes
+  let header := bytesOf written 0 44
+  let room := lengthOf (side chain true)
+  let { between, .. } := (← get).holding
+  if let some (own, sent, _) ← sending then
+    if written.toList == Socket.answered 0 own then
+      let action ← relayed 0 own (lengthOf (side sent false)) (lengthOf (side sent true))
+      -- One that may be passed on is answered if nobody took it for too long.
+      check (action == .reset || action == .pass 1) fun _ => s!"sockets: answered, and not {reprStr action}"
+      seen "sockets: packet answered"
+      return ← hold fun h => { h with between := { between with answered := true } }
+  let some packet := between.comes | wrong "sockets: a packet from nobody"
+  let action ← relayed 1 packet.header (44 + VirtioDevice.number packet.header 24 4) 0
+  check (action == .pass 0) fun _ => s!"sockets: passed on, and not {reprStr action}"
+  let count := (Socket.piece packet.left room).getD 0
+  check ((Socket.piece packet.left room).isSome && header == Socket.passed packet.header count &&
+      packet.data.size == count && written.extract 44 written.size == packet.data)
+    fun _ => s!"sockets: received {written.size} bytes with {header}, and not {count} more of {packet.header}"
+  seen "sockets: packet received"
+  hold fun h => { h with between := { between with
+    comes := some { packet with left := packet.left - count, data := .empty } } }
+
+/-- A packet that this guest sent was dealt with. -/
+def judgeSent (chain : Virtqueue.Chain) (done : Done) : Judging Unit := do
+  let j ← get
+  let { got, answered, .. } := j.holding.between
+  let (_, sent) := together done.reads
+  let header := bytesOf sent 0 44
+  let action ← relayed 0 header (lengthOf (side chain false)) (lengthOf (side chain true))
+  let hears := (((j.devices.getD 7 default).rings[0]?).getD none).isSome
+  -- What the other guest was given of it: each piece has a header of its own.
+  let mut data := ByteArray.empty
+  let mut right := true
+  let all := got.foldl (· ++ ·) .empty
+  let mut place := 0
+  while place < all.size do
+    let piece := bytesOf all place 44
+    let count := VirtioDevice.number piece 24 4
+    right := right && piece == Socket.passed header count
+    data := data ++ all.extract (place + 44) (place + 44 + count)
+    place := place + 44 + count
+  let whole := data.size == VirtioDevice.number header 24 4 && !got.isEmpty
+  right := right && data == sent.extract 44 (44 + data.size)
+  match action with
+  | .refuse => wrong "sockets: took a packet that breaks a rule"
+  | .drop =>
+    seen "sockets: packet dropped"
+    check (got.isEmpty && !answered) fun _ => "sockets: did something with a packet that is to be forgotten"
+  | .reset =>
+    check (got.isEmpty && (answered || !hears))
+      fun _ => "sockets: did not answer a packet that is not to pass"
+  | .pass _ =>
+    check right fun _ => s!"sockets: passed on something else than {header}"
+    if whole then seen "sockets: packet passed on"
+    check (whole != answered || !hears) fun _ => s!"sockets: lost a packet, {header}"
+  hold fun h => { h with between := { h.between with got := #[], answered := false } }
+
+/-! ## Chains -/
+
+/-- Why a device is not to do what a chain asks for, if it is not. -/
+def unfit (device queue : Nat) (chain : Virtqueue.Chain) (done : Done) : Judging (Option String) := do
+  let readable := lengthOf (side chain false)
+  let writable := lengthOf (side chain true)
+  let says (unfit : Bool) (why : String) : Option String := if unfit then some why else none
+  match device, queue with
+  | 2, 0 | 3, 0 => return says (writable < VirtioInput.eventSize) "no room for an event"
+  | 5, 0 | 6, 0 => return says (readable != 0 || writable == 0) "no room, or something to read"
+  | 5, 1 => return says (writable != 0) "room in what the guest writes"
+  | 7, 0 =>
+    let left := ((← get).holding.between.comes.map (·.left)).getD 0
+    return says (readable != 0 || writable < 44 || (writable == 44 && left != 0)) "no room for a packet"
+  | 7, 1 =>
+    let action ← relayed 0 (bytesOf (together done.reads).2 0 44) readable writable
+    return says (action == .refuse) "a packet that breaks a rule"
+  | _, _ => return none
+
 /-- The device looked at what it holds, or gave it back with this many bytes written. -/
 def judgeChain (device queue : Nat) (chain : Virtqueue.Chain) (done : Done) (back : Option Nat) :
     Judging Unit := do
-  if device = 0 || device = 8 then judgeDisk device chain done back
-  else if device = 4 then judgeNetwork device queue chain done back
-  else match back with
-    | none => update device fun w => { w with mustBreak := w.mustBreak <|> some "a request" }
-    | some back => do
-      let (writtenTo, _) := together done.writes
-      seen s!"{← nameOf device}: chain done in queue {queue}"
-      check (writtenTo == merged (pieces (side chain true) 0 back))
-        fun _ => s!"device {device}: says {back} bytes and wrote {writtenTo} of {side chain true}"
+  if device = 0 || device = 8 then return ← judgeDisk device chain done back
+  if device = 4 then return ← judgeNetwork device queue chain done back
+  let why ← unfit device queue chain done
+  let some back := back
+    | if let some why := why then seen s!"{← nameOf device}: refused, {why}"
+      return ← update device fun w => { w with mustBreak := w.mustBreak <|> why }
+  let (writtenTo, written) := together done.writes
+  seen s!"{← nameOf device}: chain done in queue {queue}"
+  check why.isNone fun _ => s!"device {device}: did a request with {why}"
+  check (writtenTo == merged (pieces (side chain true) 0 back))
+    fun _ => s!"device {device}: says {back} bytes and wrote {writtenTo} of {side chain true}"
+  match device, queue with
+  | 1, _ => judgeScreen queue chain done
+  | 2, 0 | 3, 0 => judgeTell device written.toList
+  | 5, 0 =>
+    let typed := (← get).holding.typed
+    check (back == min typed.size (lengthOf (side chain true)))
+      fun _ => s!"terminal: gave {back} bytes of {typed.size}"
+    match passes typed written with
+    | some typed => hold fun h => { h with typed }
+    | none => wrong "terminal: gave what was not typed"
+  | 5, 1 =>
+    let length := min 4096 (lengthOf (side chain false))
+    let (readFrom, text) := together done.reads
+    check (readFrom == merged (pieces (side chain false) 0 length) && text == done.said)
+      fun _ => s!"terminal: read {readFrom} of {side chain false}, and {done.said.size} bytes left"
+  | 6, 0 => check (back == lengthOf (side chain true)) fun _ => "entropy: gave a buffer back that is not full"
+  | 7, 0 => judgeReceived chain done
+  | 7, 1 => judgeSent chain done
+  | _, _ => return
 
 /-- The device read something of a queue, or wrote to one. -/
 def judgeRing (note : Note) : Judging Unit := do
@@ -563,6 +944,10 @@ def judgeRing (note : Note) : Judging Unit := do
 /-- The device read bytes of its pool, or wrote some. -/
 def judgeAccess (note : Note) : Judging Unit := do
   let { device, words, bytes, .. } := note
+  if device = 6 && note.kind = 31 then
+    match passes (← get).holding.numbers bytes with
+    | some numbers => hold fun h => { h with numbers, taken := h.taken + bytes.size }
+    | none => wrong "entropy: gave other numbers than the next"
   let name ← nameOf device
   let start := (words[0]?.getD 0).toNat
   let write := note.kind = 31
@@ -578,18 +963,19 @@ def judgeAccess (note : Note) : Judging Unit := do
     if write then { r.done with writes := r.done.writes.push (start, bytes) }
     else { r.done with reads := r.done.reads.push (start, bytes) } }
 
-/-- The device read or wrote a sector of the real disk, or sent a frame. -/
+/-- The device read or wrote a sector of the real disk, or sent a frame or a text. -/
 def judgeOutside (note : Note) : Judging Unit := do
   let sector := (note.words[0]?.getD 0).toNat
   if note.kind = 32 then
     let expected := (← get).sectors.getD sector (untouched sector)
     check (note.bytes == expected) fun _ => s!"sector {sector} changed"
-  let queue := if note.kind = 34 then 1 else 0
+  let queue := if 34 ≤ note.kind then 1 else 0
   updateRing note.device queue fun r => { r with done :=
     match note.kind with
     | 32 => { r.done with fetched := r.done.fetched.push (sector, note.bytes) }
     | 33 => { r.done with stored := r.done.stored.push (sector, note.bytes) }
-    | _ => { r.done with frames := r.done.frames.push note.bytes } }
+    | 34 => { r.done with frames := r.done.frames.push note.bytes }
+    | _ => { r.done with said := r.done.said ++ note.bytes } }
 
 /-! ## What the monitor and a device tell each other -/
 
@@ -613,6 +999,7 @@ def judgeTold (note : Note) : Judging Unit := do
       ({ size := number first, descriptors := number (first + 1), available := number (first + 2),
          used := number (first + 3), ready := number first != 0 } : VirtioTransport.Queue)
     happens (.start device (number 0) queues)
+    judgeStart device
     seen s!"{name}: started"
     let rings := queues.toArray.map fun q => if q.ready then some { position := ⟨q.size, 0, 0, 0⟩ } else none
     -- A disk without its one queue does not start.  Nothing ever comes to the sockets' third.
@@ -620,6 +1007,7 @@ def judgeTold (note : Note) : Judging Unit := do
   | 11 => happens (.notify device queue)
   | 12 =>
     happens (.release device)
+    judgeLetGo device
     update device fun w => { w with rings := #[], owes := 0, mustBreak := none }
   | 13 =>
     let owes := ((← get).devices.getD device default).owes
@@ -631,8 +1019,8 @@ def judgeTold (note : Note) : Judging Unit := do
     for (ring, queue) in working.rings.zipIdx do
       if let some { walk := .holds chain, done, .. } := ring then judgeChain device queue chain done none
     let why := ((← get).devices.getD device default).mustBreak
-    if device = 7 && why.isNone then seen s!"{name}: says that the driver is broken, not judged"
-    else check why.isSome fun _ => s!"{name}: says that the driver is broken, and it is not"
+    check why.isSome fun _ => s!"{name}: says that the driver is broken, and it is not"
+    judgeLetGo device
     update device fun w => { w with rings := #[], owes := 0, mustBreak := none, state := w.state.broken }
 
 /-- Nothing is left to be said by a device whose turn is over. -/
@@ -754,11 +1142,11 @@ def judgeOffer (processor : Nat) (note : Note) : Judging Unit := do
   let held := m.holds processor
   let number := (note.words[0]?.getD 0).toNat
   if note.kind = 19 then
-    let given := note.words.toList.map (·.toNat)
+    let got := note.words.toList.map (·.toNat)
     let right := (m.next processor).map (Delivery.offer m.distributor processor)
     check (held.length < most) fun _ => "offers too many"
-    check (right.map (fun h => [h.number, h.source, h.priority]) == some given)
-      fun _ => s!"offers {given}, and not {reprStr right}"
+    check (right.map (fun h => [h.number, h.source, h.priority]) == some got)
+      fun _ => s!"offers {got}, and not {reprStr right}"
     seen "interrupts: offered"
     let some offer := right | return
     change fun m => { m with held := m.held.set! processor (offer :: held) }
@@ -1007,6 +1395,13 @@ def judgeReply (words : Array UInt64) : Judging Unit := do
   check (answers.contains answer) fun _ => s!"answered {answer}, and not {answers}"
   modify fun j => { j with expected := [], reply := [], asks := none, told := none }
 
+/-- No more random numbers than the guest may have by now: so many a second, and as many at first. -/
+def judgeShare (count : Nat) : Judging Unit := do
+  let j ← get
+  let taken := j.holding.taken
+  let most := 4096 + (count - j.machine.began) / (j.holding.second / 4096)
+  check (taken ≤ most) fun _ => s!"entropy: gave {taken} bytes, and not {most}"
+
 /-- The monitor's dealings with a processor in its turn. -/
 def judgeSettle (note : Note) : Judging Unit := do
   let said := note.words.toList.map (·.toNat)
@@ -1014,6 +1409,7 @@ def judgeSettle (note : Note) : Judging Unit := do
   | 7, [processor, count, timer] =>
     judgeTurn
     modify fun j => { j with having := processor }
+    judgeShare count
     ask processor (some ⟨count, timer = 1⟩)
   | 8, _ => judgeEnd (← get).having said
   | 9, [processor, due] => judgeDue processor (due = 1)
@@ -1030,11 +1426,14 @@ def judge (note : Note) : Judging Unit := do
       power := (List.range j.plan.processors).map fun i => if i = 0 then .pending else .off
       machine := {
         start := (note.words.getD 0 0).toNat
+        began := (note.words.getD 0 0).toNat
         timers := .replicate j.plan.processors .reset
         distributor := .reset j.plan.processors 64
-        held := .replicate j.plan.processors [] } }
+        held := .replicate j.plan.processors [] }
+      holding := { second := (note.words.getD 1 0).toNat } }
   -- What a guest left behind is taken from it before it begins.
   else if !(← get).begun then return
+  else if note.device = 9 then judgeBeside note
   else match note.kind with
     | 2 => judgeExit note.words
     | 3 => judgeReply note.words
@@ -1045,7 +1444,13 @@ def judge (note : Note) : Judging Unit := do
     | 10 | 11 | 12 | 13 | 14 => judgeTold note
     | 15 | 16 | 17 => modify fun j => { j with told := some (note.kind, note.words.toList.map (·.toNat)) }
     | 30 | 31 => judgeAccess note
-    | 32 | 33 | 34 => judgeOutside note
+    | 28 => judgeLook note.device
+    | 29 =>
+      let [slot, source, place, length] := note.words.toList.map (·.toNat) | wrong "not a copy"
+      hold fun h => { h with copies := h.copies.push (slot, source, place, length) }
+    | 32 | 33 | 34 | 35 => judgeOutside note
+    | 36 => judgeCame note.device note.bytes
+    | 37 => judgeShown (note.words.toList.map (·.toNat))
     | _ => judgeRing note
   asked
 
@@ -1071,6 +1476,11 @@ def needed : List String :=
     "screen: chain done in queue 0", "keyboard: chain done in queue 1", "pointer: chain done in queue 1",
     "terminal: chain done in queue 0", "terminal: chain done in queue 1", "entropy: chain done in queue 0",
     "sockets: chain done in queue 0", "sockets: chain done in queue 1", "exit: power call", "exit: undefined",
+    "keyboard: chain done in queue 0",
+    "pointer: chain done in queue 0", "input: tells what became of what was lost", "screen: done",
+    "screen: refused", "screen: said its size", "screen: copied", "screen: shows something",
+    "sockets: packet passed on", "sockets: packet received", "sockets: packet answered",
+    "sockets: packet dropped",
     "exit: access to nothing", "exit: fetch from nothing", "exit: clock", "exit: watchdog",
     "exit: interrupt controller", "system register: identification", "system register: zero",
     "system register: timer", "system register: undefined", "interrupts: offered",

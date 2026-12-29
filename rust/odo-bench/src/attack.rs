@@ -175,6 +175,11 @@ impl Random {
     }
 }
 
+/// Two numbers of 32 bits in one word.
+const fn pair(low: u64, high: u64) -> u64 {
+    low & 0xffff_ffff | high << 32
+}
+
 /// The low half of a number.
 fn low(value: u64) -> u32 {
     u32::try_from(value & 0xffff_ffff).unwrap_or(0)
@@ -203,6 +208,13 @@ struct Pieces {
 }
 
 impl Pieces {
+    fn new() -> Self {
+        Self {
+            list: [Piece::default(); PIECES],
+            count: 0,
+        }
+    }
+
     fn add(&mut self, at: u64, length: u64, writable: bool) {
         if let Some(place) = self.list.get_mut(self.count) {
             *place = Piece {
@@ -252,7 +264,8 @@ pub(crate) fn run(seed: u64, steps: u64) {
 impl Attack {
     fn step(&mut self) {
         match self.random.below(100) {
-            0..54 => self.ask(),
+            0..48 => self.ask(),
+            48..54 => self.draw(),
             54..58 => self.interrupt(),
             58..60 => self.watch(),
             60..64 => self.start_device(),
@@ -332,6 +345,51 @@ impl Attack {
             self.start(number);
         }
         let queue = self.random.below(device.queues.into());
+        let pieces = self.request(number, device, queue);
+        self.submit(number, device, queue, &pieces);
+    }
+
+    /// Makes a picture, gives it memory, and draws and shows parts of it, or nearly so.
+    fn draw(&mut self) {
+        let device = &DEVICES[SCREEN];
+        if load(device.registers + STATUS) != 15 {
+            self.start(SCREEN);
+        }
+        let picture = 1 + self.random.below(5);
+        let pixels = device.pool + 0x2_0000;
+        for (n, kind) in [0x101, 0x106, 0x105, 0x103, 0x105, 0x104, 0x102]
+            .into_iter()
+            .enumerate()
+        {
+            let random = &mut self.random;
+            // It keeps some of them for later.
+            if kind == 0x102 && !random.once_in(3) {
+                break;
+            }
+            let head = 0x1_0000 + 0x1000 * u64::try_from(n).unwrap_or(0);
+            let [x, y, width, height] = [(); 4].map(|()| 1 + random.below(32));
+            let part = [pair(x, y), pair(width, height)];
+            let words = match kind {
+                0x101 => [pair(picture, 2), pair(64, 64), 0, 0, 0],
+                0x106 => [pair(picture, 2), pixels, 0x2000, pixels + 0x2000, 0x2000],
+                0x105 => [part[0], part[1], 4 * (64 * y + x), picture, 0],
+                0x103 => [part[0], part[1], pair(0, picture), 0, 0],
+                0x104 => [part[0], part[1], picture, 0, 0],
+                _ => [picture, 0, 0, 0, 0],
+            };
+            let header = [kind, 0, 0];
+            for (n, word) in (0..).zip(header.into_iter().chain(words)) {
+                poke(device.pool + head + 8 * n, word);
+            }
+            let mut pieces = Pieces::new();
+            pieces.add(head, 0x40, false);
+            pieces.add(head + 0x800, 24, true);
+            self.submit(SCREEN, device, 0, &pieces);
+        }
+    }
+
+    /// Puts these buffers in a queue, with something wrong about them now and then.
+    fn submit(&mut self, number: usize, device: &Device, queue: u64, pieces: &Pieces) {
         let Some(&Started { size, published }) = self.started.get(number) else {
             return;
         };
@@ -342,7 +400,6 @@ impl Attack {
         if !(1..=256).contains(&size) {
             return;
         }
-        let pieces = self.request(number, device, queue);
         let random = &mut self.random;
         let [descriptors, available, _] = areas(device.pool, queue);
         let first = random.below(size);
@@ -413,10 +470,7 @@ impl Attack {
     fn request(&mut self, number: usize, device: &Device, queue: u64) -> Pieces {
         let size = self.started.get(number).map_or(0, |started| started.size);
         let random = &mut self.random;
-        let mut pieces = Pieces {
-            list: [Piece::default(); PIECES],
-            count: 0,
-        };
+        let mut pieces = Pieces::new();
         // A page for what a request begins with, and then more for its data.
         let head = 0x1_0000 + 0x1000 * random.below(16);
         let data = 0x2_0000 + 0x200 * random.below(0x600);
@@ -659,7 +713,6 @@ fn drawing(random: &mut Random, pixels: u64) -> [u64; 8] {
     let picture = random.below(5);
     let [width, height] = [(); 2].map(|()| 1 + random.below(64));
     let [x, y] = [(); 2].map(|()| random.pick(&[0, 0, 0, 1, 63, 0xffff_ffff]));
-    let pair = |low: u64, high: u64| low & 0xffff_ffff | high << 32;
     let part = [pair(x, y), pair(width, height)];
     let kind = random.pick(&[
         0x100, 0x101, 0x101, 0x102, 0x103, 0x104, 0x105, 0x105, 0x106, 0x106, 0x107, 0x300, 0x301,
@@ -788,10 +841,11 @@ extern "C" fn second(seed: u64) -> ! {
         match random.below(16) {
             // One bit of a descriptor, of the first few places of a ring, or of what a request
             // begins with.
-            0..5 => flip(&mut random, descriptors, 0x100),
+            0..3 => flip(&mut random, descriptors, 0x100),
+            3 => flip(&mut random, device.pool + 0x2_0000, 0x4000),
             5 => flip(&mut random, available, 0x10),
             6 => flip(&mut random, used, 0x20),
-            7..12 => {
+            4 | 7..12 => {
                 let page = device.pool + 0x1_0000 + 0x1000 * random.below(16);
                 flip(&mut random, page, 0x40);
             }
