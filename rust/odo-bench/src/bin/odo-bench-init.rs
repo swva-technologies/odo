@@ -418,8 +418,8 @@ mod init {
     const LEFT: (usize, usize, usize) = (0, 3000, 9000);
     const RIGHT: (usize, usize, usize) = (14_192, 2192, 3000);
 
-    /// What two side by side both read and neither can write, which is the last part of each one's
-    /// disk: its first sector and its size.
+    /// What two side by side both start from, which is the last part of each one's disk: its first
+    /// sector and its size.  Left only reads it, and right finds what it wrote until it restarts.
     const SHARED: (usize, usize) = (16_384, 1 << 20);
 
     /// Word `n` of the disk, of its last part.
@@ -532,7 +532,7 @@ mod init {
     /// other words, and the second finds them.
     fn check_disk(
         first_run: bool,
-        (size, processors): (usize, usize),
+        (size, fresh, processors): (usize, bool, usize),
         came_with: fn(usize) -> usize,
         written: fn(usize) -> usize,
     ) {
@@ -557,13 +557,17 @@ mod init {
             let shared = DISK_SIZE..size;
             let came_with = disk.holds_in(shared.clone(), shared_word);
             check(
-                "a part that others read too holds what it came with",
+                "a part that others start from too holds what it came with",
                 came_with,
             );
-            let failed = !disk.fill_in(shared.clone(), written);
-            check("nobody can write there", failed);
-            let kept = disk.holds_in(shared, shared_word);
-            check("it holds what it did", kept);
+            let filled = disk.fill_in(shared.clone(), written);
+            if fresh {
+                check("it takes changes", filled);
+                check("it holds them", disk.holds_in(shared, written));
+            } else {
+                check("nobody can write there who only reads it", !filled);
+                check("it holds what it did", disk.holds_in(shared, shared_word));
+            }
         }
         call(CLOSE, [disk.file, 0, 0, 0, 0, 0]);
     }
@@ -1442,14 +1446,14 @@ mod init {
                 first_run = !wrote_before(written);
                 check_disk(
                     first_run,
-                    (DISK_SIZE + SHARED.1, 2),
+                    (DISK_SIZE + SHARED.1, true, 2),
                     |n| first_of(RIGHT, n),
                     written,
                 );
             } else {
                 check_disk(
                     true,
-                    (DISK_SIZE + SHARED.1, 2),
+                    (DISK_SIZE + SHARED.1, false, 2),
                     |n| first_of(LEFT, n),
                     |n| !first_word(n),
                 );
@@ -1468,7 +1472,7 @@ mod init {
         } else {
             check_processors();
             let before = interrupts(DISK);
-            check_disk(first_run, (DISK_SIZE, PROCESSORS), first_word, |n| {
+            check_disk(first_run, (DISK_SIZE, false, PROCESSORS), first_word, |n| {
                 !first_word(n)
             });
             check("each processor took its interrupts", took(DISK, before, 1));

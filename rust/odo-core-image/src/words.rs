@@ -47,7 +47,7 @@ mod linked {
 
 /// The words a vector gives, and zeros; a function ignores those it does not
 /// take.
-pub(crate) type Inputs = [u64; 12];
+pub(crate) type Inputs = [u64; 14];
 
 /// A core of this kind and what is asked of it.
 pub(crate) struct Core {
@@ -111,7 +111,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Reads an identification register.
-        accepted: [0xfe4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [0xfe4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -123,7 +123,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // A signed byte in a 32-bit register.
-        accepted: [0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -148,6 +148,8 @@ pub(crate) const CORES: [Core; 28] = [
             0,
             0,
             0,
+            0,
+            0,
         ],
         budget: BUDGET,
     },
@@ -160,7 +162,7 @@ pub(crate) const CORES: [Core; 28] = [
             1 => Some(linked::odo_core_bundle_accept(a, b, c, d, e, f)),
             _ => None,
         },
-        accepted: [0x60, 0x9000, 1, 0x1000, 0x1234, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [0x60, 0x9000, 1, 0x1000, 0x1234, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -186,14 +188,16 @@ pub(crate) const CORES: [Core; 28] = [
             0,
             0,
             0,
+            0,
+            0,
         ],
         budget: BUDGET,
     },
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 286_057,
-        call: |function, [a, b, c, d, e, f, g, h, i, j, k, l]| match function {
+        fewest: 361_009,
+        call: |function, [a, b, c, d, e, f, g, h, i, j, k, l, m, n]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(
                 a, b, c, d, e, f, g, h, i, j, k,
@@ -221,15 +225,15 @@ pub(crate) const CORES: [Core; 28] = [
             18 => Some(linked::odo_core_manifest_enough(a, b, c, d)),
             19 => Some(linked::odo_core_manifest_disk(a, b, c)),
             20 => Some(linked::odo_core_manifest_extent(
-                a, b, c, d, e, f, g, h, i, j, k,
+                a, b, c, d, e, f, g, h, i, j, k, l,
             )),
             21 => Some(linked::odo_core_manifest_separate(
-                a, b, c, d, e, f, g, h, i, j, k, l,
+                a, b, c, d, e, f, g, h, i, j, k, l, m, n,
             )),
             22 => Some(linked::odo_core_manifest_stored(a, b, c)),
             _ => None,
         },
-        accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1, 0],
+        accepted: [0x102, 4, 3, 2, 3, 1, 0, 1, 2, 1, 1, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -242,7 +246,7 @@ pub(crate) const CORES: [Core; 28] = [
             2 => Some(linked::odo_core_map_buffer(a, b, c, d, e)),
             _ => None,
         },
-        accepted: [0x4104, 0x4000, 0x1000, 2, 6, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [0x4104, 0x4000, 0x1000, 2, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -255,7 +259,7 @@ pub(crate) const CORES: [Core; 28] = [
             2 => Some(linked::odo_core_exception_status(a, b)),
             _ => None,
         },
-        accepted: [1, 0x9000_0046, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [1, 0x9000_0046, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -268,7 +272,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // No rule covers it, so every comparison is made.
-        accepted: [0x6230_e419, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [0x6230_e419, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -284,7 +288,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // `PSCI_FEATURES` of a call that is not there.
-        accepted: [0x8400_000a, 0x8400_0007, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [0x8400_000a, 0x8400_0007, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -304,6 +308,8 @@ pub(crate) const CORES: [Core; 28] = [
             0x200_0000,
             0x644d_5241,
             0x1ff_0000,
+            0,
+            0,
             0,
             0,
             0,
@@ -334,6 +340,8 @@ pub(crate) const CORES: [Core; 28] = [
             0b11_0111,
             0,
             0x200_0000,
+            0,
+            0,
             0,
             0,
             0,
@@ -376,6 +384,8 @@ pub(crate) const CORES: [Core; 28] = [
             0,
             0,
             0,
+            0,
+            0,
         ],
         budget: BUDGET,
     },
@@ -394,7 +404,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Reads the control register of a timer whose line is up.
-        accepted: [2, 1, 100, 200, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [2, 1, 100, 200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -418,7 +428,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Reads a register that is not there, which every other one comes before.
-        accepted: [0x100, 4, 15, 0, 0, 2, 0, 256, 0, 0, 0, 0],
+        accepted: [0x100, 4, 15, 0, 0, 2, 0, 256, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -469,7 +479,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Reads 8 sectors.
-        accepted: [2048, 0, 2040, 16, 4097, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [2048, 0, 2040, 16, 4097, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -503,6 +513,8 @@ pub(crate) const CORES: [Core; 28] = [
             0,
             0,
             0,
+            0,
+            0,
         ],
         budget: BUDGET,
     },
@@ -518,7 +530,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Places a window that fits.
-        accepted: [1280, 720, 100, 100, 640, 480, 0, 0, 0, 0, 0, 0],
+        accepted: [1280, 720, 100, 100, 640, 480, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -537,7 +549,22 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Copies a part of a picture.
-        accepted: [0, 56, 0x1_0000_0105, 0, 0x1_0000_0001, 0, 1, 0, 0, 0, 0, 0],
+        accepted: [
+            0,
+            56,
+            0x1_0000_0105,
+            0,
+            0x1_0000_0001,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
         budget: BUDGET,
     },
     Core {
@@ -551,7 +578,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Tells the listener that a key went down.
-        accepted: [30, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [30, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -565,7 +592,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Writes that a key went down.
-        accepted: [0, 1, 30, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [0, 1, 30, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -577,7 +604,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Delivers a frame to its one receiver.
-        accepted: [2, 0, 1, 2, 4, 4, 2, 0, 0, 0, 0, 0],
+        accepted: [2, 0, 1, 2, 4, 4, 2, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -590,18 +617,21 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Reads the time.
-        accepted: [0, 1_800_000_000, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [0, 1_800_000_000, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
         name: "extent",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/extent.vectors")),
-        fewest: 16_318,
-        call: |function, [a, b, c, d, e, ..]| match function {
-            1 => Some(linked::odo_core_extent_place(a, b, c, d, e)),
+        fewest: 33_816,
+        call: |function, [a, b, c, d, e, f, g, ..]| match function {
+            1 => Some(linked::odo_core_extent_place(a, b, c, d, e, f, g)),
+            2 => Some(linked::odo_core_extent_marked(a, b)),
+            3 => Some(linked::odo_core_extent_mark(a, b)),
             _ => None,
         },
-        accepted: [99, 5000, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        // A sector that was changed.
+        accepted: [99, 5000, 100, 2, 9000, 0, 1, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -614,7 +644,7 @@ pub(crate) const CORES: [Core; 28] = [
             3 => Some(linked::odo_core_socket_piece(a, b)),
             _ => None,
         },
-        accepted: [1, 1, 4, 3, 0x5_0001_0000_0064, 144, 0, 0, 0, 0, 0, 0],
+        accepted: [1, 1, 4, 3, 0x5_0001_0000_0064, 144, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -628,7 +658,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Gives some of what is wanted.
-        accepted: [5000, 5100, 64, 100, 1000, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [5000, 5100, 64, 100, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -646,7 +676,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // One whose time is over twice.
-        accepted: [1, 100, 1000, 1102, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [1, 100, 1000, 1102, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
     Core {
@@ -662,7 +692,7 @@ pub(crate) const CORES: [Core; 28] = [
             _ => None,
         },
         // Starts a guest again that hung.
-        accepted: [0, 8, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+        accepted: [0, 8, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         budget: BUDGET,
     },
 ];
@@ -680,7 +710,7 @@ impl Core {
             let mut numbers = line.split(' ').map(str::parse::<u64>);
             let mut next = || numbers.next()?.ok();
             let function = next().ok_or(malformed)?;
-            let mut inputs = [0; 12];
+            let mut inputs = [0; 14];
             let mut expected = next().ok_or(malformed)?;
             for word in &mut inputs {
                 let Some(after) = next() else { break };

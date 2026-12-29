@@ -21,7 +21,7 @@ initialiser reads it from the boot bundle and hands out exactly the authority it
 describes.
 
 It is a sequence of 64-bit little-endian words.  Fourteen words start it: the magic
-number `ODOMNFT6` and the number of rows in each table.  The tables follow in
+number `ODOMNFT7` and the number of rows in each table.  The tables follow in
 the same order, with nothing between them or after them.
 
 | Table | Words of a row |
@@ -38,7 +38,7 @@ the same order, with nothing between them or after them.
 | desktops | screen, input |
 | windows | machine, pictures, two words of name, color, width, height, slots, hears |
 | disks | server, sectors |
-| extents | machine, disk, first, count, use, access |
+| extents | machine, disk, first, count, use, access, changes |
 
 A row names another by its position in that row's table.  `guest` is 1 if the
 owner is a machine and 0 if it is a program.  A machine's initial file system and its
@@ -89,9 +89,11 @@ Choices:
   some of them, and its own disk is its extents one after another, in the order of their rows.
   So a disk that has grown full can be made longer, wherever there is room.  `Odo.Spec.Extent`
   proves that no machine reads or changes what is another's.
-* **A system that several machines start from is stored once.**  `access` of an extent is 0 if
-  its machine may write there and 1 if it only reads.  A sector may be in several extents if all
-  of them are only read, so nobody can change it, and in no other two.
+* **A system that several machines start from is stored once.**  `access` is 0 if the machine may
+  write in the extent and 1 if it only reads.  With 2 it finds there what others only read too, and
+  what it writes goes to as many sectors of the same disk from `changes` on, which are its own.  It
+  reads its changes until it starts again, and then finds what was there at first.  No sector that
+  can be written is in anything else, so nobody can change what several read.
 * **A machine's firmware may have a disk of its own**, for the variables of UEFI, which it is to
   find again after a restart.  It is made of extents like the other, and `use` says which of the
   two an extent is of.  Each of its extents has at least 1 MiB, which is all that the firmware uses.
@@ -200,7 +202,7 @@ inductive Refusal where
   | diskAgainstFlow
   /-- One disk of a machine has extents of two. -/
   | twoDisks
-  /-- A sector is in two extents, and one of them can be written. -/
+  /-- A sector is in two extents or in one and its changes, and can be written. -/
   | sectorsShared
   /-- A machine that has a disk has no extent, or one that has none has an extent. -/
   | diskMissing
@@ -430,15 +432,21 @@ structure Extent where
   count : UInt64
   /-- 0: they are of the machine's disk.  1: of the one for its firmware's variables. -/
   use : UInt64
-  /-- 0 if the machine may write there, 1 if it only reads. -/
+  /-- 0 if the machine may write there, 1 if it only reads, 2 if what it writes goes elsewhere
+  until it starts again. -/
   access : UInt64
+  /-- The first of the sectors that this goes to, or 0. -/
+  changes : UInt64
   deriving DecidableEq, Repr
-
-/-- Whether the machine only reads there. -/
-def Extent.readOnly (e : Extent) : Bool := e.access == 1
 
 /-- One past the extent's last sector. -/
 def Extent.endSector (e : Extent) : Nat := e.first.toNat + e.count.toNat
+
+/-- The sectors that are written if the machine writes in the extent: the first, and one past the
+last. -/
+def Extent.written (e : Extent) : Nat × Nat :=
+  if e.access = 0 then (e.first.toNat, e.endSector)
+  else if e.access = 2 then (e.changes.toNat, e.changes.toNat + e.count.toNat) else (0, 0)
 
 /-- A system. -/
 structure Manifest where
@@ -472,11 +480,11 @@ structure Manifest where
 
 /-! ## Layout -/
 
-/-- The number that starts a manifest: `ODOMNFT6`. -/
-def magic : UInt64 := 0x3654464e4d4f444f
+/-- The number that starts a manifest: `ODOMNFT7`. -/
+def magic : UInt64 := 0x3754464e4d4f444f
 
 /-- The words in a row of each table. -/
-def widths : List Nat := [2, 5, 6, 6, 5, 5, 3, 3, 3, 2, 9, 2, 6]
+def widths : List Nat := [2, 5, 6, 6, 5, 5, 3, 3, 3, 2, 9, 2, 7]
 
 /-- The most rows each table may have. -/
 def limits : List Nat := [32, 64, 64, 32, 128, 256, 256, 256, 256, 1, 32, 8, 128]
@@ -522,7 +530,7 @@ def tables (words : List UInt64) : Manifest where
   desktops := table words 9 fun w => ⟨w 0, w 1⟩
   windows := table words 10 fun w => ⟨w 0, w 1, w 2, w 3, w 4, w 5, w 6, w 7, w 8⟩
   disks := table words 11 fun w => ⟨w 0, w 1⟩
-  extents := table words 12 fun w => ⟨w 0, w 1, w 2, w 3, w 4, w 5⟩
+  extents := table words 12 fun w => ⟨w 0, w 1, w 2, w 3, w 4, w 5, w 6⟩
 
 /-! ## Rows
 
@@ -816,9 +824,19 @@ def Manifest.disk (m : Manifest) (_ : Nat) (d : Disk) : Except Refusal Nat :=
   need (d.server.toNat < m.programs.length) .noSuchProgram <|
   need (0 < d.sectors.toNat ∧ d.sectors.toNat ≤ mostSectors) .diskSize <| .ok 0
 
-/-- The extent is some sectors of a disk that has so many. -/
+/-- The extent is some sectors of a disk that has so many, and so is what is written. -/
 def Extent.Within (e : Extent) (sectors : Nat) : Prop :=
-  0 < e.count.toNat ∧ e.endSector ≤ sectors
+  0 < e.count.toNat ∧ e.endSector ≤ sectors ∧ e.written.2 ≤ sectors
+
+/-- What the extent says of writing has a meaning. -/
+def Extent.Meant (e : Extent) : Prop := e.access.toNat ≤ 2 ∧ (e.access ≠ 2 → e.changes = 0)
+
+/-- No sector is in both ranges, of which each is its first and one past its last. -/
+def Disjoint (a b : Nat × Nat) : Prop := a.2 ≤ b.1 ∨ b.2 ≤ a.1
+
+/-- What is written elsewhere does not change the extent. -/
+def Extent.Kept (e : Extent) : Prop :=
+  e.access = 2 → Disjoint e.written (e.first.toNat, e.endSector)
 
 /-- The fewest sectors of an extent for variables: 1 MiB. -/
 def variablesSectors : Nat := 2048
@@ -833,6 +851,12 @@ def Served (machine server : UInt64) : Prop :=
 
 instance (e : Extent) (n : Nat) : Decidable (e.Within n) := inferInstanceAs (Decidable (_ ∧ _))
 
+instance (e : Extent) : Decidable e.Meant := inferInstanceAs (Decidable (_ ∧ _))
+
+instance (a b : Nat × Nat) : Decidable (Disjoint a b) := inferInstanceAs (Decidable (_ ∨ _))
+
+instance (e : Extent) : Decidable e.Kept := inferInstanceAs (Decidable (_ → _))
+
 instance (e : Extent) : Decidable e.Roomy := inferInstanceAs (Decidable (_ → _))
 
 instance (a b : UInt64) : Decidable (Served a b) := inferInstanceAs (Decidable (_ ∧ _))
@@ -844,15 +868,16 @@ def Manifest.extent (m : Manifest) (_ : Nat) (e : Extent) : Except Refusal Nat :
   match m.disks[e.disk.toNat]? with
   | none => .error .noSuchDisk
   | some d =>
+    need e.Meant .field <|
     need (e.Within d.sectors.toNat) .extentRange <|
-    need (e.access.toNat ≤ 1) .field <|
+    need e.Kept .sectorsShared <|
     need (Served (m.labelOf (m.keeper 1 e.machine)) (m.labelOf d.server.toNat))
       .diskAgainstFlow <| .ok 0
 
-/-- No sector is in both, or both are only read. -/
+/-- No sector that is written for one of them is read or written for the other. -/
 def Extent.Apart (a b : Extent) : Prop :=
-  a.disk = b.disk → (a.readOnly = true ∧ b.readOnly = true) ∨
-    a.endSector ≤ b.first.toNat ∨ b.endSector ≤ a.first.toNat
+  a.disk = b.disk → Disjoint a.written (b.first.toNat, b.endSector) ∧
+    Disjoint a.written b.written ∧ Disjoint b.written (a.first.toNat, a.endSector)
 
 instance (a b : Extent) : Decidable (a.Apart b) := inferInstanceAs (Decidable (_ → _))
 
@@ -1118,14 +1143,14 @@ structure Manifest.WellFormed (m : Manifest) : Prop where
   /-- Every disk has a server and sectors. -/
   disks : ∀ d ∈ m.disks, d.server.toNat < m.programs.length ∧
     0 < d.sectors.toNat ∧ d.sectors.toNat ≤ mostSectors
-  /-- Every extent is a machine's and some sectors of a disk, those for variables are enough, and information may flow both ways
-  between the machine and the disk's server. -/
+  /-- Every extent is a machine's and some sectors of a disk, those for variables are enough, and
+  information may flow both ways between the machine and the disk's server. -/
   extents : ∀ e ∈ m.extents, e.machine.toNat < m.machines.length ∧ e.use.toNat < 2 ∧ e.Roomy ∧
-    ∃ d, m.disks[e.disk.toNat]? = some d ∧ e.Within d.sectors.toNat ∧ e.access.toNat ≤ 1 ∧
+    ∃ d, m.disks[e.disk.toNat]? = some d ∧ e.Within d.sectors.toNat ∧ e.Meant ∧ e.Kept ∧
       Served (m.labelOf (m.keeper 1 e.machine)) (m.labelOf d.server.toNat)
   /-- No disk of a machine has extents of two. -/
   oneDisk : m.extents.Pairwise fun a b => a.machine = b.machine → a.use = b.use → a.disk = b.disk
-  /-- No sector that can be written is in two extents. -/
+  /-- No sector that is written for one extent is in another or written for it. -/
   extentsApart : m.extents.Pairwise Extent.Apart
   /-- The machines that have a disk are those that have an extent for it, and so with the disk for
   variables. -/

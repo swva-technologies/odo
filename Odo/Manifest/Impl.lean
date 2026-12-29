@@ -32,7 +32,7 @@ namespace Odo.Core.Manifest
   if table == 0 then 2 else if table == 1 then 5 else if table == 2 then 6
   else if table == 3 then 6 else if table == 4 then 5 else if table == 5 then 5
   else if table == 9 then 2 else if table == 10 then 9 else if table == 11 then 2
-  else if table == 12 then 6 else 3
+  else if table == 12 then 7 else 3
 
 /-- The most rows of each table. -/
 @[inline] def limit (table : UInt64) : UInt64 :=
@@ -43,7 +43,7 @@ namespace Odo.Core.Manifest
 
 /-- The word the first table starts at. -/
 @[export odo_core_manifest_begin] def begin (magic length : UInt64) : UInt64 :=
-  need (magic == 0x3654464e4d4f444f && decide (14 ≤ length)) 1 14
+  need (magic == 0x3754464e4d4f444f && decide (14 ≤ length)) 1 14
 
 /-- The word after table `table`, which has `count` rows and starts at word
 `start` of `length`.  The last table must end the manifest. -/
@@ -261,24 +261,42 @@ for its window's pictures. -/
   need (decide (server < programs)) 8 <|
   need (decide (0 < sectors) && decide (sectors ≤ 0x40000000000000)) 41 0
 
+/-- The first sector that is written for an extent. -/
+@[inline] def writtenFrom (first access changes : UInt64) : UInt64 :=
+  if access == 0 then first else if access == 2 then changes else 0
+
+/-- One past the last. -/
+@[inline] def writtenTo (first count access changes : UInt64) : UInt64 :=
+  if access == 0 then first + count else if access == 2 then changes + count else 0
+
+/-- Whether two ranges have no sector in common. -/
+@[inline] def disjoint (a aEnd b bEnd : UInt64) : Bool := decide (aEnd ≤ b) || decide (bEnd ≤ a)
+
 /-- One extent, for the use `use` and of a disk with so many sectors and a server with this label, for
-a machine with label `label`.  It is written or, if `access` is 1, only read. -/
+a machine with label `label`.  What `access` and `changes` mean, `Odo.Spec.Manifest.Extent` says. -/
 @[export odo_core_manifest_extent] def extent
-    (machines disks machine disk first count use access sectors serverLabel label : UInt64) :
-    UInt64 :=
+    (machines disks machine disk first count use access changes sectors serverLabel label :
+      UInt64) : UInt64 :=
   need (decide (machine < machines)) 9 <| need (decide (use < 2)) 15 <|
   need (use != 1 || decide (2048 ≤ count)) 47 <| need (decide (disk < disks)) 40 <|
-  need (decide (0 < count) && decide (count ≤ sectors) && decide (first ≤ sectors - count)) 42 <|
-  need (decide (access ≤ 1)) 15 <|
+  need (decide (access ≤ 2) && (access == 2 || changes == 0)) 15 <|
+  need (decide (0 < count) && decide (count ≤ sectors) && decide (first ≤ sectors - count) &&
+    decide (changes ≤ sectors - count)) 42 <|
+  need (access != 2 || disjoint changes (changes + count) first (first + count)) 45 <|
   need (flowsTo label serverLabel && flowsTo serverLabel label) 43 0
 
 /-- One extent against another. -/
 @[export odo_core_manifest_separate] def separate
-    (machine disk first count use access otherMachine otherDisk otherFirst otherCount otherUse
-      otherAccess : UInt64) : UInt64 :=
+    (machine disk first count use access changes otherMachine otherDisk otherFirst otherCount
+      otherUse otherAccess otherChanges : UInt64) : UInt64 :=
   need (machine != otherMachine || use != otherUse || disk == otherDisk) 44 <|
-  need (disk != otherDisk || (access == 1 && otherAccess == 1) || decide (first + count ≤ otherFirst) ||
-    decide (otherFirst + otherCount ≤ first)) 45 0
+  let from' := writtenFrom first access changes
+  let to := writtenTo first count access changes
+  let otherFrom := writtenFrom otherFirst otherAccess otherChanges
+  let otherTo := writtenTo otherFirst otherCount otherAccess otherChanges
+  need (disk != otherDisk || (disjoint from' to otherFirst (otherFirst + otherCount) &&
+    disjoint from' to otherFrom otherTo &&
+    disjoint otherFrom otherTo first (first + count))) 45 0
 
 /-- A machine with these flags has so many extents for its disk, and so many for the one of its
 firmware's variables. -/

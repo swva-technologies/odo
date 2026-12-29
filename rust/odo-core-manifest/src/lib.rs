@@ -53,7 +53,7 @@ pub enum Table {
     Windows,
     /// Disks: server, sectors.
     Disks,
-    /// Extents: machine, disk, first, count, use, access.
+    /// Extents: machine, disk, first, count, use, access, changes.
     Extents,
 }
 
@@ -330,7 +330,8 @@ const fn width(table: Table) -> usize {
     match table {
         Table::Domains | Table::Desktops | Table::Disks => 2,
         Table::Images | Table::Vcpus | Table::Regions => 5,
-        Table::Programs | Table::Machines | Table::Extents => 6,
+        Table::Programs | Table::Machines => 6,
+        Table::Extents => 7,
         Table::Windows => 9,
         Table::Shares | Table::Interrupts | Table::Channels => 3,
     }

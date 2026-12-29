@@ -126,7 +126,8 @@ fn a_machines_plan_is_what_its_source_says() {
         disk: 0,
         first,
         count,
-        read_only: false,
+        access: 0,
+        changes: 0,
     };
     let red = [part(2048, 8_388_608), part(41_943_040, 4_194_304)];
     assert!(manifest.parts(0, Disk::Own).eq(red));
@@ -139,6 +140,24 @@ fn a_machines_plan_is_what_its_source_says() {
     }
     // Red has sockets, and nobody that they reach.
     assert_eq!([0, 1].map(|machine| manifest.peers(machine)), [0, 0]);
+}
+
+#[test]
+fn a_part_with_changes_may_say_that_it_is_not_only_read() {
+    let count = "count = 4194304";
+    let fresh = |name, more: &str| compile(name, Some((count, &format!("{count}{more}")))).unwrap();
+    let bytes = fresh("fresh", ", changes = 50331648").unwrap();
+    let manifest = Manifest::new(&bytes).unwrap();
+    let part = manifest.parts(0, Disk::Own).nth(1).unwrap();
+    assert_eq!((part.access, part.changes), (2, 50_331_648));
+    assert_eq!(
+        fresh("said", ", changes = 50331648, read_only = false"),
+        Some(bytes)
+    );
+    assert_eq!(
+        fresh("both", ", changes = 50331648, read_only = true"),
+        None
+    );
 }
 
 #[test]

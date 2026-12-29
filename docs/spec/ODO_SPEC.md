@@ -1,6 +1,6 @@
 # Odo specification
 
-**Version:** `0.4.6`
+**Version:** `0.4.7`
 
 This document states what Odo is and the properties it is built to have.
 The Lean modules named here are the authoritative form of each statement;
@@ -402,11 +402,21 @@ are its queues, there are requests, let go.  A write that resets a device return
 The disk for its firmware's variables is made of extents too, and an extent says which of the two it belongs to; no sector is in both (`own_apart`).
 What serves the disk asks the core for the place of each sector and touches no other: `odo_disk::Part` is a store of one guest's
 extents alone.  No request of a guest reaches a sector outside its own extents (`clientSector_in_extent`).  Whatever a guest writes, every other
-guest, and its own other disk, reads what it did before (`others_keep`), and the guest itself reads what it wrote (`fetch_store`).
+guest, and its own other disk, reads what it did before (`others_keep`), and the guest itself reads what it wrote (`read_write`).
 An extent can be only read.  Several machines may have it, a system that they all start from, and it is stored once.  The core gives
-no place for a write there, so the request fails, and whatever all machines write, it holds what it did (`readOnly_keeps`).  On the test bench two
-Linux guests have two extents each of one disk of 9 MiB in memory and a third in common, and check from the inside that theirs hold what they came with
-and then what was written, and that they can read the third and not change it.
+no place for a write there, so the request fails.
+
+A machine that is to write to such a system has `changes`: as many sectors of its own on the same disk.  What it writes to a sector of the system goes to the
+one with the same number there, and `odo_core_extent::Changes` keeps a bit in memory that says so.  The machine reads what it wrote, and the system
+everywhere else.  Whoever starts it clears the bits, so it then finds the system as it was at first, whatever it did in its earlier lives
+(`start_fresh`).  Nothing is lost that should be kept if the bits are lost too: that is a new start.  What is to last goes to an extent that is
+written.  Whatever all machines of a disk do, the system holds what it did (`shared_keeps`).  The changes take as much of the disk as the system does.
+In return no write has to look for room or can find none, and there is no table on the disk that could be damaged.
+
+On the test bench two Linux guests have two extents each of one disk of 10 MiB in memory and start from a third together.  They check from the inside
+that theirs hold what they came with and then what was written.  One can only read the third.  The other changes it, reads its changes, crashes, and
+finds the third as it was, but its own two as it left them.  Ubuntu starts from its image, which is the same afterwards, bit for bit: a file that
+it wrote is gone after a restart, and the UEFI variable that it set is there, because the disk for its variables is written.
 
 **A network.**  `Odo.Spec.Switch` is the switch between the machines.  Each has a port, with one address that Odo chose, and
 the ports from which frames may flow to which are fixed too.  `ofManifest` takes both from the manifest: a port for each machine
@@ -545,8 +555,8 @@ and what the monitor answers from that one plan, so they cannot differ.  The man
 say which program carries the frames.
 
 **Disks.**  A disk has a row with the program that serves it and how many sectors it has, and an extent has one with its machine, its
-disk, its first sector, how many there are and whether they are only read.  A sector is in two extents only if both are only
-read, and all of a machine's are of one disk, so
+disk, its first sector, how many there are, and what the machine may do there: write, only read, or write to sectors elsewhere, whose first is
+the last word.  No sector that is written for one extent is in another or written for it, and all of a machine's are of one disk, so
 `Odo.Spec.Extent.ofManifest` gives each machine a disk of its own.  Information must be allowed to flow both ways between the domain
 of a machine and that of the program that serves its disk.  With the kernel's labels this means that they have the same one, so
 machines that must be apart need a disk and a program each (X10).

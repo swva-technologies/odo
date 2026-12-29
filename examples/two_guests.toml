@@ -70,7 +70,8 @@ image = "linux"
 initramfs = "files"
 command_line = "line"
 # Its disk is these parts of real ones, one after another.  A sector may be in two
-# only if both have `read_only = true`, and then nobody can write it.
+# only if neither machine writes it: each has `read_only = true`, or `changes`, the first of as many
+# sectors of its own for what it writes, which it finds there until it starts again.
 disk = [
   { of = "card", first = 2048, count = 8388608 },
   { of = "card", first = 41943040, count = 4194304 },

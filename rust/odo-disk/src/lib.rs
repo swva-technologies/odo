@@ -12,7 +12,8 @@
 //!
 //! A guest's disk is [`Part`] of a store that others have parts of too.  `odo-core-extent` finds
 //! each sector of the guest's in the store, and gives none that is not the guest's, or that it only
-//! reads and wants to write: such a write fails.
+//! reads and wants to write: such a write fails.  What it writes to a system that others start from
+//! too goes to sectors of its own, and it finds the system as it was when it starts again.
 //!
 //! It allocates nothing, and one call does a limited number of requests, so a guest that asks
 //! without end does not keep the disk from its other guests.
@@ -21,7 +22,7 @@
 #![forbid(unsafe_code)]
 
 use odo_buffers::{Bytes, Memory, Served};
-use odo_core_extent::Extents;
+use odo_core_extent::{Changes, Extents};
 use odo_core_memory_map::MemoryMap;
 use odo_core_virtio_device::{block, Block, BLOCK_HEADER};
 use odo_core_virtqueue::{Chain, Refusal, Rings, Virtqueue};
@@ -74,15 +75,22 @@ pub trait Store {
 pub struct Part<'a, S, const N: usize> {
     /// Where in the store it is.
     extents: &'a Extents<N>,
+    /// Which of its sectors the guest changed since it started.
+    changes: Changes<'a>,
     /// All of the store.
     store: &'a mut S,
 }
 
 impl<'a, S: Store, const N: usize> Part<'a, S, N> {
-    /// These extents of this store.
+    /// These extents of this store, after these changes.  `None` if there is no room to say what
+    /// more is changed.
     #[must_use]
-    pub const fn new(extents: &'a Extents<N>, store: &'a mut S) -> Self {
-        Self { extents, store }
+    pub fn new(extents: &'a Extents<N>, changes: Changes<'a>, store: &'a mut S) -> Option<Self> {
+        changes.suffice(extents).then_some(Self {
+            extents,
+            changes,
+            store,
+        })
     }
 }
 
@@ -96,13 +104,15 @@ impl<S: Store, const N: usize> Store for Part<'_, S, N> {
     }
 
     fn read(&mut self, sector: u64, into: &mut [u8; SECTOR]) -> Result<(), Failed> {
-        self.store
-            .read(self.extents.locate(sector).ok_or(Failed)?, into)
+        let place = self.extents.locate(sector, &self.changes);
+        self.store.read(place.ok_or(Failed)?, into)
     }
 
     fn write(&mut self, sector: u64, from: &[u8; SECTOR]) -> Result<(), Failed> {
-        self.store
-            .write(self.extents.locate_to_write(sector).ok_or(Failed)?, from)
+        let place = self.extents.locate_to_write(sector);
+        self.store.write(place.ok_or(Failed)?, from)?;
+        self.changes.add(sector);
+        Ok(())
     }
 
     fn flush(&mut self) -> Result<(), Failed> {

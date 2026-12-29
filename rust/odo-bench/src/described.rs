@@ -7,7 +7,7 @@
 //! must be one range within what the bench has for it, and its processors must follow each other.
 
 use odo_core_bundle::{Bundle, Kind};
-use odo_core_extent::Extents;
+use odo_core_extent::{Extent, Extents};
 use odo_core_manifest::{Disk, Image, Manifest, Plan, Table};
 use odo_monitor::start::{File, Images};
 use odo_monitor::Board;
@@ -172,7 +172,13 @@ fn guest(manifest: &Manifest<'_>, machine: u64) -> Described {
 fn parts(manifest: &Manifest<'_>, machine: u64, disk: Disk) -> Extents<PARTS> {
     let mut parts = Extents::new();
     for part in manifest.parts(machine, disk) {
-        if parts.add(part.first, part.count, part.read_only).is_none() {
+        let extent = Extent {
+            first: part.first,
+            count: part.count,
+            access: part.access,
+            changes: part.changes,
+        };
+        if parts.add(extent).is_none() {
             stop(format_args!("bench: guest {machine} has too many parts"));
         }
     }

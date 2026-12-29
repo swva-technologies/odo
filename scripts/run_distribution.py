@@ -24,6 +24,7 @@ rust/target/distributions, and so is what each printed the last time, in `NAME.l
 on its console, in `NAME.console`.
 """
 
+import hashlib
 import json
 import os
 import pathlib
@@ -91,9 +92,11 @@ SETS = {
 # What is asked of a machine that was started again.
 KEEPS = {
     "a shell": (rb"[$] ", GET),
-    "it has the variable": (rb"variable: 07 00 00 00 a5 5a\r", "echo file: $(cat kept)"),
-    "it has the file on its own disk": (rb"file: odo\r", "sudo poweroff"),
+    "it has the variable": (rb"variable: 07 00 00 00 a5 5a\r", "echo file: $(cat kept 2>/dev/null)"),
 }
+REMEMBERS = {"it has the file on its own disk": (rb"file: odo\r", "sudo poweroff")}
+# What it wrote to a system that it only starts from is gone.
+FORGETS = {"it starts from the image as it was": (rb"file:\s*\r", "sudo poweroff")}
 # Ubuntu's image has no driver for the clock; it is in a package that the image leaves out.
 CLOCKLESS = {"ubuntu": {"it answers without a clock's driver": (rb"clock: \d{4}-", GET)}}
 # Its machine has no random numbers, and `guests/fedora.toml` says why.
@@ -169,6 +172,15 @@ def talk(machine: subprocess.Popen, asked: dict[str, tuple[bytes, str]], kept: p
     return waiting[0] if waiting else "" if machine.poll() is not None else "it switches itself off"
 
 
+def beginning(disk: pathlib.Path, size: int) -> str:
+    """The hash of the first `size` bytes, which are the image and the small partition."""
+    hashed = hashlib.sha256()
+    with disk.open("rb") as file:
+        while piece := file.read(min(1 << 20, size - file.tell())):
+            hashed.update(piece)
+    return hashed.hexdigest()
+
+
 def boot(name: str, pin: dict[str, str]) -> None:
     image = fetched(KEPT / f"{name}.img", pin["image"], pin["sha256"], f"distribution, {name}")
     built = bench_bundle.BUILT / "odo-bench"
@@ -182,11 +194,14 @@ def boot(name: str, pin: dict[str, str]) -> None:
     if name in WITHOUT_RANDOM:
         _, typed = asked.pop("random numbers come from their device")
         asked["its console has a size"] = (asked["its console has a size"][0], typed)
-    kept = {f"after a restart: {what}": how for what, how in (LOG_IN | KEEPS).items()}
-    runs = [(TWICE, LOG_IN | asked | SETS | kept),
-            (ONCE, {f"after a stop: {what}": how for what, how in (LOG_IN | KEEPS).items()})]
     source = tomllib.loads((ROOT / f"guests/{name}.toml").read_text())
     [sectors] = [disk["sectors"] for disk in source["disks"].values()]
+    [part] = source["machines"][name]["disk"]
+    fresh = "changes" in part
+    again = LOG_IN | KEEPS | (FORGETS if fresh else REMEMBERS)
+    kept = {f"after a restart: {what}": how for what, how in again.items()}
+    runs = [(TWICE, LOG_IN | asked | SETS | kept),
+            (ONCE, {f"after a stop: {what}": how for what, how in again.items()})]
     console = KEPT / f"{name}.console"
     for file in (log, console):
         file.write_bytes(b"")
@@ -195,9 +210,13 @@ def boot(name: str, pin: dict[str, str]) -> None:
         disk = pathlib.Path(room) / "disk"
         subprocess.run(["qemu-img", "convert", "-O", "raw", str(image), str(disk)], check=True)
         seed_disk.add(disk, "cidata", SEED)
+        size = disk.stat().st_size
         seed_disk.lengthen(disk, sectors)
+        system = beginning(disk, size)
         for work, asked in runs:
             run(name, bundle, work, asked, pathlib.Path(room))
+        if (beginning(disk, size) == system) != fresh:
+            sys.exit(f"distribution, {name}: what the machine wrote is not where it belongs")
     done = [*STAGES, *(what for _, asked in runs for what in asked)]
     print(f"distribution, {name}: {', '.join(done)}, and it switches itself off")
 

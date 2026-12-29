@@ -26,7 +26,7 @@ screen = { domain = "bench", image = "bench", core = 0, priority = 80, budget = 
 input = { domain = "bench", image = "bench", core = 0, priority = 150, budget = 27000, period = 540000 }
 
 [disks]
-store = { server = "monitor", sectors = 18432 }
+store = { server = "monitor", sectors = 20480 }
 
 [desktop]
 screen = "screen"
