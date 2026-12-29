@@ -17,6 +17,7 @@ use odo_types::Ipa;
 use crate::described::PARTS;
 use crate::hardware::{number, stop, File, Lock, Window, MOST_GUESTS};
 use crate::queue::{Areas, Pool, SharedRings};
+use crate::trace::{Kind, Of};
 
 /// The most requests done at once.
 const AT_ONCE: usize = 8;
@@ -33,6 +34,7 @@ static CHANGES: [[Lock<[u64; 1 << 17]>; 2]; MOST_GUESTS] =
 pub(crate) struct Disk {
     /// Which.
     device: Virtio,
+    of: Of,
     /// Which sectors the guest changed since it started.
     changes: &'static Lock<[u64; 1 << 17]>,
     /// Where its sectors are in the [`STORE`].
@@ -69,6 +71,7 @@ impl Disk {
         };
         Self {
             device,
+            of: Of::device(guest, device),
             changes,
             parts,
             pool,
@@ -104,24 +107,26 @@ impl Disk {
         let mut rings = SharedRings {
             pool: self.pool,
             areas: *areas,
+            of: self.of,
         };
         let mut store = STORE.take();
         let Some(store) = store.as_mut() else {
             stop(format_args!("bench: no disk"));
         };
+        let store = &mut Noted(store, self.of);
         let mut changes = self.changes.take();
         let changes = Changes::new(&mut *changes);
         let Some(mut part) = Part::new(&self.parts, changes, store) else {
             stop(format_args!("bench: too large a system"));
         };
-        let mut pool = Pool(self.pool);
+        let mut pool = Pool(self.pool, self.of);
         let Ok(served) = disk.serve(&self.map, &mut rings, &mut pool, &mut part, AT_ONCE) else {
             self.serving = None;
-            machine.broken(self.device);
+            self.of.broken(machine, self.device);
             return false;
         };
         if served.signal {
-            machine.answered(self.device);
+            self.of.answered(machine, self.device);
         }
         served.more
     }
@@ -142,6 +147,34 @@ impl Disk {
     pub(crate) fn release(&mut self) {
         self.serving = None;
         self.waiting = false;
+    }
+}
+
+/// The [`STORE`], and who uses it now.
+struct Noted<'a>(&'a mut Sectors, Of);
+
+impl Store for Noted<'_> {
+    fn capacity(&self) -> u64 {
+        self.0.capacity()
+    }
+
+    fn name(&self) -> [u8; NAME] {
+        self.0.name()
+    }
+
+    fn read(&mut self, sector: u64, into: &mut [u8; SECTOR]) -> Result<(), Failed> {
+        self.0.read(sector, into)?;
+        self.1.bytes(Kind::SectorRead, &[sector], into);
+        Ok(())
+    }
+
+    fn write(&mut self, sector: u64, from: &[u8; SECTOR]) -> Result<(), Failed> {
+        self.1.bytes(Kind::SectorWrite, &[sector], from);
+        self.0.write(sector, from)
+    }
+
+    fn flush(&mut self) -> Result<(), Failed> {
+        self.0.flush()
     }
 }
 

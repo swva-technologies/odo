@@ -14,6 +14,7 @@ use crate::described::Run;
 use crate::hardware::{count, stop, ticks_per_second, Lock, Window, MOST_GUESTS};
 use crate::interrupts;
 use crate::queue::{Areas, Pool, SharedRings};
+use crate::trace::Of;
 
 /// The most pieces of packets of each guest that are moved at once.
 const AT_ONCE: usize = 8;
@@ -98,11 +99,12 @@ impl Sockets {
             let own = between.told.get_mut(self.guest).map(core::mem::take);
             (own.unwrap_or_default(), between.waiting, between.until)
         });
+        let of = Of::device(self.guest, Virtio::Socket);
         if own.broken {
-            machine.broken(Virtio::Socket);
+            of.broken(machine, Virtio::Socket);
         }
         if own.signal {
-            machine.answered(Virtio::Socket);
+            of.answered(machine, Virtio::Socket);
         }
         (more, until.map(|until| until.saturating_sub(now)))
     }
@@ -114,16 +116,18 @@ impl Sockets {
             stop(format_args!("bench: no pool for sockets"));
         }
         // Nothing is ever put in the third queue, which is for events.
-        let [incoming, outgoing, _] = queues.map(|queue| {
-            queue.map(|queue| {
-                let areas = Areas::new(&queue, self.base);
-                let pool = self.pool;
-                (queue.size, SharedRings { pool, areas })
-            })
+        let [incoming, outgoing, _] = queues;
+        let of = Of::device(self.guest, Virtio::Socket);
+        let [incoming, outgoing] = [(incoming, 0), (outgoing, 1)].map(|(queue, number)| {
+            let queue = queue?;
+            let areas = Areas::new(&queue, self.base);
+            let pool = self.pool;
+            let of = of.queue(number);
+            Some((queue.size, SharedRings { pool, areas, of }))
         });
         let driver = Driver {
             map,
-            memory: Pool(self.pool),
+            memory: Pool(self.pool, of),
             queues: [incoming, outgoing],
             features,
         };

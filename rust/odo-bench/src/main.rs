@@ -36,6 +36,8 @@ mod sockets;
 #[cfg(target_os = "none")]
 mod terminal;
 #[cfg(target_os = "none")]
+mod trace;
+#[cfg(target_os = "none")]
 mod workplace;
 
 #[cfg(not(target_os = "none"))]

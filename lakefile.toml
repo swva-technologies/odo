@@ -129,4 +129,11 @@ roots = [
   "tests.WholeVirtioTransportVectors",
   "tests.VirtqueueVectors",
   "tests.WholeVirtqueueVectors",
+  "tests.HostileJudge",
 ]
+
+# Judges by the specifications what became of a hostile guest on the test bench
+# (`scripts/run_hostile_guest.py`).  Part of no release.
+[[lean_exe]]
+name = "hostile-judge"
+root = "tests.HostileJudge"

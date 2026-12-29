@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: MIT
+# Two guests side by side on the test bench, for `scripts/run_hostile_guest.py`: one attacks every
+# device that there is, and the other must not notice.  Both have parts of one disk, and one part that both
+# start from.  Addresses are those of QEMU's `virt` machine.
+
+[[runs]]
+
+[domains.bench]
+
+# The bench does the work of every program.
+[images]
+bench = { item = 0, file = "odo-bench" }
+kernel = { item = 1, file = "odo-bench-hostile" }
+
+[programs]
+attacker-monitor = { domain = "bench", image = "bench", core = 0, priority = 100, budget = 27000, period = 540000 }
+watcher-monitor = { domain = "bench", image = "bench", core = 2, priority = 100, budget = 27000, period = 540000 }
+screen = { domain = "bench", image = "bench", core = 0, priority = 80, budget = 27000, period = 540000 }
+input = { domain = "bench", image = "bench", core = 0, priority = 150, budget = 27000, period = 540000 }
+
+[disks]
+store = { server = "attacker-monitor", sectors = 20480 }
+
+[desktop]
+screen = "screen"
+input = "input"
+
+[machines.attacker]
+monitor = "attacker-monitor"
+image = "kernel"
+console = true
+terminal = true
+disk = [
+  { of = "store", first = 0, count = 2048 },
+  { of = "store", first = 16384, count = 1024, read_only = true },
+  { of = "store", first = 17408, count = 1024, changes = 18432 },
+]
+variables = [{ of = "store", first = 2048, count = 2048 }]
+entropy = true
+sockets = true
+network = "02:64:6f:00:00:01"
+vcpus = [
+  { core = 0, priority = 90, budget = 270000, period = 540000 },
+  { core = 1, priority = 90, budget = 270000, period = 540000 },
+]
+window = { name = "attacker", color = 0x3465a4, width = 800, height = 600, slots = 4, hears = true }
+
+[machines.watcher]
+monitor = "watcher-monitor"
+image = "kernel"
+console = true
+disk = [
+  { of = "store", first = 4096, count = 4096 },
+  { of = "store", first = 16384, count = 2048, read_only = true },
+]
+variables = [{ of = "store", first = 8192, count = 2048 }]
+sockets = true
+network = "02:64:6f:00:00:02"
+vcpus = [{ core = 2, priority = 90, budget = 270000, period = 540000 }]
+
+[[regions]]
+base = 0x4480_0000
+length = 0xc0_0000
+use = "shareable"
+owner = "attacker-monitor"
+pictures = "attacker"
+
+[[regions]]
+base = 0x5000_0000
+length = 0x80_0000
+use = "shareable"
+owner = "attacker"
+
+[[regions]]
+base = 0x5080_0000
+length = 0x20_0000
+use = "shareable"
+owner = "attacker"
+
+[[regions]]
+base = 0x50a0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "attacker"
+
+[[regions]]
+base = 0x50c0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "attacker"
+
+[[regions]]
+base = 0x50e0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "attacker"
+
+[[regions]]
+base = 0x5100_0000
+length = 0x20_0000
+use = "shareable"
+owner = "attacker"
+
+[[regions]]
+base = 0x5120_0000
+length = 0x100_0000
+use = "shareable"
+owner = "attacker"
+
+[[regions]]
+base = 0x5220_0000
+length = 0xde0_0000
+use = "memory"
+owner = "attacker"
+
+# The pools of right's disk and its network device, 2 MiB of its own because it has no
+# console to type at, the pools of its random numbers and its sockets, 2 MiB of its
+# own because its kernel starts without firmware, the window's pool, and the rest of its RAM.
+[[regions]]
+base = 0x6000_0000
+length = 0x80_0000
+use = "shareable"
+owner = "watcher"
+
+[[regions]]
+base = 0x6080_0000
+length = 0x20_0000
+use = "shareable"
+owner = "watcher"
+
+[[regions]]
+base = 0x60a0_0000
+length = 0x20_0000
+use = "memory"
+owner = "watcher"
+
+[[regions]]
+base = 0x60c0_0000
+length = 0x20_0000
+use = "memory"
+owner = "watcher"
+
+[[regions]]
+base = 0x60e0_0000
+length = 0x20_0000
+use = "shareable"
+owner = "watcher"
+
+[[regions]]
+base = 0x6100_0000
+length = 0x20_0000
+use = "shareable"
+owner = "watcher"
+
+[[regions]]
+base = 0x6120_0000
+length = 0x100_0000
+use = "memory"
+owner = "watcher"
+
+[[regions]]
+base = 0x6220_0000
+length = 0xde0_0000
+use = "memory"
+owner = "watcher"

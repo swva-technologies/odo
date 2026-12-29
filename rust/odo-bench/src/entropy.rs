@@ -12,6 +12,7 @@ use odo_types::Ipa;
 
 use crate::hardware::{count, stop, ticks_per_second, File, Window};
 use crate::queue::{Areas, Pool, SharedRings};
+use crate::trace::Of;
 
 /// The most buffers filled at once.
 const AT_ONCE: usize = 8;
@@ -61,6 +62,7 @@ type Filling = odo_entropy::Entropy<QUEUE, { QUEUE.div_ceil(64) }>;
 
 /// The device and its driver's queue.
 pub(crate) struct Entropy {
+    of: Of,
     pool: Window,
     /// Where the guest has it.
     base: Ipa,
@@ -74,7 +76,7 @@ pub(crate) struct Entropy {
 
 impl Entropy {
     /// The device of a guest that has this pool at `base`.
-    pub(crate) fn new(base: Ipa, pool: Window) -> Self {
+    pub(crate) fn new(guest: usize, base: Ipa, pool: Window) -> Self {
         let mut map = MemoryMap::new();
         if map.add(Use::Ram, base, pool.size()).is_err() {
             stop(format_args!("bench: no pool for random numbers"));
@@ -93,6 +95,7 @@ impl Entropy {
         };
         fetched.renew();
         Self {
+            of: Of::device(guest, Virtio::Entropy),
             pool,
             base,
             map,
@@ -107,6 +110,7 @@ impl Entropy {
     /// the guest had its share, in how many ticks to call again.
     pub(crate) fn serve(&mut self, machine: &mut Machine) -> (bool, Option<u64>) {
         let Self {
+            of,
             pool,
             map,
             serving,
@@ -118,17 +122,24 @@ impl Entropy {
         let Some((queue, areas)) = serving.as_mut().filter(|_| *waiting) else {
             return (false, None);
         };
-        let (pool, areas) = (*pool, *areas);
-        let mut rings = SharedRings { pool, areas };
+        let (pool, areas, of) = (*pool, *areas, *of);
+        let mut rings = SharedRings { pool, areas, of };
         let share = (allowance, count());
-        let filled = queue.fill(map, &mut rings, &mut Pool(pool), fetched, share, AT_ONCE);
+        let filled = queue.fill(
+            map,
+            &mut rings,
+            &mut Pool(pool, of),
+            fetched,
+            share,
+            AT_ONCE,
+        );
         let Ok((served, wait)) = filled else {
             *serving = None;
-            machine.broken(Virtio::Entropy);
+            of.broken(machine, Virtio::Entropy);
             return (false, None);
         };
         if served.signal {
-            machine.answered(Virtio::Entropy);
+            of.answered(machine, Virtio::Entropy);
         }
         *waiting = served.more || wait.is_some();
         // Some bytes at once then, and not a turn for each.
