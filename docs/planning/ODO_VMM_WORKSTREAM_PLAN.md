@@ -369,7 +369,7 @@ Reopening one changes the rows that cite it.
   proved in Lean, compiled to C and linked into Rust, as a kernel-independent
   crate and one Lake library pinned to one commit. Of its crates Odo uses
   `lean-gz` alone, and it may bring no dependency of its own. Odo's
-  specifications may import what Lean-gz specifies (`LeanGz.Spec`), and only its
+  specifications may import what Lean-gz specifies (the `Spec` files of its units), and only its
   proofs may use Lean-gz's. This extends D17's first rule by name, as D19 does,
   and leaves the rest of it unchanged. *Alternatives:* a decoder written in Odo,
   which would prove the same thing twice; plain `Image` files only. *Changes:* the

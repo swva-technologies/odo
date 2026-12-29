@@ -67,7 +67,7 @@ Odo keeps one guest's blocks from another; it does not show that a disk returns 
   NIST's test files, and that its Rust loops are the ones proved, by review and replay.
 - For Lean-gz's decoder (D23), as its hand-back lists: that its specification says what
   RFC 1951 and RFC 1952 mean, by review and comparison with zlib; the loads and stores in
-  its `Core/Memory.lean`, each one line of C beside a Lean definition; that a C pointer
+  its `Memory/Impl.lean`, each one line of C beside a Lean definition, whose machine code its CI compares with a list; that a C pointer
   to the caller's memory stands for the model's value; and the `unsafe` call in its Rust
   face.  It loads and stores eight bytes at any address, so all memory it is given must
   be normal memory, with the MMU on.  Its stack use and instruction counts are

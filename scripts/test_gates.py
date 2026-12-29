@@ -87,7 +87,7 @@ OFFERS = "rust/odo-monitor/src/interrupts.rs"
 BOARD = "rust/odo-monitor/src/board.rs"
 LOAD = "rust/odo-kernel-loader/src/lib.rs"
 CADA_HEAP = ".lake/packages/Cada/lean/Cada/Heap/Refinement.lean"
-LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Theorems/RoundTrip.lean"
+LEAN_GZ_PROOF = ".lake/packages/LeanGz/lean/LeanGz/Encoder/Theorems.lean"
 LEAN_SHA256_PROOF = ".lake/packages/LeanSha256/lean/LeanSha256/Hash/Theorems.lean"
 
 
@@ -195,14 +195,14 @@ def extra_package(packages):
 
 
 CADA = "https://github.com/swva-technologies/cada"
-CADA_COMMIT = "c0c61df79a2d3de85c1f1604c3439961c239885c"
+CADA_COMMIT = "eb03d5f7f9c1d9a14e85d38bff3c8efe43c15419"
 LEAN_BOOT = "https://github.com/swva-technologies/lean-boot"
 LEAN_BOOT_COMMIT = "e58ff2a20d67aacb0c04e1dd3f79fe0298d5cbc4"
 LEAN_BOOT_IMAGE = "61e4c562d2b86124bb3af892d06af01d1f7b489ca5412b09565615709997dd72"
 # A commit of lean-boot's own before that one, which states another image.
 LEAN_BOOT_EARLIER = "80a3c3a6a6f2ec4dcac49cb22233234836afa508"
 LEAN_GZ = "https://github.com/swva-technologies/lean-gz"
-LEAN_GZ_COMMIT = "e53c6394cfa57f515b3234de3e56d9bb303a5332"
+LEAN_GZ_COMMIT = "f588c8be7898c40543ee1b168024a7de2c6e5bbb"
 LEAN_SHA256 = "https://github.com/swva-technologies/lean-sha256"
 LEAN_SHA256_COMMIT = "605911acb1f43183f86d6edebf260d7a529c5f29"
 
@@ -488,8 +488,8 @@ CASES = [
           planted_module("Odo.Planted.Refinement", "LeanGzAudit.Consistent")),
      "Odo.Planted.Refinement: imports LeanGzAudit.Consistent, of a library Odo may not use"),
     ("lean", "a specification importing Lean-gz's code", MODULES,
-     planted_module("Odo.Planted.Spec", "LeanGz.Core.Gzip"),
-     "Odo.Planted.Spec: imports LeanGz.Core.Gzip, which is not a specification"),
+     planted_module("Odo.Planted.Spec", "LeanGz.Gzip.Impl"),
+     "Odo.Planted.Spec: imports LeanGz.Gzip.Impl, which is not a specification"),
     ("lean", "a specification importing Lean-sha256's code", MODULES,
      planted_module("Odo.Planted.Spec", "LeanSha256.Hash.Impl"),
      "Odo.Planted.Spec: imports LeanSha256.Hash.Impl, which is not a specification"),

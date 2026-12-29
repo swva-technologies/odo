@@ -1797,7 +1797,7 @@ end RegionHeapThatRuns
 ## The gzip decoder
 
 What Odo relies on of Lean-gz (decision D23), about the decoder that runs.  Lean-gz
-states all that it promises in its own `lean/LeanGz/Promises.lean`.  Odo makes one
+states all that it promises in the `Spec.lean` files of its units.  Odo makes one
 call for each decode, so these are the promises for one call, spelled out.
 -/
 

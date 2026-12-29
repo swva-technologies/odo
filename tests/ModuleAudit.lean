@@ -32,7 +32,7 @@ the compiled modules:
   proved allocators (the library `Cada`, not the others in its package),
   Lean-gz's proved decoder (the library `LeanGz`, likewise), Lean-sha256's proved hash (the
   library `LeanSha256`, likewise) and seLe4n.  A `Spec` may import only what the three
-  specify, not their code or their proofs: the `Spec` files of Cada's units, `LeanGz.Spec`,
+  specify, not their code or their proofs: the `Spec` files of Cada's and Lean-gz's units,
   and a `Spec` file of `LeanSha256`.
 * **Coverage.**  Every file under `Odo/` is a module this audit loaded.  An
   unimported module would otherwise escape this audit and the axiom audit.
@@ -66,13 +66,12 @@ def refusedImport? : Place → Place → Option String
   | .unit r _, .unit s _ =>
     if mayImport r s then none else some s!"which {r.file} may not import"
 
-/-- Whether a module of Cada, Lean-gz or Lean-sha256 holds only a specification.  Cada has units as Odo
+/-- Whether a module of Cada, Lean-gz or Lean-sha256 holds only a specification.  Cada and Lean-gz have units as Odo
 does, and a unit's directory can hold more units, so what counts is the first name that is
 a file's.  Anything unknown is refused. -/
 def isLibrarySpec (module : Name) : Bool :=
   match module.components.map (·.toString) with
-  | "LeanGz" :: file :: _ => file == "Spec"
-  | "Cada" :: path => path.findSome? Role.ofString? == some .spec
+  | "Cada" :: path | "LeanGz" :: path => path.findSome? Role.ofString? == some .spec
   | "LeanSha256" :: path => path.getLast? == some "Spec"
   | _ => false
 
