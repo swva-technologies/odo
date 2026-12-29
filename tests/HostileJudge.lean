@@ -276,6 +276,8 @@ structure Packet where
   header : List UInt8
   /-- How much of its data this guest does not have yet. -/
   left : Nat
+  /-- Where in the pool the next of its bytes is.  That guest has each packet in one buffer. -/
+  next : Nat
   /-- What was read of that and is on its way. -/
   data : ByteArray := .empty
   /-- It was answered. -/
@@ -652,7 +654,9 @@ def judgeShown (said : List Nat) : Judging Unit := do
 def judgeScreen (queue : Nat) (chain : Virtqueue.Chain) (done : Done) : Judging Unit := do
   let j ← get
   let { display, pieces, copies, .. } := j.holding
-  let (_, request) := together done.reads
+  let (readFrom, request) := together done.reads
+  check (readFrom == merged (HostileJudge.pieces (side chain false) 0 request.size))
+    fun _ => s!"screen: read {readFrom} of {side chain false}"
   let bytes := request.toList
   let from' := if queue = 0 then VirtioGpu.Queue.control else .cursor
   let command := VirtioGpu.parse from' bytes
@@ -731,12 +735,17 @@ def sending : Judging (Option (List UInt8 × Virtqueue.Chain × Done)) := do
 def judgeBeside (note : Note) : Judging Unit := do
   let { between, .. } := (← get).holding
   let now (between : Between) : Judging Unit := hold fun h => { h with between }
+  let start := (note.words[0]?.getD 0).toNat
   match note.kind, between.comes with
   | 30, none =>
     let header := note.bytes.toList
     check (header.length == 44) fun _ => "sockets: the guest beside sends no header"
-    now { between with comes := some { header, left := VirtioDevice.number header 24 4 } }
-  | 30, some packet => now { between with comes := some { packet with data := packet.data ++ note.bytes } }
+    now { between with comes := some {
+      header, left := VirtioDevice.number header 24 4, next := start + note.bytes.size } }
+  | 30, some packet =>
+    check (start == packet.next) fun _ => s!"sockets: read from {start}, and not from {packet.next}"
+    now { between with comes := some { packet with
+      data := packet.data ++ note.bytes, next := start + note.bytes.size } }
   | 31, comes =>
     if let some packet := comes then
       if note.bytes.toList == Socket.answered 1 packet.header then
@@ -780,7 +789,9 @@ def judgeReceived (chain : Virtqueue.Chain) (done : Done) : Judging Unit := do
 def judgeSent (chain : Virtqueue.Chain) (done : Done) : Judging Unit := do
   let j ← get
   let { got, answered, .. } := j.holding.between
-  let (_, sent) := together done.reads
+  let (readFrom, sent) := together done.reads
+  check (readFrom == merged (pieces (side chain false) 0 sent.size))
+    fun _ => s!"sockets: read {readFrom} of {side chain false}"
   let header := bytesOf sent 0 44
   let action ← relayed 0 header (lengthOf (side chain false)) (lengthOf (side chain true))
   let hears := (((j.devices.getD 7 default).rings[0]?).getD none).isSome
