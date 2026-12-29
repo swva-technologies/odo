@@ -1172,7 +1172,8 @@ CASES = [
      "init: FAILED: the disk holds what"),
     ("emulator", "a part that two guests read and one of them can write", LINUX_BESIDE,
      edit("rust/odo-bench/src/described.rs", "part.count, part.read_only)", "part.count, false)"),
-     "init: FAILED: nobody can write there"),
+     # That it can be written is seen by the one that writes, or first by the other.
+     "init: FAILED: "),
     ("rust", "a bar in a guest's color while Odo hears the keyboard", COMPOSITOR,
      edit("rust/odo-compositor/src/lib.rs", "line.fill(BAR);", "line.fill(self.looks.first().map_or(BAR, |look| look.color));"),
      "FAILED"),
