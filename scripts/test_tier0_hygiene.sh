@@ -5,6 +5,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 run_step hygiene "version sync" python3 scripts/version_sync.py check
+run_step hygiene "changelog entries" python3 scripts/changelog_entries.py --check
 run_step hygiene "dependency policy (no third-party code)" python3 scripts/check_dependency_policy.py
 run_step hygiene "guest firmware pin (lean-boot)" python3 scripts/check_guest_firmware.py
 run_step hygiene "identifier naming (paths)" python3 scripts/check_identifier_naming.py paths

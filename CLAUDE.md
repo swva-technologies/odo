@@ -8,7 +8,7 @@
 Odo is a virtual machine monitor for the seLe4n microkernel, written in Rust
 and formalized in Lean 4, focused on security and performance.  It runs as a
 seLe4n userspace component.  First hardware target: Raspberry Pi 5.
-Lean 4.37.1 toolchain, Lake build system, version 0.4.1.
+Lean 4.37.1 toolchain, Lake build system, version 0.4.2.
 
 > The line above is a version site (`scripts/version_sync.py`); keep the
 > phrase `Lake build system, version <x.y.z>` intact on one line.
@@ -16,7 +16,7 @@ Lean 4.37.1 toolchain, Lake build system, version 0.4.1.
 ## This file holds durable rules only
 
 No workstream status, history or measurements here.  Status and debt go in
-`docs/REGISTERED_DEBT.md`; the per-version narrative in `CHANGELOG.md`;
+`docs/REGISTERED_DEBT.md`; the per-version narrative in `docs/changelog/`;
 plans in `docs/planning/`.
 
 ## Dependencies: none
@@ -45,8 +45,15 @@ plans in `docs/planning/`.
 ## Versioning (every PR after v0.1.0 bumps the patch version)
 
 - Canonical source: `version` in `lakefile.toml`.
-- Bump: `scripts/version_sync.py bump <x.y.z>`, then add a
-  `## v<x.y.z> — <summary>` entry at the top of `CHANGELOG.md`.
+- Bump: `scripts/version_sync.py bump <x.y.z>`.  It writes
+  `docs/changelog/entries/v<x.y.z>.md` with its `## v<x.y.z> — <summary>`
+  heading; replace the placeholder.
+- **Changelog entries are short and one file each.**  At most ten lines,
+  heading included: what changed, and what a reader or contributor must now do
+  differently.  Details stay in the PR.  A PR never edits `CHANGELOG.md`, which
+  is an index; when the minor version moves on, `bump` folds the closed
+  series' entries into one archive file.  Gate:
+  `scripts/changelog_entries.py --check` (Tier 0).
 - Gate: `scripts/version_sync.py check` (Tier 0, pre-commit).  Sites are the
   `SITES` table in that script; add a site there.
 
@@ -54,7 +61,7 @@ plans in `docs/planning/`.
 
 - **While a PR is open, a new one stands on it.**  Merge the newest open PR's branch into yours, take the
   version after it, open yours with that branch as its base, and say in the body which PR it stands on.
-  Two PRs on `main` always conflict, in the version sites and `CHANGELOG.md`.
+  Two PRs on `main` always conflict, in the version sites.
 - The maintainer merges from the bottom up, with merge commits, never a squash.  An upper PR's head commit
   then stays as it is, so its checks stay valid.
 - If a lower PR gets a new commit, merge it into those above.  When it has merged, the base of the

@@ -185,7 +185,10 @@ python3 scripts/version_sync.py bump 0.1.1
 python3 scripts/version_sync.py check
 ```
 
-Then add the `CHANGELOG.md` entry.
+`bump` writes `docs/changelog/entries/v<x.y.z>.md` with its heading line;
+replace `<summary>` and keep the entry to ten lines at most.  Never edit
+`CHANGELOG.md`: it is the archive's index, which `bump` regenerates when it
+folds a closed minor series (`scripts/changelog_entries.py`).
 
 ## 7. Running on the emulated Pi 5
 
