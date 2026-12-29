@@ -347,9 +347,13 @@ impl Attack {
         if load(device.registers + STATUS) != 15 {
             self.start(number);
         }
-        let queue = self.random.below(device.queues.into());
-        let pieces = self.request(number, device, queue);
-        self.submit(number, device, queue, &pieces);
+        // More of those that depend on much to be of use.
+        let more = [DISK, VARIABLES, NETWORK, SOCKET].contains(&number);
+        for _ in 0..if more { 4 } else { 1 } {
+            let queue = self.random.below(device.queues.into());
+            let pieces = self.request(number, device, queue);
+            self.submit(number, device, queue, &pieces);
+        }
     }
 
     /// Makes a picture, gives it memory, and draws and shows parts of it, or nearly so.
@@ -360,7 +364,7 @@ impl Attack {
         }
         let picture = 1 + self.random.below(5);
         let pixels = device.pool + 0x2_0000;
-        for (n, kind) in [0x101, 0x106, 0x105, 0x103, 0x105, 0x104, 0x102]
+        for (n, kind) in [0x100, 0x101, 0x106, 0x105, 0x103, 0x105, 0x104, 0x102]
             .into_iter()
             .enumerate()
         {
@@ -386,7 +390,7 @@ impl Attack {
             }
             let mut pieces = Pieces::new();
             pieces.add(head, 0x40, false);
-            pieces.add(head + 0x800, 24, true);
+            pieces.add(head + 0x800, 408, true);
             self.submit(SCREEN, device, 0, &pieces);
         }
     }
@@ -636,7 +640,7 @@ impl Attack {
         take_interrupts(random, &mut self.kept);
     }
 
-    /// Switches the watchdog on, lets it warn now and then, and switches it off.
+    /// Switches the watchdog on, lets it warn now and then, and switches it off.  Sets the clock too.
     fn watch(&mut self) {
         let random = &mut self.random;
         // So long that it does not run out.
@@ -667,6 +671,9 @@ impl Attack {
             }
         }
         store(WATCHDOG, 0);
+        if random.once_in(2) {
+            store(CLOCK + 8, low(random.next()));
+        }
     }
 
     /// Reads, writes or runs what is not there.

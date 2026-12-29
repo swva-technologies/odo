@@ -49,7 +49,7 @@ def image(program: str) -> bytes:
 
 
 def main() -> None:
-    seed, steps = 1, 10_000
+    seed, steps = 1, 6000
     if sys.argv[1:]:
         try:
             seed, steps = map(int, sys.argv[1:])

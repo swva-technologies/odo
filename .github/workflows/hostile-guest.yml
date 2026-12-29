@@ -74,6 +74,6 @@ jobs:
           for part in 0 1 2 3 4 5; do
             seed=$((GITHUB_RUN_ID * 100 + GITHUB_RUN_ATTEMPT * 10 + part))
             echo "seed ${seed}"
-            python3 scripts/run_hostile_guest.py "${seed}" 60000 || failed=1
+            python3 scripts/run_hostile_guest.py "${seed}" 40000 || failed=1
           done
           exit "${failed}"
