@@ -1181,7 +1181,8 @@ CASES = [
      "init: FAILED: the disk holds what"),
     ("emulator", "a part that two guests read and one of them can write", LINUX_BESIDE,
      edit("rust/odo-bench/src/described.rs", "access: part.access,", "access: 0,"),
-     "init: FAILED: nobody can write there who only reads it"),
+     # That it can be written is seen by the one that writes, or first by the other.
+     "init: FAILED: "),
     ("emulator", "a guest that starts again with what it changed of a shared system", LINUX_BESIDE,
      edit("rust/odo-bench/src/bare_metal.rs", "    served.disk.start_fresh();\n", ""),
      "init: FAILED: a part that others start from too holds what it came with"),
