@@ -435,7 +435,7 @@ fn the_longest_request_is_done() {
 fn a_request_for_more_than_the_disk_told_fails_and_moves_nothing() {
     for kind in [0, 1] {
         let mut bench = longest(kind, 2);
-        bench.serve(4).unwrap();
+        assert!(!bench.serve(4).unwrap().more);
         assert_eq!(bench.guest.pool[0x200], 1);
         assert!(bench.guest.pool[0x1000..].iter().all(|byte| *byte == 0xee));
         assert!(bench.store.data.iter().all(|sector| *sector == [5; SECTOR]));
