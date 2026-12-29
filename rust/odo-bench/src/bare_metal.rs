@@ -342,8 +342,9 @@ fn goes_on(number: usize, described: &Described, processor: u32, life: u64) -> b
         left.raise();
         decided.wait_for(life);
     }
-    let guest = guest(number).take();
-    guest.as_ref().is_some_and(|guest| guest.ended.is_none())
+    // Not what the guest does now: it may have ended again before all its processors came by here.
+    let expected = ENDS.take().get(number).copied().unwrap_or_default();
+    usize::try_from(life).is_ok_and(|life| life < expected.len())
 }
 
 /// Does what is to be done about a guest that ended: starts it again, or leaves it.
@@ -756,8 +757,6 @@ impl Processor {
             guest.starts.get(index(other)).is_some_and(Option::is_some)
                 || guest.machine.is_due(other)
         });
-        let delay = delay.into_iter().chain(wait).min();
-        interrupts::turn_ends_at(delay.map(|ticks| now.saturating_add(ticks)), self.timer);
         if matches!(self.doing, Doing::Waiting | Doing::Suspended) && interrupts::offered() {
             if self.doing == Doing::Suspended {
                 self.registers[0] = 0;
@@ -765,6 +764,11 @@ impl Processor {
             }
             self.doing = Doing::Running;
         }
+        // One that runs may never leave, and is held all the same.  One that waits runs before that.
+        let counted = now.saturating_sub(guest.life.origin());
+        let pause = (self.doing == Doing::Running).then(|| guest.pause.at.saturating_sub(counted));
+        let delay = delay.into_iter().chain(wait).chain(pause).min();
+        interrupts::turn_ends_at(delay.map(|ticks| now.saturating_add(ticks)), self.timer);
         true
     }
 

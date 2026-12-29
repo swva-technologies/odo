@@ -315,8 +315,8 @@ mod guest {
             if matches!(run, Run::Again) {
                 return self.again();
             }
-            self.console();
             self.held();
+            self.console();
             self.clock();
             self.aborts();
             self.instructions();
@@ -384,6 +384,14 @@ mod guest {
         fn held(&mut self) {
             let second = read!("cntfrq_el0");
             let (begin, clock) = (read!("cntvct_el0"), u64::from(load(CLOCK)));
+            // If it did not take long to get here, the time to be held is still to come, and it comes though
+            // this leaves the guest for nothing.
+            if begin < second / 10 * 9 {
+                while read!("cntvct_el0") < 2 * second {}
+                let counted = (read!("cntvct_el0") - begin) / second;
+                let held = u64::from(load(CLOCK)) - clock >= counted + 2;
+                self.same("a guest that never leaves is held", held, true);
+            }
             let counted = loop {
                 let counted = (read!("cntvct_el0") - begin) / second;
                 // Each may be about to count one more.
