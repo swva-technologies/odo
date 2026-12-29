@@ -192,8 +192,8 @@ pub(crate) const CORES: [Core; 28] = [
     Core {
         name: "manifest",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/manifest.vectors")),
-        fewest: 189_318,
-        call: |function, [a, b, c, d, e, f, g, h, i, j, k, ..]| match function {
+        fewest: 286_057,
+        call: |function, [a, b, c, d, e, f, g, h, i, j, k, l]| match function {
             0 => Some(linked::odo_core_manifest_domain(a, b, c)),
             1 => Some(linked::odo_core_manifest_share(
                 a, b, c, d, e, f, g, h, i, j, k,
@@ -221,10 +221,10 @@ pub(crate) const CORES: [Core; 28] = [
             18 => Some(linked::odo_core_manifest_enough(a, b, c, d)),
             19 => Some(linked::odo_core_manifest_disk(a, b, c)),
             20 => Some(linked::odo_core_manifest_extent(
-                a, b, c, d, e, f, g, h, i, j,
+                a, b, c, d, e, f, g, h, i, j, k,
             )),
             21 => Some(linked::odo_core_manifest_separate(
-                a, b, c, d, e, f, g, h, i, j,
+                a, b, c, d, e, f, g, h, i, j, k, l,
             )),
             22 => Some(linked::odo_core_manifest_stored(a, b, c)),
             _ => None,
@@ -596,9 +596,9 @@ pub(crate) const CORES: [Core; 28] = [
     Core {
         name: "extent",
         vectors: include_str!(concat!(env!("OUT_DIR"), "/extent.vectors")),
-        fewest: 5165,
-        call: |function, [a, b, c, ..]| match function {
-            1 => Some(linked::odo_core_extent_place(a, b, c)),
+        fewest: 16_318,
+        call: |function, [a, b, c, d, e, ..]| match function {
+            1 => Some(linked::odo_core_extent_place(a, b, c, d, e)),
             _ => None,
         },
         accepted: [99, 5000, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0],

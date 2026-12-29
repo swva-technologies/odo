@@ -10,7 +10,7 @@ use crate::replay::Failure;
 const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholemanifest.vectors"));
 
 /// Fewer manifests than this means the generator lost some.
-pub(crate) const FEWEST: usize = 9529;
+pub(crate) const FEWEST: usize = 9634;
 
 /// And fewer machines' plans.
 const PLANS: usize = 10;
@@ -19,7 +19,7 @@ const PLANS: usize = 10;
 struct Bytes([u8; LONGEST], usize);
 
 /// The longest manifest.
-const LONGEST: usize = 8 * 336;
+const LONGEST: usize = 8 * 344;
 
 impl Bytes {
     fn set(&mut self, i: usize, word: u64) -> Option<()> {
@@ -91,14 +91,14 @@ pub(crate) fn replay(
 
 /// The words that say what a manifest has for a machine: three images, fourteen more of its plan,
 /// where its frames may go and whom its sockets reach, and what its two disks are made of.
-type Planned = [u64; 46];
+type Planned = [u64; 50];
 
 /// Reads a machine's plan: the number of its manifest, its own, and the rest.
 fn plan(line: &str) -> Option<(usize, u64, Planned)> {
     let mut numbers = line.split(' ').map(|word| word.parse::<u64>().ok());
     let number = usize::try_from(numbers.next()??).ok()?;
     let machine = numbers.next()??;
-    let mut words = [0; 46];
+    let mut words = [0; 50];
     for word in &mut words {
         *word = numbers.next()??;
     }
@@ -126,7 +126,7 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         common,
         variables,
     } = manifest.plan(machine)?;
-    let mut words = [0; 46];
+    let mut words = [0; 50];
     let (images, rest) = words.split_at_mut(18);
     let (rest, disks) = rest.split_at_mut(16);
     let named = [Some(kernel), initramfs, command_line];
@@ -155,7 +155,7 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         manifest.peers(machine),
     ]);
     for (words, disk) in disks
-        .as_chunks_mut::<6>()
+        .as_chunks_mut::<8>()
         .0
         .iter_mut()
         .zip([Disk::Own, Disk::Variables])
@@ -163,7 +163,7 @@ fn words(manifest: &Manifest<'_>, machine: u64) -> Option<Planned> {
         let ([parts, of], places) = words.split_first_chunk_mut()?;
         let mut places = places.as_chunks_mut().0.iter_mut();
         for part in manifest.parts(machine, disk) {
-            *places.next()? = [part.first, part.count];
+            *places.next()? = [part.first, part.count, part.read_only.into()];
             *of = part.disk;
             *parts = parts.checked_add(1)?;
         }

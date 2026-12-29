@@ -22,7 +22,7 @@ impl Disk {
     }
 }
 
-/// Sectors of a disk that are one machine's.
+/// Sectors of a disk that a machine has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Part {
     /// The row of the disk.
@@ -31,17 +31,25 @@ pub struct Part {
     pub first: u64,
     /// How many there are.
     pub count: u64,
+    /// Whether the machine only reads there.
+    pub read_only: bool,
 }
 
 impl Manifest<'_> {
     /// The parts that this disk of the machine is made of, one after another.  They are all of one
-    /// disk, and no sector of it is in two parts, whosever they are and whatever for.
+    /// disk, and no sector of it is in two parts, whosever they are and whatever for, unless both
+    /// are only read.
     pub fn parts(&self, machine: u64, disk: Disk) -> impl Iterator<Item = Part> + '_ {
         let rows = (0..self.rows(Table::Extents)).filter_map(|row| self.row(Table::Extents, row));
-        rows.filter(move |[owner, .., usage]: &[u64; 5]| {
+        rows.filter(move |[owner, _, _, _, usage, _]: &[u64; 6]| {
             *owner == machine && *usage == disk.usage()
         })
-        .map(|[_, disk, first, count, _]| Part { disk, first, count })
+        .map(|[_, disk, first, count, _, access]| Part {
+            disk,
+            first,
+            count,
+            read_only: access != 0,
+        })
     }
 
     /// Checks every disk and whose its sectors are.
@@ -59,7 +67,7 @@ impl Manifest<'_> {
         self.each(
             Table::Extents,
             0,
-            |_, [machine, disk, first, count, usage]| {
+            |_, [machine, disk, first, count, usage, access]| {
                 // A disk that is not there reads as zeros, and is refused.
                 let [server, sectors] = self.row(Table::Disks, disk).unwrap_or_default();
                 let label = self.label(self.keeper(1, machine));
@@ -71,6 +79,7 @@ impl Manifest<'_> {
                     first,
                     count,
                     usage,
+                    access,
                     sectors,
                     self.label(server),
                     label,
@@ -78,12 +87,14 @@ impl Manifest<'_> {
             },
         )?;
         for a in 0..extents {
-            let one: [u64; 5] = self.row(Table::Extents, a).ok_or(Refusal::Layout)?;
-            let [machine, disk, first, count, usage] = one;
+            let one: [u64; 6] = self.row(Table::Extents, a).ok_or(Refusal::Layout)?;
+            let [machine, disk, first, count, usage, access] = one;
             for b in a.saturating_add(1)..extents {
-                let [m, d, f, c, other] = self.row(Table::Extents, b).ok_or(Refusal::Layout)?;
+                let two: [u64; 6] = self.row(Table::Extents, b).ok_or(Refusal::Layout)?;
+                let [owner, of, from, length, other, right] = two;
                 answer(linked::odo_core_manifest_separate(
-                    machine, disk, first, count, usage, m, d, f, c, other,
+                    machine, disk, first, count, usage, access, owner, of, from, length, other,
+                    right,
                 ))?;
             }
         }

@@ -140,7 +140,8 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
         for use, own in enumerate(parts.values()):
             for part in own:
                 tables[12].append((i, part.find("of", disks), part.take("first", int),
-                                   part.take("count", int), use))
+                                   part.take("count", int), use,
+                                   part.take("read_only", bool, False)))
                 part.end()
         flags = (row.take("debugged", bool, False), row.take("exposed", bool, False),
                  row.take("console", bool, False),
@@ -189,7 +190,7 @@ def manifest(source: dict, read: collections.abc.Callable[[str], bytes]) -> byte
 
     words = [len(table) for table in tables]
     words += [word for table in tables for row in table for word in row]
-    return b"ODOMNFT5" + struct.pack(f"<{len(words)}Q", *words)
+    return b"ODOMNFT6" + struct.pack(f"<{len(words)}Q", *words)
 
 
 def main() -> int:

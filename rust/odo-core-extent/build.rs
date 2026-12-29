@@ -11,7 +11,7 @@ fn main() {
         "Odo/Extent/Impl",
         &[Function {
             symbol: "odo_core_extent_place",
-            parameters: &["sector", "first", "count"],
+            parameters: &["sector", "first", "count", "access", "write"],
         }],
     );
 }

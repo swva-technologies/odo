@@ -126,6 +126,7 @@ fn a_machines_plan_is_what_its_source_says() {
         disk: 0,
         first,
         count,
+        read_only: false,
     };
     let red = [part(2048, 8_388_608), part(41_943_040, 4_194_304)];
     assert!(manifest.parts(0, Disk::Own).eq(red));

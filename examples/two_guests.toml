@@ -69,7 +69,8 @@ monitor = "red-monitor"
 image = "linux"
 initramfs = "files"
 command_line = "line"
-# Its disk is these parts of real ones, one after another.  No sector may be in two.
+# Its disk is these parts of real ones, one after another.  A sector may be in two
+# only if both have `read_only = true`, and then nobody can write it.
 disk = [
   { of = "card", first = 2048, count = 8388608 },
   { of = "card", first = 41943040, count = 4194304 },
