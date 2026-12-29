@@ -162,6 +162,14 @@ mod guest {
     const VIRTUAL_TIMER: u32 = 27;
     const PHYSICAL_TIMER: u32 = 30;
 
+    /// The watchdog: the registers that switch it on, that say how long the guest has, and what it is,
+    /// and the one that pets it.
+    const WATCHDOG: u64 = 0x0902_0000;
+    const WATCHDOG_TIME: u64 = WATCHDOG + 0x8;
+    const WATCHDOG_KIND: u64 = WATCHDOG + 0xfcc;
+    const PET: u64 = WATCHDOG + 0x1000;
+    const WATCHDOG_INTERRUPT: u32 = 41;
+
     /// Reads a word of a device.
     fn load(address: u64) -> u32 {
         let value;
@@ -193,6 +201,7 @@ mod guest {
             VIRTUAL_TIMER | PHYSICAL_TIMER if leave != 0 => LEAVE.store(leave - 1, Relaxed),
             VIRTUAL_TIMER => run!("msr cntv_ctl_el0, xzr", "isb"),
             PHYSICAL_TIMER => run!("msr cntp_ctl_el0, xzr", "isb"),
+            WATCHDOG_INTERRUPT => store(PET, 0),
             _ => {}
         }
         store(INTERFACE + 0x10, acknowledged);
@@ -315,6 +324,9 @@ mod guest {
             if matches!(run, Run::Again) {
                 return self.again();
             }
+            if matches!(run, Run::Hangs) {
+                return self.hangs();
+            }
             self.held();
             self.console();
             self.clock();
@@ -377,6 +389,51 @@ mod guest {
             } else {
                 SYSTEM_OFF
             }
+        }
+
+        /// Pets its watchdog, is warned by it, and then does nothing more.
+        fn hangs(&mut self) -> u64 {
+            let time = read!("cntfrq_el0") / 2;
+            self.same("the watchdog is off", load(WATCHDOG), 0);
+            self.same("it is the first of its kind", load(WATCHDOG_KIND), 0x43b);
+            store(DISTRIBUTOR, 1);
+            store(INTERFACE + 4, 0xff);
+            store(INTERFACE, 1);
+            store(ENABLE + 4, 1 << (WATCHDOG_INTERRUPT - 32));
+            // To processor 0.
+            store(DISTRIBUTOR + 0x828, 1 << 8);
+            store(WATCHDOG_TIME, u32::try_from(time).unwrap_or(0));
+            store(WATCHDOG, 1);
+            let wait = |ticks| {
+                let begin = read!("cntvct_el0");
+                let mut heard = 0;
+                while heard == 0 && read!("cntvct_el0") - begin < ticks {
+                    heard = listen();
+                }
+                (heard, read!("cntvct_el0") - begin)
+            };
+            let mut heard = 0;
+            for _ in 0..4 {
+                heard |= wait(time / 3).0;
+                store(PET, 0);
+            }
+            self.same("it says nothing while it is petted", heard, 0);
+            // It was petted a moment before this begins to count.
+            let (heard, after) = wait(20 * time);
+            let expected = (u64::from(WATCHDOG_INTERRUPT), true);
+            self.same(
+                "and then it warns",
+                (heard, after >= time / 10 * 9),
+                expected,
+            );
+            self.same("until it is petted", load(WATCHDOG), 1);
+            if self.failed == 0 {
+                // No interrupt reaches this guest any more, and it leaves for nothing.
+                let begin = read!("cntvct_el0");
+                while read!("cntvct_el0") - begin < 20 * time {}
+                self.same("a guest that hangs is ended", false, true);
+            }
+            SYSTEM_OFF
         }
 
         /// The bench holds this guest for three seconds, which its clock shows and nothing that counts
@@ -656,6 +713,7 @@ mod guest {
         Second,
         Stopped,
         Again,
+        Hangs,
     }
 
     /// Finds the run's name in the device tree's bytes.
@@ -675,6 +733,7 @@ mod guest {
             (Run::Second, b"run=second\0"),
             (Run::Stopped, b"run=stopped\0"),
             (Run::Again, b"run=again\0"),
+            (Run::Hangs, b"run=hangs\0"),
         ]
         .into_iter()
         .find(|(_, name)| bytes.windows(name.len()).any(|w| w == *name))

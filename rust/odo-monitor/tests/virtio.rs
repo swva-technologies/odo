@@ -13,7 +13,7 @@ use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
     Backends, Board, Console, Devices, Exited, Interface, Machine, Offer, Progress, Queue, Reply,
-    Unclaimed, Virtio, DISTRIBUTOR_BASE, QUEUES,
+    Turn, Unclaimed, Virtio, DISTRIBUTOR_BASE, QUEUES,
 };
 use odo_types::{Ipa, LinkAddress, OdoError, Untrusted, VcpuId};
 
@@ -237,9 +237,8 @@ impl Guest {
 
     /// The interrupts the processor is offered now.
     fn offered(&mut self) -> Vec<u32> {
-        self.machine
-            .settle(VcpuId::new(0), 0, &mut self.processor)
-            .unwrap();
+        let turn = self.machine.settle(VcpuId::new(0), 0, &mut self.processor);
+        assert_eq!(turn, Ok(Turn::Goes(None)));
         self.processor.offered.clone()
     }
 }

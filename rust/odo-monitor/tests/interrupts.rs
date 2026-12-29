@@ -14,7 +14,7 @@ use odo_core_power::Call;
 use odo_core_system_register::IdRegister;
 use odo_monitor::{
     Board, Console, Devices, End, Exited, Interface, Machine, NoBackends, Offer, Progress, Reply,
-    Unclaimed, DISTRIBUTOR_BASE,
+    Turn, Unclaimed, DISTRIBUTOR_BASE, WATCHDOG_BASE,
 };
 use odo_types::{Ipa, LinkAddress, Untrusted, VcpuId};
 
@@ -213,10 +213,27 @@ impl Guest {
 
     /// Settles at a count, and gives when to do so again.
     fn settle(&mut self, count: u64) -> Option<u64> {
+        match self.turn(count) {
+            Turn::Goes(delay) => delay,
+            Turn::Ends(end) => panic!("{end:?}"),
+        }
+    }
+
+    /// Settles at a count.
+    fn turn(&mut self, count: u64) -> Turn {
         let cpu = self.cpu();
         self.machine
             .settle(cpu, count, &mut self.processors[self.now])
             .unwrap()
+    }
+
+    /// Writes a word of the watchdog, at the count of 1000.
+    fn watchdog(&mut self, offset: u64, value: u64) -> Reply {
+        self.processors[self.now].accessed = WATCHDOG_BASE.raw() + offset;
+        self.reply(
+            0x24 << 26 | 1 << 25 | 1 << 24 | 2 << 22 | 1 << 6 | 0x07,
+            value,
+        )
     }
 
     /// The guest gets on with an interrupt it holds.
@@ -419,4 +436,36 @@ fn processors_start_and_stop_each_with_its_own_timer() {
         guest.on(0).call(OFF, [0; 3]),
         Reply::End(End::Shutdown)
     ));
+}
+
+#[test]
+fn a_guest_that_does_not_pet_its_watchdog_is_warned_and_then_ends() {
+    const WATCHDOG: u32 = 41;
+    let mut guest = Guest::new(1);
+    guest.store(0x104, 1 << (WATCHDOG - 32));
+    guest.store(0x828, 1 << 8);
+    assert_eq!(guest.settle(1000), None);
+    assert!(matches!(guest.watchdog(8, 300), Reply::Resume { .. }));
+    assert!(matches!(guest.watchdog(0, 1), Reply::Resume { .. }));
+    assert_eq!(guest.settle(1000), Some(301));
+    assert_eq!(guest.settle(1300), Some(1));
+    assert_eq!(guest.held(), []);
+    assert_eq!(guest.settle(1301), Some(301));
+    assert_eq!(guest.held(), [WATCHDOG]);
+    // The guest was held for a while meanwhile, which costs it none of its time.
+    guest.machine.resumed(5000);
+    assert_eq!(guest.settle(6601), Some(1));
+    assert_eq!(guest.turn(6602), Turn::Ends(End::Hung));
+}
+
+#[test]
+fn a_guest_that_hangs_cannot_save_itself() {
+    let mut guest = Guest::new(1);
+    let resumes = |reply| matches!(reply, Reply::Resume { .. });
+    assert!(resumes(guest.watchdog(0, 1)));
+    // In time, at the same count.
+    assert!(resumes(guest.watchdog(0x1000, 0)));
+    // Its time was over long before that count.
+    assert!(resumes(guest.watchdog(0x10, 5)));
+    assert!(matches!(guest.watchdog(0x1000, 0), Reply::End(End::Hung)));
 }

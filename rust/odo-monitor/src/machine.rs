@@ -9,6 +9,7 @@ use odo_core_memory_map::{MemoryMap, Use};
 use odo_core_power::{Call, Outcome, Processors};
 use odo_core_system_register::{classify, Answer, IdRegister};
 use odo_core_timer::Timer;
+use odo_core_watchdog::Watchdog;
 use odo_types::{Ipa, OdoError, Untrusted, VcpuId};
 
 use crate::board::{Board, Unclaimed};
@@ -28,6 +29,9 @@ pub const CONSOLE_BASE: Ipa = Ipa::new(0x0900_0000);
 /// Where the real-time clock is.
 pub const CLOCK_BASE: Ipa = Ipa::new(0x0901_0000);
 
+/// Where the watchdog is: a page to set it with, and one to pet it.
+pub const WATCHDOG_BASE: Ipa = Ipa::new(0x0902_0000);
+
 /// The size of the distributor.
 const DISTRIBUTOR_SIZE: u64 = 0x1000;
 
@@ -35,16 +39,20 @@ const DISTRIBUTOR_SIZE: u64 = 0x1000;
 const CONSOLE: u32 = 0;
 const DISTRIBUTOR: u32 = 1;
 const CLOCK: u32 = 2;
+const WATCHDOG: u32 = 3;
 /// The first virtio device's.  The others follow in the order of [`Virtio::ALL`].
-const VIRTIO: u32 = 3;
+const VIRTIO: u32 = 4;
 
-/// The regions a guest's address space can have: its RAM, the first three devices and those
+/// The regions a guest's address space can have: its RAM, the first four devices and those
 /// of virtio.
-const REGIONS: usize = 12;
+const REGIONS: usize = 13;
 
 /// The interrupts of the virtual and the physical timer, which belong to the processor.
 const VIRTUAL_TIMER: u32 = 27;
 const PHYSICAL_TIMER: u32 = 30;
+
+/// The watchdog's, which belongs to none.
+const WATCHDOG_INTERRUPT: u32 = 41;
 
 /// The most processors a guest can have.
 pub const MOST_PROCESSORS: usize = 4;
@@ -126,6 +134,18 @@ pub enum End {
     /// The kernel gave the monitor an exit that is the kernel's to answer, or one that
     /// this machine cannot have.
     Unexpected,
+    /// It let its watchdog run out.
+    Hung,
+}
+
+/// What [`Machine::settle`] says of the guest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turn {
+    /// It goes on.  In so many ticks the processor is to have its turn if nothing else happens before,
+    /// for the emulated timer or the watchdog; `None` if nothing will change by itself.
+    Goes(Option<u64>),
+    /// It does not go on.
+    Ends(End),
 }
 
 /// The machine of one guest, as its monitor keeps it.
@@ -138,6 +158,7 @@ pub struct Machine {
     timers: [Timer; MOST_PROCESSORS],
     interrupts: Interrupts,
     clock: Clock,
+    watchdog: Watchdog,
     virtio: [Option<virtio::Registers>; Virtio::ALL.len()],
     unclaimed: Unclaimed,
 }
@@ -175,6 +196,11 @@ impl Machine {
             map.add(Use::Device(CONSOLE), CONSOLE_BASE, odo_core_console::SIZE)?;
         }
         map.add(Use::Device(CLOCK), CLOCK_BASE, odo_core_clock::SIZE)?;
+        map.add(
+            Use::Device(WATCHDOG),
+            WATCHDOG_BASE,
+            odo_core_watchdog::SIZE,
+        )?;
         let mut virtio = [const { None }; Virtio::ALL.len()];
         for ((slot, device), registers) in (VIRTIO..).zip(Virtio::ALL).zip(&mut virtio) {
             if device.is_in(devices) {
@@ -190,6 +216,7 @@ impl Machine {
             timers: [Timer::new(start); MOST_PROCESSORS],
             interrupts: Interrupts::new(processors)?,
             clock: Clock::new(),
+            watchdog: Watchdog::new(),
             virtio,
             unclaimed,
         })
@@ -229,8 +256,7 @@ impl Machine {
     /// Offers processor `cpu` the interrupts it is to have now.  The kernel calls this whenever
     /// that processor is about to run or to wait, and with its own interface.
     ///
-    /// Gives in how many ticks the kernel is to call it again if nothing else happens
-    /// before, for the emulated timer; `None` if nothing will change by itself.
+    /// The guest does not go on if it let its watchdog run out.
     ///
     /// # Errors
     ///
@@ -240,13 +266,19 @@ impl Machine {
         cpu: VcpuId,
         count: u64,
         interface: &mut impl Interface,
-    ) -> Result<Option<u64>, OdoError> {
+    ) -> Result<Turn, OdoError> {
         self.interrupts.observe(cpu, interface)?;
+        let guests = self.guests_count(count);
+        self.watchdog.pass(guests);
+        if self.watchdog.hung() {
+            return Ok(Turn::Ends(End::Hung));
+        }
         let timer = self.timers.get(place(cpu)).ok_or(OdoError::InvalidRange)?;
         let physical = timer.line(count);
         for (interrupt, level) in [
             (VIRTUAL_TIMER, interface.virtual_timer()),
             (PHYSICAL_TIMER, physical),
+            (WATCHDOG_INTERRUPT, self.watchdog.warns()),
         ] {
             self.interrupts
                 .distributor
@@ -260,7 +292,14 @@ impl Machine {
             }
         }
         self.interrupts.offer(cpu, interface)?;
-        Ok(if physical { None } else { timer.delay(count) })
+        let timer = if physical { None } else { timer.delay(count) };
+        let watchdog = self.watchdog.delay(guests);
+        Ok(Turn::Goes(timer.into_iter().chain(watchdog).min()))
+    }
+
+    /// What the guest counts when the system counts this.
+    const fn guests_count(&self, count: u64) -> u64 {
+        count.saturating_sub(self.start)
     }
 
     /// Whether processor `cpu` is to have its turn: [`Machine::settle`] would change what it is
@@ -342,6 +381,21 @@ impl Machine {
                     None
                 } else {
                     Some(access.loaded(self.clock.read(place.offset(), from.time())))
+                };
+                Reply::Resume { value, advance }
+            }
+            Ok(place) if place.used_for() == Use::Device(WATCHDOG) => {
+                let now = self.guests_count(from.count());
+                // It cannot save itself once it hung.
+                self.watchdog.pass(now);
+                if self.watchdog.hung() {
+                    return Reply::End(End::Hung);
+                }
+                let value = if abort.write {
+                    self.watchdog.write(place.offset(), from.operand(), now);
+                    None
+                } else {
+                    Some(access.loaded(self.watchdog.read(place.offset(), now)))
                 };
                 Reply::Resume { value, advance }
             }

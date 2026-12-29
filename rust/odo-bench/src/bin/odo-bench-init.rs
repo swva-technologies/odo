@@ -133,8 +133,8 @@ mod init {
             line: [0; 160],
             used: 0,
         };
-        // A line that is too long is cut.
-        let _ = log.write_fmt(text);
+        // A line that is too long is cut.  Linux shows one that does not end only when the next begins.
+        let _ = log.write_fmt(format_args!("{text}\n"));
         let file = open(c"/dev/kmsg", WRITE_ONLY);
         call(
             WRITE,
@@ -1136,8 +1136,8 @@ mod init {
         stream
     }
 
-    /// The other guest is started again while this one runs on.  Its end of a stream is gone with it,
-    /// which this one is told, and then it can be talked to as before.
+    /// The other guest hangs, and is started again, while this one runs on.  It takes nothing more, so its
+    /// stream is over after a while, which this one is told, and then it can be talked to as before.
     fn check_other_restarts(old: usize) {
         let begin = now();
         let mut cut = false;
@@ -1145,9 +1145,10 @@ mod init {
             let byte = [0_u8; 1];
             let at = byte.as_ptr().expose_provenance();
             cut = call(WRITE, [old, at, 1, 0, 0, 0]) < 0;
-            sleep(20 * MILLISECOND);
+            // Often enough that the other's buffers are soon full, each with one byte.
+            sleep(2 * MILLISECOND);
         }
-        check("a stream to a guest that is started again ends", cut);
+        check("a stream to a guest that hangs ends", cut);
         let Some(stream) = stream(false, Network::place(1, 1)) else {
             fail(format_args!("the other guest does not come back"));
         };
@@ -1355,6 +1356,41 @@ mod init {
         check("the timer ends a busy program's turn", preempts());
     }
 
+    /// Makes Linux crash, and stay so, with a watchdog that it had petted until then.
+    fn hang() -> ! {
+        const DRIVER: &CStr = c"/sbsa_gwdt.ko.zst";
+        /// Linux's request that says after how many seconds the watchdog is to bark for good.
+        const TIME: usize = 0xc004_5706;
+        const SECONDS: u32 = 2;
+        /// Longer than a packet waits for a guest that takes none.
+        const AT_LAST: u32 = 10;
+        check("Linux knows the watchdog", load(DRIVER));
+        let file = open(c"/dev/watchdog", WRITE_ONLY);
+        let sets = |to| {
+            let mut seconds = to;
+            control(file, TIME, &mut seconds) && seconds == to
+        };
+        check("it takes a time", sets(SECONDS));
+        let write = |file, byte: &CStr| {
+            let at = byte.as_ptr().expose_provenance();
+            call(WRITE, [file, at, 1, 0, 0, 0]) == 1
+        };
+        let begin = now();
+        let mut petted = true;
+        while now() - begin < 2 * u64::from(SECONDS) * 1000 * MILLISECOND {
+            petted &= write(file, c"p");
+            sleep(200 * MILLISECOND);
+        }
+        check("a guest that pets it goes on", petted);
+        check("it takes another", sets(AT_LAST));
+        say(format_args!("init: crashing"));
+        // Its command line has it start again by itself when it crashes.
+        let stays = write(open(c"/proc/sys/kernel/panic", WRITE_ONLY), c"0");
+        check("it is to stay as it crashes", stays);
+        write(open(c"/proc/sysrq-trigger", WRITE_ONLY), c"c");
+        fail(format_args!("Linux did not crash"))
+    }
+
     extern "C" fn main(stack: *const usize) -> ! {
         let devices = mount(c"devtmpfs", c"/dev");
         check("Linux made its devices", devices);
@@ -1407,12 +1443,7 @@ mod init {
         };
         say(format_args!("init: every check passed"));
         if first_run && beside.is_some() {
-            // At once: Linux does not make its devices let go of its memory first, as it does below.
-            let trigger = open(c"/proc/sysrq-trigger", WRITE_ONLY);
-            call(
-                WRITE,
-                [trigger, c"b".as_ptr().expose_provenance(), 1, 0, 0, 0],
-            );
+            hang();
         }
         let [first, second] = MAGIC;
         let refused = call(REBOOT, [first, second, end, 0, 0, 0]);

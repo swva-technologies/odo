@@ -31,6 +31,7 @@ use odo_core_timer::Timer;
 use odo_core_virtio_input::{self as input, Event};
 use odo_core_virtio_transport::{Device, Effect, Transport};
 use odo_core_virtqueue::{Chain, Rings, Virtqueue};
+use odo_core_watchdog::Watchdog;
 use odo_core_windows::{Desk, Owner, Place};
 use odo_kernel_loader::{load, Beside, Work};
 use odo_types::{Ipa, LinkAddress, Untrusted, VcpuId, VmId};
@@ -47,7 +48,7 @@ pub(crate) struct Face {
 }
 
 /// Every face replayed here.
-pub(crate) const FACES: [Face; 19] = [
+pub(crate) const FACES: [Face; 20] = [
     Face {
         name: "whole program files",
         replay: programs,
@@ -111,6 +112,10 @@ pub(crate) const FACES: [Face; 19] = [
     Face {
         name: "whole allowances",
         replay: allowances,
+    },
+    Face {
+        name: "whole watchdogs",
+        replay: watchdogs,
     },
     Face {
         name: "whole lives",
@@ -624,6 +629,38 @@ fn allowances() -> Result<usize, Failure> {
                 allowance.delay(now) == before
                     && allowance.take(now, wanted) == granted
                     && allowance.delay(now) == after,
+            )
+        }
+        _ => None,
+    })
+}
+
+/// Has guests pet their watchdogs, or not.
+fn watchdogs() -> Result<usize, Failure> {
+    const VECTORS: &str = include_str!(concat!(env!("OUT_DIR"), "/wholewatchdog.vectors"));
+    let mut watchdog = Watchdog::new();
+    each(VECTORS, 4005, |line| match line.next()? {
+        0 => {
+            watchdog = Watchdog::new();
+            Some(true)
+        }
+        1 => {
+            let [now, kind, register, value, warns, hung, delay] = line.take()?;
+            let right = match kind {
+                1 => {
+                    watchdog.write(register, Untrusted::new(value), now);
+                    true
+                }
+                2 => watchdog.read(register, now) == value,
+                _ => {
+                    watchdog.pass(now);
+                    true
+                }
+            };
+            Some(
+                right
+                    && (watchdog.warns(), watchdog.hung()) == (warns == 1, hung == 1)
+                    && watchdog.delay(now).unwrap_or(0) == delay,
             )
         }
         _ => None,

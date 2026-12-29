@@ -61,6 +61,8 @@ const GENERATORS: &[&str] = &[
     "VirtioDevice",
     "VirtioInput",
     "WholeVirtioInput",
+    "Watchdog",
+    "WholeWatchdog",
     "VirtioTransport",
     "WholeVirtioTransport",
     "Virtqueue",
@@ -94,6 +96,7 @@ const DECLARED: &[&str] = &[
     "ODO_CORE_VIRTIO_INPUT",
     "ODO_CORE_VIRTIO_TRANSPORT",
     "ODO_CORE_VIRTQUEUE",
+    "ODO_CORE_WATCHDOG",
     "ODO_CORE_WINDOWS",
 ];
 

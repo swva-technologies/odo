@@ -137,6 +137,10 @@ import Odo.Virtqueue.Impl
 import Odo.Virtqueue.Refinement
 import Odo.Virtqueue.Spec
 import Odo.Virtqueue.Theorems
+import Odo.Watchdog.Impl
+import Odo.Watchdog.Refinement
+import Odo.Watchdog.Spec
+import Odo.Watchdog.Theorems
 import Odo.Windows.Impl
 import Odo.Windows.Refinement
 import Odo.Windows.Spec

@@ -2,7 +2,7 @@
 # Two Linux on the test bench, for `scripts/bench_bundle.py`: side by side, each with two
 # processors, a part of one disk, a window, a network device, random numbers and sockets.  They are
 # of one domain, so frames flow both ways between them, and each reaches the other's sockets.
-# Right restarts once while left runs on.
+# Right crashes once while left runs on, and its watchdog has it started again.
 # Addresses are those of QEMU's `virt` machine.
 
 # Everything that Linux prints, from its first moment, and a restart at once if it panics.

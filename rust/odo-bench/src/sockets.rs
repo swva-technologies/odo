@@ -11,12 +11,15 @@ use odo_socket::{Driver, Relay, Told};
 use odo_types::Ipa;
 
 use crate::described::Run;
-use crate::hardware::{stop, Lock, Window, MOST_GUESTS};
+use crate::hardware::{count, stop, ticks_per_second, Lock, Window, MOST_GUESTS};
 use crate::interrupts;
 use crate::queue::{Areas, Pool, SharedRings};
 
 /// The most pieces of packets of each guest that are moved at once.
 const AT_ONCE: usize = 8;
+
+/// For how many seconds a packet waits for a guest that takes none: longer than the bench holds one.
+const PATIENCE: u64 = 5;
 
 /// The relay of a run.
 struct Between {
@@ -27,6 +30,8 @@ struct Between {
     told: [Told; MOST_GUESTS],
     /// Whether there may be something to move.
     waiting: bool,
+    /// When a packet will have waited for long enough.
+    until: Option<u64>,
 }
 
 /// Whoever takes this may have a guest already, and takes no other lock before it lets go of it.
@@ -35,10 +40,14 @@ static BETWEEN: Lock<Option<Between>> = Lock::new(None);
 /// Before a run: a relay between its guests, by their manifest.
 pub(crate) fn begin(run: &Run) {
     *BETWEEN.take() = Some(Between {
-        relay: Relay::new(run.map(|guest| guest.map_or(0, |guest| guest.peers))),
+        relay: Relay::new(
+            run.map(|guest| guest.map_or(0, |guest| guest.peers)),
+            PATIENCE * ticks_per_second(),
+        ),
         processors: run.map(|guest| guest.map_or(0, |guest| guest.first)),
         told: [Told::default(); MOST_GUESTS],
         waiting: false,
+        until: None,
     });
 }
 
@@ -66,12 +75,15 @@ impl Sockets {
         body(between)
     }
 
-    /// Moves some packets, and tells the machine what came of it.  Whether more may wait.
-    pub(crate) fn serve(&self, machine: &mut Machine) -> bool {
-        let (own, more) = Self::with(|between| {
-            if between.waiting {
-                let (told, more) = between.relay.serve(AT_ONCE);
+    /// Moves some packets, and tells the machine what came of it.  Whether more may wait, and if
+    /// a packet waits for a guest, in how many ticks to call again.
+    pub(crate) fn serve(&self, machine: &mut Machine) -> (bool, Option<u64>) {
+        let now = count();
+        let (own, more, until) = Self::with(|between| {
+            if between.waiting || between.until.is_some_and(|until| until <= now) {
+                let odo_socket::Served { told, more, until } = between.relay.serve(AT_ONCE, now);
                 between.waiting = more;
+                between.until = until;
                 for (guest, (told, new)) in between.told.iter_mut().zip(told).enumerate() {
                     told.signal |= new.signal;
                     told.broken |= new.broken;
@@ -84,7 +96,7 @@ impl Sockets {
                 }
             }
             let own = between.told.get_mut(self.guest).map(core::mem::take);
-            (own.unwrap_or_default(), between.waiting)
+            (own.unwrap_or_default(), between.waiting, between.until)
         });
         if own.broken {
             machine.broken(Virtio::Socket);
@@ -92,7 +104,7 @@ impl Sockets {
         if own.signal {
             machine.answered(Virtio::Socket);
         }
-        more
+        (more, until.map(|until| until.saturating_sub(now)))
     }
 
     /// The guest's driver starts it.
