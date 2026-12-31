@@ -43,7 +43,7 @@ machine it needs; G1 to G11 below are the numbers of that document's section 9.
 |---|---|---|---|
 | G1. No device offers `VIRTIO_F_ACCESS_PLATFORM` | Fixed in the transport (v0.2.2), and the device tree says what the devices reach (v0.3.3) | §3.1 | VM15.4 |
 | G2. A queue outside the pool is accepted | Fixed (v0.2.2) | §3.1 | VM15.4 |
-| G3. Memory attributes and cleaning | Open; the mappings are planned in seLe4n, the cleaning is not possible today | §3.2 | VM12.8, VM15.4, X16 |
+| G3. Memory attributes and cleaning | Open; the mappings are planned in seLe4n, the cleaning is possible since its v0.38.12 and not written | §3.2 | VM12.8, VM15.4, X16 |
 | G4. Status reads 0 before the backend let go | Fixed in the transport (v0.2.2); holding the write is open | §3.3 | VM15.5 |
 | G5. `/chosen/stdout-path` | Closed for the development console (v0.3.2); open for the virtio console | §3.4 | VM16.3 |
 | G6. The clock's type | Closed on the test bench (v0.3.8) | A PL031: lean-boot drives it, and Debian, Ubuntu and Fedora all build its Linux driver | VM16.11 |
@@ -115,10 +115,11 @@ Three separate things have to agree.
   first instruction the loader has to clean the kernel's whole extent (`Header.extent`, not only
   the file) and the device tree to the point of coherency.
 
-**The cleaning cannot be written today.**  seLe4n leaves `SCTLR_EL1.UCI` clear, so `DC CVAC` in a
-user program traps, and the calls that would clean a page for it (`ARMPageClean_Data` and
-`ARMVSpaceClean_Data`) are absent, planned there as SX77.1.  This is a new outside need, **X16**.
-It also asks that the kernel go on cleaning a frame it has cleared before a guest gets it, when
+**The cleaning can be written now; the mappings still wait for seLe4n.**  seLe4n leaves
+`SCTLR_EL1.UCI` clear, so `DC CVAC` in a user program traps, but since v0.38.12 it cleans for the program:
+`page_clean_data` on a frame, or `vspace_clean_data` on an address space (outside need **X16**, met).
+A call covers at most one page, so the loader makes one for each page of the extent and of the tree.
+X16 also asks that the kernel go on cleaning a frame it has cleared before a guest gets it, when
 the clearing moves out of the carve (seLe4n's VZ5.20): a guest whose MMU is off would otherwise read
 what the frame's last owner left in memory.
 

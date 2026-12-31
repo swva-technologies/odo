@@ -85,7 +85,7 @@ jobs:
       # fails if any module is out of date.
       - name: The cached seLe4n, Cada, Lean-gz and Lean-sha256 builds are current
         if: steps.kernel.outputs.cache-hit == 'true'
-        run: source ~/.elan/env && lake build --no-build SeLe4n.Kernel.IPC.DualQueue.SenderMessage Cada LeanGz LeanSha256
+        run: source ~/.elan/env && lake build --no-build SeLe4n.Kernel.IPC.EndpointQueue.SenderMessage Cada LeanGz LeanSha256
 
       - name: Lean steps of Tier 0-2
         run: ./scripts/test_smoke.sh --continue --lane lean

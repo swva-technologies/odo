@@ -254,7 +254,7 @@ def kernel_crate(rev):
     def apply(tree):
         commit = rev or pin(json.loads(
             (tree / "lake-manifest.json").read_text())["packages"], "seLe4n")["rev"]
-        source = f"git+https://github.com/hatter6822/seLe4n?rev={commit}#{commit}"
+        source = f"git+https://github.com/swva-technologies/seLe4n?rev={commit}#{commit}"
         saved_crates(("sele4n-types", source))(tree)
 
     return apply

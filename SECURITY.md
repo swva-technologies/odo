@@ -16,7 +16,7 @@ for this repository, not in a public issue.  Include:
 - a suggested fix, if you have one.
 
 Vulnerabilities in the seLe4n kernel itself belong to
-[seLe4n](https://github.com/hatter6822/seLe4n); report those there.
+[seLe4n](https://github.com/swva-technologies/seLe4n); report those there.
 
 ## Scope
 

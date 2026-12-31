@@ -8,7 +8,7 @@
 -/
 
 import Odo.Message.Spec
-import SeLe4n.Kernel.IPC.DualQueue.SenderMessage
+import SeLe4n.Kernel.IPC.EndpointQueue.SenderMessage
 
 /-!
 # How seLe4n delivers Odo's messages: specification

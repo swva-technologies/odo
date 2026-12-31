@@ -133,30 +133,23 @@ struct Port {
 impl Kernel for Port {
     #[inline]
     fn wait(&mut self) -> KernelResult<(u64, Frame)> {
-        received(ipc::endpoint_receive_with_reply(
-            self.endpoint,
-            self.reply.0,
-        )?)
+        ipc::endpoint_receive_with_reply(self.endpoint, self.reply.0).map(received)
     }
 
     #[inline]
     fn answer_and_wait(&mut self, answer: &IpcMessage) -> KernelResult<(u64, Frame)> {
-        received(ipc::endpoint_reply_recv(
-            self.endpoint,
-            self.reply.0,
-            answer,
-        )?)
+        ipc::endpoint_reply_recv(self.endpoint, self.reply.0, answer).map(received)
     }
 }
 
 /// The badge and the frame of what the kernel delivered.
 #[inline]
-fn received((badge, response): (Badge, SyscallResponse)) -> KernelResult<(u64, Frame)> {
+fn received((badge, response): (Badge, SyscallResponse)) -> (u64, Frame) {
     let frame = Frame {
-        info: response.msg_info().encode()?,
+        info: response.msg_info().encode(),
         words: response.msg_regs,
     };
-    Ok((badge.raw(), frame))
+    (badge.raw(), frame)
 }
 
 /// The frame as `sele4n-sys` sends it.
@@ -228,7 +221,7 @@ pub fn call<R: CapRights>(
             "a sender must be able to write"
         );
     };
-    let (_, frame) = received(ipc::endpoint_call(server.cptr(), &outgoing(message)?)?)?;
+    let (_, frame) = received(ipc::endpoint_call(server.cptr(), &outgoing(message)?)?);
     Ok(Untrusted::new(frame))
 }
 
@@ -277,7 +270,7 @@ pub(crate) mod tests {
                 return Ok((*badge, outgoing));
             };
             let length = MessageInfo::decode(sent.info)?.length();
-            let info = MessageInfo::new(length, 0, 0)?.encode()?;
+            let info = MessageInfo::new(length, 0, 0)?.encode();
             Ok((*badge, Frame { info, ..*sent }))
         }
     }
@@ -292,7 +285,7 @@ pub(crate) mod tests {
 
         fn answer_and_wait(&mut self, answer: &IpcMessage) -> KernelResult<(u64, Frame)> {
             let frame = Frame {
-                info: MessageInfo::new(answer.length(), 0, answer.label)?.encode()?,
+                info: MessageInfo::new(answer.length(), 0, answer.label)?.encode(),
                 words: answer.regs,
             };
             self.answers[self.next - 1] = Some(frame);
