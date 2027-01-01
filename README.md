@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Odo
 
-[![version](https://img.shields.io/badge/version-0.4.13-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.4.14-blue)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Odo is a virtual machine monitor for the
-[seLe4n](https://github.com/hatter6822/seLe4n) microkernel, written in Rust
+[seLe4n](https://github.com/swva-technologies/seLe4n) microkernel, written in Rust
 and formalized in Lean 4.  It runs as an unprivileged seLe4n userspace
 component, one monitor per guest, and is designed for two things: **security**
 (a small, proved trusted computing base with no third-party code) and
@@ -13,7 +13,7 @@ component, one monitor per guest, and is designed for two things: **security**
 
 | | |
 |---|---|
-| Version | `0.4.13` |
+| Version | `0.4.14` |
 | Kernel | seLe4n, pinned by commit |
 | Memory allocators | [Cada](https://github.com/swva-technologies/cada)'s proved cores, pinned by commit; its slot pool is linked |
 | Gzip decoder | [Lean-gz](https://github.com/swva-technologies/lean-gz)'s proved core, pinned by commit; it unpacks a guest's kernel |

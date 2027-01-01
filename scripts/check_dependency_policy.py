@@ -57,7 +57,7 @@ LEAN_SHA256_COMMIT = "605911acb1f43183f86d6edebf260d7a529c5f29"
 # Lake package name -> (repository, the crates Odo may use, the one commit
 # allowed, or None where every use must only agree).
 FIRST_PARTY = {
-    "seLe4n": ("https://github.com/hatter6822/seLe4n",
+    "seLe4n": ("https://github.com/swva-technologies/seLe4n",
                {"sele4n-types", "sele4n-abi", "sele4n-sys"}, None),
     "Cada": ("https://github.com/swva-technologies/cada",
              {"cada-pool", "cada-tree", "cada-heap"}, CADA_COMMIT),

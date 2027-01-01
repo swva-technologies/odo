@@ -284,7 +284,15 @@ loaded for as long as the board runs. Nothing restarts the supervisor.
 
 **The kernel's answer is the record.** The capabilities in the manager's own slots
 survive it. For each untyped among them the kernel says where the memory starts, how large it is
-and whether anything was carved from it (X17). No call says so today.
+and where the next carve from it would start, its free index (`untyped_describe`).
+`cnode_slot_occupied` tells the manager which of its slots it had already filled. seLe4n has both
+since v0.38.25 (X17).
+
+**The free index is not enough to tell a held block from a free one.** It is 0 if nothing was ever carved.
+Revoking a block and deleting all that was carved from it leaves the index as it was, and only
+the next carve starts at 0 again. So a block that came back to the reserve looks as if it were in
+use. By steps 2 and 4 below it would count as a failed check, and VMs would stop for nothing. MM6.5
+settles this before anything is built on it.
 
 1. **Read.** The manager asks about each of its slots. Only these calls are made.
 2. **Mark.** An untyped from which something was carved is marked held, and any other free. The
